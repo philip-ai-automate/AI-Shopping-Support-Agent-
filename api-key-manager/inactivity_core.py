@@ -58,6 +58,7 @@ KEEP_TABLES = {
     "plan_subscriptions", "audit_logs", "usage_events", "quota_overage_log",
     "tenant_balances", "ambassador_commissions", "ambassador_leads", "ambassadors",
     "account_inactivity",
+    "account_delete_requests",   # owner-asked deletes (account_delete.py): the dated record stays, blanked
 }
 
 # Files the business uploaded or had made (posts, designs, campaign pictures)

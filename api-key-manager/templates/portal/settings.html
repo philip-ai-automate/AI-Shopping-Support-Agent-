@@ -260,6 +260,63 @@
         <p class="muted" style="font-size:13px;margin-bottom:10px">Request a reset link via email.</p>
         <a href="{{ url_for('portal.forgot_password') }}" class="btn">📧 Send Reset Link</a>
       </div>
+      {# Delete your account (30 Nov 2026, account_delete.py): account owner only
+         (staff get a different Settings page). #}
+      {% if delete_box %}
+      <div class="divider"></div>
+      <div class="danger-zone" id="deleteAccount">
+        <h3>Delete your account</h3>
+        {% if delete_box.kind == 'shopify' %}
+          <p class="muted" style="font-size:13px;margin:0">Your plan is billed by Shopify. Remove PhiXtra from your Shopify admin first
+            (Apps › PhiXtra › Uninstall). Shopify stops the plan and asks us to delete your store's data. Then delete your account here.</p>
+        {% elif delete_box.kind != 'ok' %}
+          <p class="muted" style="font-size:13px;margin:0">This is a demo or test account, so it can't be deleted.</p>
+        {% else %}
+          <p style="font-size:13px;margin-bottom:8px">This deletes <b>{{ delete_box.business_name }}</b> from PhiXtra for good: all your contacts, leads,
+            chats, quotes, products, team logins and your WhatsApp connection. Your AI Agent stops answering enquiries.
+            Your plan stops, so you won't be charged again.</p>
+          <p style="font-size:13px;margin-bottom:14px">You have <b>{{ delete_box.grace_days }} days</b> to change your mind: log in and click
+            <b>Keep my account</b>. After that it can't be undone.</p>
+          <button type="button" class="btn btn-sm btn-danger" id="showDeleteBtn"
+                  onclick="document.getElementById('deleteSection').style.display='block';this.style.display='none'">Delete my account…</button>
+          <div id="deleteSection" style="display:{{ 'block' if delete_code_sent else 'none' }};margin-top:16px">
+            <h3 style="color:var(--ink)">Are you sure? This deletes {{ delete_box.business_name }}</h3>
+            <form method="POST" action="{{ url_for('portal.settings_delete_account') }}" autocomplete="off">
+              <div class="form-group">
+                <label for="delBiz">Type your business name to confirm: <b>{{ delete_box.business_name }}</b></label>
+                <input id="delBiz" name="business_name" required autocomplete="off"/>
+              </div>
+              {% if delete_code_sent %}
+              <div class="form-group">
+                <label for="delCode">The 6-digit code we sent you on WhatsApp</label>
+                <input id="delCode" name="code" inputmode="numeric" maxlength="7" required autocomplete="one-time-code"/>
+              </div>
+              {% else %}
+              <div class="form-group">
+                <label for="delPw">Your password</label>
+                <input id="delPw" type="password" name="password" required autocomplete="current-password"/>
+              </div>
+              {% endif %}
+              <div class="form-group">
+                <label for="delWhy">Why are you leaving? <span class="muted">(optional, it helps us improve)</span></label>
+                <input id="delWhy" name="reason" maxlength="500"/>
+              </div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap">
+                <button type="submit" class="btn btn-danger">Delete my account</button>
+                <button type="button" class="btn"
+                        onclick="document.getElementById('deleteSection').style.display='none';
+                                 document.getElementById('showDeleteBtn').style.display=''">Keep my account</button>
+              </div>
+            </form>
+            {% if wa_code_ok and not delete_code_sent %}
+            <form method="POST" action="{{ url_for('portal.settings_delete_account_code') }}" style="margin-top:10px">
+              <button type="submit" class="btn btn-sm">Signed up with WhatsApp? Get a code on WhatsApp instead</button>
+            </form>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+      {% endif %}
     </div>
 
     <!-- NOTIFICATIONS -->

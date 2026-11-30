@@ -1186,6 +1186,34 @@ def _no_payments_in_app():
     return None
 
 
+_CLOSING_OPEN = {"portal.logout", "portal.account_keep"}
+
+
+@portal_bp.before_request
+def _account_closing_gate():
+    """The owner asked to delete the account (account_delete.py, 30 Nov 2026):
+    for 14 days every portal page shows one page instead, with Keep my
+    account for the owner. An admin logged in as the business still sees
+    the normal portal."""
+    if not session.get("portal_logged_in") or session.get("impersonate_customer_id"):
+        return None
+    if request.endpoint in _CLOSING_OPEN or not session.get("customer_id"):
+        return None
+    try:
+        import account_delete as _ad
+        r = _ad.pending_for_customer(int(session["customer_id"]))
+    except Exception as e:
+        print("⚠️ account closing gate:", e)
+        return None
+    if not r:
+        return None
+    if request.method != "GET" or request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify({"error": "This account is set to be deleted."}), 403
+    return render_template("portal/account_closing.html", when=r["delete_on"],
+                           business_name=r.get("business_name") or "",
+                           is_owner=not session.get("team_member_id")), 200
+
+
 @portal_bp.before_request
 def _record_portal_activity():
     """Inactive accounts (inactivity_core): using the portal counts as
@@ -14702,8 +14730,17 @@ def settings():
     except Exception:
         pass
 
+    try:
+        import account_delete as _ad
+        delete_box = _ad.box_state(tenant_id)
+    except Exception as _de:
+        print("⚠️ settings delete box:", _de)
+        delete_box = None
     return render_template("portal/settings.html",
                            customer=customer,
+                           delete_box=delete_box,
+                           delete_code_sent=bool(session.get("del_code_sent")),
+                           wa_code_ok=bool(customer.get("phone_number") and customer.get("phone_verified")),
                            timezones=ALLOWED_TIMEZONES,
                            plan_key=plan_key,
                            plan_days_left=plan_days_left,
@@ -15055,6 +15092,99 @@ def settings_notifications():
         flash("Could not save notification preferences.", "danger")
 
     return redirect(url_for("portal.settings") + "#notifications")
+
+
+# ── Delete your account (owner only, 30 Nov 2026; account_delete.py) ──────────
+
+def _delete_owner_or_refuse():
+    """(customer, None) for the account owner; (None, redirect) for anyone else."""
+    back = redirect(url_for("portal.settings") + "#security")
+    if session.get("team_member_id") or session.get("impersonate_customer_id"):
+        flash("Only the account owner can delete this account.", "danger")
+        return None, back
+    customer = _get_customer(_customer_id())
+    if not customer:
+        return None, redirect(url_for("portal.login"))
+    return customer, None
+
+
+@portal_bp.route("/settings/delete-account/code", methods=["POST"])
+@team_feature("settings.account")
+def settings_delete_account_code():
+    """Owners who sign in with WhatsApp confirm with a code instead of a password."""
+    r = _require_login()
+    if r: return r
+    _rperm = _require_team_permission("settings.account")
+    if _rperm: return _rperm
+    customer, refuse = _delete_owner_or_refuse()
+    if refuse: return refuse
+    back = redirect(url_for("portal.settings") + "#security")
+    phone = customer.get("phone_number")
+    if not phone or not customer.get("phone_verified"):
+        flash("Please confirm with your password.", "warning")
+        return back
+    if not _otp_rate_ok(phone):
+        flash("Please wait 60 seconds before asking for another code.", "warning")
+        return back
+    otp = _generate_otp()
+    _store_otp(phone, otp)
+    if not _send_wa_otp(phone, otp):
+        flash("We couldn't send a WhatsApp code just now. Please confirm with your password.", "danger")
+        return back
+    session["del_code_sent"] = True
+    flash(f"We sent a 6-digit code to {phone} on WhatsApp. Type it below.", "success")
+    return back
+
+
+@portal_bp.route("/settings/delete-account", methods=["POST"])
+@team_feature("settings.account")
+def settings_delete_account():
+    r = _require_login()
+    if r: return r
+    _rperm = _require_team_permission("settings.account")
+    if _rperm: return _rperm
+    customer, refuse = _delete_owner_or_refuse()
+    if refuse: return refuse
+    back = redirect(url_for("portal.settings") + "#security")
+    import account_delete as _ad
+    st = _ad.box_state(int(customer["tenant_id"]))
+    if st["kind"] == "shopify":
+        flash("Remove PhiXtra from your Shopify admin first (Apps › PhiXtra › Uninstall), then delete your account here.", "warning")
+        return back
+    if st["kind"] != "ok":
+        flash("This is a demo or test account, so it can't be deleted.", "warning")
+        return back
+    typed = " ".join((request.form.get("business_name") or "").split())
+    if typed.casefold() != " ".join(st["business_name"].split()).casefold():
+        flash(f"The business name doesn't match. Type it exactly as shown: {st['business_name']}. Nothing was deleted.", "danger")
+        return back
+    pw = request.form.get("password") or ""
+    code = (request.form.get("code") or "").replace(" ", "")
+    if pw:
+        ok = verify_password(pw, customer.get("password_hash") or "")
+    elif code and customer.get("phone_number"):
+        ok = _verify_otp(customer["phone_number"], code)
+    else:
+        ok = False
+    if not ok:
+        flash("That password or code isn't right. Nothing was deleted.", "danger")
+        return back
+    _ad.request_delete(customer, (request.form.get("reason") or "").strip())
+    session.pop("del_code_sent", None)
+    return redirect(url_for("portal.dashboard"))
+
+
+@portal_bp.route("/account/keep", methods=["POST"])
+@team_feature("settings.account")
+def account_keep():
+    r = _require_login()
+    if r: return r
+    customer, refuse = _delete_owner_or_refuse()
+    if refuse: return refuse
+    import account_delete as _ad
+    if _ad.keep(int(customer["tenant_id"]), f"customer:{customer.get('email')}"):
+        flash("Your account is kept. Your AI Agent, WhatsApp, chat box and team logins are switched back on.", "success")
+    return redirect(url_for("portal.dashboard"))
 
 
 @portal_bp.route("/settings/plan")

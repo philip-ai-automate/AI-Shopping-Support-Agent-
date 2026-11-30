@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>Account closing — PhiXtra</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='portal/favicon.png') }}"/>
+  <meta name="theme-color" content="#030C18"/>
+  {# Shown instead of every portal page while an owner-asked delete waits its
+     14 days (account_delete.py, portal_routes._account_closing_gate). #}
+  <style>
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+         background:#F5F6F8;color:#030C18;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+    .box{background:#fff;border:1px solid rgba(3,12,24,.10);border-radius:18px;padding:32px 24px;
+         margin:16px;max-width:420px;text-align:center}
+    h1{font-size:20px;margin:0 0 10px}
+    p{font-size:14.5px;line-height:1.5;color:#475467;margin:0 0 18px}
+    button,a.btn{display:inline-block;border:0;cursor:pointer;background:#030C18;color:#fff;text-decoration:none;font-weight:700;
+      font-size:14px;padding:11px 22px;border-radius:12px;font-family:inherit}
+    a.out{display:block;margin-top:16px;color:#475467;font-size:13.5px}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Your account will be deleted on {{ when.day }} {{ when.strftime('%B %Y') }}</h1>
+    {% if is_owner %}
+      <p>You asked us to delete {{ business_name or 'your account' }}. Until then your AI Agent, WhatsApp, chat box and team logins are switched off.
+         Changed your mind? Click Keep my account and everything is switched back on as it was.</p>
+      <form method="POST" action="{{ url_for('portal.account_keep') }}"><button type="submit">Keep my account</button></form>
+    {% else %}
+      <p>The account owner asked to delete {{ business_name or 'this account' }}. Please speak to them.</p>
+    {% endif %}
+    <a class="out" href="{{ url_for('portal.logout') }}">Log out</a>
+  </div>
+</body>
+</html>

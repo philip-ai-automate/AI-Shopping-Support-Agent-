@@ -44,6 +44,12 @@
           <td style="border:none;padding:4px 8px">{{ customer.hear_about_us_label }}</td></tr>
       <tr><td class="muted" style="border:none;padding:4px 0">Came from (link)</td>
           <td style="border:none;padding:4px 8px">{{ customer.signup_link_source or '—' }}</td></tr>
+      {% set dr = customer.delete_request %}
+      {% if dr %}
+      <tr><td class="muted" style="border:none;padding:4px 0;vertical-align:top">Deleting</td>
+          <td style="border:none;padding:4px 8px"><span class="pill pill-red">Deleting on {{ dr.delete_on.strftime('%-d %b %Y') }}</span>
+            <span class="muted" style="font-size:12px">· owner asked {{ dr.requested_at.strftime('%-d %b %Y') }}{% if dr.reason %} · "{{ dr.reason }}"{% endif %} · paused until then; the owner can click Keep my account</span></td></tr>
+      {% endif %}
       {% set ia = customer.inactivity %}
       {% if ia %}
       <tr><td class="muted" style="border:none;padding:4px 0;vertical-align:top">Inactivity</td>

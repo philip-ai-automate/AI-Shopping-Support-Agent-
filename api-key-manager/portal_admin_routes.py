@@ -1406,6 +1406,12 @@ def customer_detail(customer_id: int):
     import inactivity_core
     _ia = inactivity_core.accounts([tenant_id])
     customer["inactivity"] = _ia[0] if _ia else None
+    try:
+        import account_delete
+        customer["delete_request"] = account_delete.pending(tenant_id)
+    except Exception as _de:
+        print("⚠️ customer_detail delete_request:", _de)
+        customer["delete_request"] = None
 
     a_ = _am_assignments([tenant_id]).get(tenant_id)
     customer["assigned_manager_id"]   = a_
