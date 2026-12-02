@@ -41,6 +41,7 @@
   if (ios) {
     document.documentElement.classList.add('in-app', 'in-app-ios');
     if (!/(^|;\s*)px_app=1/.test(document.cookie)) document.cookie = 'px_app=1; path=/; SameSite=Lax; Secure';
+    if (!/(^|;\s*)px_ios=1/.test(document.cookie)) document.cookie = 'px_ios=1; path=/; SameSite=Lax; Secure';
   }
 })();
 

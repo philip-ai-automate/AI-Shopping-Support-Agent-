@@ -1166,8 +1166,9 @@ def _app_blocks_billing(path: str) -> bool:
 
 def _in_ios_app() -> bool:
     """The PhiXtra iPhone app adds "PhiXtraApp/iOS" to every request's
-    browser name (2 Dec 2026)."""
-    return "PhiXtraApp/iOS" in (request.headers.get("User-Agent") or "")
+    browser name (2 Dec 2026); app-mode.js also sets cookie px_ios=1 there
+    (the iPhone app's web view keeps its own cookies, apart from Safari)."""
+    return "PhiXtraApp/iOS" in (request.headers.get("User-Agent") or "") or request.cookies.get("px_ios") == "1"
 
 
 def _in_app() -> bool:
