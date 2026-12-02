@@ -1164,6 +1164,16 @@ def _app_blocks_billing(path: str) -> bool:
     return True
 
 
+def _in_ios_app() -> bool:
+    """The PhiXtra iPhone app adds "PhiXtraApp/iOS" to every request's
+    browser name (2 Dec 2026)."""
+    return "PhiXtraApp/iOS" in (request.headers.get("User-Agent") or "")
+
+
+def _in_app() -> bool:
+    return request.cookies.get("px_app") == "1" or _in_ios_app()
+
+
 @portal_bp.before_app_request
 def _app_stays_signed_in():
     """26 Nov 2026 (user: "once signed in then app MUST remain signed in").
@@ -1171,17 +1181,17 @@ def _app_stays_signed_in():
     px_app cookie; a signed-in session seen from the app becomes permanent
     (PERMANENT_SESSION_LIFETIME, portal_app.py) instead of ending when the
     phone closes the app. Signing out still clears it."""
-    if request.args.get("app") == "android":
+    if request.args.get("app") in ("android", "ios") or _in_ios_app():
         session["px_app"] = True
     if session.get("portal_logged_in") and not session.permanent and \
-            (request.cookies.get("px_app") == "1" or session.get("px_app")):
+            (_in_app() or session.get("px_app")):
         session.permanent = True
     return None
 
 
 @portal_bp.before_request
 def _no_payments_in_app():
-    if request.cookies.get("px_app") == "1" and _app_blocks_billing(request.path):
+    if _in_app() and _app_blocks_billing(request.path):
         return render_template("portal/app_no_payments.html")
     return None
 
@@ -3516,6 +3526,31 @@ def android_asset_links():
     )
 
 
+# iPhone app (2 Dec 2026): proves the PhiXtra iPhone app belongs to this site,
+# so portal links (in alert emails, for example) open in the app. Needs the
+# Apple Developer Team ID (env APPLE_TEAM_ID); the bundle ID is the app's.
+@portal_bp.route("/.well-known/apple-app-site-association")
+@public_route
+def apple_app_site_association():
+    team = (os.getenv("APPLE_TEAM_ID") or "").strip()
+    bundle = (os.getenv("IOS_BUNDLE_ID") or "com.phixtra.app").strip()
+    if not team:
+        return jsonify({"applinks": {"details": []}})
+    return jsonify({
+        "applinks": {"details": [{
+            "appIDs": [f"{team}.{bundle}"],
+            "components": [
+                {"/": "/billing*", "exclude": True},
+                {"/": "/f/*", "exclude": True},
+                {"/": "/q/*", "exclude": True},
+                {"/": "/.well-known/*", "exclude": True},
+                {"/": "/*"},
+            ],
+        }]},
+        "webcredentials": {"apps": [f"{team}.{bundle}"]},
+    })
+
+
 @portal_bp.route("/sw.js")
 @public_route
 def service_worker():
@@ -5606,17 +5641,30 @@ def team_page():
 
     # 26 Nov 2026 (Android app plan board 5): who gets handovers on a phone.
     app_status = {}
+    faceid_required = False
     try:
         _c = get_db_connection(); _cur = _c.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        _cur.execute("""SELECT team_member_id, device_label FROM push_devices
+        _cur.execute("""SELECT team_member_id, device_label, endpoint FROM push_devices
                          WHERE tenant_id=%s ORDER BY created_at DESC""", (tenant_id,))
         for _d in _cur.fetchall() or []:
             _k = _d["team_member_id"] or "owner"
-            _st = app_status.setdefault(_k, {"phone": "", "computer": False})
+            _st = app_status.setdefault(_k, {"phone": "", "computer": False, "iphone_app": False})
             if (_d["device_label"] or "") in ("Android phone", "iPhone", "iPad"):
                 _st["phone"] = _st["phone"] or _d["device_label"]
+                # 2 Dec 2026: the iPhone app's devices (Apple alerts) show Face ID too
+                if (_d["endpoint"] or "").startswith("apns:"):
+                    _st["iphone_app"] = True
             else:
                 _st["computer"] = True
+        # Face ID lock (iPhone app plan board 3b)
+        _cur.execute("SELECT COALESCE(app_faceid_required, FALSE) AS req, COALESCE(app_faceid_owner_off, FALSE) AS owner_off "
+                     "FROM tenants WHERE id=%s", (tenant_id,))
+        _t = _cur.fetchone() or {}
+        faceid_required = bool(_t.get("req"))
+        _cur.execute("SELECT id FROM team_members WHERE tenant_id=%s AND app_faceid_off", (tenant_id,))
+        _off = {r["id"] for r in _cur.fetchall() or []}
+        for _k, _st in app_status.items():
+            _st["faceid"] = faceid_required or not (_t.get("owner_off") if _k == "owner" else _k in _off)
         _cur.close(); _c.close()
     except Exception as _e:
         print("⚠️ team app status:", _e)
@@ -5626,6 +5674,8 @@ def team_page():
         "portal/team.html",
         app_status=app_status,
         app_email_only=app_email_only,
+        faceid_required=faceid_required,
+        iphone_app_used=any(v.get("iphone_app") for v in app_status.values()),
         customer=customer,
         members=members,
         staff_limit=limit,
@@ -18981,6 +19031,140 @@ def android_app_url() -> str:
 
 
 @portal_bp.app_template_global()
+def ios_app_url() -> str:
+    """App Store link for the PhiXtra iPhone app (2 Dec 2026). Empty until the
+    app is live on the App Store."""
+    u = _system_setting("ios_app_url", "")
+    return u if u.startswith("https://") else ""
+
+
+@portal_bp.app_template_global()
+def in_ios_app() -> bool:
+    return _in_ios_app()
+
+
+def _faceid_state(tid: int, tm) -> dict:
+    """iPhone app lock (2 Dec 2026, user decision B): Face ID is on for
+    everyone by default; each person can turn it off for themselves unless the
+    owner requires it for all staff (Team page)."""
+    conn = get_db_connection(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT COALESCE(app_faceid_required, FALSE), COALESCE(app_faceid_owner_off, FALSE) "
+                    "FROM tenants WHERE id=%s", (tid,))
+        req, owner_off = cur.fetchone() or (False, False)
+        if tm:
+            cur.execute("SELECT COALESCE(app_faceid_off, FALSE) FROM team_members WHERE id=%s AND tenant_id=%s",
+                        (tm, tid))
+            off = bool((cur.fetchone() or (False,))[0])
+        else:
+            off = bool(owner_off)
+    finally:
+        cur.close(); conn.close()
+    return {"required": bool(req), "enabled": bool(req) or not off}
+
+
+@portal_bp.app_template_global()
+def app_lock_state() -> dict | None:
+    """For the iPhone app: is the Face ID lock on for the person signed in?"""
+    try:
+        if not session.get("portal_logged_in") or session.get("impersonate_customer_id") or not _customer_id():
+            return None
+        tid, tm, _cid = _push_me()
+        return _faceid_state(tid, tm)
+    except Exception as e:
+        print("⚠️ app_lock_state:", e)
+        return None
+
+
+@portal_bp.route("/app/faceid", methods=["POST"])
+@any_team_member
+def app_faceid_set():
+    """My Settings (staff) / Settings (owner), iPhone app only: Face ID lock
+    on or off for yourself."""
+    r = _require_login()
+    if r: return jsonify({"ok": False, "error": "Please log in again."}), 401
+    tid, tm, _cid = _push_me()
+    on = bool((request.get_json(silent=True) or {}).get("on"))
+    st = _faceid_state(tid, tm)
+    if st["required"] and not on:
+        return jsonify({"ok": False, "error": "Face ID is required by your business.", **st}), 400
+    conn = get_db_connection(); cur = conn.cursor()
+    if tm:
+        cur.execute("UPDATE team_members SET app_faceid_off=%s WHERE id=%s AND tenant_id=%s", (not on, tm, tid))
+    else:
+        cur.execute("UPDATE tenants SET app_faceid_owner_off=%s WHERE id=%s", (not on, tid))
+    conn.commit(); cur.close(); conn.close()
+    insert_audit_log(action="app_faceid_" + ("on" if on else "off"), tenant_id=tid,
+                     details={"team_member_id": tm})
+    return jsonify({"ok": True, **_faceid_state(tid, tm)})
+
+
+@portal_bp.route("/team/app-faceid-required", methods=["POST"])
+@owner_only
+def team_app_faceid_required():
+    """Team page, owner only (board 3b): lock the iPhone app with Face ID for
+    all staff; when on, nobody can turn it off for themselves."""
+    r = _require_login()
+    if r: return r
+    tid, _tm, _cid = _push_me()
+    on = request.form.get("required") == "1"
+    conn = get_db_connection(); cur = conn.cursor()
+    cur.execute("UPDATE tenants SET app_faceid_required=%s WHERE id=%s", (on, tid))
+    conn.commit(); cur.close(); conn.close()
+    insert_audit_log(action="app_faceid_required_" + ("on" if on else "off"), tenant_id=tid, details={})
+    flash("Face ID is now required for everyone using the iPhone app." if on else
+          "Face ID is no longer required. Each person can choose in their own settings.", "success")
+    return redirect(url_for("portal.team_page") + "#app-faceid")
+
+
+@portal_bp.route("/internal/inbox-waiting", methods=["POST"])
+@public_route
+def internal_inbox_waiting():
+    """For the gateway (2 Dec 2026): chats waiting for this person's reply,
+    the red Inbox number, sent as the red number on the iPhone app icon.
+    Counted exactly as the portal does for them (same visibility rules)."""
+    expected = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
+    supplied = (request.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+    if not expected or supplied != expected:
+        return {"error": "unauthorised"}, 401
+    data = request.get_json(silent=True) or {}
+    try:
+        tid = int(data.get("tenant_id"))
+        tm = int(data["team_member_id"]) if data.get("team_member_id") else None
+    except Exception:
+        return {"error": "bad request"}, 400
+    conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+    try:
+        cid = int(data.get("customer_id") or 0)
+        cur.execute("SELECT id FROM customers WHERE id=%s AND tenant_id=%s", (cid, tid))
+        owner = cur.fetchone()
+        member = None
+        if tm:
+            cur.execute("SELECT id, name, email, role_id, is_active FROM team_members WHERE id=%s AND tenant_id=%s",
+                        (tm, tid))
+            member = cur.fetchone()
+    finally:
+        cur.close(); conn.close()
+    if not owner or (tm and not (member and member["is_active"])):
+        return {"total": 0}
+    # This request only: act as that person, so the count follows their access.
+    session.clear()
+    session["portal_logged_in"] = True
+    session["customer_id"] = int(owner["id"])
+    if member:
+        session["team_member_id"] = int(member["id"])
+        session["team_member_name"] = member["name"]
+        role = _get_role(int(member["role_id"]), tid) if member["role_id"] else None
+        session["team_member_permissions"] = role["permissions"] if role else {}
+    try:
+        g._inbox_waiting_cache = None
+        w = _inbox_waiting()
+    finally:
+        session.clear()
+    return {"total": int(w.get("total") or 0)}
+
+
+@portal_bp.app_template_global()
 def staff_wa_alerts_on() -> bool:
     """WhatsApp alerts to staff end on the day the app goes live (user 26 Nov
     2026: handovers by the PhiXtra app + email only). The gateway reads the
@@ -19020,6 +19204,8 @@ def push_device_add():
     r = _require_login()
     if r: return jsonify({"ok": False, "error": "Please log in again."}), 401
     data = request.get_json(silent=True) or {}
+    if data.get("apns"):
+        return _push_device_add_iphone(data["apns"])
     sub = data.get("subscription") or {}
     endpoint = (sub.get("endpoint") or "").strip()
     keys = sub.get("keys") or {}
@@ -19041,6 +19227,32 @@ def push_device_add():
     insert_audit_log(action="push_device_added", tenant_id=tid,
                      details={"team_member_id": tm, "device": label})
     return jsonify({"ok": True})
+
+
+def _push_device_add_iphone(a: dict):
+    """The PhiXtra iPhone app (2 Dec 2026) gives its Apple device token instead
+    of a browser subscription; the gateway sends to Apple (apns.py)."""
+    token = str((a or {}).get("token") or "").strip().lower()
+    env = "sandbox" if (a or {}).get("env") == "sandbox" else "production"
+    app_id = str((a or {}).get("app") or "").strip()
+    if not _in_ios_app() or not token or len(token) > 200 or any(c not in "0123456789abcdef" for c in token) \
+            or app_id not in ("com.phixtra.app", "com.phixtra.app.staging"):
+        return jsonify({"ok": False, "error": "This phone gave us a device address we can't use."}), 400
+    tid, tm, cid = _push_me()
+    label = "iPad" if "iPad" in (request.headers.get("User-Agent") or "") else "iPhone"
+    conn = get_db_connection(); cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO push_devices (tenant_id, team_member_id, customer_id, endpoint, p256dh, auth,
+                                  device_label, app_id, apns_env)
+        VALUES (%s, %s, %s, %s, '', '', %s, %s, %s)
+        ON CONFLICT (endpoint) DO UPDATE SET tenant_id=EXCLUDED.tenant_id, team_member_id=EXCLUDED.team_member_id,
+            customer_id=EXCLUDED.customer_id, device_label=EXCLUDED.device_label, app_id=EXCLUDED.app_id,
+            apns_env=EXCLUDED.apns_env, fail_count=0, last_error=NULL, created_at=NOW()
+    """, (tid, tm, cid, "apns:" + token, label, app_id, env))
+    conn.commit(); cur.close(); conn.close()
+    insert_audit_log(action="push_device_added", tenant_id=tid,
+                     details={"team_member_id": tm, "device": label + " app"})
+    return jsonify({"ok": True, "endpoint": "apns:" + token})
 
 
 @portal_bp.route("/push/devices/remove", methods=["POST"])

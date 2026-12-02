@@ -12,6 +12,7 @@
    Only for people who get chat alerts (team members: Team page switch). #}
 {% set pd = push_card_data() %}
 {% set store_url = android_app_url() %}
+{% set ios_store_url = ios_app_url() %}
 {% if pd and pd.public_key and pd.alerts_on %}
 <style>
   .pxap{background:#fff;border:2px solid #1F5FD0;border-radius:14px;padding:16px 18px;margin:0 0 16px;display:grid;gap:8px;max-width:640px}
@@ -20,6 +21,7 @@
   .pxap .pxap-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
   .pxap .pxap-go{background:#1F5FD0;color:#fff;border:0;border-radius:10px;padding:11px 18px;font-weight:700;font-size:14px;cursor:pointer;text-decoration:none;display:inline-block}
   .pxap .pxap-go.play{background:#0F7B55}
+  .pxap .pxap-go.apple{background:#000}
   .pxap .pxap-later{background:none;border:0;color:#5B6678;font-weight:600;font-size:13px;cursor:pointer;padding:8px 4px}
   .pxap .pxap-head{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:center}
   .pxap .pxap-ic{width:40px;height:40px;border-radius:10px;background:#030C18 url('/static/portal/app-icon-192.png') center/cover;display:block}
@@ -62,6 +64,26 @@
     </ol>
     <div class="pxap-row"><button type="button" class="pxap-later" data-ap-later>Not now</button></div>
   </div>
+  {# iPhone app (2 Dec 2026): "Don't Allow" — the app opens its own page in iPhone Settings #}
+  <div class="pxap warn" data-ap="blocked-ios" hidden>
+    <h3>Alerts are off for PhiXtra on this iPhone</h3>
+    <p>Handovers reach you by email only, which is slower. Tap below, then turn on <b>Allow Notifications</b> and come back here.</p>
+    <div class="pxap-row">
+      <button type="button" class="pxap-go" data-ap-settings>Open iPhone Settings</button>
+      <button type="button" class="pxap-later" data-ap-later>Not now</button>
+    </div>
+  </div>
+  {# iPhone in a normal browser, once the iPhone app is on the App Store #}
+  {% if ios_store_url %}
+  <div class="pxap" data-ap="store-ios" hidden>
+    <div class="pxap-head"><span class="pxap-ic" aria-hidden="true"></span><h3>Get handovers on your iPhone with the PhiXtra app</h3></div>
+    <p>The app alerts you the moment a customer needs a person, even when your phone is locked. Here in the browser, handovers reach you by email only.</p>
+    <div class="pxap-row">
+      <a class="pxap-go apple" href="{{ ios_store_url }}" target="_blank" rel="noopener">Download on the App Store</a>
+      <button type="button" class="pxap-later" data-ap-later>Not now</button>
+    </div>
+  </div>
+  {% endif %}
   {# Board 6: Android phone in a normal browser, app live on Google Play #}
   {% if store_url %}
   <div class="pxap" data-ap="store" hidden>
@@ -83,6 +105,8 @@
   var inApp = document.documentElement.classList.contains('in-app');
   var ua = navigator.userAgent || '';
   var android = /Android/i.test(ua) && /Mobile/i.test(ua);
+  var iphone = /iPhone/.test(ua);
+  var nat = window.pxNative && window.pxNative.ios ? window.pxNative : null;
   var LATER = 'pxApLater';                      // sessionStorage: cleared each time the app / browser session opens again
   function later(){ try { return sessionStorage.getItem(LATER) === '1'; } catch(e){ return false; } }
   function setLater(){ try { sessionStorage.setItem(LATER, '1'); } catch(e){} }
@@ -107,8 +131,10 @@
   if (!inApp) {
     // Board 6: phone browser on Android → the app, not browser alerts.
     if (android && wrap.querySelector('[data-ap="store"]') && !later()) show('store');
+    if (iphone && wrap.querySelector('[data-ap="store-ios"]') && !later()) show('store-ios');
     return;
   }
+  if (nat) { iosApp(); return; }
   var supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   if (!supported) return;
   if (Notification.permission === 'denied') { if (!later()) show('blocked'); return; }
@@ -147,6 +173,42 @@
                                         : "We couldn't reach this phone. Close PhiXtra, open it again and tap Turn on alerts.";
     });
   });
+
+  // iPhone app (2 Dec 2026, board 6): Apple's own Allow box, then the same
+  // green box and test alert. The app gives its Apple device token.
+  function iosApp(){
+    var st = nat.state();
+    var mine = st.token ? 'apns:' + String(st.token).toLowerCase() : '';
+    if (st.push === 'granted' && mine && KNOWN.indexOf(mine) !== -1) return;
+    if (st.push === 'denied') { if (!later()) show('blocked-ios'); }
+    else if (!later()) show('ask');
+    wrap.querySelectorAll('[data-ap-settings]').forEach(function(b){
+      b.addEventListener('click', function(){ nat.send({type:'openSettings'}); });
+    });
+    var btn = wrap.querySelector('[data-ap-on]');
+    btn.addEventListener('click', function(){
+      btn.disabled = true; btn.textContent = 'Turning on…';
+      nat.ask('requestPush').then(function(r){
+        if (r.status !== 'granted' || !r.token) {
+          btn.disabled = false; btn.textContent = 'Turn on alerts';
+          show(r.status === 'denied' ? 'blocked-ios' : 'ask'); return;
+        }
+        return post('/push/devices', {apns: {token: r.token, env: r.env, app: r.app}}).then(function(res){
+          if (res && res.ok) { mine = res.endpoint; show('on'); }
+          else { show('ask'); btn.disabled = false; btn.textContent = 'Turn on alerts'; }
+        });
+      });
+    });
+    var t = wrap.querySelector('[data-ap-test]'), m = wrap.querySelector('[data-ap-msg]');
+    t.addEventListener('click', function(){
+      t.disabled = true;
+      post('/push/test', {endpoint: mine}).then(function(res){
+        t.disabled = false; m.hidden = false;
+        m.textContent = (res && res.ok) ? 'Test sent. It should appear in a few seconds.'
+                                        : "We couldn't reach this iPhone. Close PhiXtra, open it again and tap Turn on alerts.";
+      });
+    });
+  }
 })();
 </script>
 {% endif %}

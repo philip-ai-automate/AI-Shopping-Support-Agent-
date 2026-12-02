@@ -90,13 +90,20 @@ def _app_url(cur) -> str:
     return u if u.startswith("https://") else ""
 
 
+def _ios_app_url(cur) -> str:
+    """App Store link for the iPhone app (2 Dec 2026); empty until it is live."""
+    u = _setting(cur, "ios_app_url", "")
+    return u if u.startswith("https://") else ""
+
+
 def _mark_app_box(cur, tenant_id: int, recips: list) -> None:
     """Recipients whose phone doesn't get PhiXtra app alerts yet get a 'Get the
-    app' box at the bottom of the alert email (stops once they turn alerts on)."""
-    url = _app_url(cur)
+    app' box at the bottom of the alert email (stops once they turn alerts on).
+    The box shows a button for each store the app is live on."""
+    url, ios = _app_url(cur), _ios_app_url(cur)
     for r in recips:
-        r.pop("app_url", None)
-        if not url or not r.get("email"):
+        r.pop("app_url", None); r.pop("ios_url", None)
+        if not (url or ios) or not r.get("email"):
             continue
         try:
             if r.get("kind") == "member" and r.get("id"):
@@ -110,7 +117,7 @@ def _mark_app_box(cur, tenant_id: int, recips: list) -> None:
         except Exception:
             has = True
         if not has:
-            r["app_url"] = url
+            r["app_url"], r["ios_url"] = url, ios
 
 
 def _ensure_schema(cur) -> None:
@@ -288,7 +295,8 @@ def _customer_label(cur, phone_number_id: str, customer_phone: str, profile_name
 # ── Sending ──────────────────────────────────────────────────────────────────
 
 def _send_email(to_email: str, subject: str, heading: str, account: str,
-                rows: list, footer: str, app_url: str = "", url: str = "/inbox") -> None:
+                rows: list, footer: str, app_url: str = "", url: str = "/inbox",
+                ios_url: str = "") -> None:
     host = os.getenv("SMTP_HOST", "").strip()
     port = int(os.getenv("SMTP_PORT", "587"))
     user = os.getenv("SMTP_USER", "").strip()
@@ -297,13 +305,16 @@ def _send_email(to_email: str, subject: str, heading: str, account: str,
     if not host or not to_email:
         return
     app_box = ""
-    if app_url:
+    if app_url or ios_url:
+        _btn = ('<a href="{}" style="display:inline-block;background:#000;color:#fff;padding:8px 14px;border-radius:8px;'
+                'text-decoration:none;font-weight:700;font-size:13px;margin:0 8px 6px 0">{}</a>')
         app_box = (
             '<div style="margin-top:16px;background:#E8F0FE;border-radius:10px;padding:14px 16px">'
             '<p style="margin:0 0 4px;font-weight:800;font-size:14px;color:#0B2A5B">Get handovers instantly: install the PhiXtra app</p>'
             '<p style="margin:0 0 10px;font-size:13px;color:#344054">Your phone alerts you the moment a customer needs a person.</p>'
-            f'<a href="{_html.escape(app_url)}" style="display:inline-block;background:#000;color:#fff;padding:8px 14px;border-radius:8px;text-decoration:none;font-weight:700;font-size:13px">Get it on Google Play</a>'
-            '</div>')
+            + (_btn.format(_html.escape(app_url), "Get it on Google Play") if app_url else "")
+            + (_btn.format(_html.escape(ios_url), "Download on the App Store") if ios_url else "")
+            + '</div>')
     trs = "".join(
         f'<tr><td style="padding:7px 10px;border:1px solid #E5E7EB;background:#F9FAFB;font-weight:700;width:130px;font-size:13px">{_html.escape(k)}</td>'
         f'<td style="padding:7px 10px;border:1px solid #E5E7EB;font-size:13.5px">{_html.escape(v)}</td></tr>'
@@ -323,7 +334,9 @@ def _send_email(to_email: str, subject: str, heading: str, account: str,
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = sender, to_email, subject
     msg.set_content("\n".join(f"{k}: {v}" for k, v in rows) + f"\n\nReply: {_PORTAL}/inbox\n\n{footer}"
-                    + (f"\n\nGet handovers instantly: install the PhiXtra app. {app_url}" if app_url else ""))
+                    + ("\n\nGet handovers instantly: install the PhiXtra app."
+                       + (f"\nGoogle Play: {app_url}" if app_url else "")
+                       + (f"\nApp Store: {ios_url}" if ios_url else "") if (app_url or ios_url) else ""))
     msg.add_alternative(body, subtype="html")
     try:
         with smtplib.SMTP(host, port, timeout=15) as s:
@@ -402,7 +415,7 @@ async def _deliver(recipients: list, *, account: str, label: str, preview: str,
             await asyncio.to_thread(_send_email, r["email"], subject, heading, account,
                                     [("From", label), ("Channel", channel),
                                      ("Message", preview or "-"), ("Received", when)], footer,
-                                    r.get("app_url") or "", url)
+                                    r.get("app_url") or "", url, r.get("ios_url") or "")
     # Phone notifications (2026-10-11): the same people's devices, plus every
     # device the owner turned on. Each person's WhatsApp/email above is unchanged.
     if tenant_id:

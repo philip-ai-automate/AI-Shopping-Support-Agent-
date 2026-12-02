@@ -1,0 +1,51 @@
+{# Face ID lock (2 Dec 2026, iPhone app plan decision B, boards 3 and 3b).
+   Only inside the PhiXtra iPhone app. On for everyone by default; each person
+   can turn it off here unless the owner requires it on the Team page. #}
+{% if in_ios_app() %}
+{% set _lk = app_lock_state() %}
+{% if _lk %}
+<div class="pn-card" id="faceid-card" style="background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:16px">
+  <h2 style="font-size:15px;font-weight:800;margin:0 0 4px">🔒 <span data-fid-name>Face ID</span> lock</h2>
+  <p style="margin:0 0 14px;color:var(--muted);font-size:12.5px;line-height:1.5">Your customer chats and quotes stay private if someone else picks up your phone. You stay signed in; <span data-fid-name>Face ID</span> only unlocks the app.</p>
+  {% if _lk.required %}
+  <div style="border-radius:10px;padding:11px 13px;font-size:13px;background:#E7F7EF;line-height:1.5"><b style="display:block;margin-bottom:2px"><span data-fid-name>Face ID</span> is required by your business</b>The account owner has turned this on for everyone using the iPhone app.</div>
+  {% else %}
+  <label style="display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600;cursor:pointer">
+    <input type="checkbox" id="fidSwitch" {% if _lk.enabled %}checked{% endif %} style="width:20px;height:20px">
+    Lock the app with <span data-fid-name>Face ID</span>
+  </label>
+  <p id="fidMsg" role="status" style="font-size:12.5px;font-weight:600;margin:10px 0 0" hidden></p>
+  {% endif %}
+  <p id="fidNone" style="font-size:12.5px;color:var(--muted);margin:10px 0 0" hidden>This iPhone has no Face ID or Touch ID set up, so the app asks for your iPhone passcode instead.</p>
+</div>
+<script>
+(function(){
+  var nat = window.pxNative && window.pxNative.ios ? window.pxNative : null;
+  if (!nat) return;
+  var bio = nat.state().biometry;
+  if (bio === 'touchID') document.querySelectorAll('#faceid-card [data-fid-name]').forEach(function(e){ e.textContent = 'Touch ID'; });
+  if (bio === 'none') document.getElementById('fidNone').hidden = false;
+  var sw = document.getElementById('fidSwitch'), msg = document.getElementById('fidMsg');
+  if (!sw) return;
+  sw.addEventListener('change', function(){
+    var want = sw.checked; sw.disabled = true;
+    fetch('/app/faceid', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'},
+                          body: JSON.stringify({on: want})})
+      .then(function(r){ return r.json().catch(function(){ return {}; }); })
+      .then(function(res){
+        sw.disabled = false; msg.hidden = false;
+        if (res && res.ok) {
+          sw.checked = !!res.enabled;
+          nat.send({type:'lock', lock:{enabled: !!res.enabled, required: !!res.required}});
+          msg.style.color = '#0F9F5F';
+          msg.textContent = res.enabled ? 'On. The app asks for it when you open PhiXtra.' : 'Off. The app opens without it.';
+        } else {
+          sw.checked = !want; msg.style.color = '#B42318';
+          msg.textContent = (res && res.error) || 'Could not save. Please try again.';
+        }
+      });
+  });
+})();
+</script>
+{% endif %}
+{% endif %}

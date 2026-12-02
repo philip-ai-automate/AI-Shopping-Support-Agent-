@@ -29,8 +29,14 @@ def _keys():
             os.getenv("VAPID_SUBJECT", "mailto:support@phixtra.com").strip())
 
 
-def enabled() -> bool:
+def _web_on() -> bool:
     return bool(_keys()[0])
+
+
+def enabled() -> bool:
+    """Browser/Android alerts (VAPID keys) or iPhone app alerts (apns.py)."""
+    import apns
+    return _web_on() or apns.enabled()
 
 
 def has_owner_devices(cur, tenant_id: int) -> bool:
@@ -50,7 +56,7 @@ def _devices(tenant_id: int, member_ids, include_owner: bool, only_endpoint: str
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
         ids = [int(i) for i in (member_ids or []) if i]
-        q = """SELECT id, endpoint, p256dh, auth FROM push_devices
+        q = """SELECT id, team_member_id, customer_id, endpoint, p256dh, auth, app_id, apns_env FROM push_devices
                 WHERE tenant_id=%s AND (team_member_id = ANY(%s) OR (%s AND team_member_id IS NULL))"""
         args = [tenant_id, ids, include_owner]
         if only_endpoint:
@@ -105,7 +111,49 @@ def endpoint_ok(endpoint: str) -> bool:
     return u.scheme == "https" and any(host == h or host.endswith("." + h) for h in _PUSH_HOSTS)
 
 
+def _send_apns(dev: dict, payload: dict) -> bool:
+    """iPhone app (2 Dec 2026): straight to Apple, see apns.py."""
+    import apns
+    ok, gone, err = apns.send(dev["endpoint"][5:], dev.get("apns_env") or "production",
+                              dev.get("app_id") or "com.phixtra.app",
+                              title=payload["title"], body=payload["body"], url=payload["url"],
+                              thread=payload.get("tag", ""), badge=dev.get("badge"))
+    _record(dev["id"], ok, err, gone=gone)
+    if not ok:
+        print(f"⚠️ [PUSH] iPhone device={dev['id']} failed: {err[:160]}")
+    return ok
+
+
+def _badges(tenant_id: int, devs: list) -> None:
+    """Red number on the iPhone app icon = chats waiting for this person's
+    reply, the same number as their red Inbox badge (the portal counts it)."""
+    import requests
+    base = os.getenv("PORTAL_INTERNAL_URL", "http://127.0.0.1:5055").rstrip("/")
+    tok = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
+    seen = {}
+    for d in devs:
+        if not (d.get("endpoint") or "").startswith("apns:"):
+            continue
+        who = d.get("team_member_id")
+        if who not in seen:
+            seen[who] = None
+            try:
+                r = requests.post(base + "/internal/inbox-waiting",
+                                  json={"tenant_id": tenant_id, "team_member_id": who,
+                                        "customer_id": d.get("customer_id")},
+                                  headers={"Authorization": "Bearer " + tok}, timeout=8)
+                if r.ok:
+                    seen[who] = int((r.json() or {}).get("total"))
+            except Exception as e:
+                print(f"⚠️ [PUSH] badge count tenant={tenant_id}: {str(e)[:120]}")
+        d["badge"] = seen[who]
+
+
 def _send_one(dev: dict, payload: dict) -> bool:
+    if (dev.get("endpoint") or "").startswith("apns:"):
+        return _send_apns(dev, payload)
+    if not _web_on():
+        return False
     from pywebpush import webpush, WebPushException
     if not endpoint_ok(dev.get("endpoint")):
         print(f"⚠️ [PUSH] device={dev.get('id')} skipped: not a known notification service")
@@ -144,6 +192,8 @@ async def push_to(tenant_id: int, member_ids, include_owner: bool, *, title: str
         return 0
     payload = {"title": (title or "PhiXtra")[:120], "body": (body or "")[:180],
                "url": url if url.startswith("http") else _PORTAL + url, "tag": tag[:120]}
+    if any((d.get("endpoint") or "").startswith("apns:") for d in devs):
+        await asyncio.to_thread(_badges, tenant_id, devs)
     results = await asyncio.gather(*(asyncio.to_thread(_send_one, d, payload) for d in devs))
     sent = sum(1 for r in results if r)
     print(f"✅ [PUSH] tenant={tenant_id} '{payload['title'][:50]}' → {sent}/{len(devs)} device(s)")

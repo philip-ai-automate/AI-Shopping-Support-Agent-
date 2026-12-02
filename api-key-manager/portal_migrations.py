@@ -4753,6 +4753,15 @@ def ensure_portal_tables():
                 fail_count     INTEGER     NOT NULL DEFAULT 0
             )""")
         cur.execute("CREATE INDEX IF NOT EXISTS push_devices_tenant_idx ON push_devices (tenant_id, team_member_id)")
+        # iPhone app (2 Dec 2026): Apple devices sit in the same table, endpoint
+        # "apns:<device token>", with the app that registered and Apple's
+        # sandbox/production service. Face ID lock: per person off switch,
+        # owner can require it for everyone.
+        cur.execute("ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS app_id VARCHAR(80)")
+        cur.execute("ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS apns_env VARCHAR(12)")
+        cur.execute("ALTER TABLE team_members ADD COLUMN IF NOT EXISTS app_faceid_off BOOLEAN NOT NULL DEFAULT FALSE")
+        cur.execute("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS app_faceid_owner_off BOOLEAN NOT NULL DEFAULT FALSE")
+        cur.execute("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS app_faceid_required BOOLEAN NOT NULL DEFAULT FALSE")
         # Market rates, as units of each currency per 1 US dollar (fx_rates_job.py).
         cur.execute("""
             CREATE TABLE IF NOT EXISTS fx_rates (

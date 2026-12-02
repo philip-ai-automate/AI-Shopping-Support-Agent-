@@ -59,6 +59,7 @@ EXEMPT = {
     "portal.internal_provision_wa_merchant": "Bearer PHIXTRA_INTERNAL_TOKEN",
     "portal.internal_grant_trial_upgrade": "Bearer PHIXTRA_INTERNAL_TOKEN",
     "portal.internal_fw_checkout_link": "Bearer PHIXTRA_INTERNAL_TOKEN",
+    "portal.internal_inbox_waiting": "Bearer PHIXTRA_INTERNAL_TOKEN (gateway: iPhone app icon number)",
     "shopify.internal_prices": "Bearer PHIXTRA_INTERNAL_TOKEN",
     "shopify.internal_discount_brief": "Bearer PHIXTRA_INTERNAL_TOKEN",
     "shopify.internal_discount_make": "Bearer PHIXTRA_INTERNAL_TOKEN",

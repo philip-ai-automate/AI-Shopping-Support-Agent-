@@ -1,0 +1,39 @@
+{# iPhone app (2 Dec 2026, plan boards 2, 3, 4). Inside the PhiXtra iPhone app
+   only: tells the app, on every page, which bottom tabs this person can open
+   (same access as the side menu), the red number for the app icon (chats
+   waiting = the red Inbox number) and whether the Face ID lock is on. The tab
+   bar itself is the iPhone's own; "More" opens this page's normal menu. #}
+{% if in_ios_app() %}
+{% set _lk = app_lock_state() %}
+<style>
+  html.in-app-ios .sb-mobile-toggle{display:none!important}
+  html.in-app-ios #pwaInstallBar{display:none!important}
+</style>
+<script>
+(function(){
+  if (!window.pxNative || !window.pxNative.ios) return;
+  var ep = {{ (request.endpoint or '')|tojson }};
+  var tabs = {
+    home: {{ (url_for('portal.dashboard') if staff_can_open('portal.dashboard') else none)|tojson }},
+    inbox: {{ (url_for('portal.my_inbox') if staff_can_open('portal.my_inbox') else none)|tojson }},
+    pipeline: {{ (url_for('portal.sales_pipeline') if staff_can_open('portal.sales_pipeline') else none)|tojson }},
+    quotes: {{ (url_for('portal.quotes_requests') if (quotes_on() and staff_can_open('portal.quotes_requests')) else none)|tojson }}
+  };
+  var active = ep === 'portal.dashboard' ? 'home'
+    : (ep.indexOf('portal.my_inbox') === 0 || ep.indexOf('portal.inbox') === 0) ? 'inbox'
+    : (ep === 'portal.sales_pipeline' || ep === 'portal.opportunity_detail') ? 'pipeline'
+    : ep.indexOf('portal.quotes_') === 0 ? 'quotes' : 'more';
+  function badge(){ var n = {{ (_inbox_unread_count or 0)|int }}; return n; }
+  window.pxNative.send({type:'state', signedIn:true, tabs:tabs, active:active,
+                        badge:badge(), lock:{{ (_lk or {'enabled': false, 'required': false})|tojson }}});
+  // Live updates from the Inbox poll keep the icon number right.
+  var prev = window.phxInboxBadge;
+  window.phxInboxBadge = function(w){
+    if (prev) prev(w);
+    if (w) window.pxNative.send({type:'badge', badge: w.total || 0});
+  };
+  // The app's "More" tab opens the normal menu.
+  window.pxOpenMenu = function(){ var b = document.getElementById('sbMobileToggle'); if (b) b.click(); };
+})();
+</script>
+{% endif %}

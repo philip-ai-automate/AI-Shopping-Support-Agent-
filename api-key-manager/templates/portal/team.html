@@ -79,6 +79,11 @@
 .tm-identity{display:flex;align-items:center;gap:11px;min-width:220px}
 .tm-name{font-size:13.5px;font-weight:700}
 .tm-app{font-size:11.5px;font-weight:600;margin-top:2px}.tm-app.on{color:#0F9F5F}.tm-app.off{color:#B42318}
+.tm-faceid{display:flex;align-items:center;gap:16px;justify-content:space-between;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:0 0 16px}
+.tm-faceid-t b{display:block;font-size:14px}.tm-faceid-t span{display:block;font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:2px}
+.tm-faceid-sw{flex:0 0 auto;width:50px;height:30px;border-radius:999px;border:0;background:#D0D5DD;position:relative;cursor:pointer;padding:0}
+.tm-faceid-sw i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .15s}
+.tm-faceid-sw.on{background:#12B76A}.tm-faceid-sw.on i{left:23px}
 .tm-app-warn{background:#FFF4D6;color:#6B4600;border-radius:10px;padding:10px 12px;font-size:13px;margin:0 0 12px}
 .tm-email{font-size:11.5px;color:var(--muted)}
 
@@ -254,6 +259,20 @@
     </div>
   </div>
 
+  {# 2 Dec 2026 (iPhone app plan board 3b): owner only, once the iPhone app is
+     out or someone in the business uses it. #}
+  {% if not session.get('team_member_id') and (ios_app_url() or iphone_app_used) %}
+  <form method="post" action="{{ url_for('portal.team_app_faceid_required') }}" id="app-faceid" class="tm-faceid">
+    <input type="hidden" name="required" value="{{ '0' if faceid_required else '1' }}">
+    <div class="tm-faceid-t">
+      <b>Lock the app with Face ID for all staff</b>
+      <span>Customer chats and quotes stay private if a phone is lost or left unlocked. When this is on, staff can't turn Face ID off.</span>
+    </div>
+    <button type="submit" class="tm-faceid-sw {{ 'on' if faceid_required }}" role="switch" aria-checked="{{ 'true' if faceid_required else 'false' }}"
+            aria-label="Lock the app with Face ID for all staff"><i></i></button>
+  </form>
+  {% endif %}
+
   {% if members %}
   <div class="tm-toolbar">
     <div class="tm-search">
@@ -280,8 +299,8 @@
       <tbody>
         {# 26 Nov 2026 (Android app plan board 5): PhiXtra app line under each name, once the app is on Google Play #}
         {% macro app_line(st, alerts) -%}
-          {%- if android_app_url() and alerts -%}
-            {%- if st and st.phone -%}<div class="tm-app on">PhiXtra app: alerts on · {{ 'Android phone' if st.phone == 'Android phone' else st.phone }}</div>
+          {%- if (android_app_url() or ios_app_url() or (st and st.iphone_app)) and alerts -%}
+            {%- if st and st.phone -%}<div class="tm-app on">PhiXtra app: alerts on · {{ 'Android phone' if st.phone == 'Android phone' else st.phone }}{% if st.iphone_app %} · Face ID: {{ 'on' if st.faceid else 'off' }}{% endif %}</div>
             {%- elif st and st.computer -%}<div class="tm-app off">PhiXtra app: not installed · computer alerts only</div>
             {%- else -%}<div class="tm-app off">PhiXtra app: not installed · email only</div>{%- endif -%}
           {%- endif -%}
