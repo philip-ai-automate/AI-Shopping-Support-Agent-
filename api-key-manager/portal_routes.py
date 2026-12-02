@@ -19235,7 +19235,9 @@ def _push_device_add_iphone(a: dict):
     token = str((a or {}).get("token") or "").strip().lower()
     env = "sandbox" if (a or {}).get("env") == "sandbox" else "production"
     app_id = str((a or {}).get("app") or "").strip()
-    if not _in_ios_app() or not token or len(token) > 200 or any(c not in "0123456789abcdef" for c in token) \
+    # The app's browser name or its px_app cookie (app-mode.js) — either one
+    # proves this came from inside the app.
+    if not _in_app() or not token or len(token) > 200 or any(c not in "0123456789abcdef" for c in token) \
             or app_id not in ("com.phixtra.app", "com.phixtra.app.staging"):
         return jsonify({"ok": False, "error": "This phone gave us a device address we can't use."}), 400
     tid, tm, cid = _push_me()
