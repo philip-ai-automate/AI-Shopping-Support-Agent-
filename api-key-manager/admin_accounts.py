@@ -595,35 +595,77 @@ def dashboard(me: str, who: str = "all", period: int = 30) -> dict:
     }
 
 
-# ── All accounts list (2026-11-06): views + dropdown filters with live counts ─
+# ── All accounts list (rebuilt 3 Dec 2026): 6 lists, quick filters, one Filters panel ─
 
-LIST_VIEWS = [("priority", "Priority"), ("support", "Needs a person"), ("wa", "WhatsApp problem"), ("due", "Follow-ups due"), ("new", "Never contacted"), ("trials", "Paid trials"),
-              ("stuck_wa", "Stuck at Connect WhatsApp"), ("week", "New this week"), ("none", "Unassigned"),
-              ("set_up", "Set up"), ("lost", "Lost"), ("all", "All")]
-HIDDEN_VIEWS = {"nophone": "No phone number", "nologin": "Never logged in"}
-OLD_TABS = {"todo": "priority"}
-ACT_OPTS = [("any", "Any time"), ("new7", "Signed up last 7 days"), ("new30", "Signed up last 30 days"),
-            ("login7", "Logged in last 7 days"), ("never", "Never logged in")]
+QUEUES = [("all", "All accounts"), ("support", "Needs a person"), ("wa", "WhatsApp problem"),
+          ("due", "Follow-ups due"), ("week", "New this week"), ("trials", "Paid trials")]
+URGENT_QUEUES = {"support", "wa", "due"}
+HIDDEN_VIEWS = {"nophone": "No phone number"}       # from the Accounts dashboard
+SU_OPTS = [("any", "Any time"), ("new7", "Last 7 days"), ("new30", "Last 30 days"), ("old30", "Over 30 days ago")]
+LI_OPTS = [("any", "Any time"), ("login7", "Last 7 days"), ("login30", "Last 30 days"), ("never", "Never logged in")]
 FU_OPTS = [("any", "Any"), ("overdue", "Overdue"), ("today", "Due today"), ("week", "Next 7 days"), ("none", "None set")]
-SORTS = [("priority", "Priority"), ("newest", "Newest sign-up"), ("waiting", "Oldest waiting"),
+SORTS = [("priority", "Most urgent first"), ("newest", "Newest sign-up"), ("waiting", "Oldest waiting"),
          ("followup", "Follow-up date"), ("login", "Last log-in")]
+MULTI = ("mgr", "st", "stop", "plan", "ctry", "src")       # pick any
+SINGLE = {"su": SU_OPTS, "li": LI_OPTS, "fu": FU_OPTS}      # pick one
+# Quick filters are shortcuts to a tick in the Filters panel (label, filter, value).
+QUICK = [("Mine", "mgr", "me"), ("Unassigned", "mgr", "none"), ("Never contacted", "st", "not_contacted"),
+         ("Stopped at Connect WhatsApp", "stop", "Connect WhatsApp"), ("Never logged in", "li", "never")]
+# Old links: views that became filters, Activity (split), who=, mine_none.
+LEGACY_VIEWS = {"priority": [], "todo": [], "new": [("st", "not_contacted")], "stuck_wa": [("stop", "Connect WhatsApp")],
+                "none": [("mgr", "none")], "set_up": [("st", "set_up")], "lost": [("st", "lost")],
+                "nologin": [("li", "never")]}
+LEGACY_ACT = {"new7": ("su", "new7"), "new30": ("su", "new30"), "login7": ("li", "login7"), "never": ("li", "never")}
+
+
+def modern_args(args):
+    """Today's (name, value) list for an old All accounts link, or None when
+    the link is already current (so the page can redirect old links once)."""
+    changed = bool(args.get("tab"))
+    view = args.get("tab") or args.get("view")
+    has_mgr = bool(args.getlist("mgr"))
+    out = []
+    for k, vals in args.lists():
+        for v in vals:
+            if k in ("tab", "view"):
+                continue
+            if k == "who":
+                changed = True
+                if not has_mgr:
+                    out.append(("mgr", v))
+            elif k == "act":
+                changed = True
+                if v in LEGACY_ACT:
+                    out.append(LEGACY_ACT[v])
+            else:
+                out.append((k, v))
+    if view in LEGACY_VIEWS:
+        changed = True
+        out += LEGACY_VIEWS[view]
+    elif view:
+        out.insert(0, ("view", view))
+    res = []
+    for k, v in out:
+        if k == "mgr" and v == "all":
+            changed = True; continue
+        if k == "mgr" and v == "mine_none":
+            changed = True; res += [("mgr", "me"), ("mgr", "none")]; continue
+        res.append((k, v))
+    seen, final = set(), []
+    for kv in res:
+        if kv not in seen:
+            seen.add(kv); final.append(kv)
+    return final if changed else None
 
 
 def _in_view(x, v):
     open_ = x["status"] not in ("set_up", "lost")
-    if v == "priority": return open_ or x.get("support_open") or bool(x.get("wa"))
     if v == "support": return x.get("support_open")
     if v == "wa": return bool(x.get("wa"))
     if v == "due": return open_ and x["follow_up_due"]
-    if v == "new": return x["status"] == "not_contacted"
     if v == "trials": return is_paid_trial_ending(x)
-    if v == "stuck_wa": return open_ and x["setup"].get("stuck") == "Connect WhatsApp"
     if v == "week": return x["days_since_signup"] is not None and x["days_since_signup"] < 7
-    if v == "none": return open_ and not x["assigned_admin"]
-    if v == "set_up": return x["status"] == "set_up"
-    if v == "lost": return x["status"] == "lost"
     if v == "nophone": return open_ and len(x["phone_digits"] or "") < 8
-    if v == "nologin": return open_ and not x["last_login_at"]
     return True
 
 
@@ -632,23 +674,27 @@ def _facets(x, me):
     now = datetime.now(timezone.utc)
     today = date.today()
     d = x["days_since_signup"]
-    act = {"any"}
-    if d is not None and d < 7: act.add("new7")
-    if d is not None and d < 30: act.add("new30")
-    if x["last_login_at"] and (now - x["last_login_at"]).days < 7: act.add("login7")
-    if not x["last_login_at"]: act.add("never")
+    su = {"any"}
+    if d is not None and d < 7: su.add("new7")
+    if d is not None and d < 30: su.add("new30")
+    if d is not None and d >= 30: su.add("old30")
+    li = {"any"}
+    if not x["last_login_at"]: li.add("never")
+    else:
+        ago = (now - x["last_login_at"]).days
+        if ago < 7: li.add("login7")
+        if ago < 30: li.add("login30")
     fu = {"any"}
     n = x["next_follow_up"]
     if not n: fu.add("none")
     elif n < today: fu.add("overdue")
     elif n == today: fu.add("today")
     elif n <= today + timedelta(days=7): fu.add("week")
-    mgr = {"all", x["assigned_admin"] or "none"}
-    if x["assigned_admin"] == me: mgr.add("me")
-    if x["assigned_admin"] == me or not x["assigned_admin"]: mgr.add("mine_none")   # menu badge (23 Nov 2026)
+    mgr = {x["assigned_admin"] or "none"}
+    if x["assigned_admin"] and x["assigned_admin"] == me: mgr.add("me")
     stuck = x["setup"].get("stuck")
     return {
-        "mgr": mgr, "act": act, "fu": fu,
+        "mgr": mgr, "su": su, "li": li, "fu": fu,
         "st": {x["status"]},
         "stop": {STEP_SHORT.get(stuck, stuck)} if stuck and not x["setup"]["complete"] else {"All steps done"},
         "plan": {x["plan_name"]},
@@ -680,22 +726,22 @@ def next_step(x, reply_ids):
     return ("Set a follow-up date", "todo")
 
 
+def _accounts_url(params) -> str:
+    from urllib.parse import urlencode
+    base = url_for("portal_admin.am_accounts")
+    return base + ("?" + urlencode(params) if params else "")
+
+
 def list_view(me: str, args) -> dict:
-    """The All accounts list: view, filters (each with counts that respect
-    the other filters), search, sort."""
-    view = OLD_TABS.get(args.get("tab") or args.get("view") or "", args.get("tab") or args.get("view") or "priority")
-    if view not in dict(LIST_VIEWS) and view not in HIDDEN_VIEWS:
-        view = "priority"
-    sel = {
-        "mgr": args.get("mgr") or args.get("who") or "all",
-        "act": args.get("act") or "any",
-        "fu": args.get("fu") or "any",
-        "st": [v for v in args.getlist("st") if v],
-        "stop": [v for v in args.getlist("stop") if v],
-        "plan": [v for v in args.getlist("plan") if v],
-        "ctry": [v for v in args.getlist("ctry") if v],
-        "src": [v for v in args.getlist("src") if v],
-    }
+    """The All accounts list: one list (queue), filters, search, sort.
+    Search always looks through every account (user, 3 Dec 2026)."""
+    view = args.get("view") or "all"
+    if view not in dict(QUEUES) and view not in HIDDEN_VIEWS:
+        view = "all"
+    sel = {k: [v for v in args.getlist(k) if v] for k in MULTI}
+    for k, opts in SINGLE.items():
+        v = args.get(k) or "any"
+        sel[k] = v if v in dict(opts) else "any"
     q = (args.get("q") or "").strip()
     sort = args.get("sort") if args.get("sort") in dict(SORTS) else "priority"
 
@@ -703,72 +749,98 @@ def list_view(me: str, args) -> dict:
     reply_ids = {c["tenant_id"] for c in conversations() if c["needs_reply"]}
     qd = re.sub(r"\D", "", q)
     def match_q(x):
-        if not q: return True
         hay = " ".join(str(x.get(k) or "") for k in ("business", "contact", "email", "company_name")).lower()
         return q.lower() in hay or (len(qd) >= 4 and qd in (x["phone_digits"] or ""))
-    base = [x for x in R if _in_view(x, view) and match_q(x)]
     F = {x["tenant_id"]: _facets(x, me) for x in R}
-    single = ("mgr", "act", "fu")
 
     def passes(x, skip=None):
         f = F[x["tenant_id"]]
-        for k, v in sel.items():
-            if k == skip: continue
-            if k in single:
-                if v not in f[k]: return False
-            elif v and not (f[k] & set(v)): return False
+        for k in MULTI:
+            if k != skip and sel[k] and not (f[k] & set(sel[k])): return False
+        for k in SINGLE:
+            if k != skip and sel[k] != "any" and sel[k] not in f[k]: return False
         return True
 
-    shown = [x for x in base if passes(x)]
+    in_view = [x for x in R if _in_view(x, view)]
+    shown = [x for x in R if match_q(x)] if q else [x for x in in_view if passes(x)]
 
-    def counts(key):
+    # current state as (name, value) pairs; links change one thing and drop the search
+    def state(view_=None, sel_=None, sort_=None):
+        v, s, so = view_ or view, sel_ if sel_ is not None else sel, sort_ or sort
+        p = [("view", v)] if v != "all" else []
+        for k in MULTI:
+            p += [(k, x) for x in s[k]]
+        for k in SINGLE:
+            if s[k] != "any": p.append((k, s[k]))
+        if so != "priority": p.append(("sort", so))
+        return p
+    def with_sel(k, val):
+        s = {kk: (list(vv) if isinstance(vv, list) else vv) for kk, vv in sel.items()}
+        s[k] = val
+        return s
+
+    # option lists (label for every value), in panel order
+    managers = sorted({x["assigned_admin"] for x in R if x["assigned_admin"] and x["assigned_admin"] != me})
+    def by_count(key):
         c = {}
-        for x in base:
-            if passes(x, skip=key):
-                for v in F[x["tenant_id"]][key]:
-                    c[v] = c.get(v, 0) + 1
-        return c
+        for x in R:
+            for v in F[x["tenant_id"]][key]: c[v] = c.get(v, 0) + 1
+        return [(v, v) for v in sorted(c, key=lambda v: (-c[v], v))]
+    opts = {
+        "mgr": [("me", "You")] + [(u, manager_name(u)) for u in managers] + [("none", "Unassigned")],
+        "st": list(STATUSES),
+        "stop": by_count("stop"), "plan": by_count("plan"), "ctry": by_count("ctry"), "src": by_count("src"),
+        **SINGLE,
+    }
+    for k in MULTI:            # a value in the link but no longer in the data stays visible
+        have = {v for v, _ in opts[k]}
+        opts[k] = opts[k] + [(v, v) for v in sel[k] if v not in have]
+    defs = [  # (key, label, group, sort options by count, search box)
+        ("mgr", "Account Manager", "Who", False, False),
+        ("st", "Status", "Where they are", False, False),
+        ("stop", "Set-up step they stopped at", "Where they are", True, False),
+        ("plan", "Plan", "The business", True, False),
+        ("ctry", "Country", "The business", True, True),
+        ("src", "How they found us", "The business", True, True),
+        ("su", "Signed up", "Dates", False, False),
+        ("li", "Last log-in", "Dates", False, False),
+        ("fu", "Follow-up date", "Dates", False, False),
+    ]
+    label = {k: dict(opts[k]) for k in opts}
+    panel = {
+        "defs": [{"key": k, "label": l, "group": g, "kind": "one" if k in SINGLE else "many", "byCount": bc,
+                  "find": fd, "options": [{"v": v, "l": t} for v, t in opts[k]], "sel": sel[k]}
+                 for k, l, g, bc, fd in defs],
+        "facets": [{k: sorted(F[x["tenant_id"]][k]) for k in list(MULTI) + list(SINGLE)} for x in in_view],
+        "base": [p for p in state() if p[0] in ("view", "sort")],
+    }
 
-    managers = sorted({x["assigned_admin"] for x in R if x["assigned_admin"]})
-    status_order = [k for k, _ in STATUSES]
-    filters = []
-    def add(key, label, kind, opts, search=False, title=None):
-        c = counts(key)
-        o = [{"value": v, "label": l, "n": c.get(v, 0)} for v, l in opts]
-        if kind == "radio":
-            cur = sel[key]
-            value = next((x["label"] for x in o if x["value"] == cur), cur)
-            active = cur not in ("all", "any")
-            for x in o: x["on"] = x["value"] == cur
+    queues = [{"key": k, "label": l, "n": sum(1 for x in R if _in_view(x, k)), "on": k == view and not q,
+               "urgent": k in URGENT_QUEUES, "href": _accounts_url(state(view_=k))} for k, l in QUEUES]
+
+    quick = []
+    for text, k, v in QUICK:
+        if k in SINGLE:
+            on = sel[k] == v
+            new = with_sel(k, "any" if on else v)
         else:
-            cur = sel[key]
-            value = ", ".join(next((x["label"] for x in o if x["value"] == v), v) for v in cur) if cur else "Any"
-            if len(cur) > 1: value = f"{len(cur)} selected"
-            active = bool(cur)
-            for x in o: x["on"] = x["value"] in cur
-        filters.append({"key": key, "label": label, "title": title or label, "kind": kind, "options": o,
-                        "value": value, "active": active, "search": search})
+            on = v in sel[k]
+            new = with_sel(k, [x for x in sel[k] if x != v] if on else sel[k] + [v])
+        n = sum(1 for x in in_view if passes(x, skip=k) and v in F[x["tenant_id"]][k])
+        quick.append({"label": text, "on": on, "n": n, "href": _accounts_url(state(sel_=new))})
 
-    add("mgr", "Manager", "radio", [("all", "Everyone"), ("me", "Me"), ("mine_none", "Me + unassigned")] + [(u, manager_name(u)) for u in managers] + [("none", "Unassigned")],
-        title="Account Manager")
-    add("st", "Status", "checkbox", [(k, STATUS_LABEL[k]) for k in status_order])
-    stops = counts("stop")
-    add("stop", "Stopped at", "checkbox", sorted(((k, k) for k in stops), key=lambda kv: -stops[kv[0]]), title="Set-up step they stopped at")
-    plans = counts("plan")
-    add("plan", "Plan", "checkbox", sorted(((k, k) for k in plans), key=lambda kv: -plans[kv[0]]))
-    ctry = counts("ctry")
-    add("ctry", "Country", "checkbox", sorted(((k, k) for k in ctry), key=lambda kv: (-ctry[kv[0]], kv[0])), search=True)
-    srcs = counts("src")
-    add("src", "Came from", "checkbox", sorted(((k, k) for k in srcs), key=lambda kv: (-srcs[kv[0]], kv[0])), search=True,
-        title="How they found us")
-    add("act", "Activity", "radio", ACT_OPTS, title="Log-ins and sign-up date")
-    add("fu", "Follow-up", "radio", FU_OPTS, title="Follow-up date")
-    # keep selected values visible even when they now count 0
-    for f in filters:
-        have = {o["value"] for o in f["options"]}
-        for v in (sel[f["key"]] if f["kind"] == "checkbox" else []):
-            if v not in have:
-                f["options"].append({"value": v, "label": v, "n": 0, "on": True})
+    names = {k: l for k, l, *_ in defs}
+    tags = []
+    if view != "all":
+        tags.append({"text": dict(QUEUES).get(view) or HIDDEN_VIEWS.get(view), "href": _accounts_url(state(view_="all"))})
+    for k in MULTI:
+        for v in sel[k]:
+            tags.append({"text": f"{names[k]}: {label[k].get(v, v)}",
+                         "href": _accounts_url(state(sel_=with_sel(k, [x for x in sel[k] if x != v])))})
+    for k in SINGLE:
+        if sel[k] != "any":
+            tags.append({"text": f"{names[k]}: {label[k][sel[k]]}", "href": _accounts_url(state(sel_=with_sel(k, "any")))})
+    active = sum(len(sel[k]) for k in MULTI) + sum(1 for k in SINGLE if sel[k] != "any")
 
     for x in shown:
         x["score"], x["tags"] = priority(x, reply_ids)
@@ -776,16 +848,17 @@ def list_view(me: str, args) -> dict:
         x["replied"] = x["tenant_id"] in reply_ids
     far = date(9999, 1, 1)
     old = datetime(1970, 1, 1, tzinfo=timezone.utc)
-    if sort == "priority": shown.sort(key=lambda x: -x["score"])
+    if sort == "priority":   # finished accounts go last unless something is wrong
+        shown.sort(key=lambda x: (x["status"] in ("set_up", "lost") and not x.get("support_open") and not x.get("wa"), -x["score"]))
     elif sort == "newest": shown.sort(key=lambda x: x["signed_up"] or old, reverse=True)
     elif sort == "waiting": shown.sort(key=lambda x: ((x["last_contact"] or {}).get("created_at") or old, -(x["days_since_signup"] or 0)))
     elif sort == "followup": shown.sort(key=lambda x: x["next_follow_up"] or far)
     elif sort == "login": shown.sort(key=lambda x: x["last_login_at"] or old, reverse=True)
 
-    views = [{"key": k, "label": l, "n": sum(1 for x in R if _in_view(x, k) and match_q(x) and passes(x)), "on": k == view}
-             for k, l in LIST_VIEWS]
-    return {"view": view, "view_label": dict(LIST_VIEWS).get(view) or HIDDEN_VIEWS.get(view), "hidden_view": view in HIDDEN_VIEWS,
-            "views": views, "filters": filters, "sel": sel, "q": q, "sort": sort, "rows": shown, "total": len(R)}
+    return {"view": view, "queues": queues, "quick": quick, "tags": tags, "active": active, "panel": panel,
+            "hidden": state(sort_="priority") if sort == "priority" else [p for p in state() if p[0] != "sort"],
+            "clear_href": _accounts_url([]), "sel": sel, "q": q, "sort": sort, "rows": shown, "total": len(R),
+            "search_clear_href": _accounts_url(state())}
 
 
 # ── One account page (2026-11-06) ─────────────────────────────────────────
@@ -1573,6 +1646,9 @@ def register(bp, require_admin, admin_user):
         r = _gate()
         if r: return r
         me = admin_user()
+        new = modern_args(request.args)       # old links (3 Dec 2026 rebuild) → today's filters
+        if new is not None:
+            return redirect(_accounts_url(new))
         L = list_view(me, request.args)
         if request.args.get("view") == "due":
             mark_due_seen(me)
@@ -1581,11 +1657,7 @@ def register(bp, require_admin, admin_user):
         except ValueError:
             limit = 50
         # every current filter as (name, value) pairs, for links that change one thing
-        keep = [(k, v) for k, vs in request.args.lists() for v in vs if k not in ("limit", "tab", "who") and v]
-        if "view" not in request.args and L["view"] != "priority":
-            keep.append(("view", L["view"]))
-        if request.args.get("who") and not request.args.get("mgr"):
-            keep.append(("mgr", request.args.get("who")))
+        keep = [(k, v) for k, vs in request.args.lists() for v in vs if k != "limit" and v]
         tpl_ready = checkin_template_ready()
         return render_template("portal/admin_accounts.html", L=L, rows=L["rows"][:limit], more=len(L["rows"]) > limit,
                                limit=limit, keep=keep, me=me, today=date.today(), sorts=SORTS,
