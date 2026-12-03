@@ -146,6 +146,12 @@ def finish(pid):
     _q(f"UPDATE pending_signups SET {_WIPE}, finished_at=NOW() WHERE id=%s", (pid,), fetch=False)
 
 
+def finished(pid) -> bool:
+    """True once this held sign-up was finished (account made / login confirmed)."""
+    r = _q("SELECT finished_at IS NOT NULL AS done FROM pending_signups WHERE id=%s", (pid,), one=True)
+    return bool(r and r["done"])
+
+
 def drop(pid, changed=False):
     """Given up (too many wrong codes), or changed=True when they went back to
     fix their number or email — that sign-up continues as a new row, so this

@@ -4853,7 +4853,56 @@ def _log_in_owner(customer_id: int):
         session["new_plain_key"] = pending_key
 
 
+_CONFIRM_LOCK_NS = 4856   # pg advisory lock namespace: one finish per held sign-up
+
+
 def _confirm_finish(row):
+    """Both codes right: finish once, even when the browser sends the page
+    twice at the same moment (3 Dec 2026: the auto-send after the last code
+    ticked + the button click both arrived; the second one was told "account
+    already exists, please log in" and its login page then failed the form
+    security check). The second request waits for the first, then signs the
+    same person in and goes to the Dashboard."""
+    conn = get_db_connection()
+    conn.autocommit = True
+    cur = conn.cursor()
+    try:
+        try:
+            cur.execute("SET lock_timeout = '30s'")
+            cur.execute("SELECT pg_advisory_lock(%s, %s)", (_CONFIRM_LOCK_NS, int(row["id"])))
+        except Exception as e:
+            print("⚠️ _confirm_finish lock:", e)
+            return redirect(url_for("portal.register_confirm"))
+        try:
+            if signup_confirm.get(session.get("signup_token")):
+                return _confirm_finish_once(row)
+            # The twin request already dealt with it.
+            session.pop("signup_token", None)
+            if not signup_confirm.finished(row["id"]):
+                return redirect(url_for("portal.register_confirm"))
+            cid = row.get("customer_id") if row["kind"] == "login" else None
+            if not cid and row.get("email"):
+                cur.execute("SELECT id FROM customers WHERE lower(email)=lower(%s) ORDER BY id DESC LIMIT 1",
+                            (row["email"],))
+                r = cur.fetchone()
+                cid = r[0] if r else None
+            if not cid:
+                return redirect(url_for("portal.login"))
+            _log_in_owner(int(cid))
+            return redirect(url_for("portal.dashboard"))
+        finally:
+            try:
+                cur.execute("SELECT pg_advisory_unlock(%s, %s)", (_CONFIRM_LOCK_NS, int(row["id"])))
+            except Exception:
+                pass
+    finally:
+        try:
+            cur.close(); conn.close()
+        except Exception:
+            pass
+
+
+def _confirm_finish_once(row):
     """Both codes right: create the account (sign-up) or mark it confirmed
     (login), then log the owner in."""
     session.pop("signup_token", None)

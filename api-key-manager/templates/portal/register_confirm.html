@@ -169,7 +169,13 @@
     input.disabled = true;
     st.textContent = '✓ Confirmed'; st.className = 'st ok';
   }
-  function maybeGo(){ if (state.wa && state.email) form.submit(); }
+  // Send the page once only: the auto-send below and a click on the button
+  // used to both go out at the same moment (3 Dec 2026).
+  var sent = false;
+  function maybeGo(){
+    if (sent || !(state.wa && state.email)) return;
+    sent = true; document.getElementById('goBtn').disabled = true; form.submit();
+  }
   Object.keys(boxes).forEach(function(key){
     var input = document.getElementById(boxes[key][0]);
     if (!input) return;
@@ -190,8 +196,10 @@
         .catch(function(){});
     });
   });
-  form.addEventListener('submit', function(){
+  form.addEventListener('submit', function(e){
     // A ticked box is disabled; nothing to send for it.
+    if (sent) { e.preventDefault(); return; }
+    sent = true;
     document.getElementById('goBtn').disabled = true;
   });
 })();

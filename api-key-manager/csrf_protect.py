@@ -251,6 +251,14 @@ def protect():
         return None
     if request.endpoint in EXEMPT:
         return None
+    # A log-in form sent from a page opened before this browser was signed in
+    # (3 Dec 2026: sign-up finished in another request, or a second tab):
+    # nothing is done with it, the person just goes to their portal.
+    if (request.endpoint == "portal.login" and session.get("portal_logged_in")
+            and session.get("customer_id") and not _site_problem()):
+        from flask import redirect
+        print("⚠️ CSRF: log-in form sent while already signed in → portal", flush=True)
+        return redirect("/")
     problem = _site_problem()
     if problem:
         return _reject(problem)
