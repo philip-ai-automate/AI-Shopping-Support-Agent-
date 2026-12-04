@@ -37616,9 +37616,39 @@ def _wa_window_closed_words(first) -> str:
             "approved message. Choose one above the typing box.")
 
 
+# ── Inbox: send without reloading the page (4 Dec 2026, approved mock-up
+# "Inbox: send photo like WhatsApp"). The Inbox shows a reply or file in the
+# chat at once and posts it in the background with the header X-PX-Send: 1.
+# The routes below stay as they were (flash + redirect, still used when the
+# page's script isn't running); for a background send their flash messages
+# become a short JSON answer instead: {"ok": true|false, "message": "..."}.
+def _inbox_send_answer(resp):
+    if request.headers.get("X-PX-Send") != "1":
+        return resp
+    from flask import get_flashed_messages
+    msgs = get_flashed_messages(with_categories=True)
+    good = [m for c, m in msgs if c in ("success", "info")]
+    bad = [m for c, m in msgs if c not in ("success", "info")]
+    # "Saved, but the email didn't send" (website chat): the reply IS in the
+    # chat, so it must not offer Try again (that would send it twice).
+    saved = [m for m in bad if m.startswith("Saved")]
+    ok = bool(good or saved) and len(saved) == len(bad)
+    loc = getattr(resp, "location", "") or ""
+    if not msgs and "/login" in loc:
+        return jsonify({"ok": False, "message": "You were signed out. Reload the page and sign in again."})
+    if ok:
+        note = " ".join(saved or [m for m in good if not m.startswith(("Message sent", "Sent."))])
+        return jsonify({"ok": True, "message": note.replace("✅", "").strip()})
+    return jsonify({"ok": False, "message": (bad[0] if bad else "Couldn't send just now. Please try again.").strip()})
+
+
 @portal_bp.route("/inbox/<path:phone>/reply", methods=["POST"])
 @team_feature("inbox.reply")
 def inbox_reply(phone: str):
+    return _inbox_send_answer(_inbox_reply(phone))
+
+
+def _inbox_reply(phone: str):
     r = _require_login()
     if r: return r
     r2 = _require_team_permission("inbox.reply")
@@ -37691,6 +37721,10 @@ def inbox_reply(phone: str):
 @portal_bp.route("/inbox/<path:phone>/attach", methods=["POST"])
 @team_feature("inbox.reply")
 def inbox_attach(phone: str):
+    return _inbox_send_answer(_inbox_attach_send(phone))
+
+
+def _inbox_attach_send(phone: str):
     """The ＋ button: one file (and the typing box as its caption) to the
     open chat, on WhatsApp, Messenger or the website chat."""
     r = _require_login()

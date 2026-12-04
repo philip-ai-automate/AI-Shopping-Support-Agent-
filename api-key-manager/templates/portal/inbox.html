@@ -2197,6 +2197,7 @@ function rtAppendMessage(msg, chatEl) {
         +'<div class="chat-bubble bubble-in">'+msgBodyHtml(msg)
         +'<span class="bubble-time">'+timeLabel+'</span></div></div>';
   } else if(msg.message_type==='agent_reply'||msg.is_historical){
+    if(window.pxoTake) pxoTake(chatEl);   // instant send (4 Dec 2026)
     var senderLabel=(RT.hasTeam&&msg.sent_by_label)?msg.sent_by_label:'You';
     inner='<div class="bubble-col"><div class="bubble-sender">'+escHtml(senderLabel)+'</div>'
         +'<div class="chat-bubble bubble-agent">'+msgBodyHtml(msg)
@@ -2481,6 +2482,7 @@ document.addEventListener('DOMContentLoaded', function(){
       w.className='msg-wrap inbound';
       w.innerHTML='<div class="msg-avatar" style="background:#7C3AED">'+icon+'</div><div class="bubble-col"><div class="bubble-sender">'+esc(visitor)+'</div><div class="chat-bubble bubble-in">'+chatFmt(m.content)+' <span class="bubble-time">'+esc(m.time)+'</span></div></div>';
     } else {
+      if(!m.is_ai && window.pxoTake) pxoTake(box);   // instant send (4 Dec 2026)
       w.className='msg-wrap outbound';
       var pc='';
       if(m.products&&m.products.length){
@@ -2531,7 +2533,9 @@ document.addEventListener('DOMContentLoaded', function(){
         waitTags();
         if(box && d.thread_html!==undefined && String(d.msg_count)!==box.getAttribute('data-count')){
           var near=box.scrollHeight-box.scrollTop-box.clientHeight<120;
+          var keep=window.pxoKeep?pxoKeep(box):[];   // instant send (4 Dec 2026)
           box.innerHTML=d.thread_html; box.setAttribute('data-count',d.msg_count);
+          keep.forEach(function(k){ box.appendChild(k); });
           var mc=document.getElementById('msngrMsgCount'); if(mc) mc.textContent=plural(d.msg_count,'message');
           if(near) box.scrollTop=box.scrollHeight;
         }

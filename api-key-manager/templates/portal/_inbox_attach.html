@@ -54,6 +54,21 @@
 .att-txt b{font-size:14px;font-weight:650}
 .att-txt small{font-size:12px;color:var(--muted,#667085);line-height:1.35}
 .att-cancel{display:none}
+.pxo .chat-bubble{position:relative}
+.pxo-media{position:relative;display:inline-block}
+.pxo-sending .pxo-media::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,.28);border-radius:8px}
+.pxo-ring{display:none}
+.pxo-sending .pxo-ring{display:block;position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;z-index:1;
+  border-radius:50%;border:3px solid rgba(255,255,255,.35);border-top-color:#fff;box-sizing:border-box;animation:pxoSpin .9s linear infinite}
+@keyframes pxoSpin{to{transform:rotate(360deg)}}
+.pxo-clock{vertical-align:-1px;opacity:.75}
+.pxo-text{white-space:normal;word-break:break-word}
+.pxo-note{font-size:12px;color:var(--muted,#667085);text-align:right;margin-top:2px}
+.pxo-fail .pxo-note{color:#B42318;font-weight:600}
+.pxo-note[hidden]{display:none}
+.pxo-retry{margin-left:6px;border:1px solid #B42318;background:#fff;color:#B42318;border-radius:999px;padding:4px 12px;min-height:32px;font:inherit;font-weight:650;cursor:pointer}
+.pxo-retry:hover{background:#FEF3F2}
+.pxo-fail .bubble-media-img,.pxo-fail .bubble-media-video{opacity:.6}
 @media(max-width:640px){
   .att-backdrop{background:rgba(3,12,24,.35)}
   .att-sheet{left:0!important;right:0;bottom:0!important;top:auto!important;width:auto;border-radius:18px 18px 0 0;
@@ -142,17 +157,90 @@ function attMediaHtml(m){
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&!sheet.hidden){ closeSheet(); if(btn) btn.focus(); } });
   document.addEventListener('change',function(e){ if(e.target.classList&&e.target.classList.contains('att-in')) picked(e.target); });
   window.addEventListener('resize',function(){ if(!sheet.hidden) closeSheet(); });
-  // Sending a file can take a few seconds on a phone: show it's going.
+  // ── Send without reloading the page (4 Dec 2026, approved mock-up
+  // "Inbox: send photo like WhatsApp"): the reply or file shows in the chat
+  // at once with a clock, the typing box empties, and it posts in the
+  // background (X-PX-Send: 1, the server answers {ok, message}). Sent: the
+  // clock becomes ✓; the chat's own live update then puts the real message
+  // in its place. Not sent: a red ! with the reason and Try again, which
+  // sends the same reply or file again. Sends from one chat go in order.
+  function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function isReply(f){ return f && f.tagName==='FORM' && f.hasAttribute('data-attach-url') && !!f.querySelector('textarea[name=reply]'); }
+  function chatBox(){ return document.getElementById('chatMessages')||document.getElementById('msngrMessages')||document.getElementById('webchatMessages'); }
+  function hm(){ var d=new Date(); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
+  var CLOCK='<svg class="pxo-clock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" role="img" aria-label="Sending"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+  var queue=Promise.resolve();
+  function resetSendBtn(f){ var s=f.querySelector('.send-btn'); if(s){ s.disabled=false; if(s.dataset.label) s.innerHTML=s.dataset.label; } }
+  function bubble(text,file){
+    var w=document.createElement('div'); w.className='msg-wrap outbound pxo';
+    var media='';
+    if(file){
+      var ext=(file.name.split('.').pop()||'').toLowerCase(), kind=KINDS[ext]||(/^image\//.test(file.type)?'image':'document');
+      if(kind==='image') media='<div class="pxo-media"><img src="'+URL.createObjectURL(file)+'" alt="Photo" class="bubble-media-img"><span class="pxo-ring" aria-hidden="true"></span></div>';
+      else if(kind==='video') media='<div class="pxo-media"><video src="'+URL.createObjectURL(file)+'" class="bubble-media-video" muted playsinline></video><span class="pxo-ring" aria-hidden="true"></span></div>';
+      else media='<span class="bubble-media-doc">📄 '+esc(file.name)+'</span>';
+    }
+    var cap=text?'<div class="'+(file?'bubble-caption':'pxo-text')+'">'+(window.chatFmt?chatFmt(text):esc(text).replace(/\n/g,'<br>'))+'</div>':'';
+    w.innerHTML='<div class="bubble-col"><div class="bubble-sender">You</div><div class="chat-bubble bubble-agent">'+media+cap
+      +'<span class="bubble-time">'+hm()+' <span class="pxo-st">'+CLOCK+'</span></span></div>'
+      +'<div class="pxo-note" hidden></div></div>';
+    return w;
+  }
+  function setState(w,state,msg){
+    w.classList.remove('pxo-sending','pxo-done','pxo-fail'); w.classList.add('pxo-'+state);
+    var st=w.querySelector('.pxo-st'), note=w.querySelector('.pxo-note');
+    if(state==='sending'){ st.innerHTML=CLOCK; note.hidden=true; note.innerHTML=''; }
+    else if(state==='done'){ st.innerHTML='<span class="wa-tk sent" aria-label="Sent">✓</span>'; note.hidden=!msg; note.textContent=msg||''; }
+    else { st.innerHTML='<span class="wa-tk failed" aria-label="Not sent">!</span>';
+      note.hidden=false; note.innerHTML='<span>'+esc(msg||'Not sent.')+'</span> <button type="button" class="pxo-retry">Try again</button>'; }
+  }
+  function post(w){
+    setState(w,'sending');
+    queue=queue.then(function(){
+      return fetch(w._pxUrl,{method:'POST',body:w._pxData,credentials:'same-origin',headers:{'X-PX-Send':'1','Accept':'application/json'}})
+        .then(function(r){ return r.json().catch(function(){ return {ok:false,message:r.status===413?'This file is too big to send.':'Couldn’t send just now.'}; }); })
+        .then(function(d){ setState(w,d&&d.ok?'done':'fail', d&&d.message); })
+        .catch(function(){ setState(w,'fail','Not sent — no connection.'); });
+    });
+  }
+  function pxSend(f){
+    var ta=f.querySelector('textarea[name=reply]'), text=(ta&&ta.value||'').trim();
+    var fin=f.dataset.attReady?f.querySelector('.att-in[name=file]'):null, file=fin&&fin.files&&fin.files[0];
+    resetSendBtn(f);
+    if(!text&&!file){ if(ta) ta.focus(); return; }
+    var box=chatBox(); if(!box){ ps.apply(f); return; }   // no chat on screen: send the old way
+    var data=new FormData(f), url=f.getAttribute('action');
+    var w=bubble(text,file); w._pxData=data; w._pxUrl=url;
+    var empty=box.querySelector('.empty-pane'); if(empty) empty.remove();
+    box.appendChild(w); box.scrollTop=box.scrollHeight;
+    if(ta){ ta.value=''; ta.dispatchEvent(new Event('input',{bubbles:true})); }
+    clear(f); err(f,'');
+    var tp=f.querySelector('.ctr-prev'); if(tp){ tp.hidden=true; tp.innerHTML=''; }
+    f._ctr=null;
+    if(ta) ta.focus();
+    post(w);
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('.pxo-retry'); if(!b) return;
+    var w=b.closest('.pxo'); if(w&&w._pxData) post(w);
+  });
   document.addEventListener('submit',function(e){
-    var f=e.target; if(!f.dataset||!f.dataset.attReady||e.defaultPrevented) return;
-    var s=f.querySelector('.send-btn');
-    if(s) setTimeout(function(){ s.disabled=true; s.textContent='Sending…'; },0);
+    var f=e.target; if(!isReply(f)||e.defaultPrevented) return;
+    e.preventDefault(); pxSend(f);
   });
   // Ctrl+Enter / translation send through form.submit() (no submit event).
   var P=HTMLFormElement.prototype, ps=P.submit;
   P.submit=function(){
-    if(this.dataset&&this.dataset.attReady){ var s=this.querySelector('.send-btn'); if(s){ s.disabled=true; s.textContent='Sending…'; } }
+    if(isReply(this)) return pxSend(this);
     return ps.apply(this,arguments);
   };
+  document.querySelectorAll('.send-btn').forEach(function(s){ s.dataset.label=s.innerHTML; });
+  // The real message (from the chat's live update) takes the place of the
+  // oldest one still shown as sending or sent. Not-sent ones stay.
+  window.pxoTake=function(box){
+    var o=(box||document).querySelector('.pxo:not(.pxo-fail)'); if(o) o.remove();
+  };
+  // Messenger redraws the whole chat: put the ones still on their way back.
+  window.pxoKeep=function(box){ return Array.prototype.slice.call(box.querySelectorAll('.pxo.pxo-sending,.pxo.pxo-fail')); };
 })();
 </script>
