@@ -72,7 +72,7 @@
     .asb-group-toggle.open .asb-arrow{transform:rotate(180deg);opacity:1}
     .asb-sub{overflow:hidden;max-height:0;transition:max-height .25s ease;
              padding-left:10px;margin:0 0 0 22px;border-left:2px solid rgba(3,12,24,0.10)}
-    .asb-sub.open{max-height:300px}
+    .asb-sub.open{max-height:1200px}   /* 3 Dec 2026: was 300px, which hid Accounts › Settings */
     .asb-sub a{display:block;padding:9px 10px;border-radius:8px;font-size:13px;
                font-weight:500;color:rgba(3,12,24,0.60);text-decoration:none;transition:.15s}
     .asb-sub a:hover{background:rgba(3,12,24,0.05);color:var(--ink);text-decoration:none}
@@ -274,9 +274,9 @@
          class="{% if _am_ep == 'portal_admin.am_dashboard' %}active{% endif %}">Dashboard</a>
       <a href="{{ url_for('portal_admin.am_accounts') }}"
          style="display:flex;justify-content:space-between;align-items:center"
-         class="{% if _am_group and not (request.args.get('view') == 'due' and request.args.get('mgr') == 'mine_none') and _am_ep not in ('portal_admin.am_settings', 'portal_admin.am_dashboard', 'portal_admin.am_support') and not _am_ep.startswith('portal_admin.inactive_accounts') and not _am_ep.startswith('portal_admin.whos_online') and not _am_ep.startswith('portal_admin.setup_requests') %}active{% endif %}">All accounts</a>
-      {% if _am_due_all %}<a href="{{ url_for('portal_admin.am_accounts', view='due', mgr='mine_none') }}" style="display:flex;justify-content:space-between;align-items:center"
-         class="{% if _am_ep == 'portal_admin.am_accounts' and request.args.get('view') == 'due' and request.args.get('mgr') == 'mine_none' %}active{% endif %}"
+         class="{% if _am_group and not (request.args.get('view') == 'due' and request.args.getlist('mgr')|sort|list == ['me', 'none']) and _am_ep not in ('portal_admin.am_settings', 'portal_admin.am_dashboard', 'portal_admin.am_support') and not _am_ep.startswith('portal_admin.inactive_accounts') and not _am_ep.startswith('portal_admin.whos_online') and not _am_ep.startswith('portal_admin.setup_requests') %}active{% endif %}">All accounts</a>
+      {% if _am_due_all %}<a href="{{ url_for('portal_admin.am_accounts', view='due', mgr=['me', 'none']) }}" style="display:flex;justify-content:space-between;align-items:center"
+         class="{% if _am_ep == 'portal_admin.am_accounts' and request.args.get('view') == 'due' and request.args.getlist('mgr')|sort|list == ['me', 'none'] %}active{% endif %}"
          title="Follow-ups due for you or not assigned to anyone">Follow-ups due{% if _am_due %}<span style="background:#F04438;color:#fff;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;margin-left:6px">{{ _am_due }}</span>{% endif %}</a>{% endif %}
       <a href="{{ url_for('portal_admin.am_support') }}" style="display:flex;justify-content:space-between;align-items:center"
          class="{% if _am_ep == 'portal_admin.am_support' %}active{% endif %}">Support requests{% if _am_sup %}<span style="background:#B42318;color:#fff;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;margin-left:6px">{{ _am_sup }}</span>{% endif %}</a>
