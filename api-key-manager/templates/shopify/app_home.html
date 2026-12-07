@@ -21,7 +21,7 @@
  .vals span{color:#4a4a4a}
  .tag{display:inline-block;font-size:11px;font-weight:600;background:#e8f1ff;color:#0b4fb3;border-radius:6px;padding:0 6px;margin-left:4px;vertical-align:1px}
  label.f{display:block;font-weight:550;margin:14px 0 4px}
- input[type=text],input[type=email]{width:100%;padding:8px 10px;border:1px solid #8a8a8a;border-radius:8px;font-size:14px}
+ input[type=text],input[type=email],input[type=password]{width:100%;padding:8px 10px;border:1px solid #8a8a8a;border-radius:8px;font-size:14px}
  input.code{letter-spacing:6px;font-size:20px;max-width:180px;text-align:center}
  .row2{display:flex;gap:12px}.row2>div{flex:1}
  @media(max-width:520px){.row2{flex-direction:column;gap:0}}
@@ -121,13 +121,21 @@
  <!-- Screen 2: Link my account -->
  <div id="s-link" class="card hide">
   <h1>Link your PhiXtra account</h1>
-  <p class="sub" id="l-intro">Use the email you log in to PhiXtra with.</p>
+  <p class="sub" id="l-intro">Log in with your PhiXtra email and password to link it to this Shopify store.</p>
   <div id="l-step1">
    <label class="f" for="l-email">Email</label>
    <input type="email" id="l-email" autocomplete="email" maxlength="255">
-   <p class="note">We'll email you a short code to confirm it's you.</p>
+   <div id="l-pwbox">
+    <label class="f" for="l-pw">Password</label>
+    <input type="password" id="l-pw" autocomplete="current-password" maxlength="200">
+    <p class="note"><a href="/forgot" target="_blank" rel="noopener" style="color:#005bd3">Forgot your password?</a></p>
+   </div>
+   <p class="note hide" id="l-codenote">We'll email you a short code to confirm it's you.</p>
    <div class="err" id="e-l1"></div>
-   <button class="btn" id="b-send">Send code</button>
+   <button class="btn" id="b-pwlink">Link account</button>
+   <button class="btn hide" id="b-send">Send code</button>
+   <p style="margin:14px 0 0;color:#616161" id="l-tocode">No password? <button class="lnk" id="b-tocode">Email me a code instead</button></p>
+   <p style="margin:14px 0 0;color:#616161" class="hide" id="l-topw">Have a password? <button class="lnk" id="b-topw">Use my password</button></p>
   </div>
   <div id="l-step2" class="hide">
    <p>We've sent a 6-digit code to <b id="l-sent"></b>. It works for 10 minutes.</p>
@@ -419,11 +427,17 @@
     }
   }
 
+  function linkMode(code) {
+    ['l-pwbox', 'b-pwlink', 'l-tocode'].forEach(id => $(id).classList.toggle('hide', code));
+    ['l-codenote', 'b-send', 'l-topw'].forEach(id => $(id).classList.toggle('hide', !code));
+    $('l-intro').textContent = code ? "We'll email you a short code to confirm it's you."
+      : 'Log in with your PhiXtra email and password to link it to this Shopify store.';
+    err('e-l1');
+  }
   function toLink(email, existed) {
-    $('l-intro').textContent = existed
-      ? 'This email or store already has a PhiXtra account. Link it to this Shopify store.'
-      : 'Use the email you log in to PhiXtra with.';
-    $('l-email').value = email || '';
+    linkMode(false);
+    if (existed) $('l-intro').textContent = 'This email or store already has a PhiXtra account. Log in with its email and password to link it to this Shopify store.';
+    $('l-email').value = email || ''; $('l-pw').value = '';
     $('l-step1').classList.remove('hide'); $('l-step2').classList.add('hide');
     err('e-l1'); err('e-l2');
     show('s-link');
@@ -466,6 +480,16 @@
     if (!r.ok) return err('e-l1', r.d.error || 'Something went wrong. Please try again.');
     linkToken = r.d.token; $('l-sent').textContent = r.d.email; $('l-code').value = '';
     $('l-step1').classList.add('hide'); $('l-step2').classList.remove('hide');
+  };
+  $('b-tocode').onclick = function () { linkMode(true); };
+  $('b-topw').onclick = function () { linkMode(false); };
+  $('b-pwlink').onclick = async function () {
+    err('e-l1'); this.disabled = true;
+    const r = await api('link/password', { email: $('l-email').value, password: $('l-pw').value });
+    this.disabled = false;
+    if (r.d.linked) return render(r.d);
+    if (!r.ok) { err('e-l1', r.d.error || 'Something went wrong. Please try again.'); if (r.d.use_code) linkMode(true); return; }
+    render(r.d);
   };
   $('b-link').onclick = async function () {
     err('e-l2'); this.disabled = true;

@@ -71,6 +71,7 @@ EXEMPT = {
     "shopify.api_signup_confirm": "Shopify session token (Bearer, verified)",
     "shopify.api_link": "Shopify session token (Bearer, verified)",
     "shopify.api_link_confirm": "Shopify session token (Bearer, verified)",
+    "shopify.api_link_password": "Shopify session token (Bearer, verified)",
     "shopify.api_sync": "Shopify session token (Bearer, verified)",
     "shopify.api_trial": "Shopify session token (Bearer, verified)",
     "shopify.api_open": "Shopify session token (Bearer, verified)",

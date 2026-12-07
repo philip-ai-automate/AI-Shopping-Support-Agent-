@@ -113,6 +113,16 @@ def ensure_tables():
                          ("visitor_secret", "TEXT"), ("embed_key_set_for", "INTEGER"), ("chat_seen_at", "TIMESTAMPTZ")):
             if col not in have:
                 cur.execute(f"ALTER TABLE shopify_shops ADD COLUMN {col} {typ}")
+        # 7 Dec 2026 (Shopify review 4.5.5): businesses used as the Shopify reviewers'
+        # test account. Their login never pauses after wrong passwords, and linking a
+        # new store moves the account to it, so the credentials keep working for every
+        # review. Add a business by inserting its tenant_id here.
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS shopify_review_accounts (
+                tenant_id  INTEGER PRIMARY KEY,
+                note       TEXT,
+                added_at   TIMESTAMPTZ DEFAULT NOW()
+            )""")
         conn.commit()
         import shopify_sync
         shopify_sync.ensure_tables()
@@ -1027,6 +1037,97 @@ def api_link():
     if c:
         _send_code(signup_confirm.get(token))
     return jsonify({"token": token, "email": email})
+
+
+def _is_review_email(email):
+    """True when this login belongs to a Shopify review test business."""
+    conn = get_db_connection(); cur = conn.cursor()
+    try:
+        cur.execute("""SELECT 1 FROM customers c JOIN shopify_review_accounts r ON r.tenant_id=c.tenant_id
+                        WHERE lower(c.email)=%s LIMIT 1""", (email,))
+        return cur.fetchone() is not None
+    except Exception:
+        conn.rollback()
+        return False
+    finally:
+        cur.close(); conn.close()
+
+
+def _unlink_other_shops(tenant_id, keep_shop):
+    """Free a review test business from the stores it was linked to before."""
+    conn = get_db_connection(); cur = conn.cursor()
+    try:
+        cur.execute("""UPDATE shopify_shops SET tenant_id=NULL, owner_user_id=NULL, linked_at=NULL,
+                          embed_key_set_for=NULL, updated_at=NOW()
+                        WHERE tenant_id=%s AND shop<>%s RETURNING shop""", (int(tenant_id), keep_shop))
+        moved = [r[0] for r in cur.fetchall()]
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    if moved:
+        import portal_routes as pr
+        pr.insert_audit_log(action="shopify_review_account_moved", tenant_id=int(tenant_id),
+                            details={"from": moved, "to": keep_shop})
+
+
+@shopify_bp.route("/api/link/password", methods=["POST"])
+@public_route
+def api_link_password():
+    """Link an existing PhiXtra account with its email and password (7 Dec
+    2026, Shopify review 4.5.4: reviewers need test credentials that work
+    without email access). Owners only, same wrong-guess limit as the portal
+    login (5 wrong → 15-minute pause); the emailed code still works."""
+    w = _who()
+    if not w:
+        return _bad_token()
+    shop, user_id, row = w
+    if row.get("tenant_id"):
+        return jsonify(_state(row))
+    d = request.get_json(silent=True) or {}
+    email = (d.get("email") or "").strip().lower()[:255]
+    password = (d.get("password") or "").strip()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or not password:
+        return jsonify({"error": "Please enter your PhiXtra email and password."}), 400
+    import login_guard
+    from portal_utils import verify_password
+    review = _is_review_email(email)
+    if not review and login_guard.paused("shopify_link", email):
+        return jsonify({"error": "Too many wrong passwords. Wait 15 minutes, or email yourself a code.",
+                        "use_code": True}), 429
+    conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+    try:
+        cur.execute("""SELECT id, tenant_id, password_hash, is_active FROM customers WHERE lower(email)=%s
+                        ORDER BY email_verified DESC, id DESC LIMIT 1""", (email,))
+        c = cur.fetchone()
+    finally:
+        cur.close(); conn.close()
+    if not c or not verify_password(password, c.get("password_hash") or ""):
+        if not review:
+            login_guard.failed("shopify_link", email)
+        return jsonify({"error": "That email and password don't match. Try again, or email yourself a code."}), 400
+    login_guard.cleared("shopify_link", email)
+    if not int(c.get("is_active") or 0):
+        return jsonify({"error": "This PhiXtra account is switched off. Contact support@phixtra.com."}), 403
+    import portal_routes as pr
+    tid = int(c["tenant_id"])
+    conn = get_db_connection(); cur = conn.cursor()
+    try:
+        cur.execute("""SELECT shop FROM shopify_shops WHERE tenant_id=%s AND shop<>%s
+                         AND uninstalled_at IS NULL LIMIT 1""", (tid, shop))
+        other = cur.fetchone()
+    finally:
+        cur.close(); conn.close()
+    if other and review:
+        # The reviewers' test account moves to whichever store links it.
+        _unlink_other_shops(tid, shop)
+        other = None
+    if other:
+        return jsonify({"error": f"This PhiXtra account is already linked to another Shopify store "
+                                 f"({other[0]}). Contact support@phixtra.com to move it."}), 409
+    _link(shop, tid, user_id)
+    pr.insert_audit_log(action="shopify_store_linked", tenant_id=tid,
+                        details={"shop": shop, "how": "existing_account_password"})
+    return jsonify(_state(_shop_row(shop)))
 
 
 @shopify_bp.route("/api/link/confirm", methods=["POST"])

@@ -59,6 +59,7 @@ KEEP_TABLES = {
     "tenant_balances", "ambassador_commissions", "ambassador_leads", "ambassadors",
     "account_inactivity",
     "account_delete_requests",   # owner-asked deletes (account_delete.py): the dated record stays, blanked
+    "access_log",   # who opened which records: kept 12 months by its own guard trigger (7 Dec 2026)
 }
 
 # Files the business uploaded or had made (posts, designs, campaign pictures)
