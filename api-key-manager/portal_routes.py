@@ -8318,13 +8318,18 @@ def stripe_webhook():
     except Exception as e:
         print("webhook verify failed:", e)
         return "bad sig", 400
+    # Stripe library 15 (2026): its objects no longer have .get(); read the
+    # checked event as plain data (10 Dec 2026).
+    event = event.to_dict() if hasattr(event, "to_dict") else dict(event)
 
     ev_type  = event.get("type", "")
     ev_obj   = event["data"]["object"]
 
     # ── Subscription: invoice paid (recurring renewal) ────────────────────────
     if ev_type == "invoice.paid":
-        sub_id = ev_obj.get("subscription", "")
+        sub_id = (ev_obj.get("subscription")
+                  or (((ev_obj.get("parent") or {}).get("subscription_details") or {}).get("subscription"))
+                  or "")
         if sub_id:
             from datetime import date as _d
 
@@ -15585,7 +15590,7 @@ def billing_save_card():
         stripe.api_key = os.getenv("STRIPE_SECRET_KEY")
 
         # Retrieve the PaymentMethod to get card details
-        pm = stripe.PaymentMethod.retrieve(pm_id)
+        pm = stripe.PaymentMethod.retrieve(pm_id).to_dict()
         card        = pm.get("card") or {}
         brand       = card.get("brand", "")
         last4       = card.get("last4", "")
@@ -16291,7 +16296,7 @@ def billing_subscribe_complete():
     # Verify PaymentIntent succeeded in Stripe
     try:
         stripe.api_key  = os.getenv("STRIPE_SECRET_KEY")
-        pi              = stripe.PaymentIntent.retrieve(pi_id)
+        pi              = stripe.PaymentIntent.retrieve(pi_id).to_dict()
         if pi["status"] != "succeeded":
             return jsonify({"ok": False, "error": "Payment not completed. Please try again."}), 400
         pm_stripe_id = pi.get("payment_method")
@@ -16303,7 +16308,7 @@ def billing_subscribe_complete():
 
     # Save card to saved_payment_methods
     try:
-        pm        = stripe.PaymentMethod.retrieve(pm_stripe_id)
+        pm        = stripe.PaymentMethod.retrieve(pm_stripe_id).to_dict()
         card      = pm.get("card") or {}
         brand     = card.get("brand", "")
         last4     = card.get("last4", "")
@@ -38542,7 +38547,7 @@ def _stripe_get_or_create_price(plan_id: int, plan_slug: str, plan_name: str,
     existing = (row or {}).get(col)
     if existing:
         try:
-            pr = stripe.Price.retrieve(existing)
+            pr = stripe.Price.retrieve(existing).to_dict()
             if (pr.get("active") and pr.get("currency") == currency
                     and int(pr.get("unit_amount") or 0) == int(amount_pence)
                     and (pr.get("recurring") or {}).get("interval") == interval):
