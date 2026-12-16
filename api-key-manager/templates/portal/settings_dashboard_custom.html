@@ -1,0 +1,128 @@
+{% extends "portal/base.html" %}
+{# ask: Settings › Dashboard › Custom lists the dashboards made in your business: your own and the ones shared with you. "Use as my dashboard" makes one open first when you log in. "Open" shows it, "Edit boxes" changes it, "Share" chooses who can open it.
+"+ New dashboard" asks how to start: "Start from a ready-made" copies one (for example Sales overview) so you can add, remove or move boxes; "Start empty" lets you add boxes from your reports one by one.
+Building your own dashboards comes with the Growth and Scale plans; sharing them with the Scale plan. Your plan sets how many you can have. Ready-made dashboards stay free on every plan (Settings › Dashboard › Ready-made). #}
+{% block title %}Custom dashboards — Settings — PhiXtra Portal{% endblock %}
+
+{% block head %}
+<style>
+  .sdc{padding-top:52px;max-width:1100px;display:flex;flex-direction:column;gap:18px;--navy:#0B1F3A;--blue:#1D4ED8;--sub:#5B6675;--edge:#E3E7ED}
+  @media (max-width:640px){.sdc{padding-top:40px}}
+  .sdc-crumb{font-size:13px;color:var(--sub)}
+  .sdc h1{font-size:26px;font-weight:800;color:var(--navy);margin:2px 0 4px}
+  .sdc-lead{font-size:15px;color:#344054;margin:0;line-height:1.5}
+  .sdc-head{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
+  .sdc-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:600;
+    border:1px solid #D5DBE3;background:#fff;color:var(--navy);text-decoration:none;cursor:pointer;font-family:inherit}
+  .sdc-btn:hover{border-color:var(--navy);text-decoration:none}
+  .sdc-btn.p{background:var(--blue);border-color:var(--blue);color:#fff}
+  .sdc-btn.dark{background:#030C18;border-color:#030C18;color:#fff}
+  .sdc-row{background:#fff;border:1px solid var(--edge);border-radius:14px;padding:16px 18px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .sdc-row.on{border:2px solid var(--blue);background:#F5F8FF}
+  .sdc-row .t{flex:1 1 260px;min-width:0}
+  .sdc-row h2{font-size:17px;margin:0;color:var(--navy)}
+  .sdc-meta{font-size:13px;color:var(--sub);margin-top:3px}
+  .sdc-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .sdc-yes{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:8px;background:#ECFDF3;color:#027A48;font-weight:700;font-size:14px}
+  .sdc-new{background:#fff;border:1px solid var(--edge);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+  .sdc-new[hidden]{display:none}
+  .sdc-new h2{font-size:17px;margin:0;color:var(--navy)}
+  .sdc-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+  .sdc-opt{border:2px solid var(--edge);border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+  .sdc-opt:has(input:checked){border-color:var(--blue);background:#F5F8FF}
+  .sdc-opt b{display:block;font-size:14.5px;color:var(--navy)}.sdc-opt span span{display:block;font-size:13px;color:#475467;line-height:1.45}
+  .sdc-lbl{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#344054;font-weight:600}
+  .sdc-in{font-family:inherit;font-size:14px;min-height:40px;border:1px solid #D5DBE3;border-radius:8px;padding:0 10px;background:#fff;color:#030C18;max-width:100%}
+  .sdc-lock{background:#fff;border:1px dashed #98A2B3;border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+  .sdc-lock h2{font-size:18px;margin:0;color:var(--navy);display:flex;gap:8px;align-items:center}
+  .sdc-lock p{margin:0;font-size:14.5px;color:#344054;line-height:1.55;max-width:640px}
+  .sdc-note{border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;background:#FEF3C7;color:#92400E}
+  .sdc-empty{background:#fff;border:1px dashed #AEB8C5;border-radius:12px;padding:24px;text-align:center;color:var(--sub);font-size:14px}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="sdc">
+  <div class="sdc-head">
+    <div>
+      <div class="sdc-crumb">Settings › Dashboard</div>
+      <h1>Custom dashboards</h1>
+      <p class="sdc-lead">Your own dashboards, with the boxes you choose.{% if build_plan and limit >= 0 %} {{ used }} of {{ limit }} used on your plan.{% endif %}</p>
+    </div>
+    {% if can_new %}<button type="button" class="sdc-btn p" id="sdcNewBtn" aria-expanded="false" aria-controls="sdcNew">+ New dashboard</button>{% endif %}
+  </div>
+
+  {% if build_plan and role_build and not can_new and limit_note %}
+  <div class="sdc-note">{{ limit_note.text }}{% if limit_note.plans %} <a href="{{ plans_url }}" style="color:#92400E;font-weight:700">See plans</a>{% endif %}</div>
+  {% endif %}
+
+  {% if can_new %}
+  <form method="POST" action="{{ url_for('reports.dashboard_new') }}" class="sdc-new" id="sdcNew" hidden>
+    <h2>How do you want to start?</h2>
+    <div class="sdc-opts" role="radiogroup" aria-label="How do you want to start?">
+      <label class="sdc-opt"><input type="radio" name="start" value="ready" checked>
+        <span><b>Start from a ready-made</b><span>Copy one, for example Sales overview, then add, remove or move boxes.</span></span></label>
+      <label class="sdc-opt"><input type="radio" name="start" value="empty">
+        <span><b>Start empty</b><span>Add boxes from your reports one by one.</span></span></label>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+      <label class="sdc-lbl" id="sdcFrom">Ready-made dashboard
+        <select class="sdc-in" name="from_id">{% for d in ready %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select>
+      </label>
+      <label class="sdc-lbl">Dashboard name
+        <input class="sdc-in" name="name" id="sdcName" maxlength="80" placeholder="e.g. Monday sales meeting">
+      </label>
+      <button type="submit" class="sdc-btn p">Create dashboard</button>
+    </div>
+  </form>
+  {% endif %}
+
+  {% if not build_plan %}
+  <div class="sdc-lock">
+    <h2><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Custom dashboards</h2>
+    <p>See the numbers that matter to your business on one screen. Build your own dashboards on the Growth and Scale plans. Your ready-made dashboards stay free on every plan.</p>
+    <a class="sdc-btn dark" href="{{ plans_url }}">See plans</a>
+  </div>
+  {% endif %}
+
+  {% for r in rows %}
+  <div class="sdc-row {{ 'on' if r.is_home }}">
+    <div class="t">
+      <h2>{{ r.d.name }}</h2>
+      <div class="sdc-meta">Made by {{ 'you' if r.mine else (r.d.created_by or 'someone in your business') }} · {{ r.boxes }} box{{ 'es' if r.boxes != 1 }} · {{ r.shared }}{% if r.read_only %} · Read-only on your plan{% endif %}</div>
+    </div>
+    <div class="sdc-acts">
+      {% if r.is_home %}<span class="sdc-yes">✓ Your dashboard</span>
+      {% else %}
+      <form method="POST" action="{{ url_for('reports.dashboard_set_home', dash_id=r.d.id) }}" style="display:inline">
+        <input type="hidden" name="back" value="custom"><button type="submit" class="sdc-btn">Use as my dashboard</button>
+      </form>{% endif %}
+      <a class="sdc-btn" href="{{ url_for('reports.dashboard', dash_id=r.d.id) }}">Open</a>
+      {% if r.can_edit %}<a class="sdc-btn" href="{{ url_for('reports.dashboard_edit', dash_id=r.d.id) }}">Edit boxes</a>{% endif %}
+      {% if r.can_share %}<a class="sdc-btn" href="{{ url_for('reports.dashboard', dash_id=r.d.id, share=1) }}">Share</a>{% endif %}
+    </div>
+  </div>
+  {% else %}
+  {% if build_plan %}<div class="sdc-empty">{% if can_new %}No custom dashboards yet. Press <b>+ New dashboard</b> to make your first.{% else %}No custom dashboards have been shared with you yet.{% endif %}</div>{% endif %}
+  {% endfor %}
+</div>
+<script>
+(function () {
+  var b = document.getElementById('sdcNewBtn'), f = document.getElementById('sdcNew');
+  if (!b || !f) return;
+  b.addEventListener('click', function () {
+    f.hidden = !f.hidden; b.setAttribute('aria-expanded', f.hidden ? 'false' : 'true');
+    if (!f.hidden) f.querySelector('input[name=start]:checked').focus();
+  });
+  var from = document.getElementById('sdcFrom'), name = document.getElementById('sdcName');
+  function sync() {
+    var ready = f.querySelector('input[name=start]:checked').value === 'ready';
+    from.hidden = !ready; from.style.display = ready ? '' : 'none';
+    name.required = !ready;
+    name.placeholder = ready ? 'Leave empty to use “… (my copy)”' : 'e.g. Monday sales meeting';
+  }
+  f.querySelectorAll('input[name=start]').forEach(function (r) { r.addEventListener('change', sync); });
+  sync();
+})();
+</script>
+{% endblock %}

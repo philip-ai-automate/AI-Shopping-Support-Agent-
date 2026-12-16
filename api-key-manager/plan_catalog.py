@@ -48,6 +48,10 @@ KEY_HOME = {
     # Dashboard / Inbox
     "dashboard.page": "portal.dashboard",
     "dashboard.handoff_handled": "portal.dashboard",
+    # Dashboard as its own feature (7 Dec 2026): pages in Settings › Dashboard, ticks under Dashboard.
+    "dashboard.build": "portal.dashboard",
+    "dashboard.share": "portal.dashboard",
+    "dashboard.assign": "portal.dashboard",
     "inbox.page": "portal.my_inbox",
     "inbox.reply": "portal.my_inbox",
     "inbox.claim_release": "portal.my_inbox",
@@ -223,9 +227,6 @@ KEY_HOME = {
     "ai.discounts_view": "portal.ai_discounts",
     "ai.discounts_edit": "portal.ai_discounts",
     "ai.discounts_send": "portal.ai_discounts",
-    "woo.verified_specs_view": "portal.verified_specs_settings",
-    "woo.verified_specs_create": "portal.verified_specs_settings",
-    "woo.verified_specs_delete": "portal.verified_specs_settings",
     "woo.chat_archive_view": "portal.chat_archive",
     "woo.chat_archive_30days": "portal.chat_archive",
     "woo.chat_archive_unlimited": "portal.chat_archive",
@@ -292,7 +293,7 @@ NO_PAGE_GROUP = "Not on a menu page"
 # menu page without a tick is an error in check() and stops a portal update.
 PHIXTRA_ONLY_ENDPOINTS = {"leadfinder.page", "portal.sms_campaigns", "outreach.page",
                           "accounts.accounts_list"}
-EVERY_PLAN_ENDPOINTS = {"reports.dashboards", "reports.library", "reports.custom_mine",
+EVERY_PLAN_ENDPOINTS = {"email_channel.page", "reports.dash_settings_ready", "reports.dash_settings_custom", "reports.library", "reports.custom_mine",
                         "reports.custom_shared"}
 
 # Brand-new keys added by this change (25 Nov 2026). On their first start they
@@ -302,6 +303,11 @@ SWITCHOVER_SEED = {
     "quotes.page": ("crm.ai_qualification",),
     "settings.chatbox": ("store.info", "store.website_connect"),
 }
+
+# New ticks that were given, once, to the plans that already had what they
+# open (report_plan.ensure_tables), so businesses keep it while the ticks wait
+# for an admin to choose plans (6 Dec 2026).
+KEPT_WHILE_PENDING = set()   # was the two Reports dashboard ticks; chosen when they moved to Dashboard (7 Dec 2026)
 
 # Action wording where the old label named a page that no longer exists.
 ACTION_OVERRIDES = {
@@ -522,6 +528,11 @@ def _code_mentions(keys, code_paths):
 _CODE_CACHE = {"at": 0, "keys": None, "found": set()}
 
 
+# Groups pinned to the top of the Plan editor, whatever the menu says:
+# Image to Quotation is PhiXtra's main offering (user, 14 Dec 2026).
+PINNED_FIRST = {"legacy:feat_visual_match": "Image to Quotation"}
+
+
 def build(app, catalog, code_paths=None):
     """The editor list as the portal is RIGHT NOW (no database).
 
@@ -549,11 +560,12 @@ def build(app, catalog, code_paths=None):
         ep = KEY_HOME.get(k)
         home = by_ep.get(ep) if ep else None
         page_name = home["label"] if home else None
+        pin = PINNED_FIRST.get(k)
         entries.append({
             "key": k,
             "action": _action_from_label(k, label, page_name),
-            "page": page_name,
-            "group": home["group"] if home else NO_PAGE_GROUP,
+            "page": pin or page_name,
+            "group": pin or (home["group"] if home else NO_PAGE_GROUP),
             "endpoint": ep,
             "declared": declared,
             "has_page": bool(ep),
@@ -562,7 +574,7 @@ def build(app, catalog, code_paths=None):
             "also": [p for p in key_pages.get(k, []) if p != page_name],
             "old_module": mod,
             "old_label": label,
-            "order": (home["order"] if home else 100000, i),
+            "order": (-1 if pin else home["order"] if home else 100000, i),
         })
     entries.sort(key=lambda e: e["order"])
     return entries, menu
@@ -788,7 +800,9 @@ def editor_groups(app, catalog, cur, plan_id=None, granted=None, code_paths=None
         pill, note = None, ""
         if s and (s[5] or status == "pending") and fresh:
             pill = "new"
-            note = "Hidden from every business until you choose plans" if status == "pending" else ""
+            note = ("" if status != "pending" else
+                    "Ticked plans keep it until you choose plans" if e["key"] in KEPT_WHILE_PENDING else
+                    "Hidden from every business until you choose plans")
         elif fresh and s:
             prev_grp, prev_page = s[2], s[3]
             if prev_grp and prev_grp != e["group"]:

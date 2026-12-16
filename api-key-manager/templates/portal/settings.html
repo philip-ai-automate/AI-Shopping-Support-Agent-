@@ -134,11 +134,6 @@
     <a class="s-tab" href="#preferences"   onclick="return switchTab('preferences',this)">
       <span class="tab-icon">⚙️</span> Preferences
     </a>
-    {% if chat_tr %}
-    <a class="s-tab" href="#translation"   onclick="return switchTab('translation',this)">
-      <span class="tab-icon">🌐</span> Chat Translation
-    </a>
-    {% endif %}
   </nav>
 
   <div>
@@ -330,7 +325,7 @@
         <!-- Chat alerts (hand-overs and new chats needing a person) moved to
              each team member on the Team page, 2026-09-25. -->
         <div style="background:rgba(37,211,102,0.06);border:1px solid rgba(37,211,102,0.3);border-radius:14px;padding:14px 16px;margin-bottom:20px;font-size:13.5px;line-height:1.55">
-          🔔 <strong>Chat alerts</strong> are now set for each team member: who gets a WhatsApp and email alert
+          🔔 <strong>Chat alerts</strong> are now set for each team member: who gets an alert in the PhiXtra app and by email
           when a chat needs a reply, and a reminder after 10 minutes.
           <a href="{{ url_for('portal.team_page') }}" style="font-weight:700">Set them on the Team page →</a>
         </div>
@@ -339,20 +334,10 @@
         <div class="toggle-row">
           <div class="toggle-info">
             <strong>Billing &amp; Payment Alerts</strong>
-            <span>Receipts, low-credit warnings and payment confirmations.</span>
+            <span>Receipts and payment confirmations. AI message alerts are set on <a href="{{ url_for('portal.billing') }}#ai-alerts">Buy Credits</a>.</span>
           </div>
           <label class="switch">
             <input type="checkbox" name="notif_billing" {% if customer.get('notif_billing',1) %}checked{% endif %}/>
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div class="toggle-row">
-          <div class="toggle-info">
-            <strong>Usage Reports</strong>
-            <span>Weekly AI usage summaries and credit balance updates.</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" name="notif_usage" {% if customer.get('notif_usage',1) %}checked{% endif %}/>
             <span class="slider"></span>
           </label>
         </div>
@@ -525,27 +510,12 @@
                  placeholder="GB123456789"/>
         </div>
 
-        <div class="form-group" id="business-country">
-          <label>Business country</label>
-          {% set pc_name = 'business_country' %}{% set pc_id = 'fBusinessCountry' %}{% set pc_required = false %}
-          {% set pc_selected = customer.business_country or '' %}{% set pc_style = '' %}{% set pc_placeholder = 'Choose your country…' %}
-          {% include "portal/_phone_country_select.html" %}
-          <p class="muted" style="font-size:12px;margin-top:4px">Where your business is based. Phone numbers never take this country's code automatically: every number is typed with its own country code.</p>
-        </div>
+        {# 11 Dec 2026: business country, selling currency and time zone moved to Set up your AI Agent › Business details. #}
 
         {# Selling currency + exchange rates (2026-10-11) #}
         {% set scs = selling_currency_settings() %}
         {% if scs %}
-        <div class="form-group" id="selling-currency">
-          <label for="fSellingCurrency">Selling currency</label>
-          <select name="selling_currency" id="fSellingCurrency">
-            {% for c in scs.currencies %}
-            <option value="{{ c.code }}" {% if c.code == scs.selling %}selected{% endif %}>{{ c.prefix | trim }} · {{ c.name }}</option>
-            {% endfor %}
-          </select>
-          <p class="muted" style="font-size:12px;margin-top:4px">What your customers see in WhatsApp and website chat replies, and the currency for deals and reports. Your PhiXtra plan is paid separately, in the currency shown on your Plans page.</p>
-          <p class="muted" id="scChangeNote" style="font-size:12px;margin-top:4px" hidden>Deals, orders and products you already saved keep {{ scs.selling_label.prefix | trim }}. New ones use the currency you choose.</p>
-        </div>
+        <input type="hidden" name="selling_currency" id="fSellingCurrency" value="{{ scs.selling }}">
 
         {% if scs.foreign %}
         <div class="form-group" id="fx-rates" style="background:var(--bg,#F7F9FC);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0;max-width:100%;box-sizing:border-box">
@@ -593,7 +563,7 @@
         (function(){
           var sel = document.getElementById('fSellingCurrency'), note = document.getElementById('scChangeNote');
           var start = sel.value;
-          sel.addEventListener('change', function(){ note.hidden = sel.value === start; });
+          if (sel && note) sel.addEventListener('change', function(){ note.hidden = sel.value === start; });
           function own(){ var o = document.getElementById('fxOwn'); var on = !!(o && o.checked);
             document.querySelectorAll('.fx-own-col').forEach(function(c){ c.style.opacity = on ? '' : '.45'; });
             document.querySelectorAll('input[name^=own_rate_]').forEach(function(i){ i.readOnly = !on; }); }
@@ -694,20 +664,8 @@
     <!-- PREFERENCES -->
     <div class="s-panel card" id="panel-preferences">
       <h2 class="section-heading">Preferences</h2>
-      <p class="section-sub">Set your timezone and view account details.</p>
-      <form method="POST" action="{{ url_for('portal.settings_profile') }}">
-        <input type="hidden" name="first_name"   value="{{ customer.first_name or '' }}"/>
-        <input type="hidden" name="last_name"    value="{{ customer.last_name  or '' }}"/>
-        <input type="hidden" name="phone_number" value="{{ customer.phone_number or '' }}"/>
-        <div class="form-group">
-          <label>Timezone</label>
-          <select name="timezone">
-            {% for tz in timezones %}
-              <option value="{{ tz }}" {% if (customer.timezone or 'UTC') == tz %}selected{% endif %}>{{ tz }}</option>
-            {% endfor %}
-          </select>
-          <p class="muted" style="font-size:12px;margin-top:4px">Used to display dates in your local timezone.</p>
-        </div>
+      <p class="section-sub">Your account details.</p>
+      <div>
         <div class="divider"></div>
         <div class="form-group">
           <label>Account Created</label>
@@ -717,57 +675,10 @@
           <label>Email Verification</label>
           <div class="ro-field">{% if customer.email_verified %}✅ Verified{% else %}⚠️ Not Verified{% endif %}</div>
         </div>
-        <button type="submit" class="btn btn-primary">Save Preferences</button>
-      </form>
+      </div>
     </div>
 
-    {% if chat_tr %}
-    {# Chat Translation, AI Sales Agent for B2B (2026-10-29) #}
-    <div class="s-panel card" id="panel-translation">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <h2 class="section-heading" style="margin:0">Chat Translation</h2>
-        <span style="font-size:11.5px;font-weight:800;background:#E8EEF8;color:#0B1D40;border-radius:999px;padding:4px 10px">AI Sales Agent for B2B</span>
-      </div>
-      <p class="section-sub">Read every chat in your team's language, and reply in it. PhiXtra translates for the buyer.</p>
-      <form method="POST" action="{{ url_for('portal.settings_chat_translation') }}">
-        <div class="ctr-row">
-          <div><b>Translate chats in the Inbox</b><span>Buyers' messages show your team's language underneath. WhatsApp, Web Chat and Messenger.</span></div>
-          <label class="ctr-sw"><input type="checkbox" name="enabled" {% if chat_tr.s.enabled %}checked{% endif %}><i></i></label>
-        </div>
-        <div class="ctr-row">
-          <div><b>Your team's language</b><span>Chats are shown in this language, and your team writes in it.</span></div>
-          <select name="team_lang" class="ctr-sel">
-            {% for code, name in chat_tr.langs %}<option value="{{ code }}" {% if chat_tr.s.team_lang == code %}selected{% endif %}>{{ name }}</option>{% endfor %}
-          </select>
-        </div>
-        <div class="ctr-row" style="align-items:flex-start">
-          <div><b>When your team replies</b><span>They always see what the buyer will receive before it is sent, and can change it on each message.</span></div>
-          <div class="ctr-radios">
-            <label><input type="radio" name="reply_mode" value="translate" {% if chat_tr.s.reply_mode != 'as_written' %}checked{% endif %}> Translate into the buyer's language</label>
-            <label><input type="radio" name="reply_mode" value="as_written" {% if chat_tr.s.reply_mode == 'as_written' %}checked{% endif %}> Send as written</label>
-          </div>
-        </div>
-        <div class="info-note" style="margin-top:14px">ℹ️ Messages already in your team's language are not translated. The buyer's original words are always kept. Translations are done by AI: check contracts and legal wording with a person.</div>
-        <button type="submit" class="btn btn-primary" style="margin-top:16px">Save</button>
-      </form>
-    </div>
-    <style>
-      .ctr-row{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:16px 0;border-top:1px solid var(--line,#E5E7EB)}
-      .ctr-row b{display:block;font-size:14.5px;margin-bottom:3px}
-      .ctr-row span{font-size:13px;color:var(--muted,#6B7280);line-height:1.5}
-      .ctr-sw{position:relative;flex:0 0 auto;width:46px;height:26px;margin:0!important}
-      .ctr-sw input{position:absolute;opacity:0;width:100%!important;height:100%!important;margin:0!important;cursor:pointer;z-index:1}
-      .ctr-sw i{position:absolute;inset:0;border-radius:999px;background:#CBD5E1;transition:.15s}
-      .ctr-sw i::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.15s}
-      .ctr-sw input:checked+i{background:#0B1D40}
-      .ctr-sw input:checked+i::after{left:23px}
-      .ctr-sel{width:200px!important;flex:0 0 auto}
-      .ctr-radios{display:flex;flex-direction:column;gap:8px;font-size:14px}
-      .ctr-radios label{display:flex!important;align-items:center;gap:8px;margin:0!important;font-weight:500;white-space:nowrap}
-      .ctr-radios input{width:auto!important;height:auto!important;margin:0!important;accent-color:#0B1D40}
-      @media(max-width:640px){.ctr-row{flex-direction:column;align-items:flex-start}.ctr-radios label{white-space:normal}}
-    </style>
-    {% endif %}
+    {# 11 Dec 2026: Chat Translation moved to Set up your AI Agent › Languages. #}
 
   </div><!-- end panels -->
 </div><!-- end layout -->

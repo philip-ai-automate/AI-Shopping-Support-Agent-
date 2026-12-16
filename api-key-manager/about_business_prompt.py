@@ -95,7 +95,9 @@ def build_block(p: dict) -> str:
     if sells == "both" and model != "b2b":
         facts.append("- It sells products and services.")
 
-    hours = p.get("hours") or []
+    # Team hours (Set up your AI Agent). Old About-page hours are still read until
+    # setup_extras.migrate_old_about_hours has moved them (it then empties them).
+    hours = p.get("cb_hours") or p.get("hours") or []
     hrs = [f"{DAYS[i]} {_s(h, 80)}" for i, h in enumerate(hours[:7]) if _s(h)]
     if hrs:
         label = "Opening hours" if sells == "services" else "When the team replies"

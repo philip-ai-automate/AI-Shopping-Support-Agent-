@@ -1,9 +1,18 @@
 {% extends "portal/base.html" %}
+{% from "portal/_ch_icon.html" import ch_icon, ch_css %}
 {% from "portal/_phone_box.html" import phone_box, phone_flag with context %}
 {% block title %}{{ 'Edit Team Member' if member else 'New Team Member' }} — PhiXtra Portal{% endblock %}
 
 {% block head %}
 <style>
+{{ ch_css() }}
+.chq{font-size:13.5px;font-weight:700;color:var(--txt,#101828);margin:4px 0 2px;cursor:help}
+.chg{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#667085;margin:12px 0 6px}
+.chr{display:flex;align-items:center;gap:11px;padding:9px 10px;border:1px solid #EAECF0;border-radius:10px;margin-bottom:6px;background:#fff;cursor:pointer}
+.chr:hover{border-color:#B2CCFF}
+.chm{flex:1;min-width:0}.chm b{font-size:13.5px;font-weight:700;color:#101828}.chm small{display:block;font-size:12px;color:#667085;margin-top:1px}
+.chr input[type=checkbox]{width:18px!important;height:18px;flex:none;margin:0;padding:0;accent-color:#0B1D40;cursor:pointer}
+.chh{margin:10px 0 4px;font-size:12px;color:#475467;background:#F5F8FF;border:1px solid #D1E0FF;border-radius:8px;padding:8px 10px;line-height:1.45}
 /* Tick boxes: the portal's global input rule (width:100%, padding) made them
    huge and pushed their labels away — keep them normal-sized next to the text. */
 .agent-check{display:flex;align-items:flex-start;gap:8px;font-size:13.5px;color:var(--txt);
@@ -126,16 +135,36 @@
           {% endfor %}
         </select>
       </div>
-      {% if wa_numbers and staff_can_open('portal.team_update_agents') %}
-      <div class="agent-picker" style="margin-top:0;padding-top:0;border-top:none">
-        <div class="agent-picker-label">Which WhatsApp numbers can they answer? (leave all unticked and they won't see any WhatsApp chats until you tick one)</div>
-        <div class="agent-picker-list">
-          {% for n in wa_numbers %}
-          <label class="agent-check"><input type="checkbox" name="wa_numbers" value="{{ n.phone_number_id }}" {% if wa_numbers|length == 1 %}checked{% endif %}/> {{ n.display|with_plus }}
-            <span style="font-size:11px;font-weight:700;border-radius:999px;padding:1px 7px;{% if n.ai_on %}background:#EFF4FF;color:#1E3A8A{% else %}background:#FFF4E0;color:#9A5B00{% endif %}">{{ 'AI replies' if n.ai_on else 'Staff only' }}</span></label>
-          {% endfor %}
-        </div>
-      </div>
+      {# Channel access, board 19 design (10 Dec 2026): every channel in one place, same rows as the Team page. #}
+      {% set _sw = wa_numbers and staff_can_open('portal.team_update_agents') %}
+      {% set _sf = fb_pages and staff_can_open('portal.team_update_messenger') %}
+      {% set _sc = member is none and staff_can_open('portal.team_update_webchat') %}
+      {% if _sw or _sf or _sc %}
+      <div class="chq" title="Leave everything unticked and they see no chats until you tick one on the Team page.">Which conversations can they answer?</div>
+      {% if _sw %}
+      <div class="chg">WhatsApp numbers</div>
+      {% for n in wa_numbers %}
+      <label class="chr" title="They see and answer chats on {{ n.display|with_plus }}">{{ ch_icon('wa') }}
+        <span class="chm"><b class="tm-num">{{ n.display|with_plus }}</b><span class="ch-pill {{ 'ai' if n.ai_on else 'staff' }}">{{ 'AI replies' if n.ai_on else 'Staff only' }}</span>{% if n.label %}<small>{{ n.label }}</small>{% endif %}</span>
+        <input type="checkbox" name="wa_numbers" value="{{ n.phone_number_id }}" {% if wa_numbers|length == 1 %}checked{% endif %} aria-label="Can answer {{ n.display|with_plus }}"></label>
+      {% endfor %}
+      {% endif %}
+      {% if _sf %}
+      <div class="chg">Facebook Pages</div>
+      {% for pg in fb_pages %}
+      <label class="chr" title="They see and answer Messenger chats from {{ pg.page_name }}, and get its hand-overs">{{ ch_icon('fb') }}
+        <span class="chm"><b>{{ pg.page_name }}</b><small>Messenger chats from this Page</small></span>
+        <input type="checkbox" name="fb_pages" value="{{ pg.page_id }}" {% if fb_pages|length == 1 %}checked{% endif %} aria-label="Can answer {{ pg.page_name }}"></label>
+      {% endfor %}
+      {% endif %}
+      {% if _sc %}
+      <div class="chg">Website</div>
+      <label class="chr" title="They see and answer website chats your AI Agent hands over">{{ ch_icon('web') }}
+        <span class="chm"><b>Website chat</b><small>Chats handed over from your website chat box</small></span>
+        <input type="checkbox" name="webchat_access" checked aria-label="Can answer Website chat"></label>
+      {% endif %}
+      {% set _one = [] %}{% if _sw and wa_numbers|length == 1 %}{% set _ = _one.append('WhatsApp number') %}{% endif %}{% if _sf and fb_pages|length == 1 %}{% set _ = _one.append('Facebook Page') %}{% endif %}
+      {% if _one %}<div class="chh">You have one {{ _one|join(' and one ') }}, so {{ 'they’re' if _one|length > 1 else 'it’s' }} ticked for you. Untick if this person shouldn’t see {{ 'them' if _one|length > 1 else 'it' }}.</div>{% endif %}
       {% endif %}
     </div>
 
@@ -145,15 +174,11 @@
       <p class="muted" style="font-size:13px;margin:-4px 0 12px">Tell this person straight away when a customer's chat needs a reply — only for chats they can see.</p>
       <label class="agent-check"><input type="checkbox" name="alert_enabled"/> Alert them {{ 'on WhatsApp and email' if staff_wa_alerts_on() else 'in the PhiXtra app and by email' }} when a chat needs a reply</label>
       <label class="agent-check" style="margin-bottom:12px"><input type="checkbox" name="alert_reminder" checked/> Remind them after 10 minutes if nobody has replied</label>
-      {% if staff_wa_alerts_on() %}
+      <p class="muted" style="font-size:12px;margin:0 0 12px">Email alerts go to the email address above. For alerts on their phone, they install the PhiXtra app and turn alerts on.</p>
       <div class="form-group" style="margin-bottom:0">
-        <label>Their personal WhatsApp number for alerts</label>
+        <label title="Shown as their phone number on quotations they send. Not used for alerts.">Their work phone (shown on quotations)</label>
         {{ phone_box('alert_phone', cls='', style='max-width:420px', own=True) }}
-        <p class="muted" style="font-size:12px;margin-top:6px">Alerts come from PhiXtra's WhatsApp number. Email alerts go to the email address above.</p>
       </div>
-      {% else %}
-      <p class="muted" style="font-size:12px;margin:0">Email alerts go to the email address above. For alerts on their phone, they install the PhiXtra app and turn alerts on.</p>
-      {% endif %}
     </div>
     {% endif %}
 

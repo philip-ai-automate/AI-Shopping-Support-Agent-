@@ -39,6 +39,12 @@ TABLES = {
                     ("B2B Growth", {"all": "b2b"}),
                     ("B2B Scale", {"all": "b2b_scale"})],
     },
+    "one": {          # one plan set for every business (14 Dec 2026)
+        "title": "Plans",
+        "channels": ["all"],
+        "columns": [("Free", {"all": "connect"}), ("Starter", {"all": "one_starter"}),
+                    ("Growth", {"all": "one_growth"}), ("Scale", {"all": "one_scale"})],
+    },
     "retail": {
         "title": "Retail",
         "channels": ["web", "wa", "both"],
@@ -58,6 +64,8 @@ LIMIT_FIELDS = {
     "photos_per_product": ("Photos per product", "num"),
     "ai_designs_limit": ("AI designs / month", "month"),
     "data_sources_limit": ("Excel product files", "num"),
+    "i2q_allowance": ("Image to Quotation enquiries / month", "num"),
+    "custom_connections": ("Custom app connections (✓ when 1 or more)", "tick"),
 }
 
 
@@ -159,6 +167,72 @@ _SEED = {
         ]),
     ],
 }
+_ONE = "What's included"
+_ONE_TEAM = "Team and support"
+SEED_ONE = [
+    (_ONE, "Image to Quotation",
+     "Photos in, quotation out. Your AI Agent identifies each item from your products and services, confirms "
+     "sizes and options with the customer, and drafts the quotation for your approval.",
+     "limit", [], "i2q_allowance", "legacy:feat_visual_match", " a month", True),
+    (_ONE, "Multilingual Enquiries",
+     "Your AI Agent replies in your customer's language; your team sees every message in theirs.",
+     "ticks", ["inbox.translate"], None, None, "", False),
+    (_ONE, "24/7 Enquiry Desk",
+     "Every enquiry on WhatsApp, Messenger, email and your website answered in seconds, day and night, "
+     "from your own product and service information.",
+     "limit", [], "ai_messages_limit", None, " replies a month", True),
+    (_ONE, "Unified Inbox",
+     "WhatsApp, Messenger, email and website chat in one shared Inbox. Each customer is one conversation "
+     "across every channel, and your team can take over at any moment.",
+     "ticks", ["inbox.page"], None, None, "", True),
+    (_ONE, "Connected Apps",
+     "PhiXtra works with the accounting, ecommerce and email systems you already run. Accepted quotations and "
+     "customers go straight into them, and their status comes back automatically: no retyping, no double entry.",
+     "ticks", ["channels.page", "leads.page"], None, None, "", True),
+    (_ONE, "Custom App Connection",
+     "We connect one more system you run (ERP, inventory or an in-house tool) to PhiXtra.",
+     "limit", [], "custom_connections", None, "", False),
+    (_ONE, "One-Click Quotations",
+     "Your AI Agent prepares the quotation; your team checks it and approves in one click.",
+     "ticks", ["quotes.page", "quotes.approve"], None, None, "", True),
+    (_ONE, "Lead Intelligence",
+     "Every enquiry scored, qualified and placed in your pipeline, so your team works the most serious "
+     "enquiries first.",
+     "ticks", ["crm.ai_qualification"], None, None, "", False),
+    (_ONE, "Follow-Up Engine",
+     "Your AI Agent writes every follow-up until the order is confirmed; your team approves each one.",
+     "ticks", ["leads.page", "crm.ai_qualification"], None, None, "", True),
+    (_ONE, "Enquiry-to-Order Pipeline",
+     "Every enquiry tracked from first message to confirmed order, with ready-made reports.",
+     "ticks", ["crm.pipeline_board_view", "reports.pipeline_overview"], None, None, "", False),
+    (_ONE, "Custom Dashboards",
+     "Build live dashboards of your own numbers and share them with your team.",
+     "ticks", ["dashboard.build", "dashboard.share"], None, None, "", False),
+    (_ONE, "Company Intelligence",
+     "Company records and custom reports across every customer account.",
+     "ticks", ["crm.companies_view", "reports.custom"], None, None, "", False),
+    (_ONE, "AI Agent Playbook",
+     "Your own rules and instructions for how your AI Agent handles your customers.",
+     "ticks", ["store.info_edit", "crm.ai_qualification"], None, None, "", False),   # every paid plan (user, 14 Dec 2026)
+    (_ONE, "Order Recovery",
+     "Customers who leave an online order unfinished are followed up automatically.",
+     "ticks", ["woo.cart_recovery"], None, None, "", False),
+    (_ONE, "WhatsApp Voice",
+     "Take and make WhatsApp calls inside your Inbox, logged against the customer.",
+     "ticks", ["voice.calls"], None, None, "", False),
+    (_ONE_TEAM, "Team members included",
+     "People in your business who can sign in. Add more at any time for a monthly price per person.",
+     "limit", [], "staff_limit", None, "", False),
+    (_ONE_TEAM, "Support", "How we help you.", "support", [], None, None, "", False),
+]
+# 14 Dec 2026 (user): the table shows the AI Agent running the whole process.
+_ONE_ORDER = [('What your AI Agent does', 'Image to Quotation'), ('What your AI Agent does', 'Multilingual Enquiries'), ('What your AI Agent does', '24/7 Enquiry Desk'), ('What your AI Agent does', 'Lead Intelligence'), ('What your AI Agent does', 'One-Click Quotations'), ('What your AI Agent does', 'Follow-Up Engine'), ('What your AI Agent does', 'Order Recovery'), ('What your AI Agent does', 'AI Agent Playbook'), ('Where your team works', 'Unified Inbox'), ('Where your team works', 'Enquiry-to-Order Pipeline'), ('Where your team works', 'Connected Apps'), ('Where your team works', 'Custom App Connection'), ('Where your team works', 'Custom Dashboards'), ('Where your team works', 'Company Intelligence'), ('Where your team works', 'WhatsApp Voice'), ('Team and support', 'Team members included'), ('Team and support', 'Support')]
+_pos = {t: (i, h) for i, (h, t) in enumerate(_ONE_ORDER)}
+SEED_ONE = sorted(((_pos[s[1]][1],) + tuple(s[1:]) for s in SEED_ONE), key=lambda s: _pos[s[1]][0])
+
+# Lines that claim a difference the product doesn't have yet start hidden.
+SEED_ONE_HIDDEN = {}   # AI Agent Playbook: on every paid plan (user, 14 Dec 2026)
+
 _SEED_NOTES = {
     "Custom AI agent instructions": "The Custom AI Instructions pages were removed on 22 Nov (now About your business › Anything else). Reword this line or hide it.",
 }
@@ -189,6 +263,21 @@ def ensure_tables(cur):
             at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             by_who      TEXT
         )""")
+    # 14 Dec 2026: a tooltip per line, the plan card's headlines, a suffix after limits
+    cur.execute("ALTER TABLE pricing_lines ADD COLUMN IF NOT EXISTS tip TEXT NOT NULL DEFAULT ''")
+    cur.execute("ALTER TABLE pricing_lines ADD COLUMN IF NOT EXISTS on_card BOOLEAN NOT NULL DEFAULT FALSE")
+    cur.execute("ALTER TABLE pricing_lines ADD COLUMN IF NOT EXISTS suffix TEXT NOT NULL DEFAULT ''")
+    cur.execute("SELECT COUNT(*) FROM pricing_lines WHERE tbl='one'")
+    if cur.fetchone()[0] == 0:
+        sort = 0
+        for heading, text, tip, kind, ticks, limit_field, req, suffix, card in SEED_ONE:
+            sort += 10
+            cur.execute("""
+                INSERT INTO pricing_lines (tbl, heading, text, tip, kind, ticks, limit_field, requires_key,
+                       suffix, on_card, hidden, review_note, sort, updated_by)
+                VALUES ('one',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'seed')""",
+                (heading, text, tip, kind, ticks, limit_field, req, suffix, card,
+                 text in SEED_ONE_HIDDEN, SEED_ONE_HIDDEN.get(text), sort))
     cur.execute("SELECT COUNT(*) FROM pricing_lines")
     if cur.fetchone()[0] == 0:
         for tbl, heads in _SEED.items():
@@ -210,6 +299,7 @@ def _plans(cur):
     cur.execute("""SELECT id, slug, name, price_ngn, price_usd, price_dollars, annual_discount_pct,
                           ai_messages_limit, staff_limit, broadcasts_limit, products_limit,
                           photos_per_product, ai_designs_limit, data_sources_limit, support_line,
+                          i2q_allowance, custom_connections,
                           feat_advanced_ai, feat_broadcasts, feat_email_campaigns, feat_visual_match,
                           feat_fw_checkout, is_recommended
                    FROM plans""")
@@ -249,9 +339,13 @@ def _value(line, plan):
     if line["kind"] == "ticks":
         return Y if line["ticks"] and all(k in keys for k in line["ticks"]) else N
     if line["kind"] == "limit":
+        if LIMIT_FIELDS.get(line["limit_field"], ("", ""))[1] == "tick":
+            return Y if int(plan.get(line["limit_field"]) or 0) > 0 else N
         v = _fmt_num(plan.get(line["limit_field"]))
         if v not in (N, "Unlimited") and LIMIT_FIELDS.get(line["limit_field"], ("", ""))[1] == "month":
             v += " a month"
+        if v != N and line.get("suffix"):
+            v += line["suffix"]
         return v
     if line["kind"] == "support":
         return (plan.get("support_line") or N).replace(" support", "").strip() or N
@@ -271,7 +365,7 @@ def _norm_site(tbl, site):
 def _lines(cur, tbl=None):
     ensure_tables(cur)
     q = """SELECT id, tbl, heading, text, link, kind, ticks, limit_field, requires_key,
-                  site_vals, review_note, hidden, sort, updated_at, updated_by
+                  site_vals, review_note, hidden, sort, updated_at, updated_by, tip, on_card, suffix
            FROM pricing_lines {} ORDER BY tbl, sort, id"""
     if tbl:
         cur.execute(q.format("WHERE tbl=%s"), (tbl,))
@@ -320,7 +414,7 @@ def _price(p):
     return {"slug": p["slug"], "name": p["name"], "gbp": float(p["price_usd"] or 0),
             "usd": float(p["price_dollars"] or 0), "ngn": int(p["price_ngn"] or 0),
             "annual_discount_pct": int(p["annual_discount_pct"] or 0),
-            "team_members": p["staff_limit"]}
+            "team_members": p["staff_limit"], "recommended": bool(p.get("is_recommended"))}
 
 
 def _catalog_sets(cur):
@@ -358,8 +452,12 @@ def feed():
                 if r["heading"] != last:
                     rows.append({"heading": r["heading"]})
                     last = r["heading"]
-                rows.append({"text": r["text"], "link": r["link"] or "", "values": r["shown"]})
+                rows.append({"text": r["text"], "link": r["link"] or "", "values": r["shown"],
+                             "tip": r.get("tip") or "", "on_card": bool(r.get("on_card"))})
             out["tables"][tbl] = {"columns": v["columns"], "channels": v["channels"], "prices": v["prices"], "rows": rows}
+        # Extras for the one plan set (14 Dec 2026): per extra enquiry and per extra team member a month
+        cur.execute("SELECT key, price_gbp, price_usd, price_ngn FROM billing_extras WHERE key IN ('i2q_extra', 'extra_seat')")
+        out["extras"] = {k: {"gbp": float(g or 0), "usd": float(u or 0), "ngn": int(n or 0)} for k, g, u, n in cur.fetchall()}
         conn.commit()
     finally:
         cur.close(); conn.close()
@@ -405,3 +503,27 @@ def unlisted_features(cur, catalog_entries):
     by_key = {e["key"]: e for e in catalog_entries}
     return [{"key": k, "label": f"{by_key[k]['page'] or ''} — {by_key[k]['action']}".strip(" —"),
              "plans": n.get(k, 0)} for k in recent if k not in used and k not in gone and k in by_key]
+
+
+# ── The plan cards in the portal (Billing › Plans, 14 Dec 2026) ─────────────
+
+def portal_plan_lines(cur):
+    """The 'one' table for the portal's plan cards: {slug: [{text, tip, value,
+    on_card}]} for each plan column, hidden lines left out."""
+    v = table_view(cur, "one")
+    slugs = [s["all"] for _n, s in TABLES["one"]["columns"]]
+    out = {s: [] for s in slugs}
+    try:   # shop-only (B2C) lines hidden in the portal (16 Dec 2026); Admin and the DB keep them
+        from portal_routes import B2C_HIDDEN_KEYS
+    except Exception:
+        B2C_HIDDEN_KEYS = frozenset()
+    for r in v["rows"]:
+        if r["hidden"]:
+            continue
+        _t = [k for k in (r.get("ticks") or []) if k]
+        if _t and all(k in B2C_HIDDEN_KEYS for k in _t):
+            continue
+        for i, s in enumerate(slugs):
+            out[s].append({"text": r["text"], "tip": r.get("tip") or "", "value": r["computed"]["all"][i],
+                           "on_card": bool(r.get("on_card")), "heading": r["heading"]})
+    return out

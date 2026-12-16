@@ -30,7 +30,7 @@
     </optgroup>
   </select>
   <input type="tel" name="{{ name }}" {% if id %}id="{{ id }}"{% endif %} class="{{ cls }} ph-num"
-         value="{{ _shown }}" placeholder="{{ placeholder or phone_example(_cc) }}" {% if not placeholder %}data-ph-auto="1"{% endif %} autocomplete="off"
+         value="{{ _shown }}" placeholder="{{ placeholder or phone_example(_cc) }}" {% if not placeholder %}data-ph-auto="1"{% endif %} autocomplete="off" inputmode="tel" maxlength="24"
          {% if required %}required{% endif %} {% if _err %}aria-invalid="true" aria-describedby="phErr-{{ name }}"{% endif %}
          style="flex:1 1 auto;min-width:0;width:0{% if _err %};border-color:#D92D20;box-shadow:0 0 0 3px rgba(217,45,32,.12){% endif %}">
 </div>
@@ -46,6 +46,39 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script>if(!window.phSet){(function(){function sync(i){var b=i.closest('.ph-box');if(!b)return;var s=b.querySelector('.ph-cc');if(!s)return;var v=(i.value||'').trim(),x=v.charAt(0)==='+'||v.slice(0,2)==='00';if(x){s.value='';}s.disabled=x;s.style.opacity=x?'.45':'';}
 document.addEventListener('input',function(e){if(e.target.classList&&e.target.classList.contains('ph-num'))sync(e.target);});
 window.phSet=function(i,v){if(typeof i==='string')i=document.getElementById(i);if(!i)return;v=(v||'').toString().trim();var d=v.replace(/\D/g,'');i.value=(!v)?'':(v.charAt(0)==='+'||d.charAt(0)==='0'||!d)?v:'+'+d;var b=i.closest('.ph-box'),s=b&&b.querySelector('.ph-cc');if(s)s.value='';sync(i);};})();}</script>
+{#- 25 Nov 2026: only digits, spaces, - ( ) . and a leading + can be typed, and no
+   more digits than the chosen country's numbers have (libphonenumber lengths,
+   the same data the server checks with). A full +number may have up to 15
+   digits. Too short / too long blocks the form with a message on the box. -#}
+<script src="/static/portal/phone-lengths.js?v=3"></script>
+<script>if(!window.phLen){window.phLen=1;(function(){
+function info(i){var b=i.closest('.ph-box'),s=b&&b.querySelector('.ph-cc'),v=(i.value||'').replace(/^\s+/,'');
+  var intl=v.charAt(0)==='+'||v.slice(0,2)==='00',iso=(s&&!s.disabled&&s.value)||'';
+  var o=s&&s.selectedOptions&&s.selectedOptions[0];return {intl:intl,iso:iso,L:(!intl&&iso)?(window.PH_LEN||{})[iso]:null,
+  name:o?o.text.replace(/\s*\(\+\d+\)\s*$/,''):''};}
+function ccOf(g){var t=window.PH_CC||{};for(var k=3;k>=1;k--){var c=g.slice(0,k);if(g.length>=k&&t[c])return [c,t[c]];}return null;}
+function cap(i){var v=i.value||'',old=v.length,p=i.selectionStart;
+  var lead=v.replace(/^\s+/,'').charAt(0)==='+';
+  v=v.replace(/[^\d\s\-().]/g,'');if(lead)v='+'+v.replace(/^\s+/,'');
+  var f=info({value:v,closest:function(){return i.closest('.ph-box')}}),d=v.replace(/\D/g,''),max=null;
+  if(f.intl){var x=(d.slice(0,2)==='00'&&!lead)?2:0,c=ccOf(d.slice(x));max=x+(c?c[0].length+c[1][1]:15);}
+  else if(f.L)max=f.L[1]+(f.L[2]&&d.indexOf(f.L[2])===0?f.L[2].length:0);
+  if(max!==null&&d.length>max){var n=0,out='';for(var k=0;k<v.length;k++){var c=v.charAt(k);if(/\d/.test(c)){if(n>=max)continue;n++;}out+=c;}v=out.replace(/[\s\-(.]+$/,'');}
+  if(v!==i.value){i.value=v;try{var q=Math.max(0,(p||0)-(old-v.length));i.setSelectionRange(q,q);}catch(e){}}}
+function check(i){var v=(i.value||'').trim(),d=v.replace(/\D/g,''),f=info(i),m='';
+  if(v&&!d)m='Type the number using digits only.';
+  else if(d&&f.intl){var g=v.slice(0,2)==='00'?d.slice(2):d,c=ccOf(g);
+    if(!c){if(g.length>=3)m='+'+g.slice(0,3)+'… is not a country code. Please check the number.';}
+    else{var nn=g.length-c[0].length;if(nn<c[1][0]||nn>c[1][1])m='Numbers with +'+c[0]+' have '+(c[1][0]===c[1][1]?c[1][1]:c[1][0]+' to '+c[1][1])+' digits after the +'+c[0]+'.';}}
+  else if(d&&f.L){var nat=(f.L[2]&&d.indexOf(f.L[2])===0)?d.slice(f.L[2].length):d;
+    if(nat.length<f.L[0]||nat.length>f.L[1])m=(f.name||'This country')+' numbers have '+(f.L[0]===f.L[1]?f.L[1]:f.L[0]+' to '+f.L[1])+' digits (without the country code'+(f.L[2]?' or the first '+f.L[2]:'')+').';}
+  else if(d&&!f.intl)m='Choose the country next to the number, or type it starting with +.';
+  i.setCustomValidity(m);i.title=m;return m;}
+function run(i){cap(i);check(i);}
+document.addEventListener('input',function(e){var t=e.target;if(t.classList&&t.classList.contains('ph-num'))run(t);});
+document.addEventListener('change',function(e){var t=e.target;if(t.classList&&t.classList.contains('ph-cc')){var b=t.closest('.ph-box'),i=b&&b.querySelector('.ph-num');if(i)run(i);}});
+function all(){document.querySelectorAll('.ph-box .ph-num').forEach(function(i){if(i.value)check(i);});}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',all);else all();})();}</script>
 {%- if hint %}<div class="ph-hint" style="font-size:11px;color:#94a3b8;margin-top:3px">{{ PHONE_ENTRY_HINT }}</div>{% endif %}
 {%- endmacro %}
 

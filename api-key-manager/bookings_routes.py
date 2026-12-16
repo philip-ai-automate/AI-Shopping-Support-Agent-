@@ -46,7 +46,6 @@ from portal_routes import (
     pipeline_record_stage_change, _team_member_has_permission, _lead_mark_not_a_fit, _lead_can_be_not_a_fit,
     _pipeline_lead_owned_by_tenant, PIPELINE_NOT_A_FIT_REASONS, _require_any_team_permission,
 )
-from merchant_pipeline import STAGE_ORDER
 
 KEY = "crm.bookings_connect"
 CHECK_EVERY = timedelta(minutes=5)
@@ -400,7 +399,8 @@ def mark(lead_id: int, appt_id: int):
         if target in ("qualified", "proposal_sent") and can_move and not lead.get("outcome"):
             sets = ["is_opportunity=TRUE", "opportunity_at=COALESCE(opportunity_at, NOW())", "updated_at=NOW()"]
             vals = []
-            if STAGE_ORDER.index(stage_from) < STAGE_ORDER.index(target) if stage_from in STAGE_ORDER else True:
+            import merchant_pipeline as _mp_b
+            if _mp_b.rank(stage_from) < _mp_b.rank(target):
                 stage_to = target
                 sets.append("stage=%s"); vals.append(target)
                 if target == "qualified":

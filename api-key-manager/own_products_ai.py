@@ -22,6 +22,17 @@ def _prefix(tenant_id: int) -> str:
     return f"man-{int(tenant_id)}-"
 
 
+def _untracked_xero(p) -> bool:
+    """A Xero item without stock tracking is always available (Xero keeps no count)."""
+    if not str(p.get("source_ref") or "").startswith("xero:"):
+        return False
+    try:
+        import json
+        return not json.loads(p.get("attributes") or "{}").get("tracked")
+    except (TypeError, ValueError):
+        return True
+
+
 def sync(tenant_id: int) -> tuple[int, int]:
     """Bring this business's hand-added products onto the AI.
     Returns (written, removed)."""
@@ -31,14 +42,25 @@ def sync(tenant_id: int) -> tuple[int, int]:
     conn = get_db_connection()
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
+        # Products in Xero (M5, 27 Nov 2026): while the business's Xero items are its
+        # products, ONLY they reach the AI (hand-added ones stay listed, unused);
+        # otherwise Xero copies never do (a disconnected Xero's prices go stale).
+        xero_mode = False
+        try:
+            cur.execute("""SELECT 1 FROM xero_links WHERE tenant_id=%s AND status='active'
+                             AND settings->>'products_from'='xero'""", (tenant_id,))
+            xero_mode = cur.fetchone() is not None
+        except Exception:
+            conn.rollback()
         cur.execute("""SELECT p.id, p.name, p.description, p.price, p.stock_quantity, p.category,
-                              p.image_url, p.currency, p.is_service, p.price_on_request
+                              p.image_url, p.currency, p.is_service, p.price_on_request, p.source_ref, p.attributes
                          FROM products p
                         WHERE p.tenant_id = %s AND p.is_active
+                          AND (COALESCE(p.source_ref, '') LIKE 'xero:%%') = %s
                           AND NOT EXISTS (SELECT 1 FROM documents d
                                            WHERE d.tenant_id = p.tenant_id AND d.id LIKE %s
                                              AND d.title = p.name)""",
-                    (tenant_id, f"xls-{tenant_id}-%"))
+                    (tenant_id, xero_mode, f"xls-{tenant_id}-%"))
         rows = cur.fetchall()
         cur.execute("""SELECT id, title, content, price_min, in_stock, categories_text, image_url, currency
                          FROM documents WHERE tenant_id = %s AND id LIKE %s""", (tenant_id, prefix + "%"))
@@ -60,7 +82,7 @@ def sync(tenant_id: int) -> tuple[int, int]:
                 "content": "\n".join(x for x in lines if x),
                 "price_min": (float(p["price"]) if p["price"] and float(p["price"]) > 0
                               and not p["price_on_request"] else None),
-                "in_stock": bool(p["is_service"]) or int(p["stock_quantity"] or 0) > 0,
+                "in_stock": bool(p["is_service"]) or int(p["stock_quantity"] or 0) > 0 or _untracked_xero(p),
                 "categories_text": cat or None,
                 "image_url": p["image_url"] or None,
                 "currency": p["currency"] or currency,

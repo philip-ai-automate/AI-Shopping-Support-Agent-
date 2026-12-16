@@ -4,11 +4,15 @@
    Answers come from ask_phixtra.py (portal map + this person's plan, role and
    set-up status). It never changes anything: it explains and links. #}
 <style>
+  /* Floating button in the main window (back 11 Dec 2026): Ask PhiXtra is in TWO places,
+     here and in the side menu. This one hides while a pop-up is open. */
   .apx-btn{position:fixed; right:20px; top:14px; z-index:8000; display:flex; align-items:center; gap:8px;
     background:#0B1A33; color:#fff; border:1px solid #0B1A33; border-radius:999px; padding:9px 16px 9px 9px;
     font:700 14px/1 inherit; cursor:pointer; box-shadow:0 6px 20px rgba(15,23,42,.18)}
   .apx-btn:hover{background:#13294D; border-color:#13294D}
   .apx-btn img{width:26px; height:26px; border-radius:999px; background:#fff; border:1px solid #E2E8F0; object-fit:contain; padding:2px; box-sizing:border-box}
+  .apx-btn.apx-away, body.apx-on .apx-btn, html.in-popup .apx-btn, html.in-popup .apx-panel{display:none}
+  @media (max-width:640px){ .apx-btn{right:12px; top:9px; padding:6px} .apx-btn span{display:none} }
   .apx-panel{position:fixed; top:0; right:0; bottom:0; width:400px; max-width:100vw; z-index:8001; background:#fff;
     border-left:1px solid #E2E8F0; box-shadow:-10px 0 30px rgba(15,23,42,.10); display:none; flex-direction:column; color:#0F172A}
   .apx-panel.open{display:flex}
@@ -53,18 +57,17 @@
   .apx-send{width:46px; height:46px; border:0; border-radius:10px; background:#0B1A33; cursor:pointer; display:flex; align-items:center; justify-content:center; flex:0 0 auto}
   .apx-send:disabled{opacity:.5; cursor:default}
   .apx-typing{font-size:13.5px; color:#475569}
-  /* Inbox has its own buttons top right: leave room for Ask PhiXtra */
-  @media (min-width:641px){ .inbox-topbar{padding-right:180px !important} }
   /* Wide screens: the panel is a column beside the page, not on top of it */
   @media (min-width:1100px){ body.apx-on{padding-right:400px} body.apx-on .apx-panel{box-shadow:none} }
   @media (max-width:640px){
-    .apx-btn{right:12px; top:9px; padding:6px}
-    .apx-btn span{display:none}
     .apx-panel{width:100vw}
   }
 </style>
 
-<button type="button" class="apx-btn" id="apxBtn" aria-controls="apxPanel" aria-expanded="false">
+{# The Ask PhiXtra button is in the side menu, above the menu search (base.html, 10 Dec 2026). #}
+
+<button type="button" class="apx-btn" id="apxFab" aria-controls="apxPanel" aria-expanded="false"
+        title="Not sure how to do something? Ask PhiXtra and it takes you straight there.">
   <img src="{{ url_for('static', filename='portal/phixtra-icon.png') }}" alt="">
   <span>Ask PhiXtra</span>
 </button>
@@ -96,7 +99,7 @@
 
 <script>
 (function(){
-  var btn = document.getElementById('apxBtn'), panel = document.getElementById('apxPanel'),
+  var btn = document.getElementById('apxBtn') || document.getElementById('apxFab'), fab = document.getElementById('apxFab'), panel = document.getElementById('apxPanel'),
       body = document.getElementById('apxBody'), form = document.getElementById('apxForm'),
       q = document.getElementById('apxQ'), send = document.getElementById('apxSend');
   var ENDPOINT = {{ (request.endpoint or '')|tojson }}, PAGE = {{ request.path|tojson }};
@@ -228,17 +231,74 @@
   }
 
   function open(){
-    panel.classList.add('open'); document.body.classList.add('apx-on'); btn.style.display = 'none'; btn.setAttribute('aria-expanded', 'true');
+    panel.classList.add('open'); document.body.classList.add('apx-on'); btn.setAttribute('aria-expanded', 'true'); if (fab) fab.setAttribute('aria-expanded', 'true');
+    var sbc = document.getElementById('sbClose'), sbo = document.querySelector('.sidebar.sb-open'); if (sbo && sbc) sbc.click();   // phone: close the menu
     if (!body.children.length) welcome();
     try { sessionStorage.setItem('apxOpen', '1'); } catch(e){}
     setTimeout(function(){ q.focus(); }, 50);
+    watchPopups();
   }
-  function close(){
-    panel.classList.remove('open'); document.body.classList.remove('apx-on'); btn.style.display = ''; btn.setAttribute('aria-expanded', 'false');
+  function close(noFocus){
+    stopWatching();
+    panel.classList.remove('open'); document.body.classList.remove('apx-on'); btn.setAttribute('aria-expanded', 'false'); if (fab) fab.setAttribute('aria-expanded', 'false');
     try { sessionStorage.removeItem('apxOpen'); } catch(e){}
-    btn.focus();
+    if (noFocus !== true) btn.focus();
   }
-  btn.onclick = open;
+  // Both buttons (side menu + floating) open and close the panel.
+  function toggle(){ if (panel.classList.contains('open')) close(); else open(); }
+  btn.onclick = toggle; if (fab && fab !== btn) fab.onclick = toggle;
+  // A pop-up box opening closes Ask PhiXtra, so it never sits over the box.
+  window.apxHide = function(){ if (panel.classList.contains('open')) close(true); };
+
+  /* Every pop-up in the portal (10 Dec 2026). Pop-ups are built several ways
+     (<dialog>, role="dialog" boxes, dark full-screen overlays), so while the
+     panel is open we watch the page: anything that looks like a pop-up and
+     wasn't already on screen when the panel opened closes the panel. Only
+     runs while the panel is open. */
+  var CAND = 'body > *, dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"], [class*="modal"], [class*="Modal"],'
+           + ' [class*="overlay"], [class*="backdrop"], [class*="popup"], [class*="drawer"], [id*="odal"], [id*="verlay"], [id*="ackdrop"]';
+  var watcher = null, baseline = null, queued = false;
+  function mine(el){ return panel.contains(el) || el === btn || el === fab || !!el.closest('.sidebar') || el.id === 'sbOverlay'; }
+  function shown(el){
+    var cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return null;
+    var r = el.getBoundingClientRect();
+    return (r.width && r.height) ? r : null;
+  }
+  function isPopup(el){
+    if (mine(el)) return false;
+    var r = shown(el); if (!r) return false;
+    if (el.matches('[aria-modal="true"], [role="alertdialog"]') || (el.tagName === 'DIALOG' && el.open)) return true;
+    var fixed = getComputedStyle(el).position === 'fixed';
+    return fixed && r.width >= innerWidth * 0.5 && r.height >= innerHeight * 0.5;
+  }
+  function popups(){ var out = []; document.querySelectorAll(CAND).forEach(function(el){ if (isPopup(el)) out.push(el); }); return out; }
+  function check(){
+    queued = false;
+    if (!watcher) return;
+    if (popups().some(function(el){ return !baseline.has(el); })) close(true);
+  }
+  function watchPopups(){
+    stopWatching();
+    baseline = new Set(popups());          // what was already there (the Inbox layout, a box left open)
+    watcher = new MutationObserver(function(){ if (!queued) { queued = true; requestAnimationFrame(check); } });
+    watcher.observe(document.body, { subtree: true, childList: true, attributes: true,
+                                     attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-hidden', 'aria-modal'] });
+  }
+  function stopWatching(){ if (watcher) { watcher.disconnect(); watcher = null; } }
+  /* The floating button hides while any pop-up is open, and comes back when it
+     closes (11 Dec 2026). Same pop-up test as above, always on, against what
+     was on the page when it loaded (e.g. the Inbox layout is not a pop-up). */
+  if (fab) {
+    var fabBase = null, fabQueued = false;
+    function fabCheck(){ fabQueued = false; if (!fabBase) return;
+      fab.classList.toggle('apx-away', popups().some(function(el){ return !fabBase.has(el); })); }
+    function fabStart(){ fabBase = new Set(popups()); fabCheck();
+      new MutationObserver(function(){ if (!fabQueued) { fabQueued = true; requestAnimationFrame(fabCheck); } })
+        .observe(document.body, { subtree: true, childList: true, attributes: true,
+                                  attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-hidden', 'aria-modal'] }); }
+    if (document.readyState === 'complete') setTimeout(fabStart, 300); else addEventListener('load', function(){ setTimeout(fabStart, 300); });
+  }
   document.getElementById('apxClose').onclick = close;
   document.getElementById('apxPerson').onclick = askForPerson;
   document.getElementById('apxNew').onclick = function(){ welcome(); q.focus(); };

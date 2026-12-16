@@ -109,13 +109,13 @@ def _kept_chart(was, g):
     return was if was in ("bar", "hbar", "pie", "donut") else "hbar"
 
 
-def title_for(cfg, cfg0, base_title, split_label):
+def title_for(cfg, cfg0, base_title, split_label, tenant_id=None):
     """(title, from_question). The title follows the person's "Show per" choice, so it always says what the
     chart shows; the ready-made question it started from is shown small above it."""
     if cfg["g1"] == cfg0["g1"]:
         return base_title, ""
     m = RB.measure_of(cfg)
-    which = RP.which_of(cfg)[0][2]
+    which = RP.which_of(cfg, tenant_id)[0][2]
     if which.startswith("all ") and m[0] == "count":
         which = which[4:]                      # "Deals by team member", not "All deals by team member"
     what = which[:1].upper() + which[1:] if m[0] == "count" else \
@@ -245,7 +245,7 @@ def view():
     period_words = RP.period_words(cfg)
     split_opts = _split_options(cfg0, cfg)
     split_label = next((l for v_, l in split_opts if v_ == cfg["g1"]), "")
-    shown_title, from_q = title_for(cfg, cfg0, title, split_label)
+    shown_title, from_q = title_for(cfg, cfg0, title, split_label, ctx["tenant_id"])
     who = "Everyone"
     if member_val == "__none__":
         who = "Unassigned"
@@ -436,7 +436,7 @@ def _custom_list(which):
         if RA.is_mine(r, v) != (which == "mine"):
             continue
         try:
-            what = RP.plain_sentence(RB.read_config(_args_from_saved(r), b2b))
+            what = RP.plain_sentence(RB.read_config(_args_from_saved(r), b2b), ctx["tenant_id"])
         except Exception:
             what = RB.SUBJECTS[r["subject"]]["label"]
         rows.append({"name": r["name"], "what": what, "url": url_for("reports.builder", id=r["id"]),

@@ -70,7 +70,7 @@
 <div class="crmg" id="crm-top">
 <div class="g-head">
   <p class="g-lede">Everything under <b>CRM</b> in the side menu, screen by screen and button by button: contacts, companies, your sales pipeline, segments, labels and settings. It also covers the WhatsApp and Email Segments that campaigns use. Every picture is from the live portal.</p>
-  <div class="g-meta">Last checked against the live portal: 28 September 2026 · Daily Targets added 24 October 2026 · Pipeline Settings tabs, AI Lead Qualification and the Lead Qualification page added 30 October 2026</div>
+  <div class="g-meta">Last checked against the live portal: 28 September 2026 · Pipeline Settings tabs, AI Lead Qualification and the Lead Qualification page added 30 October 2026</div>
 </div>
 <nav class="toc" aria-label="Contents"><details open><summary>Contents</summary>
   <p class="h">Contents</p>
@@ -91,7 +91,7 @@
     <li><a href="#crm-companies">4. Companies</a></li>
     <li><a href="#crm-merge">5. Merge Review</a></li>
     <li><a href="#crm-overview">6. Pipeline Overview</a></li>
-    <li><a href="#crm-board">7. Pipeline Board</a>
+    <li><a href="#crm-board">7. Pipeline</a>
       <ol>
         <li><a href="#crm-b-stages">The stages</a></li>
         <li><a href="#crm-b-list">List view</a></li>
@@ -111,17 +111,9 @@
       </ol></li>
     <li><a href="#crm-labels">10. Labels</a></li>
     <li><a href="#crm-settings">11. Pipeline Settings</a></li>
-    <li><a href="#crm-targets">12. Daily Targets</a>
-      <ol>
-        <li><a href="#crm-t-count">What counts</a></li>
-        <li><a href="#crm-t-mine">Your own page</a></li>
-        <li><a href="#crm-t-team">The team page</a></li>
-        <li><a href="#crm-t-set">Setting targets</a></li>
-        <li><a href="#crm-t-who">Who can see it</a></li>
-      </ol></li>
-    <li><a href="#crm-roles">13. Who can do what</a></li>
-    <li><a href="#crm-recipes">14. Everyday tasks</a></li>
-    <li><a href="#crm-faq">15. Questions and problems</a></li>
+    <li><a href="#crm-roles">12. Who can do what</a></li>
+    <li><a href="#crm-recipes">13. Everyday tasks</a></li>
+    <li><a href="#crm-faq">14. Questions and problems</a></li>
   </ol>
 </details></nav>
 
@@ -143,7 +135,6 @@
   <div><b>Segments</b>CRM's own named lists of contacts (for example "Lagos customers"). WhatsApp and Email campaigns have their own segments; see <a href="#crm-segments">section 9</a>.</div>
   <div><b>Labels</b>Short markers such as "VIP" or "Follow-up" that you can put on contacts and deals.</div>
   <div><b>Pipeline Settings</b>Change the names of your pipeline stages and of the Hot / Warm / Cold score words.</div>
-  <div><b>Daily Targets</b>How many leads each salesperson has contacted today, against their daily target. See <a href="#crm-targets">section 12</a>.</div>
 </div>
 
 <h3>Contacts and deals are different things</h3>
@@ -155,357 +146,19 @@
 <p>One contact can have several deals over time: a first order in March, a repeat order in August. Every deal is joined to its contact, so a contact's page shows all their deals, and a deal's page links back to the contact. Closing a deal never deletes the contact.</p>
 
 <h3>How a customer moves through the CRM</h3>
-<div class="flow"><span>Someone messages you, leaves details in your website chat, or you add or import them</span><i>→</i><span>Contact</span><i>→</i><span>Lead (Leads menu)</span><i>→</i><span>Qualify</span><i>→</i><span>Deal on the Pipeline Board</span><i>→</i><span>Won / Lost / Dropped</span></div>
+<div class="flow"><span>Someone messages you, leaves details in your website chat, or you add or import them</span><i>→</i><span>Lead</span><i>→</i><span>Quote requested</span><i>→</i><span>Quote sent</span><i>→</i><span>Won</span><i>→</i><span>Due again</span></div>
 <ol>
-  <li>People who message your WhatsApp number, and website chat visitors who leave a number or email, are added to <b>All Contacts</b> automatically. You can also add people by hand or import a spreadsheet. Adding a Sales Lead also adds its contact if they're new. <a href="#crm-c-auto">How this works.</a></li>
-  <li>When someone shows buying interest, a <b>Lead</b> is created. This happens automatically from campaign replies and the AI, or you press <span class="ui">Create Sales Lead</span> on a contact.</li>
-  <li>Leads wait on the <b>Leads</b> page until someone decides: <span class="ui">Qualify</span> (a real sales chance) or <span class="ui">Not a Fit</span>. The Leads guide covers this step in full.</li>
-  <li>A qualified lead appears on the <b>Pipeline Board</b> as a deal at the first stage. From here your team moves it forward stage by stage.</li>
+  <li>People who message your WhatsApp number, and website chat visitors who leave a number or email, are added to <b>All Contacts</b> automatically. You can also add people by hand or import a spreadsheet. <a href="#crm-c-auto">How this works.</a></li>
+  <li>Every new enquiry starts at the <b>Lead</b> step of the Pipeline. Your AI Agent answers, asks its questions and scores it Hot, Warm or Cold.</li>
+  <li>It moves to <b>Quote requested</b> by itself when the customer asks for a quote, when your AI Agent qualifies it, or when your team presses <span class="ui">Qualify</span>. <span class="ui">Not a Fit</span> closes it.</li>
+  <li>It moves to <b>Quote sent</b> by itself when a quotation is sent from Quotations, and to <b>Won</b> when the customer accepts or the order arrives. A new version of the quotation stays at Quote sent.</li>
+  <li><b>Due again</b>: when a past customer's usual time between orders has passed, a new opportunity appears here by itself and your AI Agent writes a follow-up for you to approve.</li>
 </ol>
 
-<h3>Why you might not see a button</h3>
-<ul>
-  <li><b>A gold padlock 🔒 next to a menu item</b> means your business's plan doesn't include that page. The owner can upgrade under Settings › My Plan.</li>
-  <li><b>A button is missing altogether</b> means your role doesn't allow that action (for example, only some staff may delete contacts). Ask the person who manages your team. <a href="#crm-roles">Section 13</a> lists every permission.</li>
-</ul>
-</section>
-
-<!-- 2 -->
-<section class="part" id="crm-contacts">
-<h2><span class="num">2</span>All Contacts</h2>
-<p class="where">CRM › All Contacts</p>
-<p>Your full list of customers and prospects. At the top are four buttons:</p>
-<div class="tbl"><table>
-<tr><th>Button</th><th>What it does</th></tr>
-<tr><td><span class="ui">Export CSV</span></td><td class="wrapok">Downloads the contacts you're currently looking at as a spreadsheet file. <a href="#crm-c-export">More below.</a></td></tr>
-<tr><td><span class="ui">Import CSV</span></td><td class="wrapok">Adds many contacts at once from a spreadsheet. <a href="#crm-c-import">More below.</a></td></tr>
-<tr><td><span class="ui">Add Company</span></td><td class="wrapok">Takes you to the Companies page, where you can add a business.</td></tr>
-<tr><td><span class="ui">Add Contact</span></td><td class="wrapok">Opens a form on the right to add one person. <a href="#crm-c-add">More below.</a></td></tr>
-</table></div>
-
-<p>Under the buttons are four number boxes:</p>
-<ul>
-  <li><span class="f">Total Contacts</span>: everyone in your CRM.</li>
-  <li><span class="f">Added This Week</span>: contacts added in the last 7 days.</li>
-  <li><span class="f">Companies</span>: how many companies you have. <span class="ui">View all →</span> opens Companies.</li>
-  <li><span class="f">Labels Used</span>: how many different labels are on your contacts.</li>
-</ul>
-<div class="box know"><b class="t">Yellow bars at the top?</b>
-<ul>
-  <li>"<b>Choose your business country</b>" means your business country isn't set yet. Until it is, numbers typed without a country code (like 0803… or 07700…) are kept exactly as typed. Press <span class="ui">Set it in Settings</span>.</li>
-  <li>"N contacts need a quick check" means the system found numbers that look almost the same on a contact and a deal. Press <span class="ui">Review now</span>. See <a href="#crm-merge">Merge Review</a>.</li>
-</ul></div>
-
-<h3 id="crm-c-find">Finding people</h3>
-<h4>Search</h4>
-<p>Type part of a name, a number (phone or WhatsApp) or an email in <span class="f">Search by name, number or email…</span> and press <span class="ui">Search</span>.</p>
-
-<h4>Filters</h4>
-<p>Press <span class="ui">Filters</span> to open the filter panel. A number on the button shows how many filters are switched on.</p>
-<figure><img src="/static/portal/tutorial/crm/c02_filters.jpg" width="1100" height="818" alt="The filter panel. Pick what you want, then press Apply Filters." loading="lazy"><figcaption>The filter panel. Pick what you want, then press Apply Filters.</figcaption></figure>
-<div class="tbl"><table>
-<tr><th>Filter</th><th>How to use it</th></tr>
-<tr><td>Status</td><td class="wrapok">Tick one or more of New, Prospect, Customer, Not interested. The number beside each shows how many contacts have it.</td></tr>
-<tr><td>Segment</td><td class="wrapok">Show only people in the CRM Segments you tick. You only see segments you're allowed to see (see <a href="#crm-s-kinds">section 9</a>).</td></tr>
-<tr><td>Labels</td><td class="wrapok">Show only people with the labels you tick. Type in the small search box to find a label in a long list.</td></tr>
-<tr><td>Date added</td><td class="wrapok">Pick a start date, an end date, or both.</td></tr>
-<tr><td>Has Phone Number / Has WhatsApp Number / Has Email</td><td class="wrapok">Show only contacts where that detail is filled in. Useful before a campaign.</td></tr>
-<tr><td>Has Personalization</td><td class="wrapok">Show only contacts with a personalization note (see <a href="#crm-c-add">Adding a contact</a>).</td></tr>
-</table></div>
-<p>Then press <span class="ui">Apply Filters</span>. When several are ticked, a contact must match all of them. Within one filter (for example two statuses), matching either is enough.</p>
-<p>After applying, each active filter shows as a coloured chip above the list, with the count ("5 of 13 contacts"). Press <b>✕</b> on a chip to remove just that filter, <span class="ui">Reset filters</span> to clear the panel, or <span class="ui">Clear all</span> to clear search and filters together.</p>
-
-<h4>Saved views</h4>
-<p>If you use the same filters often, save them:</p>
-<ol class="steps">
-  <li>Set up the filters you want.</li>
-  <li>Press <span class="ui">☆ Save this filter as a view</span> at the bottom of the panel.</li>
-  <li>Type a name, such as "Lagos customers with email", and press <span class="ui">Save</span>.</li>
-</ol>
-<p>Your view now appears under <span class="f">Saved Views</span> at the top of the filter panel. Click its name to apply it. The <b>✕</b> beside it deletes the shortcut only; no contacts are affected. Saved views are shared: everyone in your business sees the same list.</p>
-
-<h3 id="crm-c-table">Reading the list</h3>
-<div class="tbl"><table>
-<tr><th>Column</th><th>What it shows</th></tr>
-<tr><td>Name</td><td class="wrapok">Click the name to open the contact's profile. The grey line under it is the start of their profile notes.</td></tr>
-<tr><td>Company</td><td class="wrapok">The company they belong to. Click to open it.</td></tr>
-<tr><td>Contact Person</td><td class="wrapok">If the name is a business, who you actually speak to there.</td></tr>
-<tr><td>Phone Number</td><td class="wrapok">The number for calls (📞), with country code.</td></tr>
-<tr><td>WhatsApp Number</td><td class="wrapok">The number used for WhatsApp chats and campaigns (green 💬). It can be the same as the phone number or different. A number shown with an <b>Add country code</b> warning was saved without one; edit it.</td></tr>
-<tr><td>Status</td><td class="wrapok">New, Prospect, Customer or Not interested. It updates by itself (see table below).</td></tr>
-<tr><td>Labels</td><td class="wrapok">Up to three labels; "+2" means two more.</td></tr>
-<tr><td>Stage</td><td class="wrapok">Where their deal is on the Pipeline Board. "+1 more" means they have more than one open deal.</td></tr>
-<tr><td>Added</td><td class="wrapok">The date they entered your CRM.</td></tr>
-<tr><td>Email, Personalization</td><td class="wrapok">Hidden at first. Switch them on with <span class="ui">Columns</span>.</td></tr>
-</table></div>
-
-<h4>What the four statuses mean</h4>
-<div class="tbl"><table>
-<tr><th>Status</th><th>The contact gets it when…</th></tr>
-<tr><td>New</td><td class="wrapok">They haven't replied or shown interest yet. Every new contact starts here.</td></tr>
-<tr><td>Prospect</td><td class="wrapok">They replied on WhatsApp or by email, booked a demo, a reply or meeting was logged, or their deal is at Qualified or later. Automatic replies (out of office, support tickets) don't count.</td></tr>
-<tr><td>Customer</td><td class="wrapok">Their deal is marked Won, or they became a paying customer.</td></tr>
-<tr><td>Not interested</td><td class="wrapok">Their deal is closed as Not a Fit or Lost, or they unsubscribed. If they reply or book a demo later, they go back to Prospect.</td></tr>
-</table></div>
-<div class="box know"><b class="t">Good to know</b>Nobody sets Status by hand. The portal updates it by itself within about 2 minutes (straight away when you open the contact). To change it, do the real thing: log the call result, mark Not a Fit, or move the deal on the Pipeline Board.</div>
-
-<h4>Choosing columns and page size</h4>
-<p>Press <span class="ui">Columns</span> and tick or untick columns. The portal remembers your choice on this computer.</p>
-<figure><img src="/static/portal/tutorial/crm/c03_columns.jpg" width="1100" height="818" alt="The Columns menu. Email and Personalization start switched off." loading="lazy"><figcaption>The Columns menu. Email and Personalization start switched off.</figcaption></figure>
-<p><span class="f">Per page</span> (top right of the search bar) sets how many contacts show at once: 25, 50, 100, 300, 500 or All. With more contacts than that, use <span class="ui">← Prev</span>, the page numbers and <span class="ui">Next →</span> at the bottom.</p>
-
-<h4>Buttons at the end of each row</h4>
-<div class="tbl"><table>
-<tr><th>Button</th><th>What it does</th></tr>
-<tr><td>Green tick ✓</td><td class="wrapok">Not a button. It means this contact already has a Sales Lead.</td></tr>
-<tr><td><span class="ui">+</span></td><td class="wrapok"><b>Create Sales Lead.</b> Starts a new lead for this contact on the Leads page. It works even if they already have one, so use it for a second or third sale.<br><span class="need">Needs: Edit a Contact</span></td></tr>
-<tr><td>Pencil ✎</td><td class="wrapok">Opens <b>Edit Contact</b>, with the same sections as Add Contact. You can change both numbers; the portal refuses a number that already belongs to another contact.<br><span class="need">Needs: Edit a Contact</span></td></tr>
-<tr><td>Bin 🗑</td><td class="wrapok">Deletes the contact after you confirm. <a href="#crm-c-delete">Read what gets deleted first.</a><br><span class="need">Needs: Delete a Contact</span></td></tr>
-</table></div>
-<figure><img src="/static/portal/tutorial/crm/c07_edit.jpg" width="1100" height="818" alt="Edit Contact. Change anything, then press Save Changes." loading="lazy"><figcaption>Edit Contact. Change anything, then press Save Changes.</figcaption></figure>
-
-<h3 id="crm-c-add">Adding a contact</h3>
-<ol class="steps">
-  <li>Press <span class="ui">Add Contact</span>. A form slides in from the right, in four parts.</li>
-  <li>Fill in what you know. You need <b>at least one</b> of phone number, WhatsApp number or email; all three is best.</li>
-  <li>Press <span class="ui">Save contact</span>.</li>
-</ol>
-<figure><img src="/static/portal/tutorial/crm/c05_add.jpg" width="1100" height="818" alt="The Add Contact form: name and company, how to reach them, status and labels, notes." loading="lazy"><figcaption>The Add Contact form: name and company, how to reach them, status and labels, notes.</figcaption></figure>
-<div class="tbl"><table>
-<tr><th>Field</th><th>What to enter</th></tr>
-<tr><td>Display name</td><td class="wrapok">The name you want to see in the list: a person ("Amira Johnson") or a business ("Bello Fabrics").</td></tr>
-<tr><td>Contact person</td><td class="wrapok">If the display name is a business, the person you actually talk to there.</td></tr>
-<tr><td>Company</td><td class="wrapok">Choose an existing company, or pick <b>+ New Company…</b> and type a name to create one there and then.</td></tr>
-<tr><td>Phone number</td><td class="wrapok">For phone calls. Full number with country code, for example <b>447911123456</b> (UK) or <b>12125550123</b> (US). A number starting with 0 gets your business country's code added.</td></tr>
-<tr><td>WhatsApp number</td><td class="wrapok">For WhatsApp chats and campaigns. Fill it in even if it's the same as the phone number: WhatsApp never uses the Phone number box.</td></tr>
-<tr><td>Email</td><td class="wrapok">Needed to reach them by email campaign.</td></tr>
-<tr><td>Status</td><td class="wrapok">Not on the form. Every new contact starts as New and then updates by itself.</td></tr>
-<tr><td>Labels</td><td class="wrapok">Press <span class="ui">+ Add label</span>, then pick from your labels or type a new one.</td></tr>
-<tr><td>Profile notes</td><td class="wrapok">Anything useful: "Interested in Plan B, follow up Friday".</td></tr>
-<tr><td>Personalization</td><td class="wrapok">A short description used inside WhatsApp campaign messages, such as "a fashion boutique in Lagos". Write it so it reads naturally in a sentence like "We help businesses like <i>a fashion boutique in Lagos</i>…".</td></tr>
-</table></div>
-
-<h4>Warnings while you type</h4>
-<p>The form checks your typing against what's already in the CRM and shows a yellow warning if:</p>
-<ul>
-  <li>"A contact with this number already exists". The warning names the existing contact.</li>
-  <li>"Similar contact(s) already exist, did you mean…". A close name, allowing for small typos.</li>
-  <li>"Similar company already exists" or "Similar label already exists". Pick the existing one instead of making a near-duplicate (for example "Bello Fabric" vs "Bello Fabrics").</li>
-</ul>
-<div class="box careful"><b class="t">Careful</b>If either number or the email already belongs to a contact, saving <b>updates that contact</b> instead of making a second one, and you'll see "… was already in your contacts, so their details were updated". The name, contact person, notes and personalization you typed replace theirs, and fields you left blank blank them out. Numbers and email are only added where they were empty. If the warning appears, edit the existing contact instead.</div>
-
-<h3 id="crm-c-import">Importing contacts from a spreadsheet</h3>
-<ol class="steps">
-  <li>In Excel or Google Sheets, put one contact per row. <b>The first row must name the columns</b>; a file without column names is refused, because the portal can't guess which number is which.</li>
-  <li>Save or download it as <b>CSV</b> (File › Save As › CSV UTF-8).</li>
-  <li>Press <span class="ui">Import CSV</span>, drag the file onto the box (or click to choose it), then press <span class="ui">Import Contacts</span>.</li>
-  <li>A message tells you how many were imported, how many were already in your contacts (and updated), and how many were skipped.</li>
-</ol>
-<figure><img src="/static/portal/tutorial/crm/c06_import.jpg" width="1100" height="818" alt="The import window lists the columns it understands." loading="lazy"><figcaption>The import window lists the columns it understands.</figcaption></figure>
-<div class="tbl"><table>
-<tr><th>Column name</th><th>Also accepted</th><th>Notes</th></tr>
-<tr><td>phone_number</td><td class="wrapok">phone, mobile, number, tel, telephone</td><td class="wrapok">Goes in the Phone number box.</td></tr>
-<tr><td>whatsapp_number</td><td class="wrapok">whatsapp, wa</td><td class="wrapok">Goes in the WhatsApp number box.</td></tr>
-<tr><td>email</td><td class="wrapok">email_address</td><td class="wrapok">Each row needs at least one of phone_number, whatsapp_number or email. Rows with none are skipped.</td></tr>
-<tr><td>name</td><td class="wrapok">display_name, contact, full_name, customer</td><td class="wrapok">Becomes Display name.</td></tr>
-<tr><td>labels</td><td class="wrapok">label, tags, tag</td><td class="wrapok">Several in one cell, separated by commas or semicolons. Labels are only added, never removed.</td></tr>
-<tr><td>notes</td><td class="wrapok">note, comment, remarks</td><td class="wrapok"></td></tr>
-<tr><td>personalization</td><td class="wrapok">personalization_note, personalisation</td><td class="wrapok"></td></tr>
-</table></div>
-<div class="box know"><b class="t">Good to know</b>
-<ul>
-  <li>If a row's number or email is <b>already</b> in your CRM, the import updates that contact with what the file has. An empty cell keeps what's saved, and numbers are only filled in where missing, never replaced.</li>
-  <li>Status, company and contact person are <b>not</b> read from the file. Imported contacts start as New and their Source shows <b>CSV</b>.</li>
-  <li>If you see "Could not read the CSV file", save it again as <b>CSV UTF-8</b>.</li>
-</ul></div>
-<div class="box tip"><b class="t">Tip</b>Put a <b>labels</b> column in the file (for example "Trade fair Sept") so the whole batch is labelled as it comes in.</div>
-
-<h3 id="crm-c-export">Exporting contacts</h3>
-<p><span class="ui">Export CSV</span> downloads a file called <b>contacts.csv</b> with these columns: phone_number, whatsapp_number, email, name, contact_person, notes, labels, added. It uses the same column names as the import, so an exported file can be edited and imported back.</p>
-<p>It exports <b>only what you're currently looking at</b>. Search or filter first to export a smaller group (for example all Customers with an email).</p>
-<p><span class="need">Needs: Export Contacts</span></p>
-
-<h3 id="crm-c-bulk">Changing many contacts at once</h3>
-<ol class="steps">
-  <li>Tick the box at the start of each row you want. The box in the header ticks every contact on the page.</li>
-  <li>A dark bar appears at the bottom showing "N selected".</li>
-  <li>Choose an action from the bar.</li>
-</ol>
-<figure><img src="/static/portal/tutorial/crm/c04_bulkbar.jpg" width="1100" height="818" alt="Two contacts selected; the action bar is at the bottom." loading="lazy"><figcaption>Two contacts selected; the action bar is at the bottom.</figcaption></figure>
-<div class="tbl"><table>
-<tr><th>Action</th><th>What it does</th></tr>
-<tr><td><span class="ui">Add Label</span></td><td class="wrapok">Pick or type a label; it's added to everyone selected. Their other labels are kept.</td></tr>
-<tr><td><span class="ui">Add to Segment</span></td><td class="wrapok">Choose one of your CRM Segments and add everyone to it. Only shows once you have at least one.</td></tr>
-<tr><td><span class="ui">Create Sales Lead</span></td><td class="wrapok">Creates a new lead for each selected contact.</td></tr>
-<tr><td><span class="ui">Delete</span></td><td class="wrapok">Deletes everyone selected after you confirm, except people with open Sales Leads, who are kept and named in a message. <a href="#crm-c-delete">Read what gets deleted.</a></td></tr>
-<tr><td><span class="ui">Cancel</span></td><td class="wrapok">Unticks everything and hides the bar.</td></tr>
-</table></div>
-<p>Only the contacts on the current page can be ticked. To act on more, raise <span class="f">Per page</span> first.</p>
-
-<h3 id="crm-c-delete">Deleting a contact</h3>
-<div class="box careful"><b class="t">Deleting can't be undone</b>
-<p><b>A contact with open Sales Leads can't be deleted.</b> The portal says, for example, "Tunde Bakare has 1 open Sales Lead. Close or delete those leads first, then delete the contact." Deals that are already Won, Lost or Dropped don't block it.</p>
-<p>When you delete a contact, these are removed with it: their notes, their labels, their segment memberships and their consent (opt-out) history.</p>
-<p>These are <b>kept</b>: their closed deals (with their own name and numbers, just no longer linked), their call log entries, and their WhatsApp conversation in the Inbox.</p>
-<p>If you just want to stop contacting someone, opt them out (see <a href="#crm-profile">Consent</a>) instead of deleting. Their status becomes <b>Not interested</b>.</p></div>
-<figure><img src="/static/portal/tutorial/crm/n09_delete_blocked.jpg" width="1100" height="818" alt="Trying to delete a contact who still has an open Sales Lead." loading="lazy"><figcaption>Trying to delete a contact who still has an open Sales Lead.</figcaption></figure>
-
-<h3 id="crm-c-auto">How contacts are added for you</h3>
-<p>Your team doesn't have to type everyone in. The portal adds contacts in these cases, and never makes a second contact for someone it already has (it matches by either number or the email):</p>
-<div class="tbl"><table>
-<tr><th>When</th><th>What's saved</th><th>Source shown</th></tr>
-<tr><td>Someone messages your WhatsApp number</td><td class="wrapok">Their WhatsApp number and WhatsApp profile name. If they're already a contact, only an empty name is filled in.</td><td>WhatsApp</td></tr>
-<tr><td>A website chat visitor leaves their details</td><td class="wrapok">Their name, email, and the number they typed, in the <b>Phone number</b> box (the chat can't tell if it's on WhatsApp; move it if it is).</td><td>Web</td></tr>
-<tr><td>A Sales Lead is added (Leads page, "Create Lead" from a conversation, a campaign reply, or the AI)</td><td class="wrapok">The lead's name, contact person, numbers (each in its own box) and email. If the person is already a contact, the lead joins them and only their empty details are filled in.</td><td>Sales Lead (or WhatsApp)</td></tr>
-<tr><td>A customer replies STOP on WhatsApp</td><td class="wrapok">Their WhatsApp number, opted out of all marketing.</td><td>WhatsApp</td></tr>
-</table></div>
-<div class="box know"><b class="t">A number shared by different businesses</b>Some imported lists put the same placeholder number on many businesses. When a new lead has the same number as a contact but a different email <b>and</b> a different name, the portal treats it as a different business and gives it its own contact, without that number.</div>
-</section>
-
-<!-- 3 -->
-<section class="part" id="crm-profile">
-<h2><span class="num">3</span>A contact's profile</h2>
-<p class="where">CRM › All Contacts › click a name</p>
-<p>Everything about one person on one page. The left column holds their details; the right column holds everything that has happened.</p>
-<figure><img src="/static/portal/tutorial/crm/c08_detail.jpg" width="1100" height="1447" alt="A contact&#x27;s profile page." loading="lazy"><figcaption>A contact's profile page.</figcaption></figure>
-
-<h3>The left column</h3>
-<p>The card at the top shows their name, contact person and company, and how many messages and notes they have. Under it, four groups:</p>
-<div class="tbl"><table>
-<tr><th>Group</th><th>What's in it</th></tr>
-<tr><td>Contact details</td><td class="wrapok"><span class="f">Phone number</span>, <span class="f">WhatsApp number</span>, <span class="f">Email</span>, <span class="f">Contact person</span> and <span class="f">Company</span> (click to open it).</td></tr>
-<tr><td>About</td><td class="wrapok"><span class="f">Status</span>: New, Prospect, Customer or Not interested; it updates by itself. <span class="f">Source</span>: how they got into the CRM (WhatsApp, Web, Sales Lead, Manual or CSV). <span class="f">Labels</span>: press ✕ to take one off, or <span class="ui">+ Add label</span> to pick or create one; each change saves at once.</td></tr>
-<tr><td>Sales</td><td class="wrapok">Their deal's stage and value. <span class="ui">Open this Sales Lead →</span> opens the deal. If they have more than one, "+N more Sales Leads →" lists them on the Pipeline Board.</td></tr>
-<tr><td>Notes</td><td class="wrapok"><span class="f">Profile notes</span> and <span class="f">Personalization</span> (used in WhatsApp campaigns).</td></tr>
-</table></div>
-<p>At the bottom of the card: the date they were added.</p>
-
-<h3>Buttons in the card</h3>
-<div class="tbl"><table>
-<tr><th>Button</th><th>What it does</th></tr>
-<tr><td><span class="ui">Open Conversation</span></td><td class="wrapok">Opens their WhatsApp chat in the Inbox. Only shows if you've exchanged messages.</td></tr>
-<tr><td><span class="ui">Edit profile</span></td><td class="wrapok">Opens the edit form on the right, in the same four parts as <a href="#crm-c-add">Add Contact</a>, with the Save button always visible at the bottom.</td></tr>
-<tr><td><span class="ui">+ Another Sales Lead</span> (or <span class="ui">Create Sales Lead</span>)</td><td class="wrapok">Starts a new lead for this person. Works even if they already have one.</td></tr>
-</table></div>
-<figure><img src="/static/portal/tutorial/crm/c09_detail_edit.jpg" width="1100" height="818" alt="Edit profile opens on the right." loading="lazy"><figcaption>Edit profile opens on the right.</figcaption></figure>
-
-<h3>Consent</h3>
-<p>This panel controls whether your <b>marketing campaigns</b> can reach this person. It does not stop you replying to them in a normal chat.</p>
-<ul>
-  <li>The top line says <b>Subscribed to marketing</b> or <b>Opted out of marketing</b>.</li>
-  <li><span class="ui">Opt out of all</span> stops WhatsApp and Email campaigns to them in one go.</li>
-  <li>Each channel (WhatsApp and Email) has its own button. Click <b>Subscribed</b> to switch that channel off; click <b>Opted out</b> to switch it back on.</li>
-  <li>Under the buttons is a history of every change: which channel, whether they opted out or back in, why, and when. It records changes made by staff and ones the customer made themselves (for example clicking the unsubscribe link in an email, which opts them out of everything).</li>
-</ul>
-<div class="box careful"><b class="t">Respect opt-outs</b>Only switch someone back on if they have clearly asked to hear from you again. The history is kept so you can show when and how consent changed.</div>
-
-<h3>Segments</h3>
-<p>Lists every CRM Segment this person is in that you're allowed to see. Click a name to open the segment, or press <b>✕</b> to take them out of it (the contact itself is not deleted). Use the drop-down in this box to add them to another CRM Segment. WhatsApp and Email Segments are managed on their own pages (<a href="#crm-segments">section 9</a>).</p>
-
-<h3>Activity & Notes (right)</h3>
-<p>A timeline of everything, newest first:</p>
-<ul>
-  <li>📝 Notes your team added, with who wrote them and when</li>
-  <li>🔁 Deal stage changes, with the note typed at the time</li>
-  <li>💬 WhatsApp messages sent and received</li>
-  <li>📞 Phone calls (incoming, outgoing, missed), with length and a recording link where your phone system provides one</li>
-  <li>✨ When the contact was created</li>
-</ul>
-<p>To add a note, type in the box at the top (a call outcome, a promise, a reminder) and press <span class="ui">Add Note</span>.</p>
-<p><span class="f">Your Notes</span> lists only the notes, each with a <span class="ui">Delete</span> link. <span class="f">Recent Messages</span> shows the last 10 WhatsApp messages; <span class="ui">Open Chat</span> or "View all N messages in Inbox →" opens the full conversation.</p>
-<div class="box know"><b class="t">Profile Notes vs notes on the timeline</b><b>Profile Notes</b> (in Edit Profile) is one piece of text that you overwrite. Use it for lasting facts ("Prefers WhatsApp, orders quarterly"). <b>Add Note</b> creates a new dated entry each time. Use it for things that happened.</div>
-</section>
-
-<!-- 4 -->
-<section class="part" id="crm-companies">
-<h2><span class="num">4</span>Companies</h2>
-<p class="where">CRM › Companies</p>
-<p>A company is the business behind one or more contacts. Linking contacts to their company lets you see everyone you know at, say, Ikorodu Plastics, and the total value of that company's open deals.</p>
-<figure><img src="/static/portal/tutorial/crm/c10_companies.jpg" width="1100" height="818" alt="Companies in Grid view." loading="lazy"><figcaption>Companies in Grid view.</figcaption></figure>
-<h3>The Companies page</h3>
-<ul>
-  <li><b>Search companies…</b> filters by name.</li>
-  <li><span class="ui">Grid</span> and <span class="ui">List</span> switch between cards and a table. Both show: name, website, number of people, number of open deals, and open deal value.</li>
-  <li>Click any company to open it.</li>
-</ul>
-<figure><img src="/static/portal/tutorial/crm/c11_companies_list.jpg" width="1100" height="818" alt="The same companies in List view." loading="lazy"><figcaption>The same companies in List view.</figcaption></figure>
-
-<h3>Adding a company</h3>
-<ol class="steps">
-  <li>Press <span class="ui">+ Add Company</span>.</li>
-  <li>Type the <span class="f">Company name</span> and, if you like, the <span class="f">Website</span>. A warning appears if a similar company already exists.</li>
-  <li>Press <span class="ui">Add Company</span>.</li>
-</ol>
-<figure><img src="/static/portal/tutorial/crm/c12_company_add.jpg" width="1100" height="818" alt="Add Company." loading="lazy"><figcaption>Add Company.</figcaption></figure>
-<p>Companies are also created for you: when a deal is qualified with a company name, or when you choose <b>+ New Company…</b> on a contact form.</p>
-
-<h3>How contacts get linked to a company</h3>
-<p>Open the contact, press <span class="ui">Edit Profile</span>, choose the company in <span class="f">Company</span>, and save. Any deal belonging to that contact is linked to the same company automatically.</p>
-
-<h3>A company's page</h3>
-<figure><img src="/static/portal/tutorial/crm/c13_company_detail.jpg" width="1100" height="818" alt="A company page: people on the left, company notes on the right." loading="lazy"><figcaption>A company page: people on the left, company notes on the right.</figcaption></figure>
-<ul>
-  <li>At the top: the name, website, number of <span class="f">People</span> and the value of <span class="f">Open Deals</span>.</li>
-  <li><span class="ui">Edit</span> changes the name or website.</li>
-  <li><b>People at this company</b>: each linked contact, their phone, and their deal stage (or "No deal"). Click a name to open them.</li>
-  <li><b>Company Activity & Notes</b>: notes about the business as a whole, such as a meeting or an agreement. Type and press <span class="ui">Add Note</span>.</li>
-</ul>
-<div class="box know"><b class="t">Good to know</b>Companies can't be deleted at the moment. To remove a person from a company, edit the contact and set Company to "— No Company —".</div>
-</section>
-
-<!-- 5 -->
-<section class="part" id="crm-merge">
-<h2><span class="num">5</span>Merge Review</h2>
-<p class="where">Appears from the yellow bar on All Contacts when there is something to check</p>
-<p>The CRM joins a deal to its contact automatically when a number or the email matches (a local number like 0816… also matches the same number saved as 234816…). When two numbers are only <i>almost</i> the same (for example one is missing a digit), it doesn't guess. It puts them here for a person to decide.</p>
-<figure><img src="/static/portal/tutorial/crm/c14_merge.jpg" width="1100" height="818" alt="When there&#x27;s nothing to check, the page says so." loading="lazy"><figcaption>When there's nothing to check, the page says so.</figcaption></figure>
-<p>Each item shows the WhatsApp contact on one side, the Sales Pipeline lead on the other, and why they look alike.</p>
-<ul>
-  <li><span class="ui">Confirm, Same Person</span> links them together permanently.</li>
-  <li><span class="ui">Not the Same</span> keeps them separate, and the pair won't be suggested again.</li>
-</ul>
-<div class="box careful"><b class="t">Careful</b>Confirming can't be undone. If you aren't sure, check both phone numbers with the customer first.</div>
-</section>
-
-<!-- 6 -->
-<section class="part" id="crm-overview">
-<h2><span class="num">6</span>Pipeline Overview</h2>
-<p class="where">CRM › Pipeline Overview</p>
-<p>A read-only report on your deals. Use it in a weekly sales meeting.</p>
-<figure><img src="/static/portal/tutorial/crm/c15_overview.jpg" width="1100" height="1265" alt="Pipeline Overview." loading="lazy"><figcaption>Pipeline Overview.</figcaption></figure>
-
-<h3>Choosing the time period</h3>
-<p>Press <span class="ui">Last 7 days</span>, <span class="ui">Last 30 days</span> (the default) or <span class="ui">Last 90 days</span>, or choose two dates and press <span class="ui">Apply custom range</span>. <span class="ui">Reset to last 30 days</span> goes back.</p>
-<p>The period only changes the numbers about <b>closed</b> deals: Won, Lost, Dropped (older deals only), Win Rate and Avg. Time to Close. <b>Active Deals</b> and <b>Open Pipeline Value</b> are always "right now".</p>
-
-<h3>The numbers</h3>
-<div class="tbl"><table>
-<tr><th>Box</th><th>Meaning</th></tr>
-<tr><td>Active Deals</td><td class="wrapok">Deals still open today.</td></tr>
-<tr><td>Open Pipeline Value</td><td class="wrapok">The total value of those open deals, in your selling currency.</td></tr>
-<tr><td>Won</td><td class="wrapok">Value and number of deals won in the period.</td></tr>
-<tr><td>Win Rate</td><td class="wrapok">Won ÷ (Won + Lost). Not a Fit (and older Dropped) deals are left out, because you chose not to pursue them.</td></tr>
-<tr><td>Lost / Dropped</td><td class="wrapok">How many deals closed that way in the period. Dropped is no longer offered (Not a Fit replaced it in October 2026), so it only counts older deals.</td></tr>
-<tr><td>Avg. Time to Close</td><td class="wrapok">On average, how many days a won deal took from start to win.</td></tr>
-</table></div>
-
-<h3>The charts</h3>
-<ul>
-  <li><b>Funnel, deals by stage</b>: a bar per stage. The longer the bar, the more deals sit there right now, with their total value.</li>
-  <li><b>Deals by stage</b>: the same as a table, adding the average deal size.</li>
-  <li><b>Avg. time in each stage</b>: how many days deals usually wait before moving to the next stage. A long bar shows where deals get stuck. This uses all history, not just the chosen period.</li>
-</ul>
-
-<h3>Downloading the report</h3>
-<p>Next to <b>Export:</b> press <span class="ui">🧾 CSV</span>, <span class="ui">📊 Excel</span> or <span class="ui">📄 PDF</span>. The file uses the period you've chosen.</p>
-</section>
-
-<!-- 7 -->
-<section class="part" id="crm-board">
-<h2><span class="num">7</span>Pipeline Board</h2>
-<p class="where">CRM › Pipeline Board</p>
-<p>This is where your sales team works deals from first contact to a win. Every deal here has been qualified on the Leads page first.</p>
-<figure><img src="/static/portal/tutorial/crm/c16_pipeline_list.jpg" width="1100" height="818" alt="The Pipeline Board in List view." loading="lazy"><figcaption>The Pipeline Board in List view.</figcaption></figure>
+<h2><span class="num">7</span>Pipeline</h2>
+<p class="where">CRM › Pipeline</p>
+<p>Every enquiry from Lead to Won, as a board (one column per step) or a list. Cards move by themselves when a quote is requested, sent or accepted. Press the <b>Lead</b> step to see new enquiries with their score, Qualify and Not a Fit.</p>
+<figure><img src="/static/portal/tutorial/crm/c16_pipeline_list.jpg" width="1100" height="818" alt="The Pipeline in List view." loading="lazy"><figcaption>The Pipeline in List view.</figcaption></figure>
 
 <h3>Top of the page</h3>
 <ul>
@@ -515,16 +168,15 @@
   <li>The <b>stage strip</b> shows how many deals sit at each stage. Click a stage to list only those deals; click <b>All</b> to see everything.</li>
 </ul>
 
-<h3 id="crm-b-stages">The stages</h3>
-<p>Every business has the same six stages, in this order. You can rename them in <a href="#crm-settings">Pipeline Settings</a>, but their meaning stays the same.</p>
+<h3 id="crm-b-stages">The steps</h3>
+<p>Every business has the same five steps, in this order. You can rename them in <a href="#crm-settings">Pipeline Settings</a>; your names show on the Pipeline, follow-ups, reports and dashboards.</p>
 <div class="tbl"><table>
-<tr><th>Stage</th><th>Means</th><th>When you move a deal here, you're asked for</th></tr>
-<tr><td>Opportunity</td><td class="wrapok">A lead has been qualified and is now a real sales chance. Deals start here.</td><td class="wrapok">(Starting stage)</td></tr>
-<tr><td>Contacted</td><td class="wrapok">Someone has actually spoken to or messaged the customer.</td><td class="wrapok"><b>Contact Channel</b> (Phone Call, WhatsApp, Email, In Person) and <b>Contact Date</b>, both required. Notes: "What did they say?"</td></tr>
-<tr><td>Qualified</td><td class="wrapok">You've confirmed a genuine need, budget and timing.</td><td class="wrapok"><b>Qualified Date</b> (required) and Notes.</td></tr>
-<tr><td>Proposal Sent</td><td class="wrapok">A quotation or proposal has actually been sent.</td><td class="wrapok"><b>Proposal Date</b> (required), Deal Value (updates the quoted amount) and Notes.</td></tr>
-<tr><td>Negotiating</td><td class="wrapok">Price, quantity, terms or delivery are being discussed.</td><td class="wrapok">Notes only.</td></tr>
-<tr><td>Won</td><td class="wrapok">The deal is done. The contact automatically gets the <b>Customers</b> label.</td><td class="wrapok"><b>Won Date</b> (required) and Final Deal Value.</td></tr>
+<tr><th>Step</th><th>Means</th><th>Moves here by itself when</th></tr>
+<tr><td>Lead</td><td class="wrapok">A new enquiry. Your AI Agent answers, asks its questions and scores it.</td><td class="wrapok">An enquiry arrives on any channel, or you add or import one.</td></tr>
+<tr><td>Quote requested</td><td class="wrapok">The customer asked for prices on your products or services.</td><td class="wrapok">They ask for a quote (chat or Requests to quote), your AI Agent qualifies them, or you press Qualify.</td></tr>
+<tr><td>Quote sent</td><td class="wrapok">A quotation was sent. A new version stays here and the latest one counts.</td><td class="wrapok">A quotation is sent from Quotations (or found in Xero).</td></tr>
+<tr><td>Won</td><td class="wrapok">The customer accepted. The contact gets the <b>Customers</b> label.</td><td class="wrapok">The quotation is accepted, online, by reply or in Xero, or the order arrives.</td></tr>
+<tr><td>Due again</td><td class="wrapok">A past customer is due to order again.</td><td class="wrapok">Their usual time between orders has passed and nothing is open for them.</td></tr>
 </table></div>
 <p>A deal can also be closed as <b>Not a Fit</b> or <b>Lost</b>. See <a href="#crm-b-close">below</a>.</p>
 
@@ -564,7 +216,7 @@
   <li>A box explains what the new stage means and asks for the details in the <a href="#crm-b-stages">stage table</a>.</li>
   <li>Fill them in and press <span class="ui">Confirm</span>.</li>
 </ol>
-<figure><img src="/static/portal/tutorial/crm/c18_move.jpg" width="1100" height="818" alt="Moving a deal to Proposal Sent asks for the proposal date and lets you update the value." loading="lazy"><figcaption>Moving a deal to Proposal Sent asks for the proposal date and lets you update the value.</figcaption></figure>
+<figure><img src="/static/portal/tutorial/crm/c18_move.jpg" width="1100" height="818" alt="Moving an opportunity to Quote sent asks for the date and lets you update the value." loading="lazy"><figcaption>Moving an opportunity to Quote sent asks for the date and lets you update the value.</figcaption></figure>
 <p>The move, your date and your note are saved to the deal's history and appear on the contact's timeline.</p>
 
 <h4>Editing a deal</h4>
@@ -643,12 +295,12 @@
 <section class="part" id="crm-deal">
 <h2><span class="num">8</span>A deal's page</h2>
 <p class="where">Pipeline Board › click a deal's name, or ⋮ › Open Lead Page</p>
-<p>One page per deal, with everything about it. It belongs to the Sales Pipeline: the top says <b>Sales Pipeline / the deal's name</b>, and the side menu shows <b>CRM › Pipeline Board</b>. A lead that hasn't been qualified yet opens as a lead page under Leads instead.</p>
-<figure><img src="/static/portal/tutorial/crm/c30_opportunity_page.jpg" width="1076" height="700" alt="The top of a deal&#x27;s page: Opportunity, Edit, Lost and Won, the stage bar with Move to Negotiating, and the deal&#x27;s key facts." loading="lazy"><figcaption>The top of a deal's page: the stage bar, the key facts, then the next follow-up.</figcaption></figure>
+<p>One page per deal, with everything about it. It belongs to the Sales Pipeline: the top says <b>Sales Pipeline / the deal's name</b>, and the side menu shows <b>CRM › Pipeline</b>. A lead that hasn't been qualified yet opens as a lead page under Leads instead.</p>
+<figure><img src="/static/portal/tutorial/crm/c30_opportunity_page.jpg" width="1076" height="700" alt="The top of a deal&#x27;s page: Opportunity, Edit, Lost and Won, the stage bar with Move to Won, and the deal&#x27;s key facts." loading="lazy"><figcaption>The top of a deal's page: the stage bar, the key facts, then the next follow-up.</figcaption></figure>
 <p>The order, top to bottom: the header, the <b>stage bar</b>, the deal's key facts, the next follow-up, LinkedIn, <b>Activity</b>, then the details and Conversations.</p>
 <ul>
   <li><b>Header</b>: customer name with the <b>Opportunity</b> tag, its business category and location, and <span class="ui">✏️ Edit</span>, <span class="ui">Lost</span> and <span class="ui">Won</span> while the deal is open. A closed deal shows WON, LOST or NOT A FIT instead, and one closed as Not a Fit shows <span class="ui">↩️ Reopen on Sales Pipeline</span>.</li>
-  <li><b>Stage bar</b>: the stages done (✓), the current stage (dark) and the ones still to come. <span class="ui">Move to [next stage] →</span> moves the deal one stage forward and asks for the same details as on the Pipeline Board (see <a href="#crm-b-move">Moving a deal</a>). <span class="ui">Stage history</span> opens the Stage History tab. On a closed deal, a line under the stages says how it ended and why.</li>
+  <li><b>Stage bar</b>: the stages done (✓), the current stage (dark) and the ones still to come. <span class="ui">Move to [next stage] →</span> moves the deal one stage forward and asks for the same details as on the Pipeline (see <a href="#crm-b-move">Moving a deal</a>). <span class="ui">Stage history</span> opens the Stage History tab. On a closed deal, a line under the stages says how it ended and why.</li>
   <li><span class="ui">Won</span> closes the deal as Won from any stage: enter the won date and, if you like, the final deal value. <span class="ui">Lost</span> asks for a reason, closes the deal and takes you back to the Pipeline Board.</li>
   <li><b>Key facts</b>: Deal value (<span class="ui">Add value</span> opens Edit), Assigned salesperson, Contact person and Created.</li>
   <li><b>Next follow-up</b> and <b>LinkedIn</b>: the follow-up card (Leads guide, section 11) and the LinkedIn profile with <span class="ui">Log a LinkedIn step</span>. LinkedIn steps are logged on deals only.</li>
@@ -658,7 +310,7 @@
   <li><b>Conversations</b>: the last WhatsApp message and a link to the full chat. Instagram and Facebook are marked "Soon".</li>
 </ul>
 <p><span class="ui">✏️ Edit</span> has the same fields as Edit Deal, plus <span class="f">Assigned Salesperson</span>. Type the name of the team member responsible. It's used on the Leads Overview team table.</p>
-<div class="box know"><b class="t">Not yet qualified?</b>A lead that says "Awaiting qualification" hasn't reached the Pipeline Board yet, so it opens as a lead page under Leads. Its <span class="ui">✅ Qualify</span> and <span class="ui">🚫 Not a Fit</span> buttons are explained in the Leads guide.</div>
+<div class="box know"><b class="t">Not yet qualified?</b>A lead that says "Awaiting qualification" hasn't reached Quote requested yet, so it opens as a lead page under Leads. Its <span class="ui">✅ Qualify</span> and <span class="ui">🚫 Not a Fit</span> buttons are explained in the Leads guide.</div>
 </section>
 
 <!-- 9 -->
@@ -723,7 +375,7 @@
 <figure><img src="/static/portal/tutorial/crm/n03_src_leads.jpg" width="1100" height="818" alt="The Leads tab: search results from the Leads list." loading="lazy"><figcaption>The Leads tab: search results from the Leads list.</figcaption></figure>
 <figure><img src="/static/portal/tutorial/crm/n04_src_crm.jpg" width="1100" height="818" alt="The CRM tab: tick Sales Pipeline stages and add everyone in them." loading="lazy"><figcaption>The CRM tab: tick Sales Pipeline stages and add everyone in them.</figcaption></figure>
 <p>Only people with a WhatsApp number are offered. People without one are skipped, and the message says how many. To take someone out, press ✕ next to their name. A person who has opted out stays in the list with an <b>opted out</b> tag, but campaigns skip them.</p>
-<p>You can also fill a WhatsApp Segment from the Pipeline Board (<a href="#crm-b-bulk">Add to WhatsApp Segment</a>).</p>
+<p>You can also fill a WhatsApp Segment from the Pipeline (<a href="#crm-b-bulk">Add to WhatsApp Segment</a>).</p>
 <h4>Sending a WhatsApp campaign to it</h4>
 <figure><img src="/static/portal/tutorial/crm/n10_wa_campaign_segment.jpg" width="584" height="433" alt="Outreach › WhatsApp › All Campaigns › New Campaign › Recipients." loading="lazy"><figcaption>Outreach › WhatsApp › All Campaigns › New Campaign › Recipients.</figcaption></figure>
 <p>In a new WhatsApp campaign, the Recipients step offers <b>Everyone in the Sales Pipeline</b> (contacts with an open lead and a WhatsApp number), <b>WhatsApp Segment</b>, or <b>Type WhatsApp numbers</b>. The number beside each segment is how many will actually receive it. Only WhatsApp numbers are used, never phone numbers, and opted-out people are left out.</p>
@@ -755,7 +407,7 @@
 <div class="tbl"><table>
 <tr><th>Button</th><th>What it does</th></tr>
 <tr><td><span class="ui">View / Edit</span></td><td class="wrapok">Opens a window with two tabs, <b>People</b> and <b>Deals</b>. Search to add someone to the label, remove someone, or use <b>Move to…</b> to shift them from this label to another in one step. (Staff who can only view see <span class="ui">View</span>.)</td></tr>
-<tr><td><span class="ui">Rename</span></td><td class="wrapok">Changes the label's name everywhere at once: Contacts, Pipeline Board and campaign pickers. Everyone keeps it.</td></tr>
+<tr><td><span class="ui">Rename</span></td><td class="wrapok">Changes the label's name everywhere at once: Contacts, Pipeline and campaign pickers. Everyone keeps it.</td></tr>
 <tr><td><span class="ui">Delete</span></td><td class="wrapok">Removes the label from every contact and deal it's on. Nothing else about them changes.</td></tr>
 </table></div>
 <figure><img src="/static/portal/tutorial/crm/c34_label_members.jpg" width="1100" height="818" alt="View / Edit on the VIP label, People tab." loading="lazy"><figcaption>View / Edit on the VIP label, People tab.</figcaption></figure>
@@ -779,7 +431,7 @@
 <p>Pipeline Settings has tabs, one section at a time: <span class="ui">Stage names</span>, <span class="ui">AI Lead Qualification</span> (AI Sales Agent for B2B plan only), <span class="ui">Automatic follow-ups</span> and <span class="ui">Lead score labels</span>. Saving brings you back to the same tab, and a link to a tab opens it.</p>
 <figure><img src="/static/portal/tutorial/crm/c37_settings.jpg" width="1100" height="1052" alt="Pipeline Settings, Stage names tab." loading="lazy"><figcaption>Pipeline Settings, Stage names tab.</figcaption></figure>
 <h3>Stage names</h3>
-<p>Use your own words for the pipeline. Only the <b>names</b> change: the order, meaning and maths stay the same. There's a box for each of the six active stages and the three outcomes (Won, Lost, Dropped). The grey text in each box is the default name, and the meaning is written underneath. Type a new name only where you want one, leave the rest blank, and press <span class="ui">💾 Save Stage Names</span>. Example: a property business might rename "Proposal Sent" to "Inspection Booked". To go back to a default, clear the box and save.</p>
+<p>Use your own words for the pipeline. Only the <b>names</b> change: the order, meaning and maths stay the same. There's a box for each of the six active stages and the three outcomes (Won, Lost, Dropped). The grey text in each box is the default name, and the meaning is written underneath. Type a new name only where you want one, leave the rest blank, and press <span class="ui">💾 Save Stage Names</span>. Example: a property business might rename "Quote sent" to "Proposal sent". To go back to a default, clear the box and save.</p>
 <h3>AI Lead Qualification</h3>
 <p>On the AI Sales Agent for B2B plan, the AI reads every new enquiry, asks the buyer what's missing, scores them out of 100 and moves real buyers to the Sales Pipeline. How it works for your leads is in the Leads guide, section 18. This tab is where you set it up:</p>
 <figure><img src="/static/portal/tutorial/crm/c43_aiq_settings.jpg" width="1100" height="2867" alt="The AI Lead Qualification tab with its score preview on the right." loading="lazy"><figcaption>The AI Lead Qualification tab with its score preview on the right.</figcaption></figure>
@@ -805,72 +457,10 @@
 </section>
 
 <!-- 12 -->
-<section class="part" id="crm-targets">
-<h2><span class="num">12</span>Daily Targets</h2>
-<p class="where">CRM › Daily Targets</p>
-<p>Each salesperson has one number to reach every working day: <b>leads contacted</b>. The page shows how far they've got today, how their week is going, and exactly who they contacted. Monday to Friday count; weekends have no target.</p>
-<p><b>Nobody fills anything in for it.</b> It counts what people already do in the CRM. Staff simply work their leads in the portal as usual.</p>
-
-<h3 id="crm-t-count">What counts</h3>
-<p>A lead counts <b>once a day</b>, whichever way the salesperson reached it:</p>
-<ul>
-  <li>a call, when they press <span class="ui">Log a call</span> on the lead afterwards</li>
-  <li>a WhatsApp, Messenger or web chat message sent from the portal</li>
-  <li>a LinkedIn connection request or message, using <span class="ui">Log a LinkedIn step</span> on the deal</li>
-  <li>an email they send themselves from the portal, or from their connected Outlook to a deal (Email guide, section 8)</li>
-  <li>a WhatsApp, email or meeting logged by hand on the lead, or a reply marked on it</li>
-</ul>
-<p>Calling a lead and then sending them a WhatsApp still counts as <b>one</b> lead contacted.</p>
-<p><b>What doesn't count:</b> automatic emails from an email sequence (the system sent them, not the person), moving many leads at once to Contacted, and anything done outside the portal, such as a WhatsApp from a personal phone or an email from an Outlook that isn't connected. A call that isn't logged doesn't count either.</p>
-
-<h3 id="crm-t-mine">Your own page</h3>
-<p>A salesperson opens CRM › Daily Targets and sees their own numbers only.</p>
-<figure><img src="/static/portal/tutorial/crm/c40_dt_mine.jpg" width="1100" height="991" alt="My daily target: 2 of 10 leads contacted, with boxes for each way of contact, the week, and the list of who was contacted." loading="lazy"><figcaption>A salesperson's own page: 2 of 10 leads contacted, 8 more to go.</figcaption></figure>
-<ul>
-  <li><b>The big number</b> is how many leads you've contacted today, out of your target, with a bar that fills as you go. The label at the top right says how many more you need, or <b>Reached</b>.</li>
-  <li><b>The boxes</b> show how you reached them: Calls, WhatsApp, LinkedIn, Email, and Meeting / reply. A lead reached two ways appears in both boxes but counts once in the big number.</li>
-  <li><b>This week</b> shows Monday to Friday. Click a day to see that day.</li>
-  <li><b>Who I contacted</b> lists each lead with the time and what happened, for example "Call · Answered" and the call note. Click a name to open the lead.</li>
-  <li>Use the <span class="ui">← day</span> and <span class="ui">day →</span> buttons at the top to look at earlier days, and <span class="ui">Today</span> to come back.</li>
-</ul>
-<p>The page updates straight away: log a call and the count goes up the next time the page loads.</p>
-
-<h3 id="crm-t-team">The team page</h3>
-<p>The owner, and managers whose role allows it, see everyone they look after on one page.</p>
-<figure><img src="/static/portal/tutorial/crm/c41_dt_team.jpg" width="1100" height="863" alt="Team daily targets: totals at the top, one row per person with today's count, progress, ways of contact, this week and status, and the Set daily targets box." loading="lazy"><figcaption>The team page, with the Set daily targets box at the bottom.</figcaption></figure>
-<ul>
-  <li><b>At the top</b>: leads contacted by the whole team today, how many people are on target, and how many have a target.</li>
-  <li><b>Each person</b>: today's count against their target, a progress bar, the split by Calls · WhatsApp · LinkedIn · Email · Meeting / reply, how many days this week they reached the target, and a status: <b>Reached</b>, <b>8 to go</b>, or <b>No target set</b>.</li>
-  <li>Click a person's name to see their own page, including who they contacted.</li>
-  <li>The owner sees everyone. A manager sees only the people who report to them, as set in Team settings.</li>
-  <li>People appear here when they have open leads or a daily target.</li>
-</ul>
-
-<h3 id="crm-t-set">Setting targets</h3>
-<p>At the bottom of the team page, type each person's daily number in <b>Set daily targets</b> (for example 30) and press <span class="ui">Save targets</span>.</p>
-<ul>
-  <li>A new number counts <b>from today</b> and stays until you change it. Earlier days keep the target they had, so changing it never rewrites past results.</li>
-  <li>Leave a box empty to remove someone's target from today.</li>
-  <li>Nobody can set their own target. A manager can set targets only for the people who report to them.</li>
-  <li>Under each box you can see who set the number last.</li>
-</ul>
-<p>Monthly targets for opportunities and money won are separate. They're on Leads › Team performance (see the Leads guide).</p>
-
-<h3 id="crm-t-who">Who can see it</h3>
-<p>Three ticks in Settings › Team › Roles, in the CRM section, on the <b>Daily Targets</b> row:</p>
-<figure><img src="/static/portal/tutorial/crm/c42_dt_roles.jpg" width="1100" height="274" alt="The Daily Targets row in Settings › Team › Roles: View, see the team, and set daily targets." loading="lazy"><figcaption>The Daily Targets row in a role's CRM section.</figcaption></figure>
-<div class="tbl"><table>
-<tr><th>Tick</th><th>What that person gets</th></tr>
-<tr><td>View (see my own)</td><td class="wrapok">CRM › Daily Targets with their own page only. Give this to sales staff.</td></tr>
-<tr><td>See the team</td><td class="wrapok">Also the team page, for the people who report to them. For managers.</td></tr>
-<tr><td>Set daily targets</td><td class="wrapok">Can change the daily number for the people they can see.</td></tr>
-</table></div>
-<p>Without any of these ticks, Daily Targets isn't in the person's menu. The owner always sees everyone and can set every target.</p>
-</section>
 
 <!-- 13 -->
 <section class="part" id="crm-roles">
-<h2><span class="num">13</span>Who can do what</h2>
+<h2><span class="num">12</span>Who can do what</h2>
 <p class="where">Set by the owner or team admin under Settings › Team › Roles</p>
 <p>The business owner can always do everything. Team members can do only what their role has ticked. If a tick is missing, the button simply isn't shown to them.</p>
 <div class="tbl"><table>
@@ -883,30 +473,29 @@
 <tr><td>Company</td><td>View / Create / Edit / Delete</td><td class="wrapok">See companies; add one; edit name, website and notes; delete a company (its people and deals are kept, just unlinked).</td></tr>
 <tr><td>Pipeline Board</td><td>View</td><td class="wrapok">See the board and deal pages.</td></tr>
 <tr><td></td><td>Edit</td><td class="wrapok">Move, edit, close (Not a Fit / Lost) deals; Move Stage in bulk.</td></tr>
-<tr><td></td><td>Export</td><td class="wrapok">Export CSV on the Pipeline Board.</td></tr>
+<tr><td></td><td>Export</td><td class="wrapok">Export CSV on the Pipeline.</td></tr>
 <tr><td>Segment (under CRM)</td><td>View / Create / Edit / Delete</td><td class="wrapok">CRM Segments only: see; create; rename and change members; delete.</td></tr>
-<tr><td>Segment (under WhatsApp Campaigns)</td><td>View / Create / Edit / Delete</td><td class="wrapok">WhatsApp Segments only, including Add to WhatsApp Segment on the Pipeline Board.</td></tr>
-<tr><td>Segment (under Email Campaigns)</td><td>View / Create / Edit / Delete</td><td class="wrapok">Email Segments only, including Add to Email Segment on the Pipeline Board.</td></tr>
+<tr><td>Segment (under WhatsApp Campaigns)</td><td>View / Create / Edit / Delete</td><td class="wrapok">WhatsApp Segments only, including Add to WhatsApp Segment on the Pipeline.</td></tr>
+<tr><td>Segment (under Email Campaigns)</td><td>View / Create / Edit / Delete</td><td class="wrapok">Email Segments only, including Add to Email Segment on the Pipeline.</td></tr>
 <tr><td>Label</td><td>View / Create / Edit / Delete</td><td class="wrapok">See labels; create labels and import bounces; rename, add, remove and move people; delete.</td></tr>
 <tr><td>Duplicate Merge Review</td><td>View, Confirm, Reject</td><td class="wrapok">See suggestions; confirm a merge (permanent); reject one.</td></tr>
 <tr><td>Pipeline Settings</td><td>View / Edit</td><td class="wrapok">See the settings; change stage and score names.</td></tr>
-<tr><td>Daily Targets</td><td>View, see the team, set daily targets</td><td class="wrapok">See their own daily target page; see the team page for the people who report to them; set those people's daily numbers. See <a href="#crm-t-who">section 12</a>.</td></tr>
 </table></div>
 <p>Pipeline Overview is controlled by the <b>Reports</b> row in Settings › Team › Roles. Whatever the ticks, staff only ever see segments they made, unless their role can manage the Team.</p>
 </section>
 
 <!-- 14 -->
 <section class="part" id="crm-recipes">
-<h2><span class="num">14</span>Everyday tasks</h2>
+<h2><span class="num">13</span>Everyday tasks</h2>
 
 <div class="recipe"><h4>Log a phone call with a customer</h4>
-<p>Open the contact (All Contacts › click the name), type what was said in the note box on the right ("Called, wants 40 units by Friday"), and press <span class="ui">Add Note</span>. If the call moved the deal forward, also move the deal on the Pipeline Board.</p></div>
+<p>Open the contact (All Contacts › click the name), type what was said in the note box on the right ("Called, wants 40 units by Friday"), and press <span class="ui">Add Note</span>. If the call moved the deal forward, also move the deal on the Pipeline.</p></div>
 
 <div class="recipe"><h4>Import a list from a trade fair and message them on WhatsApp</h4>
-<ol><li>Put a <b>whatsapp_number</b> column and a <b>labels</b> column ("Trade fair Sept") in the spreadsheet. All Contacts › <span class="ui">Import CSV</span>.</li><li>Outreach › WhatsApp › WhatsApp Segment › create "Trade fair Sept".</li><li>All Contacts tab: search "Trade fair" or the names, and add them. (Or tick their deals on the Pipeline Board › <span class="ui">📱 Add to WhatsApp Segment</span>.)</li><li>Press <span class="ui">📣 Use</span> on the segment to start the campaign.</li></ol></div>
+<ol><li>Put a <b>whatsapp_number</b> column and a <b>labels</b> column ("Trade fair Sept") in the spreadsheet. All Contacts › <span class="ui">Import CSV</span>.</li><li>Outreach › WhatsApp › WhatsApp Segment › create "Trade fair Sept".</li><li>All Contacts tab: search "Trade fair" or the names, and add them. (Or tick their deals on the Pipeline › <span class="ui">📱 Add to WhatsApp Segment</span>.)</li><li>Press <span class="ui">📣 Use</span> on the segment to start the campaign.</li></ol></div>
 
 <div class="recipe"><h4>Email everyone who has a proposal waiting</h4>
-<p>Outreach › Email › Email Segment › create "Proposals out" › open it › CRM tab › tick <b>Proposal Sent</b> and <b>Negotiating</b> › <span class="ui">Add everyone in the ticked stages</span> › <span class="ui">📣 Use</span>.</p></div>
+<p>Outreach › Email › Email Segment › create "Proposals out" › open it › CRM tab › tick <b>Quote sent</b> › <span class="ui">Add everyone in the ticked stages</span> › <span class="ui">📣 Use</span>.</p></div>
 
 <div class="recipe"><h4>Mark everyone you messaged as Contacted</h4>
 <p>Pipeline Board › List › filter or search to find them › tick them › <span class="ui">➡️ Move Stage</span> › Contacted › channel WhatsApp and today's date › <span class="ui">Move Contacts</span>.</p></div>
@@ -918,7 +507,7 @@
 <p>All Leads only shows leads not yet qualified. When the business is on the Sales Pipeline or closed, the search shows a <b>Found in Sales Pipeline</b> box instead of an empty page. Press <span class="ui">Open</span> on the row, or <span class="ui">See all in Sales Pipeline →</span>.</p></div>
 
 <div class="recipe"><h4>Win a deal</h4>
-<p>Pipeline Board › ⋮ on the deal › <b>Move to Won</b> (from Negotiating) › enter the Won Date and final value › <span class="ui">Confirm</span>. The contact automatically gets the <b>Customers</b> label and their status becomes Customer.</p></div>
+<p>Pipeline › ⋮ on the opportunity › <b>Move to Won</b> (from Quote sent) › enter the Won Date and final value › <span class="ui">Confirm</span>. The contact automatically gets the <b>Customers</b> label and their status becomes Customer.</p></div>
 
 <div class="recipe"><h4>Someone asks you to stop sending offers</h4>
 <p>Open their contact › Consent › <span class="ui">Opt out of all</span> (or just the channel they mentioned). Don't delete them: the opt-out record is your proof.</p></div>
@@ -929,11 +518,7 @@
 <div class="recipe"><h4>Tidy two labels that mean the same thing</h4>
 <p>Labels › <span class="ui">View / Edit</span> on the one you'll remove › use <b>Move to…</b> to shift each person and deal onto the one you're keeping › then <span class="ui">Delete</span> the empty label.</p></div>
 
-<div class="recipe"><h4>Give a new salesperson a daily target</h4>
-<ol><li>Settings › Team › Roles › their role › CRM section › tick <b>View</b> on the <b>Daily Targets</b> row › save.</li><li>CRM › Daily Targets › <b>Set daily targets</b> › type their number (for example 30) › <span class="ui">Save targets</span>.</li><li>From the next working day, they see "Leads contacted today X / 30" on their own page.</li></ol></div>
 
-<div class="recipe"><h4>Check who has reached today's target</h4>
-<p>CRM › Daily Targets › look at the <b>Status</b> column: <b>Reached</b>, or how many to go. Click a name to see who they contacted and what happened on each call.</p></div>
 
 <div class="recipe"><h4>Give the sales team a Monday update</h4>
 <p>Pipeline Overview › <span class="ui">Last 7 days</span> › <span class="ui">📄 PDF</span>, and share the file.</p></div>
@@ -941,9 +526,9 @@
 
 <!-- 15 -->
 <section class="part" id="crm-faq">
-<h2><span class="num">15</span>Questions and problems</h2>
-<h4>I added a lead but can't find it on the Pipeline Board.</h4>
-<p>New leads wait on the <b>Leads</b> page until someone presses <span class="ui">Qualify</span>. Only then do they appear on the Pipeline Board.</p>
+<h2><span class="num">14</span>Questions and problems</h2>
+<h4>I added a lead but can't find it on the Pipeline.</h4>
+<p>New leads wait on the <b>Leads</b> page until someone presses <span class="ui">Qualify</span>. Only then do they appear on the Pipeline.</p>
 <h4>The same customer appears twice in All Contacts.</h4>
 <p>Usually one has the number in the Phone number box and the other in the WhatsApp number box, or one number is missing its country code. Keep the one with the WhatsApp history, copy any missing details across with Edit, move their deals if needed, then delete the other. If a yellow "need a quick check" bar appears, use Merge Review.</p>
 <h4>My WhatsApp campaign count is lower than the number of people in the segment.</h4>
@@ -966,14 +551,6 @@
 <p>Those rows had none of the three, or only a number shorter than 7 digits. Fix them in the spreadsheet and import again. Rows already imported won't be duplicated.</p>
 <h4>The import was refused: "The first row of the file must name the columns".</h4>
 <p>Add a first row with column names, at least one of <b>phone_number</b>, <b>whatsapp_number</b> or <b>email</b>, and import again.</p>
-<h4>I called a lead but my daily count didn't go up.</h4>
-<p>Calls only count once you press <span class="ui">Log a call</span> on the lead. WhatsApps sent from your own phone don't count either: send them from the portal. Emails from Outlook count once your Outlook is connected on the Integration page (Email guide, section 8).</p>
-<h4>I made 15 calls but Daily Targets says 12.</h4>
-<p>It counts <b>leads</b>, not calls. Calling the same lead three times in a day counts once.</p>
-<h4>I can't see Daily Targets in my menu.</h4>
-<p>Your role doesn't have the Daily Targets tick. Ask your team admin (see <a href="#crm-t-who">Who can see it</a>).</p>
-<h4>Daily Targets says "No target set yet".</h4>
-<p>Nobody has set your number yet. Your manager or the owner sets it on the team page.</p>
 <h4>A menu item has a gold padlock.</h4>
 <p>Your plan doesn't include it. The owner can see plans under Settings › My Plan.</p>
 <h4>A button I've seen in this guide isn't on my screen.</h4>

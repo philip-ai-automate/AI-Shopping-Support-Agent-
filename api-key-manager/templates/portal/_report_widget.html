@@ -1,15 +1,18 @@
-{# One dashboard widget's contents (21 Nov 2026): number tile, action list, leaderboard. Reports use _report_box.html. #}
+{# One dashboard widget's contents (21 Nov 2026): number tile, action list, leaderboard. Reports use _report_box.html.
+   Phase 2 (6 Dec 2026, approved mock-up CXTSJaCPgSe5u88yihhRuv boards 5 + 11–14): a colour (box.color) makes a number a
+   solid tile and gives every other box a solid title band; new boxes needs / channels / chstatus / team / aishare. #}
+{% macro band(t, sub='') %}{% if color %}<div class="wg-band" style="--band:{{ color }}"><span>{{ t }}</span>{% if sub %}<span class="wg-bs">{{ sub }}</span>{% endif %}</div>{% else %}<div class="wg-t">{{ t }}{% if sub %} <span class="wg-s">· {{ sub }}</span>{% endif %}</div>{% endif %}{% endmacro %}
 {% if kind == 'error' %}
   <div class="rb-err">This widget could not be worked out. Try Settings to pick something else.</div>
 {% elif kind == 'number' %}
-  <div class="wg-num" data-drill-base="{{ drill_base }}">
+  <div class="wg-num{{ ' wg-solid' if color }}" data-drill-base="{{ drill_base }}"{% if color %} style="--band:{{ color }}"{% endif %}>
     <div class="wg-t">{{ title }}</div>
     <button type="button" class="wg-v rb-linkbtn" data-drill="[]" style="{{ 'color:' ~ warn if warn else '' }}" aria-label="See the records behind {{ value }}">{{ value }}</button>
     <div class="wg-s">{{ sub }}</div>
   </div>
 {% elif kind == 'board' %}
   <div class="wg-board" data-drill-base="{{ drill_base }}">
-    <div class="wg-t">{{ title }} <span class="wg-s">· {{ sub }}</span></div>
+    {{ band(title, sub) }}
     {% for r in rows %}
       <div class="wg-row">
         <span class="wg-rank">{{ r.rank }}</span>
@@ -23,7 +26,7 @@
   </div>
 {% elif kind == 'list' %}
   <div class="wg-list">
-    <div class="wg-t">{{ title }} <span class="wg-s">· {{ '{:,}'.format(total) }}</span></div>
+    {{ band(title, '{:,}'.format(total)) }}
     {% for r in rows %}
       <a class="wg-item" href="{{ r.url }}">
         <span class="wg-main">{{ r.cells[0] }}</span>
@@ -33,6 +36,85 @@
       <div class="wg-s">Nothing here right now. 🎉</div>
     {% endfor %}
     {% if total > rows|length %}<div class="wg-s">and {{ '{:,}'.format(total - rows|length) }} more</div>{% endif %}
+  </div>
+{% elif kind == 'needs' %}
+  <div class="wg-list">
+    {{ band(title, 'Right now') }}
+    {% for r in rows %}
+      <a class="wg-need wg-{{ r.level }}" href="{{ r.url }}">
+        <span class="wg-ico" aria-hidden="true">{{ '⚠' if r.level == 'red' else '●' }}</span>
+        <span class="wg-main2">{{ r.label }}</span>
+        <b>{{ '{:,}'.format(r.n) }}{% if r.extra %} · {{ r.extra }}{% endif %}</b>
+      </a>
+    {% else %}
+      <div class="wg-allok"><span aria-hidden="true">✓</span> Nothing needs you right now.</div>
+    {% endfor %}
+  </div>
+{% elif kind == 'channels' %}
+  <div class="wg-board" data-drill-base="{{ drill_base }}">
+    {{ band(title, sub) }}
+    {% for r in ch.rows %}
+      <div class="wg-chrow">
+        <span class="wg-dot" style="background:{{ r.color }}" aria-hidden="true"></span>
+        <span class="wg-name">{{ r.label }}</span>
+        <span class="wg-bar" aria-hidden="true"><i style="width:{{ r.pct }}%;background:{{ r.color }}"></i></span>
+        <button type="button" class="wg-val rb-sumbtn" data-drill='{{ r.rk|tojson }}' aria-label="See the enquiries from {{ r.label }}">{{ '{:,}'.format(r.n) }}</button>
+        <span class="wg-won">{% if r.won %}{{ r.won }} won{% endif %}</span>
+      </div>
+    {% else %}
+      <div class="wg-s">No enquiries in this time.</div>
+    {% endfor %}
+    {% if ch.ai and ch.ai.total %}
+      <div class="wg-s" style="margin-top:4px"><b style="color:#5B3FD0">Your AI Agent answered {{ ch.ai.pct }}%</b> of {{ '{:,}'.format(ch.ai.total) }} chats on its own.</div>
+    {% endif %}
+  </div>
+{% elif kind == 'aishare' %}
+  <div class="wg-board">
+    {{ band(title, sub) }}
+    {% if ai and ai.total %}
+      <div class="wg-big" style="color:#5B3FD0">{{ ai.pct }}%</div>
+      <div class="wg-split" role="img" aria-label="Your AI Agent {{ ai.ai }}, your team {{ ai.team }}">
+        <i style="flex:{{ ai.ai }};background:#5B3FD0"></i><i style="flex:{{ ai.team }};background:#475467"></i>
+      </div>
+      <div class="wg-legend"><span><i style="background:#5B3FD0"></i>Your AI Agent · {{ '{:,}'.format(ai.ai) }}</span><span><i style="background:#475467"></i>Your team · {{ '{:,}'.format(ai.team) }}</span></div>
+      <a class="wg-s" href="{{ url_for('portal.my_inbox') }}">Open Inbox</a>
+    {% else %}
+      <div class="wg-s">No chats in this time.</div>
+    {% endif %}
+  </div>
+{% elif kind == 'team' %}
+  <div class="wg-board" data-drill-base="{{ drill_base }}">
+    {{ band(title, sub) }}
+    {% if team.rows %}
+    <div class="rb-scroll">
+    <table class="wg-table">
+      <thead><tr><th>Team member</th><th class="num">{{ team.won_label }}</th><th class="num">Deals won</th><th>Follow-ups on time</th>{% if team.has_chats %}<th class="num">Chats answered</th>{% endif %}<th class="num">Open deals</th></tr></thead>
+      <tbody>
+      {% for p in team.rows %}
+        <tr><td><b>{{ p.name }}</b></td><td class="num">{{ p.won or '—' }}</td><td class="num">{{ p.deals_won or 0 }}</td>
+          <td>{% if p.fu_pct is none %}<span class="wg-s">None due</span>{% else %}<span class="wg-st wg-st-{{ p.fu_level }}">{{ {'ok': '✓', 'warn': '●', 'bad': '⚠'}[p.fu_level] }} {{ p.fu_pct }}%</span>{% endif %}</td>
+          {% if team.has_chats %}<td class="num">{{ p.chats or 0 }}</td>{% endif %}
+          <td class="num">{% if p.open_n %}<button type="button" class="rb-sumbtn" data-drill='{{ [p.key]|tojson }}' aria-label="See {{ p.name }}'s open deals">{{ p.open_n }} · {{ p.open }}</button>{% else %}0{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}<div class="wg-s">Nobody yet in this time.</div>{% endif %}
+  </div>
+{% elif kind == 'chstatus' %}
+  <div class="wg-board">
+    {{ band(title, 'Right now') }}
+    <div class="wg-chs">
+    {% for c in chs %}
+      <a class="wg-chcard" href="{{ c.url }}" style="--ch:{{ c.color }}">
+        <span class="wg-chn">{{ c.label }}</span>
+        {% if c.ok %}<span class="wg-st wg-st-ok">✓ Connected</span>{% else %}<span class="wg-st wg-st-bad">⚠ Reconnect</span>{% endif %}
+        <span class="wg-s">{% if c.waiting %}{{ c.waiting }} waiting for a reply{% else %}No chats waiting{% endif %}{% if c.extra %} · {{ c.extra }}{% endif %}</span>
+      </a>
+    {% else %}
+      <div class="wg-s">No channels connected yet. <a href="{{ url_for('portal.my_inbox') }}">Connect a channel</a></div>
+    {% endfor %}
+    </div>
   </div>
 {% endif %}
 <style>
@@ -53,4 +135,28 @@
   .wg-item:hover{background:#F5F8FF;text-decoration:none}
   .wg-main{font-size:13.5px;font-weight:700;color:#1D4ED8}
   .wg-meta{font-size:12px;color:#5B6675}
+  /* Phase 2 colours (6 Dec 2026): solid tiles, solid title bands, status always with a word + mark */
+  .wg-band{display:flex;justify-content:space-between;gap:8px;align-items:baseline;background:var(--band);color:#fff;font-size:13.5px;font-weight:700;
+    margin:-12px -14px 8px;padding:9px 14px;border-radius:11px 11px 0 0}
+  .wg-band .wg-bs{font-weight:500;font-size:12px;opacity:.9;white-space:nowrap}
+  .db-boxhead.wg-band{align-items:flex-start}.db-boxhead.wg-band .db-boxtitle,.db-boxhead.wg-band .db-boxtitle a,.db-boxhead.wg-band .db-boxsub,.db-boxhead.wg-band .db-open{color:#fff}
+  .db-box:has(.wg-solid){background:var(--band,#0B1D40);border-color:transparent}
+  .wg-solid{color:#fff}.wg-solid .wg-t,.wg-solid .wg-s{color:#fff;opacity:.92}.wg-solid .wg-v{color:#fff!important}
+  .wg-need{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;align-items:center;padding:9px 10px;border:1px solid #E3E7ED;border-radius:10px;
+    text-decoration:none;color:#030C18;font-size:13.5px;margin-top:6px}
+  .wg-need:hover{background:#F5F8FF;text-decoration:none}
+  .wg-red b,.wg-red .wg-ico{color:#B42318}.wg-amber b{color:#8A5300}.wg-amber .wg-ico{color:#FBB315}
+  .wg-allok{color:#067647;font-weight:700;font-size:14px;padding:10px 2px}
+  .wg-chrow{display:grid;grid-template-columns:12px minmax(70px,1fr) minmax(40px,1.4fr) auto minmax(60px,auto);gap:8px;align-items:center;font-size:13px}
+  .wg-dot{width:12px;height:12px;border-radius:6px}.wg-won{color:#5B6675;font-size:12px;text-align:right}
+  .wg-big{font-size:34px;font-weight:800;line-height:1.1}
+  .wg-split{display:flex;gap:2px;height:14px;border-radius:4px;overflow:hidden}
+  .wg-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:#030C18}.wg-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+  .wg-table{width:100%;border-collapse:collapse;font-size:13px}.wg-table th{color:#5B6675;font-weight:600;text-align:left;padding:6px;border-bottom:1px solid #E3E7ED;white-space:nowrap}
+  .wg-table td{padding:7px 6px;border-bottom:1px solid #F0F2F5}.wg-table .num{text-align:right}
+  .wg-st{display:inline-flex;gap:4px;align-items:center;font-weight:700;font-size:12.5px;padding:2px 8px;border-radius:999px}
+  .wg-st-ok{background:#ECFDF3;color:#067647}.wg-st-warn{background:#FFFAEB;color:#8A5300}.wg-st-bad{background:#FEF3F2;color:#B42318}
+  .wg-chs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .wg-chcard{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border:1px solid #E3E7ED;border-left:5px solid var(--ch);border-radius:10px;text-decoration:none;color:#030C18}
+  .wg-chcard:hover{background:#F5F8FF;text-decoration:none}.wg-chn{font-weight:800;font-size:14px}.wg-chcard .wg-st{align-self:flex-start}
 </style>

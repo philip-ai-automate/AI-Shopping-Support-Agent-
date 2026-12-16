@@ -25,8 +25,15 @@ def _portal(path: str, body: dict, timeout: int = 8) -> dict:
     return r.json() if r.ok else {}
 
 
+# Shop-only (B2C) features SWITCHED OFF for every business (user, 16 Dec 2026).
+# Settings and data are kept; set to False to bring them back.
+CHAT_DISCOUNTS_OFF = True
+
+
 def _switched_on(tenant_id: int) -> bool:
     """Cheap check first, so businesses without it never wait on the portal."""
+    if CHAT_DISCOUNTS_OFF:
+        return False
     conn = get_db_connection()
     if not conn:
         return False

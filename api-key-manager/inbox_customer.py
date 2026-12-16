@@ -37,6 +37,38 @@ def _day(d):
     return d.strftime("%-d %b %Y") if d else None
 
 
+def _email_asks(cur, tenant_id: int, key: str, ds: list) -> int:
+    """How many times your AI Agent asked this chat for an email it wasn't
+    given (board 11, ai-backend ask_email.py). 0 when none or unknown."""
+    try:
+        cur.execute("SAVEPOINT ic_asks")
+        if key.startswith("web:"):
+            cur.execute("""SELECT max(asks) AS n FROM chat_email_asks
+                            WHERE tenant_id=%s AND session_id=%s AND given_at IS NULL""", (tenant_id, key[4:]))
+        elif key.startswith("fb:"):
+            psid = (re.findall(r"(\d{5,})$", key) or [""])[0]
+            if not psid:
+                cur.execute("RELEASE SAVEPOINT ic_asks")
+                return 0
+            cur.execute("""SELECT max(asks) AS n FROM chat_email_asks
+                            WHERE tenant_id=%s AND session_id LIKE %s AND given_at IS NULL""",
+                        (tenant_id, "fb-%-" + psid))
+        elif ds:
+            cur.execute("""SELECT max(asks) AS n FROM chat_email_asks
+                            WHERE tenant_id=%s AND session_id LIKE 'wa-%%' AND given_at IS NULL
+                              AND right(regexp_replace(session_id, '\\D', '', 'g'), 9) = ANY(%s)""",
+                        (tenant_id, [d[-9:] for d in ds]))
+        else:
+            cur.execute("RELEASE SAVEPOINT ic_asks")
+            return 0
+        n = int((cur.fetchone() or {}).get("n") or 0)
+        cur.execute("RELEASE SAVEPOINT ic_asks")
+        return n
+    except Exception:
+        cur.execute("ROLLBACK TO SAVEPOINT ic_asks")   # table not made yet (no AI chats since)
+        return 0
+
+
 def build(tenant_id: int, key: str, numbers: list, emails: list, name_hint: str = None,
           can_sales: bool = True, lead_url=None, quote_url=None, shopify_card: dict = None) -> dict:
     """numbers/emails: what the chat itself knows about the person.
@@ -149,6 +181,10 @@ def build(tenant_id: int, key: str, numbers: list, emails: list, name_hint: str 
             out["contact"].append(["WhatsApp", "+" + _digits(wa)])
         if email:
             out["contact"].append(["Email", email])
+        else:
+            asks = _email_asks(cur, tenant_id, key, ds)
+            if asks:
+                out["contact"].append(["Email", f"Asked {asks} time{'s' if asks != 1 else ''} · not given"])
         if city or country:
             out["contact"].append(["Location", ", ".join(x for x in (city, country) if x)])
         since = min([d for d in ((contact or {}).get("created_at"), (lead or {}).get("created_at")) if d], default=None)

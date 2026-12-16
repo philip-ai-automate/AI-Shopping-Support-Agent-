@@ -1,0 +1,195 @@
+{# AI Agent follow-ups on the Follow-ups page (8 Dec 2026, mock-up WaucrJbDvUV47FJm8tGnr4 screen 3).
+   list = the rows for this tab (ai.approve or ai.todo). Nothing is sent from here: approved ones go out at their own time. #}
+<style>
+  .sa-wrap { display:grid; grid-template-columns:minmax(260px,.9fr) minmax(0,1.4fr); min-height:420px }
+  .sa-list { border-right:1px solid var(--line); overflow:auto; max-height:720px }
+  .sa-bulk { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 16px; border-bottom:1px solid var(--line); background:#F8FAFD; font-size:13px }
+  .sa-bulk label { display:flex; gap:8px; align-items:center; color:var(--muted); font-weight:600 }
+  .sa-row { display:flex; gap:10px; align-items:flex-start; padding:12px 16px; border-bottom:1px solid rgba(3,12,24,.06); cursor:pointer }
+  .sa-row:hover { background:#F8FAFD }
+  .sa-row.on { background:#EFF6FF; box-shadow:inset 3px 0 0 #1D4ED8 }
+  .sa-row input { margin-top:3px; width:17px; height:17px }
+  .sa-r { display:grid; gap:2px; min-width:0; flex:1 }
+  .sa-r1 { display:flex; justify-content:space-between; gap:8px }
+  .sa-r1 b { font-size:14px; color:var(--ink) }
+  .sa-due { font-size:12.5px; white-space:nowrap; color:#B45309; font-weight:700 }
+  .sa-meta { font-size:12px; color:var(--muted) }
+  .sa-snip { font-size:13px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .sa-tag { align-self:flex-start; font-size:11.5px; font-weight:700; border-radius:999px; padding:2px 8px; margin-top:2px; background:#F1F5F9; color:#334155 }
+  .sa-tag.call { background:#ECFDF3; color:#067647 }
+  .sa-d { padding:18px 22px; display:grid; gap:14px; align-content:start }
+  .sa-dh { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap }
+  .sa-dh b { font-size:17px; color:var(--ink) } .sa-dh span { color:var(--muted); font-size:13.5px }
+  .sa-why { font-size:13.5px; background:#F8FAFD; border:1px solid var(--line); border-radius:10px; padding:10px 12px }
+  .sa-box { border:1px solid var(--line); border-radius:12px; overflow:hidden }
+  .sa-boxh { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:9px 12px; background:#F8FAFD; border-bottom:1px solid var(--line); font-size:12.5px; font-weight:700; color:var(--muted) }
+  .sa-subj { padding:10px 12px 0; font-weight:700; font-size:14px }
+  .sa-body { padding:10px 12px 12px; white-space:pre-wrap; font-size:14px; line-height:1.5 }
+  .sa-box input, .sa-box textarea { width:100%; border:0; border-bottom:1px solid var(--line); padding:10px 12px; font:inherit; font-size:14px }
+  .sa-box textarea { min-height:200px; border-bottom:0; resize:vertical; line-height:1.5 }
+  .sa-facts { display:flex; flex-wrap:wrap; gap:6px } .sa-facts span { font-size:12.5px; background:#E8EEF8; color:#0B1D40; border-radius:7px; padding:3px 8px }
+  .sa-acts { display:flex; gap:8px; flex-wrap:wrap; align-items:center }
+  .sa-btn { font:inherit; font-size:14px; font-weight:700; border-radius:10px; padding:10px 16px; min-height:44px; cursor:pointer; background:#fff; color:#030C18; border:1px solid #CBD5E1; text-decoration:none; display:inline-flex; align-items:center }
+  .sa-btn.primary { background:#030C18; color:#fff; border-color:#030C18 } .sa-btn.danger { color:#B42318 }
+  .sa-btn:disabled { background:#E2E8F0; color:#94A3B8; border-color:#E2E8F0; cursor:not-allowed }
+  .sa-link { background:none; border:0; font:inherit; font-size:13px; font-weight:700; color:#0B1D40; text-decoration:underline; cursor:pointer; padding:4px }
+  .sa-rej { border:1px solid #FECACA; background:#FEF2F2; border-radius:12px; padding:12px; display:grid; gap:10px }
+  .sa-rej div { display:flex; flex-wrap:wrap; gap:8px }
+  .sa-note { font-size:12.5px; color:var(--muted) }
+  .sa-i { display:inline-flex; width:16px; height:16px; border-radius:50%; background:#E8EEF8; color:#0B1D40; font-size:11px; font-weight:800; align-items:center; justify-content:center; cursor:help; margin-left:4px }
+  .sa-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#030C18; color:#fff; border-radius:12px; padding:12px 16px; display:flex; gap:14px; align-items:center; z-index:50; font-size:14px; box-shadow:0 8px 30px rgba(3,12,24,.25) }
+  .sa-toast button { background:none; border:0; color:#93C5FD; font:inherit; font-weight:700; text-decoration:underline; cursor:pointer }
+  .sa-empty { padding:40px 18px; text-align:center; color:var(--muted); font-size:13.5px } .sa-empty b { display:block; color:var(--ink); font-size:15px; margin-bottom:4px }
+  .sa-err { color:#B42318; font-size:13px; font-weight:600 }
+  @media (max-width:860px) { .sa-wrap { grid-template-columns:1fr } .sa-list { border-right:0; max-height:none } }
+</style>
+
+<div class="sa-wrap" id="saWrap" data-tab="{{ sa_tab }}">
+  <div class="sa-list" id="saList"></div>
+  <div class="sa-d" id="saDetail"></div>
+</div>
+<script type="application/json" id="saData">{{ {'rows': sa_rows, 'reasons': ai.reasons, 'undo': ai.undo_minutes, 'tab': sa_tab}|tojson }}</script>
+<script>
+(function () {
+  const D = JSON.parse(document.getElementById('saData').textContent);
+  const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+  let rows = D.rows, sel = rows.length ? rows[0].id : null, checked = {}, editing = false, rejecting = false, busy = false;
+  const L = document.getElementById('saList'), R = document.getElementById('saDetail');
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const tip = (t) => '<span class="sa-i" title="' + esc(t) + '" aria-label="' + esc(t) + '">i</span>';
+  function tag(x) {
+    if (x.kind === 'call') return ['Call them', 'call'];
+    if (x.kind === 'remind') return ['Contact them', 'call'];
+    return ['Written by your AI Agent', ''];
+  }
+  async function post(url, body) {
+    const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify(body || {})});
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok || !j.ok) throw new Error(j.error || 'Something went wrong. Please try again.');
+    return j;
+  }
+  function toast(msg, ids) {
+    const old = document.querySelector('.sa-toast'); if (old) old.remove();
+    const t = document.createElement('div'); t.className = 'sa-toast'; t.setAttribute('role', 'status');
+    t.innerHTML = '<span>' + esc(msg) + '</span>' + (ids && ids.length ? '<button type="button" title="Put it back in the list (within ' + D.undo + ' minutes, before it is sent)">Undo</button>' : '');
+    document.body.appendChild(t);
+    const b = t.querySelector('button');
+    if (b) b.onclick = async () => { try { await post('/follow-ups/ai/undo', {ids}); location.reload(); } catch (e) { t.querySelector('span').textContent = e.message; b.remove(); } };
+    setTimeout(() => t.remove(), 12000);
+  }
+  function remove(ids) {
+    const i = rows.findIndex((x) => x.id === ids[0]);
+    rows = rows.filter((x) => !ids.includes(x.id));
+    ids.forEach((id) => delete checked[id]);
+    sel = rows.length ? rows[Math.min(Math.max(i, 0), rows.length - 1)].id : null;
+    editing = rejecting = false; draw();
+    document.querySelectorAll('[data-sa-count="' + D.tab + '"]').forEach((n) => { n.textContent = rows.length; });
+  }
+  function drawList() {
+    if (!rows.length) {
+      L.innerHTML = '<div class="sa-empty"><b>All caught up</b>' + (D.tab === 'approve' ? 'Nothing to approve. New follow-ups appear here when your AI Agent writes them.' : 'Nothing for you to do from your AI Agent.') + '</div>';
+      return;
+    }
+    const ok = rows.filter((x) => x.kind === 'ai' && x.can), n = ok.filter((x) => checked[x.id]).length;
+    let h = '';
+    if (D.tab === 'approve' && ok.length > 1) {
+      h += '<div class="sa-bulk"><label title="Tick or untick every follow-up you can approve"><input type="checkbox" id="saAll" ' + (n === ok.length ? 'checked' : '') + '> ' + (n ? n + ' ticked' : 'Tick to approve several at once') + '</label>'
+        + '<button type="button" class="sa-btn primary" style="min-height:38px;padding:8px 14px;font-size:13.5px" id="saMany" ' + (n ? '' : 'disabled') + ' title="Approve every ticked follow-up. Each sends at its own time.">' + (n ? 'Approve ' + n + ' ticked' : 'Approve ticked') + '</button></div>';
+    }
+    rows.forEach((x) => {
+      const t = tag(x);
+      h += '<div class="sa-row' + (x.id === sel ? ' on' : '') + '" data-id="' + x.id + '" title="Open ' + esc(x.name) + '’s follow-up" tabindex="0">'
+        + (D.tab === 'approve' && x.kind === 'ai' && x.can ? '<input type="checkbox" data-chk="' + x.id + '" ' + (checked[x.id] ? 'checked' : '') + ' aria-label="Tick ' + esc(x.name) + '" title="Tick to approve several at once">' : '')
+        + '<div class="sa-r"><div class="sa-r1"><b>' + esc(x.name) + '</b><span class="sa-due">' + esc(x.due) + '</span></div>'
+        + '<span class="sa-meta">' + esc(x.stage + ' · ' + x.step + ' · ' + x.chan) + '</span>'
+        + '<span class="sa-snip">' + esc(x.kind === 'ai' ? (x.subject || (x.body || '').split('\n')[0]) : x.why) + '</span>'
+        + '<span class="sa-tag ' + t[1] + '">' + esc(t[0]) + '</span></div></div>';
+    });
+    L.innerHTML = h;
+    L.querySelectorAll('.sa-row').forEach((el) => {
+      const open = (e) => { if (e.target.matches('input')) return; sel = +el.dataset.id; editing = rejecting = false; draw(); };
+      el.onclick = open; el.onkeydown = (e) => { if (e.key === 'Enter') open(e); };
+    });
+    L.querySelectorAll('[data-chk]').forEach((c) => { c.onchange = () => { checked[+c.dataset.chk] = c.checked; drawList(); }; });
+    const all = document.getElementById('saAll');
+    if (all) all.onchange = () => { checked = {}; if (all.checked) ok.forEach((x) => { checked[x.id] = true; }); drawList(); };
+    const many = document.getElementById('saMany');
+    if (many) many.onclick = async () => {
+      const ids = ok.filter((x) => checked[x.id]).map((x) => x.id);
+      many.disabled = true;
+      try { const j = await post('/follow-ups/ai/approve-many', {ids}); remove(j.ids); toast(j.ids.length + ' follow-up' + (j.ids.length === 1 ? '' : 's') + ' approved. Each sends at its own time.' + (j.skipped ? ' ' + j.skipped + ' could not be approved.' : ''), j.ids); }
+      catch (e) { many.disabled = false; alert(e.message); }
+    };
+  }
+  function drawDetail() {
+    const x = rows.find((r) => r.id === sel);
+    if (!x) { R.innerHTML = rows.length ? '<p class="sa-note">Pick a follow-up on the left to see it here.</p>' : ''; return; }
+    let h = '<div class="sa-dh"><div><b>' + esc(x.name) + '</b>' + (x.company ? ' <span>· ' + esc(x.company) + '</span>' : '')
+      + '<div class="sa-meta">' + esc(x.stage + ' · ' + x.step + ' · ' + (x.channel === 'phone' ? 'by phone' : 'by ' + x.chan)) + '</div></div>'
+      + '<a class="sa-btn" href="' + esc(x.url) + '" title="Open this deal and its timeline">Open deal</a></div>'
+      + '<div class="sa-why"><b>Why now:</b> ' + esc(x.why) + '</div>';
+    if (x.kind === 'ai') {
+      h += '<div class="sa-box"><div class="sa-boxh"><span>' + ('Written by your AI Agent for ' + esc(x.first || x.name))
+        + tip("Your AI Agent wrote this from the customer's conversation. Nothing is sent until you approve it.") + '</span>'
+        + (x.can && x.rewrites_left > 0 ? '<button type="button" class="sa-link" id="saRe" title="Your AI Agent writes it again with different words">Write again</button>' : '') + '</div>';
+      if (editing) {
+        h += (x.channel === 'email' ? '<input id="saSubj" value="' + esc(x.subject) + '" aria-label="Subject" title="The email subject">' : '')
+          + '<textarea id="saBody" aria-label="Follow-up words" title="Change the words, then approve">' + esc(x.body) + '</textarea>';
+      } else {
+        h += (x.channel === 'email' && x.subject ? '<div class="sa-subj">' + esc(x.subject) + '</div>' : '') + '<div class="sa-body">' + esc(x.body) + '</div>';
+      }
+      h += '</div>';
+    } else {
+      h += (x.phone ? '<div><b>Phone:</b> ' + esc(x.phone) + '</div>' : '') + (x.body ? '<div class="sa-note">' + esc(x.body) + '</div>' : '');
+    }
+    if (x.used && x.used.length && x.kind !== 'call' && x.kind !== 'remind') {
+      h += '<div><div class="sa-boxh" style="background:none;border:0;padding:0 0 6px">What your AI Agent used' + tip("The customer's needs this follow-up was written from. Check they are right before approving.") + '</div>'
+        + '<div class="sa-facts">' + x.used.map((f) => '<span>' + esc(f) + '</span>').join('') + '</div></div>';
+    }
+    if (rejecting) {
+      h += '<div class="sa-rej"><b>Why not send it?' + tip('Your answer helps your AI Agent write better follow-ups next time.') + '</b><div>'
+        + D.reasons.map((t) => '<button type="button" class="sa-btn" data-why="' + esc(t) + '" title="Reject because: ' + esc(t.toLowerCase()) + '">' + esc(t) + '</button>').join('')
+        + '<button type="button" class="sa-link" id="saNoRej" title="Keep this follow-up">Cancel</button></div></div>';
+    }
+    h += '<div class="sa-acts" id="saActs"></div><div class="sa-err" id="saErr" role="alert"></div>';
+    if (x.kind === 'ai') h += '<div class="sa-note">' + esc(x.send) + '</div>';
+    if (!x.can) h += '<div class="sa-note">Only the person who approves this deal’s follow-ups can approve it (Pipeline Settings › Automatic follow-ups).</div>';
+    R.innerHTML = h;
+    const acts = document.getElementById('saActs'), err = document.getElementById('saErr');
+    const btn = (t, hover, cls, go) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'sa-btn ' + cls; b.textContent = t; b.title = hover; b.disabled = !x.can; b.onclick = go; acts.appendChild(b); return b; };
+    const act = async (action, body, msg) => {
+      if (busy) return; busy = true; err.textContent = '';
+      try { await post('/follow-ups/ai/' + x.id + '/' + action, body); remove([x.id]); toast(msg, [x.id]); }
+      catch (e) { err.textContent = e.message; } finally { busy = false; }
+    };
+    if (x.kind === 'ai' && !rejecting) {
+      btn(editing ? 'Approve changes' : 'Approve', 'Approve it. It sends at the time shown.', 'primary', () => {
+        const body = editing ? {subject: (document.getElementById('saSubj') || {}).value, body: document.getElementById('saBody').value} : {};
+        act('approve', body, 'Approved. ' + x.send + '.');
+      });
+      btn(editing ? 'Stop editing' : 'Edit', 'Change the words before you approve', '', () => {
+        if (editing) { x.body = document.getElementById('saBody').value; const s = document.getElementById('saSubj'); if (s) x.subject = s.value; }
+        editing = !editing; drawDetail();
+      });
+      btn('Reject', 'Don’t send this follow-up', 'danger', () => { rejecting = true; drawDetail(); });
+    } else if (x.kind === 'call' || x.kind === 'remind') {
+      if (x.phone) { const a = document.createElement('a'); a.className = 'sa-btn primary'; a.href = 'tel:' + x.phone.replace(/\s/g, ''); a.textContent = 'Call ' + x.phone; a.title = 'Call this customer from your phone'; acts.appendChild(a); }
+      const lg = btn('Save what happened', 'Save how the call went to the customer’s timeline. Your AI Agent plans the next follow-up from it', '', () => {});
+      lg.setAttribute('data-fx-log', JSON.stringify({leadId: x.lead_id, name: x.name, kind: (x.channel === 'phone' || x.channel === 'call') ? 'call' : (['meeting', 'linkedin'].includes(x.channel) ? x.channel : 'call')}));
+      lg.onclick = null;
+      btn('Move to tomorrow', 'Remind me again tomorrow', '', () => act('later', {}, 'Moved to tomorrow.'));
+      btn('Skip', 'No need to contact them for this', 'danger', () => act('skip', {}, 'Skipped.'));
+    }
+    R.querySelectorAll('[data-why]').forEach((b) => { b.onclick = () => act('reject', {reason: b.dataset.why}, 'Rejected. Your AI Agent will learn from it.'); });
+    const no = document.getElementById('saNoRej'); if (no) no.onclick = () => { rejecting = false; drawDetail(); };
+    const re = document.getElementById('saRe');
+    if (re) re.onclick = async () => {
+      re.disabled = true; re.textContent = 'Writing…'; err.textContent = '';
+      try { const j = await post('/follow-ups/ai/' + x.id + '/rewrite'); Object.assign(x, {subject: j.subject, body: j.body, used: j.used, rewrites_left: j.rewrites_left}); editing = false; draw(); }
+      catch (e) { err.textContent = e.message; re.disabled = false; re.textContent = 'Write again'; }
+    };
+  }
+  function draw() { drawList(); drawDetail(); }
+  draw();
+})();
+</script>

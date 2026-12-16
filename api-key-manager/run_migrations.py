@@ -25,9 +25,19 @@ def _steps():
     from school_migrations import ensure_school_tables
     import shopify_app
     import about_business   # AI Agent › About your business (22 Nov 2026)
+    import plan_set         # one plan set + add-ons + extras (6 Dec 2026)
+    import report_plan      # dashboard plan ticks + limits (Custom Dashboards Phase 1, 6 Dec 2026)
+    import report_ready     # ready-made dashboards + home dashboard (Custom Dashboards Phase 2, 6 Dec 2026)
+    import messenger_settings   # AI Agent on Messenger (7 Dec 2026)
+    import merchant_pipeline    # Enquiry to order: retired stages moved (9 Dec 2026)
+    import photo_enquiries      # Image to Quotation: fit details + photo enquiry rules (13 Dec 2026)
+    import photo_intake         # Image to Quotation phase 2: photo intake on every channel (13 Dec 2026)
     return [ensure_portal_tables, ensure_b2b_tables, ensure_coexist_tables, ensure_wa_usage_column,
             ensure_handoff_text_columns, ensure_school_tables, shopify_app.ensure_tables, ensure_inbox_done_table,
-            about_business.ensure_tables, about_business.update_default_wording]
+            about_business.ensure_tables, about_business.update_default_wording, plan_set.ensure_tables,
+            report_plan.ensure_tables, report_ready.ensure_tables, report_ready.ensure_phone_indexes,
+            messenger_settings.ensure_tables, merchant_pipeline.migrate_flow_stages,
+            photo_enquiries.ensure_tables, photo_intake.ensure_tables]
 
 
 def _run_once():

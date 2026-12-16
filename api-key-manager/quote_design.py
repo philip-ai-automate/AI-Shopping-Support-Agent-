@@ -387,6 +387,8 @@ def totals(q: dict, s: dict) -> dict:
     for ln in q["lines"]:
         unit = float(ln["price"]) * (1 - float(ln.get("disc") or 0) / 100)
         ln["amount"] = round(unit * float(ln["qty"]), 2)
+        if ln.get("option") == "B":
+            continue          # photo enquiries (phase 5): Option B is the alternative, not in the total
         prod += ln["amount"]
     ch = 0.0
     for c in q.get("charges") or []:

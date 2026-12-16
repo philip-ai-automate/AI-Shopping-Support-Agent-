@@ -283,11 +283,18 @@ def save(tenant_id: int, form, files, actor: str) -> list:
     try:
         cur = conn.cursor()
         ensure(cur)
-        cur.execute("SELECT logo_file, avatar_file, welcome, btn_words, quick_qs FROM chatbox_settings WHERE tenant_id=%s", (int(tenant_id),))
+        cur.execute("SELECT logo_file, avatar_file, welcome, btn_words, quick_qs, hours_on, hours FROM chatbox_settings WHERE tenant_id=%s", (int(tenant_id),))
         r = cur.fetchone()
         if r and not isinstance(r, dict):
-            r = dict(zip(["logo_file", "avatar_file", "welcome", "btn_words", "quick_qs"], r))
+            r = dict(zip(["logo_file", "avatar_file", "welcome", "btn_words", "quick_qs", "hours_on", "hours"], r))
         r = r or {}
+        # 11 Dec 2026: quick questions (= starter questions) and team hours are set on
+        # Set up your AI Agent now; this form no longer has them, so keep what's saved.
+        if "quick_q" not in form:
+            quick_qs = [q for q in (r.get("quick_qs") or []) if isinstance(q, str)][:4] if r else _starter_qs(tenant_id)
+        if "hours_on" not in form and "from_0" not in form:
+            hours_on = bool(r.get("hours_on"))
+            hours = _clean_hours(r.get("hours"))
         old_logo, old_avatar, old_welcome = r.get("logo_file"), r.get("avatar_file"), r.get("welcome")
         old_texts = (old_welcome or None, r.get("btn_words") or None, list(r.get("quick_qs") or []))
         if reset:

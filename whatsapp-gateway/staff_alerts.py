@@ -219,7 +219,7 @@ def _member_sees_chat(cur, tenant_id: int, member_id: int, numbers=(), emails=()
     if me in owners:
         return True
     if claim_key:
-        if claim_key.startswith("web:"):
+        if claim_key.startswith(("web:", "fb:")):
             cur.execute("SELECT assigned_to_key FROM wa_conversation_assignments WHERE tenant_id=%s AND customer_phone=%s",
                         (tenant_id, claim_key))
         else:
@@ -404,13 +404,7 @@ async def _deliver(recipients: list, *, account: str, label: str, preview: str,
             subject = f"🆘 New chat needs a reply: {label}"
             heading = "A chat is waiting for a reply"
             footer = "If nobody replies within 10 minutes, you'll get one reminder."
-        if r.get("alert_phone") and wa_on:
-            try:
-                await _send_whatsapp(r["alert_phone"],
-                                     "staff_chat_reminder" if reminder else "staff_chat_alert",
-                                     params, text)
-            except Exception as e:
-                print(f"⚠️ [STAFF ALERT] WhatsApp to member {r.get('id')} failed: {e}")
+        # 8 Dec 2026 (user): PhiXtra sends no WhatsApp alerts. Email + app only.
         if r.get("email"):
             await asyncio.to_thread(_send_email, r["email"], subject, heading, account,
                                     [("From", label), ("Channel", channel),
@@ -504,6 +498,66 @@ async def alert_chat_needs_reply(tenant_id: int, phone_number_id: str, customer_
                    tag=f"chat-{tenant_id}-{_digits(customer_phone)}", reason=reason)
     print(f"✅ [STAFF ALERT] tenant={tenant_id} chat={_digits(customer_phone)} → {len(recips)} recipient(s) ({reason})")
     return alerted
+
+
+async def alert_messenger_needs_reply(tenant_id: int, chat_key: str, text: str,
+                                      reason: str = "new_chat") -> bool:
+    """A Messenger chat needs a person (7 Dec 2026): the team answers this
+    Page, or the AI Agent handed the chat over. Same people, channels and
+    once-per-chat window as WhatsApp; recipients = active members with alerts
+    on and ticked for this Page (else the owner). chat_key = 'fb:<page>:<psid>'."""
+    conn = get_db_connection()
+    if not conn:
+        return False
+    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+    label = "Facebook contact ····" + chat_key.rsplit(":", 1)[-1][-4:]
+    try:
+        _ensure_schema(cur)
+        cur.execute("""SELECT 1 FROM chat_alerts
+                        WHERE tenant_id=%s AND channel='messenger' AND chat_key=%s
+                          AND first_alert_at > NOW() - %s AND reason = %s LIMIT 1""",
+                    (tenant_id, chat_key, NEW_CHAT_WINDOW, reason))
+        if cur.fetchone():
+            conn.commit()
+            return False
+        # 10 Dec 2026 (board 19): only people ticked for THIS Page (team_member_fb_pages).
+        _page = chat_key.split(":")[1] if chat_key.count(":") >= 2 else ""
+        cur.execute("""SELECT tm.id, tm.name, tm.email, tm.alert_phone, tm.alert_reminder
+                         FROM team_members tm
+                        WHERE tm.tenant_id = %s AND tm.is_active AND tm.alert_enabled
+                          AND EXISTS (SELECT 1 FROM team_member_fb_pages fp
+                                       WHERE fp.team_member_id = tm.id AND fp.page_id = %s)
+                        ORDER BY tm.id""", (tenant_id, _page))
+        recips = [dict(r, kind="member") for r in cur.fetchall() or []]
+        recips = _only_who_may_see(cur, tenant_id, recips, [], [], chat_key)
+        if not recips:
+            recips = _owner_fallback(cur, tenant_id)
+        recips = _with_owner_devices(cur, tenant_id, recips)
+        if not recips:
+            conn.commit()
+            return False
+        cur.execute("SELECT name FROM tenants WHERE id=%s", (tenant_id,))
+        account = ((cur.fetchone() or {}).get("name") or "Your business").strip()
+        cur.execute("""
+            INSERT INTO chat_alerts (tenant_id, channel, chat_key, phone_number_id, reason,
+                                     customer_label, preview, recipients)
+            VALUES (%s, 'messenger', %s, NULL, %s, %s, %s, %s)
+        """, (tenant_id, chat_key, reason, _enc(label), _enc((text or "")[:500]),
+              psycopg2.extras.Json(recips)))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"⚠️ [STAFF ALERT] messenger tenant={tenant_id} error: {e}")
+        return False
+    finally:
+        cur.close(); conn.close()
+    when = datetime.now(_WAT).strftime("%-d %b, %H:%M WAT")
+    await _deliver(recips, account=account, label=label, preview=text, when=when, reminder=False,
+                   channel="Messenger", tenant_id=tenant_id,
+                   url=push_notify.chat_url("messenger", chat_key),
+                   tag=f"chat-{tenant_id}-{chat_key}", reason=reason)
+    print(f"✅ [STAFF ALERT] tenant={tenant_id} messenger chat → {len(recips)} recipient(s) ({reason})")
+    return True
 
 
 def _claimer(cur, tenant_id: int, channel: str, chat_key: str):
@@ -606,6 +660,13 @@ async def run_alert_reminders() -> int:
                    EXISTS (SELECT 1 FROM web_chat_replies w
                             WHERE w.tenant_id = a.tenant_id AND w.session_id = a.chat_key
                               AND w.created_at > a.first_alert_at)
+                   WHEN a.channel = 'messenger' THEN
+                   EXISTS (SELECT 1 FROM fb_message_log f
+                            WHERE f.tenant_id = a.tenant_id
+                              AND 'fb:' || f.page_id || ':' || f.psid = a.chat_key
+                              AND f.direction = 'outbound'
+                              AND COALESCE(f.sent_by_label, '') <> 'AI Agent'
+                              AND f.created_at > a.first_alert_at)
                    ELSE
                    EXISTS (SELECT 1 FROM wa_message_log m
                             WHERE m.tenant_id = a.tenant_id
@@ -629,6 +690,8 @@ async def run_alert_reminders() -> int:
                 if a["channel"] == "web":
                     _wn, _we = _web_identity(cur, a["tenant_id"], a["chat_key"])
                     _ck = "web:" + a["chat_key"]
+                elif a["channel"] == "messenger":
+                    _wn, _we, _ck = [], [], a["chat_key"]
                 else:
                     _wn, _we, _ck = [a["chat_key"]], [], a["chat_key"]
                 a["recipients"] = _only_who_may_see(cur, a["tenant_id"], list(a["recipients"] or []), _wn, _we, _ck)
@@ -642,11 +705,12 @@ async def run_alert_reminders() -> int:
         cur.close(); conn.close()
     for a in due:
         await _deliver(a["recipients"] or [], account=(a["account"] or "Your business"),
-                       label=a["customer_label"] or f"+{a['chat_key']}", preview=a["preview"] or "",
+                       label=_dec(a["customer_label"]) or f"+{a['chat_key']}", preview=_dec(a["preview"]) or "",
                        when="", reminder=True,
-                       channel="Website chat" if a["channel"] == "web" else "WhatsApp",
+                       channel={"web": "Website chat", "messenger": "Messenger"}.get(a["channel"], "WhatsApp"),
                        tenant_id=a["tenant_id"],
-                       url=push_notify.chat_url("web" if a["channel"] == "web" else "whatsapp", a["chat_key"]),
+                       url=push_notify.chat_url(a["channel"] if a["channel"] in ("web", "messenger") else "whatsapp",
+                                                a["chat_key"]),
                        tag=f"chat-{a['tenant_id']}-{a['chat_key']}")
     if due:
         print(f"✅ [STAFF ALERT] {len(due)} reminder(s) sent")

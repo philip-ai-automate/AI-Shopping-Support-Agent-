@@ -1,0 +1,41 @@
+{# A dashboard's boxes on the 12-column grid, loaded in parallel. Used by the dashboard page and by the home
+   Dashboard (Custom Dashboards Phase 2, 6 Dec 2026). Needs: dash, boxes, filter_qs. #}
+<style>
+  .db-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:64px;gap:12px}
+  .db-box{background:#fff;border:1px solid #E3E7ED;border-radius:12px;padding:12px 14px;min-width:0;min-height:0;display:flex;flex-direction:column;gap:6px;overflow:auto}
+  .db-box.db-solid{background:var(--band);border-color:transparent;color:#fff}
+  .db-box.db-solid .db-load{color:#fff}
+  .db-k-heading{background:none;border:0;padding:4px 2px;justify-content:flex-end}
+  .db-hd b{display:block;font-size:20px;color:#0B1D40}.db-hd span{display:block;font-size:14px;color:#5B6675;margin-top:2px;white-space:pre-line}
+  .db-load{color:#5B6675;font-size:13px;margin:auto}
+  .db-boxhead.wg-band{background:var(--band);color:#fff;margin:-12px -14px 8px;padding:9px 14px;border-radius:11px 11px 0 0}
+  .db-boxhead.wg-band .db-boxtitle,.db-boxhead.wg-band .db-boxtitle a,.db-boxhead.wg-band .db-boxsub,.db-boxhead.wg-band .db-open{color:#fff}
+  @media (max-width:760px){.db-grid{display:flex;flex-direction:column}.db-box{min-height:var(--mh)}.db-k-heading{min-height:0}}
+  @media print{.db-box{break-inside:avoid}}
+</style>
+<div class="db-grid">
+  {% for b in boxes %}
+    {% set hpx = b.gh * 64 + (b.gh - 1) * 12 %}
+    <section class="db-box db-k-{{ b.kind_v }}{{ ' db-solid' if b.kind_v == 'number' and b.color }}" id="box-{{ b.id }}"
+             style="grid-column:{{ b.gx + 1 }} / span {{ b.gw }};grid-row:{{ b.gy + 1 }} / span {{ b.gh }};--mh:{{ hpx }}px{% if b.color %};--band:{{ b.color }}{% endif %}"
+             {% if b.kind_v != 'heading' %}data-src="{{ url_for('reports.dashboard_box', dash_id=dash.id, box_id=b.id) }}?h={{ [140, hpx - 90]|max }}{{ '&' + filter_qs if filter_qs }}"{% endif %}
+             aria-label="{{ b.head if b.kind_v == 'heading' else (b.title_v or 'Widget') }}">
+      {% if b.kind_v == 'heading' %}<div class="db-hd"><b>{{ b.head }}</b>{% if b.more %}<span>{{ b.more }}</span>{% endif %}</div>
+      {% else %}<div class="db-load">Loading{% if b.title_v %} {{ b.title_v }}{% endif %}…</div>{% endif %}
+    </section>
+  {% endfor %}
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {   // after the chart code further down the page
+  document.querySelectorAll('.db-box[data-src]').forEach(function (box) {
+    fetch(box.getAttribute('data-src'), {credentials: 'same-origin'}).then(function (r) {
+      if (!r.ok) throw new Error(r.status); return r.text();
+    }).then(function (html) {
+      box.innerHTML = html;
+      box.querySelectorAll('canvas[id]').forEach(function (c) { RBC.draw(c.id); });
+    }).catch(function () {
+      box.innerHTML = '<div class="rb-err">This box could not be loaded. Reload the page to try again.</div>';
+    });
+  });
+});
+</script>

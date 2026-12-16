@@ -31,14 +31,14 @@
           <td>
             <strong style="font-size:13px">{{ p.name }}</strong>
             <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
-              {% if p.package_type == 'design_topup' %}<span class="pill pill-green">AI designs</span>{% else %}<span class="pill pill-grey">AI messages</span>{% endif %}
+              {% if p.package_type == 'design_topup' %}<span class="pill pill-green">AI designs</span>{% elif p.package_type == 'ai_messages' %}<span class="pill pill-blue">AI messages</span>{% else %}<span class="pill pill-grey">Old credits</span>{% endif %}
               <span class="pill pill-grey">One-time top-up</span>
               <span class="pill pill-grey" style="color:var(--muted)" title="Display sort order">{{ p.sort_order or 0 }}</span>
             </div>
           </td>
           <td>
             <strong>{{ p.credits }}</strong>
-            <div class="muted">{{ 'AI designs' if p.package_type == 'design_topup' else 'credits' }}</div>
+            <div class="muted">{{ 'AI designs' if p.package_type == 'design_topup' else ('AI messages' if p.package_type == 'ai_messages' else 'credits') }}</div>
           </td>
           <td>
             <strong>{{ p.price_fmt }}</strong>
@@ -59,7 +59,7 @@
                     data-action="{{ url_for('portal_admin.credit_packages_edit', pkg_id=p.id) }}"
                     data-name="{{ p.name | e }}"
                     data-credits="{{ p.credits or 0 }}"
-                    data-kind="{{ 'designs' if p.package_type == 'design_topup' else 'messages' }}"
+                    data-kind="{{ 'designs' if p.package_type == 'design_topup' else ('ai_messages' if p.package_type == 'ai_messages' else 'messages') }}"
                     data-price="{{ '%.2f' | format((p.price_pence or 0) / 100) }}"
                     data-ngn="{{ p.price_ngn or '' }}"
                     data-vat="{{ p.vat_rate or 20 }}"
@@ -97,7 +97,8 @@
       <div class="form-group">
         <label for="{{ prefix }}_kind">What it sells</label>
         <select id="{{ prefix }}_kind" name="kind">
-          <option value="messages">AI message credits (customer chats)</option>
+          <option value="ai_messages">AI messages (extra AI messages, 6 Dec 2026)</option>
+          <option value="messages">Old AI message credits (tokens)</option>
           <option value="designs">AI designs (Social Media › AI Post Designer)</option>
         </select>
       </div>

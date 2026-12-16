@@ -27,7 +27,7 @@ API_URL = "https://api.zeptomail.eu/v1.1/email"
 
 def send_email(send_mail_token: str, from_email: str, from_name: str,
                 to_email: str, to_name: str, subject: str, html_body: str,
-                reply_to: str = None, client_reference: str = None):
+                reply_to: str = None, client_reference: str = None, inline_images: list = None):
     """Sends a single email via ZeptoMail's HTTP API. Returns (ok, error).
     reply_to: where the recipient's reply goes (e.g. the sending staff
     member's own mailbox), when it isn't the From address.
@@ -43,8 +43,14 @@ def send_email(send_mail_token: str, from_email: str, from_name: str,
         payload["reply_to"] = [{"address": reply_to}]
     if client_reference:
         payload["client_reference"] = client_reference
+    if inline_images:
+        # [{"cid", "mime", "data": bytes}] shown inside the email (cid:...),
+        # so no "download pictures" is needed (email signatures, 8 Dec 2026).
+        import base64
+        payload["inline_images"] = [{"mime_type": i["mime"], "content": base64.b64encode(i["data"]).decode(),
+                                     "cid": i["cid"]} for i in inline_images]
     if os.getenv("PHIXTRA_ENV") == "staging":
-        return _staging_trap(from_email, to_email, subject, html_body, reply_to)
+        return _staging_trap(from_email, to_email, subject, html_body, reply_to, inline_images)
     try:
         r = requests.post(
             API_URL,
@@ -69,7 +75,7 @@ def send_email(send_mail_token: str, from_email: str, from_name: str,
     return False, f"ZeptoMail returned {r.status_code}: {error}"
 
 
-def _staging_trap(from_email, to_email, subject, html_body, reply_to):
+def _staging_trap(from_email, to_email, subject, html_body, reply_to, inline_images=None):
     """STAGING only (8 Nov 2026, item 11): never call ZeptoMail. Hand the email
     to the local mail trap (SMTP_HOST/PORT), which saves it and only passes on
     mail for staff on its allow list. Reports success so campaign flows can be tested."""
@@ -80,6 +86,9 @@ def _staging_trap(from_email, to_email, subject, html_body, reply_to):
     if reply_to:
         m["Reply-To"] = reply_to
     m.set_content("HTML email"); m.add_alternative(html_body or "", subtype="html")
+    for i in inline_images or []:
+        main, sub = (i["mime"].split("/", 1) + ["png"])[:2]
+        m.get_payload()[1].add_related(i["data"], maintype=main, subtype=sub, cid=f"<{i['cid']}>")
     try:
         with smtplib.SMTP(os.getenv("SMTP_HOST", "127.0.0.1"), int(os.getenv("SMTP_PORT", "2525")), timeout=10) as s:
             s.send_message(m)

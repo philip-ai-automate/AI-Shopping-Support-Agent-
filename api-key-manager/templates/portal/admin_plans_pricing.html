@@ -155,6 +155,12 @@
                 <label class="pp-f">Or a new heading<input type="text" name="heading_new" maxlength="80" placeholder="Leave empty to keep the one above"></label>
               </div>
               <div class="pp-grid" style="margin-top:12px">
+                <label class="pp-f" title="The explanation customers see when they hover over or tap this line on the plans page.">Tooltip (explanation) ⓘ<textarea name="tip" maxlength="400" rows="3">{{ r.tip }}</textarea></label>
+                <label class="pp-f" title="Words after the number, e.g. ' a month' or ' replies a month'. Only for a plan limit.">Words after the number ⓘ<input type="text" name="suffix" value="{{ r.suffix }}" maxlength="40" placeholder="e.g.  a month"></label>
+                <label class="pp-f" style="flex-direction:row;align-items:center;gap:8px" title="Shown as one of the headlines on each plan card in the portal (Billing › Plans). Keep it to about six.">
+                  <input type="checkbox" name="on_card" value="1" style="width:auto" {% if r.on_card %}checked{% endif %}> Headline on the plan cards ⓘ</label>
+              </div>
+              <div class="pp-grid" style="margin-top:12px">
                 <label class="pp-f">What decides ✓ or the number
                   <select name="kind" data-kind>
                     <option value="ticks" {% if r.kind == 'ticks' %}selected{% endif %}>Plan ticks (✓ when the plan has all of them)</option>

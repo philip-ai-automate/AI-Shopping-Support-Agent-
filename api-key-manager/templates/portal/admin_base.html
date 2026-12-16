@@ -347,7 +347,8 @@
     {% set _cf = {'mod': _cf_ep == 'portal_admin.admin_modules_catalog', 'plg': _cf_ep == 'portal_admin.plugins',
                   'api': _cf_ep.startswith('portal_admin.api_keys'),
                   'diag': _cf_ep in ('portal_admin.wa_diagnostics', 'portal_admin.merchant_signup_qr'),
-                  'onb': _cf_ep == 'portal_admin.onboard_wa', 'tpl': _cf_ep.startswith('portal_admin.wa_templates')} %}
+                  'onb': _cf_ep == 'portal_admin.onboard_wa', 'tpl': _cf_ep.startswith('portal_admin.wa_templates'),
+                  'rdy': _cf_ep.startswith('portal_admin.ready_dashboards')} %}
     {% set _cf_group = _cf.values()|select|list|length > 0 %}
     <div class="asb-group-toggle {% if _cf_group %}open{% endif %}" onclick="asbGroupToggle(this)">
       <span class="asb-gtitle"><span class="asb-icon">🛠️</span> Configuration</span>
@@ -360,6 +361,7 @@
       <a href="{{ url_for('portal_admin.wa_diagnostics') }}" class="{% if _cf.diag %}active{% endif %}">WA Diagnostics</a>
       <a href="{{ url_for('portal_admin.onboard_wa') }}" class="{% if _cf.onb %}active{% endif %}">Onboard WA</a>
       <a href="{{ url_for('portal_admin.wa_templates') }}" class="{% if _cf.tpl %}active{% endif %}">WhatsApp Templates</a>
+      {% if session.get('portal_admin_role','owner') == 'owner' %}<a href="{{ url_for('portal_admin.ready_dashboards') }}" class="{% if _cf.rdy %}active{% endif %}">Ready-made dashboards</a>{% endif %}
     </div>
     {# Settings group (13 Nov 2026): General + Team, Access log, Privacy requests (owner only) #}
     {% set _st_ep = request.endpoint or '' %}

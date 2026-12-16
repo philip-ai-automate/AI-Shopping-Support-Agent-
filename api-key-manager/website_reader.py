@@ -630,11 +630,11 @@ _NET_ERRORS = [   # Chrome error code fragment → plain reason
 ]
 
 _HTTP_REASONS = {
-    401: "The website asks for a username and password, so we can't read it.",
-    403: "The website refused our visit (403 Forbidden). A firewall or security plugin on the website is blocking us.",
+    401: "The website asks for a username and password, so your AI Agent can't read it.",
+    403: "The website refused your AI Agent's visit (403 Forbidden). A firewall or security plugin on the website is blocking it.",
     404: "That page doesn't exist on the website (404 Not Found). Check the address.",
     410: "That page has been removed from the website (410 Gone). Check the address.",
-    429: "The website says we've visited too often (429 Too Many Requests). Try again later.",
+    429: "The website says your AI Agent has visited too often (429 Too Many Requests). Try again later.",
 }
 
 
@@ -709,8 +709,8 @@ def check_connection(raw_url: str) -> dict:
                 cf_challenge = headers.get("cf-mitigated") == "challenge" or \
                     title.lower().startswith(("just a moment", "attention required"))
                 if cf_challenge:
-                    return _fail(res, "Cloudflare's bot protection on your website stopped us. Ask whoever looks after "
-                                      "your website to allow PhiXtra in Cloudflare.", tech, "cloudflare")
+                    return _fail(res, "Cloudflare's bot protection on your website stopped your AI Agent. Ask whoever looks after "
+                                      "your website to let it in through Cloudflare.", tech, "cloudflare")
                 if status and status >= 400:
                     reason = _HTTP_REASONS.get(status) or (
                         f"The website's server had an error ({status}). It may be broken or down — try again later."
@@ -718,8 +718,8 @@ def check_connection(raw_url: str) -> dict:
                     kind = "cloudflare" if status in (403, 429, 503) and "cloudflare" in server.lower() else \
                         "firewall" if status in (403, 406, 429) else "other"
                     if kind == "cloudflare":
-                        reason = (f"Cloudflare's protection on your website refused our visit (error {status}). "
-                                  "Ask whoever looks after your website to allow PhiXtra in Cloudflare.")
+                        reason = (f"Cloudflare's protection on your website refused your AI Agent's visit (error {status}). "
+                                  "Ask whoever looks after your website to let it in through Cloudflare.")
                     return _fail(res, reason, tech, kind)
                 final_host = urlparse(page.url).hostname or ""
                 if not same_site(final_host, host):

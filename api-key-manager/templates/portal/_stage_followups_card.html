@@ -1,0 +1,367 @@
+{# Automatic follow-ups (Pipeline Settings tab). Board 16 redesign, 9 Dec 2026,
+   approved mock-up https://claude.ai/artifact/5ytZCr5m6T9kHLy4RSEsLM (canvas
+   WaucrJbDvUV47FJm8tGnr4 board 16). Same form fields as before (on_<step>,
+   days_<step> ×3, approver, hours, days, after_last, reassign_to), plus
+   note_<step> edited in place. Your AI Agent writes each follow-up; staff
+   approve every one (always on). #}
+<style>
+#followups{font-size:14px;color:#0F172A}
+#followups *{box-sizing:border-box}
+#followups label{display:inline;color:inherit;font-size:inherit;font-weight:inherit;margin:0}
+#followups input[type=radio],#followups input[type=checkbox]{width:16px;height:16px;min-width:0;padding:0;border:0;border-radius:0;background:none;margin:0}
+#followups select{width:auto;max-width:100%;padding:7px 30px 7px 10px;border-radius:8px;border:1px solid #D0D5DD;min-height:0}
+#followups textarea{border-radius:8px;padding:8px 10px}
+#followups .f-ph{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px}
+#followups .f-pht{flex:1 1 480px;min-width:0}
+#followups .f-ph h2{margin:0 0 6px;font-size:20px;font-weight:700;letter-spacing:-.01em}
+#followups .f-ph p{margin:0;font-size:14px;color:#475569;line-height:1.55;max-width:680px}
+#followups .f-pha{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#followups .f-status{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:#067647;background:#ECFDF3;border:1px solid #ABEFC6;border-radius:999px;padding:5px 12px}
+#followups .f-status.off{color:#475569;background:#F2F4F7;border-color:#E4E7EC}
+#followups .f-dot{width:7px;height:7px;border-radius:50%;background:#12B76A;display:inline-block}
+#followups .f-status.off .f-dot{background:#98A2B3}
+#followups .f-dot.amber{background:#F79009;margin-right:7px}
+#followups .f-btn{font:inherit;font-size:13.5px;font-weight:600;border:1px solid #D0D5DD;background:#fff;color:#0F172A;border-radius:8px;padding:8px 14px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+#followups .f-btn.sm{font-size:13px;padding:5px 12px}
+#followups .f-btn.pri{background:#0B1D40;border-color:#0B1D40;color:#fff}
+#followups .f-btn:disabled{opacity:.45;cursor:not-allowed}
+#followups .f-btn:focus-visible,#followups .f-seg label:focus-within,#followups .f-tg:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+#followups .f-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#fff;border:1px solid #E2E8F0;border-radius:12px;margin-bottom:24px}
+#followups .f-fact{padding:14px 18px;border-left:1px solid #EEF2F6;min-width:0}
+#followups .f-fact:first-child{border-left:0}
+#followups .f-fl{font-size:12.5px;color:#64748B;display:flex;align-items:center}
+#followups .f-fv{font-size:15px;font-weight:600;margin-top:4px}
+#followups .f-sec{display:grid;grid-template-columns:240px minmax(0,1fr);gap:28px;padding:22px 0;border-top:1px solid #E2E8F0}
+#followups .f-sl h3{margin:0 0 6px;font-size:15px;font-weight:600}
+#followups .f-sl p{margin:0;font-size:13px;color:#64748B;line-height:1.55}
+#followups .f-card{background:#fff;border:1px solid #E2E8F0;border-radius:12px;min-width:0}
+#followups .f-scroll{overflow-x:auto;border-radius:12px}
+#followups table.f-plan{border-collapse:collapse;width:100%;min-width:660px}
+#followups .f-plan th{font-size:12px;font-weight:600;color:#64748B;text-align:left;padding:10px 12px;background:#F8FAFC;border-bottom:1px solid #E2E8F0;white-space:nowrap;text-transform:none;letter-spacing:0}
+#followups .f-plan td{padding:13px 12px;border-bottom:1px solid #F1F5F9;font-size:13.5px;vertical-align:middle}
+#followups .f-plan tr.f-sel td{background:#F8FAFC}
+#followups .f-plan tr.f-stop td{background:#FCFCFD;padding:11px 16px;border-bottom:0}
+#followups .f-r{text-align:right}
+#followups .f-stn{font-weight:600}
+#followups .f-sub{display:block;font-size:12.5px;color:#64748B;margin-top:3px;line-height:1.45}
+#followups .f-mut{color:#94A3B8}
+#followups .f-note{color:#334155;display:block;max-width:240px;overflow-wrap:anywhere}
+#followups .f-tg{display:inline-block;width:36px;height:20px;border-radius:999px;background:#CBD5E1;position:relative;vertical-align:middle;border:0;padding:0;cursor:pointer}
+#followups .f-tg::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.2);transition:left .15s}
+#followups .f-tg[aria-checked="true"]{background:#16A34A}
+#followups .f-tg[aria-checked="true"]::after{left:18px}
+#followups .f-tg:disabled{cursor:not-allowed;opacity:.6}
+#followups .f-tgl{font-size:12.5px;color:#475569;margin-left:8px;vertical-align:middle}
+#followups .f-sched{display:inline-flex;align-items:center}
+#followups .f-dc{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:24px;padding:0 7px;border-radius:6px;background:#EEF2F7;border:1px solid #D9E0EA;font-size:12.5px;font-weight:600;color:#0B1D40}
+#followups .f-ln{width:14px;height:1px;background:#CBD5E1}
+#followups .f-pace{font-size:12.5px;color:#475569;line-height:1.7;white-space:nowrap}
+#followups .f-pk{display:inline-block;min-width:42px;font-weight:600;color:#0F172A}
+#followups .f-paused{display:flex;align-items:center;font-size:12px;color:#475569;margin-top:6px}
+#followups .f-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#followups tr.f-edrow td{padding:0 16px 16px;background:#F8FAFC}
+#followups .f-ed{background:#fff;border:1px solid #D0D5DD;border-radius:10px;padding:16px}
+#followups .f-edh{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:12px}
+#followups .f-edh .f-sub{margin:0}
+#followups .f-edg{display:grid;grid-template-columns:repeat(3,minmax(0,170px)) minmax(0,1fr);gap:16px;align-items:start}
+#followups .f-fld label{display:flex;align-items:center;font-size:12.5px;font-weight:600;margin-bottom:6px}
+#followups .f-opt{font-weight:400;color:#94A3B8;margin-left:5px}
+#followups .f-stp{display:inline-flex;border:1px solid #D0D5DD;border-radius:8px;overflow:hidden;background:#fff}
+#followups .f-stp button{width:32px;border:0;background:#F8FAFC;font-size:15px;cursor:pointer;color:#344054;font-family:inherit}
+#followups .f-stp input{width:52px;min-height:0;border-radius:0;border:0;border-left:1px solid #D0D5DD;border-right:1px solid #D0D5DD;text-align:center;font:inherit;font-size:14px;padding:7px 0;-moz-appearance:textfield}
+#followups .f-stp input::-webkit-outer-spin-button,#followups .f-stp input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#followups .f-fld textarea{width:100%;font:inherit;font-size:13.5px;border:1px solid #D0D5DD;border-radius:8px;padding:8px 10px;resize:vertical}
+#followups .f-lnk{display:inline-block;font-size:12.5px;color:#B42318;margin-top:6px;font-weight:600;background:none;border:0;padding:0;cursor:pointer;font-family:inherit}
+#followups .f-edf{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #F1F5F9}
+#followups .f-edf .f-sub{margin:0}
+#followups .f-row{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;padding:16px 20px;border-bottom:1px solid #F1F5F9;align-items:start}
+#followups .f-row:last-child{border-bottom:0}
+#followups .f-rl{font-size:13.5px;display:flex;flex-direction:column}
+#followups .f-rl b{display:inline-flex;align-items:center}
+#followups .f-rc{font-size:13.5px;min-width:0}
+#followups .f-rcx{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+#followups .f-lock{display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:#344054;background:#F2F4F7;border:1px solid #E4E7EC;border-radius:6px;padding:3px 9px;white-space:nowrap}
+#followups .f-seg{display:inline-flex;flex-wrap:nowrap;max-width:100%;border:1px solid #D0D5DD;border-radius:8px;overflow:hidden}
+#followups .f-seg label{font-size:13px;font-weight:600;padding:7px 12px;color:#475569;border-left:1px solid #D0D5DD;cursor:pointer;margin:0}
+#followups .f-seg label:first-child{border-left:0}
+#followups .f-seg input{position:absolute;opacity:0;width:1px;height:1px}
+#followups .f-seg label{white-space:nowrap}
+#followups .f-seg label:has(input:checked){background:#0B1D40;color:#fff}
+#followups .f-hrs{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#followups select{font:inherit;font-size:13.5px;border:1px solid #D0D5DD;border-radius:8px;padding:7px 10px;background:#fff;color:#0F172A}
+#followups .f-wsel{width:100%;max-width:360px}
+#followups .f-days{display:inline-flex;gap:4px;margin-left:6px;flex-wrap:wrap}
+#followups .f-day{position:relative;margin:0}
+#followups .f-day input{position:absolute;opacity:0;width:1px;height:1px}
+#followups .f-day span{width:40px;height:30px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;border:1px solid #D0D5DD;color:#94A3B8;background:#fff;cursor:pointer}
+#followups .f-day input:checked+span{background:#0B1D40;border-color:#0B1D40;color:#fff}
+#followups .f-day input:focus-visible+span{outline:2px solid #2563eb;outline-offset:2px}
+#followups .f-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#followups .f-oc{display:flex;gap:10px;align-items:flex-start;border:1px solid #D0D5DD;border-radius:10px;padding:12px 14px;cursor:pointer;margin:0;background:#fff}
+#followups .f-oc input{margin:2px 0 0;accent-color:#0B1D40;flex:none}
+#followups .f-oc b{display:block;font-size:13.5px}
+#followups .f-oc:has(input:checked){border-color:#0B1D40;box-shadow:0 0 0 1px #0B1D40}
+#followups .f-fixed{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;border:1px solid #E4E7EC;background:#F8FAFC;border-radius:10px;padding:12px 14px}
+#followups .f-fixed b{display:block}
+#followups .f-auto{list-style:none;margin:0;padding:6px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#followups .f-auto li{display:flex;gap:10px;align-items:flex-start;padding:12px 20px;border-bottom:1px solid #F1F5F9;font-size:13.5px}
+#followups .f-auto li:nth-last-child(-n+2){border-bottom:0}
+#followups .f-at{font-weight:500;display:flex;align-items:center}
+#followups .f-ck{flex:none;width:18px;height:18px;border-radius:50%;background:#ECFDF3;border:1px solid #ABEFC6;position:relative;margin-top:1px}
+#followups .f-ck::after{content:"";position:absolute;left:5px;top:2px;width:5px;height:9px;border:solid #067647;border-width:0 2px 2px 0;transform:rotate(45deg)}
+#followups .f-save{position:sticky;bottom:0;z-index:5;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #E2E8F0;border-radius:12px;padding:12px 18px;margin-top:8px}
+#followups .f-save .f-sub{margin:0;display:flex;align-items:center;color:#344054;font-weight:500}
+#followups .tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;border:1px solid #CBD5E1;color:#64748B;background:#fff;font-size:9.5px;font-weight:700;font-style:normal;margin-left:6px;cursor:help;vertical-align:middle;text-transform:none;letter-spacing:0;flex:none}
+#followups .tip .tipbox{display:none;position:absolute;z-index:30;top:20px;left:50%;transform:translateX(-50%);width:250px;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px;text-align:left;white-space:normal}
+#followups .tip:hover .tipbox,#followups .tip:focus .tipbox{display:block}
+@media(max-width:900px){
+  #followups .f-sec{grid-template-columns:1fr;gap:12px}
+  #followups .f-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #followups .f-fact:nth-child(3){border-left:0}
+  #followups .f-fact:nth-child(n+3){border-top:1px solid #EEF2F6}
+  #followups .f-row{grid-template-columns:1fr;gap:8px}
+  #followups .f-edg{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #followups .f-edg .f-wide{grid-column:1/-1}
+  #followups .f-opts,#followups .f-auto{grid-template-columns:1fr}
+  #followups .f-seg{flex-wrap:wrap}
+  #followups .f-auto li:nth-last-child(2){border-bottom:1px solid #F1F5F9}
+}
+</style>
+{% macro tip(text) %}<span class="tip" tabindex="0" aria-label="{{ text }}">i<span class="tipbox" role="tooltip">{{ text }}</span></span>{% endmacro %}
+{% macro daylist(d) %}{% if d|length > 1 %}{{ d[:-1]|join(', ') }} and {{ d[-1] }}{% else %}{{ d|join('') }}{% endif %}{% endmacro %}
+{% set S = sfu %}
+{% set N = sfu_names %}
+{% set TN = sfu_temp_names %}
+{% set approver_short = {'assigned': 'The person it belongs to', 'owner': 'The account owner', 'either': 'Either of them'} %}
+{% set approver_tip = {'assigned': 'The person each opportunity belongs to approves its follow-ups. Customers nobody has go to the account owner.', 'owner': 'The account owner approves every follow-up.', 'either': 'Either the person it belongs to or the account owner can approve.'} %}
+{% set short_when = {"lead": "From the first message", "qualified": "A quotation was asked for", "proposal_sent": "From when the quotation is sent", "due_again": "Time to order again"} %}
+{% set n_steps = sfu_stage_keys|reject('in', sfu_remind_only)|list|length %}
+
+<div id="followups">
+  <div class="f-ph">
+    <div class="f-pht">
+      <h2>Automatic follow-ups</h2>
+      <p>Your AI Agent writes every follow-up from the customer's conversation, the step they are at and your business. Nothing is sent until someone on your team approves it.</p>
+    </div>
+    <div class="f-pha">
+      <span class="f-status {{ 'off' if not sfu_n_on }}" title="Steps where your AI Agent writes follow-ups"><span class="f-dot"></span>{% if sfu_n_on %}On for {{ sfu_n_on }} of {{ n_steps }} steps{% else %}Off for every step{% endif %}</span>
+      <a class="f-btn" href="{{ url_for('sfu.guides_page') }}" title="See how your AI Agent writes a follow-up, with an example">How your AI Agent writes</a>
+    </div>
+  </div>
+
+  <div class="f-facts">
+    <div class="f-fact"><div class="f-fl">Approval{{ tip("Always on. Your AI Agent never sends a follow-up on its own.") }}</div><div class="f-fv">Every follow-up</div></div>
+    <div class="f-fact"><div class="f-fl">Approved by{{ tip("Whose Follow-ups › To approve list each follow-up appears in.") }}</div><div class="f-fv">{{ approver_short.get(S.approver, 'The person it belongs to') }}</div></div>
+    <div class="f-fact"><div class="f-fl">Sending{{ tip("Follow-ups only go out in these hours, in the customer's own time zone.") }}</div><div class="f-fv">{{ sfu_hours_words }}</div></div>
+    <div class="f-fact"><div class="f-fl">No reply after the last{{ tip("What happens when a customer never answers. Change it below.") }}</div><div class="f-fv">{{ 'Kept open' if S.after_last != 'lost' else 'To ' ~ sfu_out_names.lost }} · {{ TN.cold }} to {{ sfu_out_names.dropped }}</div></div>
+  </div>
+
+  <form method="POST" id="sfu-form">
+    <input type="hidden" name="form_type" value="sfu_settings">
+    <fieldset {% if not fu_can_edit %}disabled{% endif %} style="border:0;padding:0;margin:0;min-width:0">
+
+    <section class="f-sec" aria-labelledby="f-h-plan">
+      <div class="f-sl"><h3 id="f-h-plan">Follow-up plan</h3><p>Switch each step on or off and choose the days. Your days are the pace for {{ TN.warm }} customers; {{ TN.hot }} and {{ TN.cold }} are worked out from them.</p></div>
+      <div class="f-card">
+        <div class="f-scroll"><table class="f-plan">
+          <thead><tr>
+            <th scope="col">Step{{ tip("Where the customer is in your pipeline. Your AI Agent moves them between steps by itself.") }}</th>
+            <th scope="col">Follow-ups{{ tip("Switch follow-ups on or off for this step.") }}</th>
+            <th scope="col">Schedule ({{ TN.warm }}){{ tip("How many days after the customer goes quiet each follow-up is written for approval. Up to three.") }}</th>
+            <th scope="col">{{ TN.hot }} and {{ TN.cold }}{{ tip(TN.hot ~ ": same day, then about half the gaps. " ~ TN.cold ~ ": gaps doubled. Worked out from your days.") }}</th>
+            <th scope="col">Your note{{ tip("Optional. Anything your AI Agent should know at this step, in your own words.") }}</th>
+            <th scope="col"><span class="f-sr">Edit</span></th>
+          </tr></thead>
+          <tbody>
+          {% for st in sfu_stage_keys %}
+            {% set row = S.stages[st] %}
+            {% set note = (sfu_guides[st] or {}).note %}
+            {% if st in sfu_remind_only %}
+            <tr>
+              <td><div class="f-stn">{{ N[st] }}</div><span class="f-sub">{{ sfu_when[st] }}</span></td>
+              <td><span class="f-lock">Reminder only</span>{{ tip("No message goes to the customer. The person it belongs to is reminded to contact them.") }}<input type="hidden" name="on_{{ st }}" value="{{ '1' if row.on else '0' }}"></td>
+              <td>Remind after <b>{{ row.days[0] }}</b> day{{ 's' if row.days[0] != 1 }}<input type="hidden" name="days_{{ st }}" value="{{ row.days[0] }}"></td>
+              <td class="f-mut">—</td><td class="f-mut">No message to the customer</td><td></td>
+            </tr>
+            {% else %}
+            <tr data-row="{{ st }}">
+              <td><div class="f-stn">{{ N[st] }}</div><span class="f-sub" title="{{ sfu_when[st] }}">{{ short_when.get(st, sfu_when[st]) }}</span></td>
+              <td><input type="hidden" name="on_{{ st }}" value="{{ '1' if row.on else '0' }}" data-on="{{ st }}">
+                <button type="button" class="f-tg" role="switch" aria-checked="{{ 'true' if row.on else 'false' }}" data-tog="{{ st }}"
+                  aria-label="Follow-ups for {{ N[st] }}" title="{{ ('Switch follow-ups off for ' if row.on else 'Switch follow-ups on for ') ~ N[st] }}"></button><span class="f-tgl" data-tgl="{{ st }}">{{ 'On' if row.on else 'Off' }}</span></td>
+              <td><span data-chips="{{ st }}" class="f-sched">{% for d in row.days %}<span class="f-dc">{{ d }}</span>{% if not loop.last %}<span class="f-ln"></span>{% endif %}{% endfor %}</span>
+                {% if st == 'qualified' %}<span class="f-paused">Paused while a quotation is prepared</span>{{ tip("When a quotation is asked for, your AI Agent prepares it straight away and it waits in Follow-ups › To approve. No follow-ups go out until it is sent; then " ~ N.proposal_sent ~ " follow-ups start.") }}{% endif %}</td>
+              <td data-pace="{{ st }}">{% set p = sfu_pace.get(st) %}{% if p %}<div class="f-pace"><span class="f-pk">{{ TN.hot }}</span> {{ p.hot|join(', ') }}{{ ' days' if p.hot|length > 1 }}</div><div class="f-pace"><span class="f-pk">{{ TN.cold }}</span> {{ p.cold|join(', ') }} days</div>{% else %}<span class="f-mut">—</span>{% endif %}</td>
+              <td>{% if note %}<span class="f-note" title="{{ note }}">{{ note|truncate(90) }}</span>{% else %}<span class="f-mut">None</span>{% endif %}</td>
+              <td class="f-r">{% if fu_can_edit %}<button type="button" class="f-btn sm" data-edit="{{ st }}" aria-expanded="false" aria-controls="f-ed-{{ st }}" title="Change the days and your note for {{ N[st] }}">Edit</button>{% endif %}</td>
+            </tr>
+            <tr class="f-edrow" id="f-ed-{{ st }}" hidden>
+              <td colspan="6"><div class="f-ed">
+                <div class="f-edh"><b>Edit {{ N[st] }}</b><span class="f-sub">Changes apply to follow-ups written from now on. Press Save changes below to keep them.</span></div>
+                <div class="f-edg">
+                  {% for i in range(3) %}
+                  <div class="f-fld">
+                    <label for="f-d-{{ st }}-{{ i }}">{{ ['1st', '2nd', '3rd'][i] }} follow-up</label>
+                    <div class="f-stp"><button type="button" data-step="-1" title="One day fewer" aria-label="One day fewer">−</button><input type="number" min="1" max="60" id="f-d-{{ st }}-{{ i }}" name="days_{{ st }}" data-day="{{ st }}" value="{{ row.days[i] if row.days|length > i else '' }}" aria-label="{{ ['1st', '2nd', '3rd'][i] }} follow-up: days after the customer goes quiet"><button type="button" data-step="1" title="One day more" aria-label="One day more">+</button></div>
+                    {% if i == 0 %}<span class="f-sub">days after they go quiet</span>{% elif i == 2 %}<button type="button" class="f-lnk" data-clear="f-d-{{ st }}-{{ i }}" title="Use only two follow-ups at this step">Remove</button>{% else %}<span class="f-sub">days</span>{% endif %}
+                  </div>
+                  {% endfor %}
+                  <div class="f-fld f-wide"><label for="f-n-{{ st }}">Your note <span class="f-opt">optional</span>{{ tip("Anything your AI Agent should know at this step, in your own words. It follows it in every follow-up here.") }}</label>
+                    <textarea id="f-n-{{ st }}" name="note_{{ st }}" rows="2" maxlength="1000" data-note="{{ st }}">{{ note or '' }}</textarea><span class="f-sub"><span data-count="{{ st }}">{{ (note or '')|length }}</span> / 1,000</span></div>
+                </div>
+                <div class="f-edf"><span class="f-sub" data-pacewords="{{ st }}"></span><button type="button" class="f-btn" data-close="{{ st }}" title="Close this editor">Done</button></div>
+              </div></td>
+            </tr>
+            {% endif %}
+          {% endfor %}
+            <tr class="f-stop"><td><div class="f-stn">{{ N.stops }}</div></td><td colspan="5"><span class="f-mut">Follow-ups stop</span></td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <section class="f-sec" aria-labelledby="f-h-send">
+      <div class="f-sl"><h3 id="f-h-send">Approval and sending</h3><p>Who checks each follow-up, and when follow-ups may go out.</p></div>
+      <div class="f-card">
+        <div class="f-row"><div class="f-rl"><b>Approval</b><span class="f-sub">Your AI Agent writes; a person approves.</span></div><div class="f-rc f-rcx"><span class="f-sub" style="margin:0">Every follow-up is checked before it is sent. This can't be switched off.</span><span class="f-lock">Always on</span></div></div>
+        <div class="f-row"><div class="f-rl"><b>Who approves{{ tip("The person whose Follow-ups › To approve list each follow-up appears in.") }}</b></div>
+          <div class="f-rc"><div class="f-seg" role="radiogroup" aria-label="Who approves">
+            {% for k, l in sfu_approvers %}<label title="{{ approver_tip.get(k, l) }}"><input type="radio" name="approver" value="{{ k }}" {% if S.approver == k %}checked{% endif %}>{{ approver_short.get(k, l) }}</label>{% endfor %}
+          </div><span class="f-sub">Customers nobody has are approved by the account owner.</span></div></div>
+        <div class="f-row"><div class="f-rl"><b>Sending hours{{ tip("Approved follow-ups wait until these hours, in the customer's own time zone.") }}</b></div>
+          <div class="f-rc"><div class="f-hrs">
+            <select name="hours_from" aria-label="From" title="Earliest time a follow-up goes out">{% for h in range(0, 24) %}<option value="{{ h }}" {% if fu_settings.hours_from == h %}selected{% endif %}>{{ '%02d' % h }}:00</option>{% endfor %}</select>
+            <span class="f-mut">to</span>
+            <select name="hours_to" aria-label="To" title="Latest time a follow-up goes out">{% for h in range(1, 25) %}<option value="{{ h }}" {% if fu_settings.hours_to == h %}selected{% endif %}>{{ '%02d' % h }}:00</option>{% endfor %}</select>
+            <span class="f-days">{% for d, l in fu_days %}<label class="f-day" title="{{ 'Sends' if d in fu_settings.days else 'No follow-ups' }} on {{ l }}"><input type="checkbox" name="days" value="{{ d }}" {% if d in fu_settings.days %}checked{% endif %} aria-label="{{ l }}"><span>{{ l }}</span></label>{% endfor %}</span>
+          </div><span class="f-sub">In the customer's own time zone.</span></div></div>
+        <div class="f-row"><div class="f-rl"><b>Email signature{{ tip("Added under every follow-up email. Each person on your team can have their own.") }}</b></div>
+          <div class="f-rc f-rcx"><span>{{ sfu_sig_words }}</span><a class="f-btn sm" href="{{ url_for('sfu.signature_page') }}" title="Set or change the email signature">Change</a></div></div>
+      </div>
+    </section>
+
+    <section class="f-sec" aria-labelledby="f-h-noreply">
+      <div class="f-sl"><h3 id="f-h-noreply">When there's no reply</h3><p>What happens after the last follow-up, if the customer never answers. The owner always gets an app alert and an email.</p></div>
+      <div class="f-card">
+        <div class="f-row"><div class="f-rl"><b>{{ TN.hot }} and {{ TN.warm }} customers{{ tip("Applies to opportunities. Leads stay open.") }}</b></div>
+          <div class="f-rc"><div class="f-opts" role="radiogroup" aria-label="After the last follow-up with no reply">
+            {% for k, l in sfu_after_last %}
+            <label class="f-oc"><input type="radio" name="after_last" value="{{ k }}" {% if S.after_last == k %}checked{% endif %}>
+              <span>{% if k == 'lost' %}<b>Move to {{ sfu_out_names.lost }}</b><span class="f-sub">Reason: No reply after follow-up. Undo in Follow-ups › Done.</span>{% else %}<b>Keep it open</b><span class="f-sub">The person it belongs to is told and decides what to do next.</span>{% endif %}</span></label>
+            {% endfor %}
+          </div></div></div>
+        <div class="f-row"><div class="f-rl"><b>{{ TN.cold }} customers{{ tip("A " ~ TN.cold ~ " customer who never replied is not being pursued any more, so your AI Agent moves them to " ~ sfu_out_names.dropped ~ ". Undo in Follow-ups › Done.") }}</b></div>
+          <div class="f-rc"><div class="f-fixed"><span><b>Moved to {{ sfu_out_names.dropped }}</b><span class="f-sub">Reason: No reply after follow-up ({{ TN.cold }}). Undo in Follow-ups › Done.</span></span><span class="f-lock" title="Your AI Agent does this by itself. Nothing to set.">By your AI Agent</span></div></div></div>
+      </div>
+    </section>
+
+    <section class="f-sec" aria-labelledby="f-h-leave">
+      <div class="f-sl"><h3 id="f-h-leave">When someone leaves your team</h3><p>So no customer is left without a person.</p></div>
+      <div class="f-card">
+        <div class="f-row"><div class="f-rl"><label for="f-reassign" style="font-weight:700">Move their open opportunities to{{ tip("Their open leads and opportunities, and the follow-ups waiting on them, move to this person.") }}</label></div>
+          <div class="f-rc"><select id="f-reassign" name="reassign_to" class="f-wsel" title="Who takes over their customers">
+            <option value="owner" {% if fu_settings.reassign_to == 'owner' %}selected{% endif %}>{{ fu_owner_name }} (account owner)</option>
+            {% for m in fu_team %}<option value="team:{{ m.id }}" {% if fu_settings.reassign_to == 'team:' ~ m.id %}selected{% endif %}>{{ m.name }}</option>{% endfor %}
+          </select></div></div>
+      </div>
+    </section>
+
+    <section class="f-sec" aria-labelledby="f-h-auto">
+      <div class="f-sl"><h3 id="f-h-auto">What your AI Agent does by itself</h3><p>Nothing to set up. Every step is on the customer's timeline.</p></div>
+      <div class="f-card"><ul class="f-auto">
+        <li><span class="f-ck" aria-hidden="true"></span><span class="f-at">Sets every customer's next follow-up date{{ tip("Every open customer always has a date in Follow-ups › Upcoming. Someone on your team can change it; it is never left empty.") }}</span></li>
+        <li><span class="f-ck" aria-hidden="true"></span><span class="f-at">Changes pace and tone with {{ TN.hot }}, {{ TN.warm }} and {{ TN.cold }}{{ tip(TN.hot ~ ": sooner and direct. " ~ TN.warm ~ ": your days. " ~ TN.cold ~ ": gaps doubled, short and light. It moves them up or down after every follow-up.") }}</span></li>
+        <li><span class="f-ck" aria-hidden="true"></span><span class="f-at">Moves customers from their own words{{ tip("“We’ve gone with another supplier” → " ~ sfu_out_names.lost ~ ". “The project was cancelled” → " ~ sfu_out_names.dropped ~ ". “We only buy local” → Not a Fit. The owner is told, with Undo.") }}</span></li>
+        <li><span class="f-ck" aria-hidden="true"></span><span class="f-at">Asks the customer when it isn't sure{{ tip("“Just to confirm, shall we go ahead with quote Q-1047?” or “Are you with Grant Interiors?” Never a guess, never handed to your team.") }}</span></li>
+        <li><span class="f-ck" aria-hidden="true"></span><span class="f-at">Prepares the quotation as soon as it is asked for{{ tip("Prices only from your product list or the customer’s last accepted quote. It waits in Follow-ups › To approve.") }}</span></li>
+        <li><span class="f-ck" aria-hidden="true"></span><span class="f-at">Asks every chat customer for their email{{ tip("“In case we lose connection, can I take your email so I can still get back to you?” At most twice. Follow-ups then go by email.") }}</span></li>
+      </ul></div>
+    </section>
+
+    {% if fu_can_edit %}
+    <div class="f-save" id="f-save">
+      <span class="f-sub" id="f-save-words"><span class="f-dot" style="background:#98A2B3;margin-right:7px"></span>No unsaved changes</span>
+      <span><button type="button" class="f-btn" id="f-discard" disabled title="Undo the changes you haven't saved">Discard</button> <button type="submit" class="f-btn pri" id="f-submit" disabled title="Save the follow-up settings">Save changes</button></span>
+    </div>
+    {% endif %}
+    </fieldset>
+  </form>
+</div>
+<script>
+(function () {
+  var root = document.getElementById('followups'); if (!root) return
+  var form = document.getElementById('sfu-form')
+  var HOT = {{ TN.hot|tojson }}, COLD = {{ TN.cold|tojson }}
+  function days(st) {
+    return Array.prototype.map.call(root.querySelectorAll('[data-day="' + st + '"]'), function (i) { return parseInt(i.value, 10) })
+      .filter(function (n) { return n > 0 })
+  }
+  function pace(d) {   // the same sums as sfu_temp.days_for
+    var hot = d.map(function (x, i) { return i === 0 ? 'same day' : String(Math.max(1, Math.floor(x / 2))) })
+    var cold = d.map(function (x) { return String(x * 2) })
+    return { hot: hot, cold: cold }
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c] }) }
+  function redraw(st) {
+    var d = days(st), p = pace(d)
+    var chips = root.querySelector('[data-chips="' + st + '"]')
+    if (chips) chips.innerHTML = d.length ? d.map(function (x, i) { return '<span class="f-dc">' + x + '</span>' + (i < d.length - 1 ? '<span class="f-ln"></span>' : '') }).join('') : '<span class="f-mut">No days set</span>'
+    var pc = root.querySelector('[data-pace="' + st + '"]')
+    if (pc) pc.innerHTML = d.length ? '<div class="f-pace"><span class="f-pk">' + esc(HOT) + '</span> ' + p.hot.join(', ') + (p.hot.length > 1 ? ' days' : '') + '</div><div class="f-pace"><span class="f-pk">' + esc(COLD) + '</span> ' + p.cold.join(', ') + ' days</div>' : '<span class="f-mut">—</span>'
+    var pw = root.querySelector('[data-pacewords="' + st + '"]')
+    if (pw) pw.textContent = d.length ? HOT + ' customers: ' + p.hot.join(', ') + (p.hot.length > 1 ? ' days' : '') + ' · ' + COLD + ' customers: ' + p.cold.join(', ') + ' days' : 'Add at least one day.'
+  }
+  root.querySelectorAll('[data-tog]').forEach(function (b) {
+    var st = b.dataset.tog, inp = root.querySelector('[data-on="' + st + '"]'), lbl = root.querySelector('[data-tgl="' + st + '"]')
+    b.addEventListener('click', function () {
+      var on = b.getAttribute('aria-checked') !== 'true'
+      b.setAttribute('aria-checked', on ? 'true' : 'false'); inp.value = on ? '1' : '0'; lbl.textContent = on ? 'On' : 'Off'
+      b.title = (on ? 'Switch follow-ups off for ' : 'Switch follow-ups on for ') + b.getAttribute('aria-label').replace('Follow-ups for ', '')
+      changed()
+    })
+  })
+  root.querySelectorAll('[data-edit]').forEach(function (b) {
+    var st = b.dataset.edit, ed = document.getElementById('f-ed-' + st), tr = root.querySelector('[data-row="' + st + '"]')
+    b.addEventListener('click', function () {
+      var open = ed.hidden; ed.hidden = !open; b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.textContent = open ? 'Close' : 'Edit'
+      tr.classList.toggle('f-sel', open); if (open) { redraw(st); var f = ed.querySelector('input'); if (f) f.focus() }
+    })
+  })
+  root.querySelectorAll('[data-close]').forEach(function (b) {
+    b.addEventListener('click', function () { var e = root.querySelector('[data-edit="' + b.dataset.close + '"]'); if (e) e.click() })
+  })
+  root.querySelectorAll('.f-stp').forEach(function (w) {
+    var inp = w.querySelector('input')
+    w.querySelectorAll('[data-step]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var v = parseInt(inp.value, 10) || 0, n = Math.max(1, Math.min(60, v + parseInt(b.dataset.step, 10)))
+        inp.value = n; inp.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    })
+  })
+  root.querySelectorAll('[data-clear]').forEach(function (b) {
+    b.addEventListener('click', function () { var i = document.getElementById(b.dataset.clear); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })) })
+  })
+  root.querySelectorAll('[data-day]').forEach(function (i) { i.addEventListener('input', function () { redraw(i.dataset.day) }) })
+  root.querySelectorAll('[data-note]').forEach(function (t) {
+    t.addEventListener('input', function () { var c = root.querySelector('[data-count="' + t.dataset.note + '"]'); if (c) c.textContent = t.value.length })
+  })
+  // Unsaved changes: compare with how the form was when the page opened.
+  if (!form) return
+  function snap() { return Array.from(new FormData(form).entries()).map(function (e) { return e[0] + '=' + e[1] }) }
+  var first = snap()
+  var words = document.getElementById('f-save-words'), sub = document.getElementById('f-submit'), dis = document.getElementById('f-discard')
+  function changed() {
+    if (!words) return
+    var now = snap(), a = first.slice(), n = 0
+    now.forEach(function (x) { var k = a.indexOf(x); if (k >= 0) a.splice(k, 1); else n++ })
+    n = Math.max(n, a.length)
+    words.innerHTML = n ? '<span class="f-dot amber"></span>' + n + ' unsaved change' + (n === 1 ? '' : 's') : '<span class="f-dot" style="background:#98A2B3;margin-right:7px"></span>No unsaved changes'
+    sub.disabled = !n; dis.disabled = !n
+  }
+  form.addEventListener('input', changed); form.addEventListener('change', changed)
+  if (dis) dis.addEventListener('click', function () { window.location.reload() })
+  form.addEventListener('submit', function () { first = snap(); window.onbeforeunload = null })
+  window.addEventListener('beforeunload', function (e) { if (sub && !sub.disabled) { e.preventDefault(); e.returnValue = '' } })
+})()
+</script>

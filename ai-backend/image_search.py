@@ -196,6 +196,6 @@ def get_visual_match_settings(tenant_id: int) -> Dict[str, Any]:
         features = {}
 
     return {
-        "enabled": bool(features.get("visual_product_match", False)),
+        "enabled": True,   # plan includes it (14 Dec 2026: no per-business switch)
         "on_uncertain": features.get("visual_match_on_uncertain", "clarify"),
     }

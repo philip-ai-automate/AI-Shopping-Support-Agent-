@@ -22,6 +22,8 @@
               {% if has_team and c.assigned_to_label %}
               <span class="claim-tag" title="Claimed by {{ (c.assigned_to_label|who(c.assigned_to_key)) }}">🙋 {{ (c.assigned_to_label|who(c.assigned_to_key)) if c.assigned_to_key != current_actor_key else 'You' }}</span>
               {% endif %}
+              {% if c.handed_over and c.needs_reply %}<span class="fb-tag fb-tag-wait">Waiting for staff</span>
+              {% elif c.page_ai and not c.handed_over and plan_ai_on_fb %}<span class="fb-tag">AI Agent replying</span>{% endif %}
               {% if c.needs_reply %}<span class="conv-badge" title="Awaiting reply">●</span>{% endif %}
             </div>
           </div>

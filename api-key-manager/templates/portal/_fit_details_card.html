@@ -1,0 +1,51 @@
+{# Fit details (Image to Quotation, 13 Dec 2026, mock-up screen 4). Own form, like the Photos card.
+   Needs: fit (photo_enquiries.fit_view), fit_action (POST url), fit_category, fit_read_note. #}
+{% from "portal/_photo_enquiries_ui.html" import pe_tip, pe_css %}
+{{ pe_css() }}
+<div class="card form-card" id="fit-details" style="margin-top:18px">
+  <form method="POST" action="{{ fit_action }}">
+    <h2 style="margin:0 0 6px;font-size:17px">Fit details<span class="pe-new">New</span></h2>
+    <p class="muted" style="font-size:13px;line-height:1.5;margin:0 0 12px">
+      {% if fit_read_note %}{{ fit_read_note }} Check them and Save. {% endif %}Your AI Agent uses these details to confirm an item fits before it goes on a quotation. A photo's look never confirms a detail.</p>
+    {% if fit.missing %}<p class="pe-missing" style="margin:0 0 10px">Add {{ fit.missing|join(', ') }}: your AI Agent can't confirm this item from a photo until {{ 'it is' if fit.missing|length == 1 else 'they are' }} filled in.</p>{% endif %}
+    <div style="overflow-x:auto">
+    <table class="pe-table pe-fit" id="fitTable">
+      <thead><tr>
+        <th scope="col" style="width:34%">Detail{{ pe_tip("The name of the detail, for example Size, Length or Thread pitch.") }}</th>
+        <th scope="col">Value{{ pe_tip("The value for this product, for example M10 or 40 mm. Leave it empty to remove the detail.") }}</th>
+        <th scope="col" style="width:120px">Before quoting{{ pe_tip("Must confirm: your AI Agent confirms this detail with a photo label, these fit details or the customer before quoting. Set per category in Quotation settings › Image to Quotation.") }}</th>
+      </tr></thead>
+      <tbody>
+      {% for r in fit.rows %}{% set i = loop.index0 %}
+      <tr>
+        <td><input type="text" name="fit_name_{{ i }}" value="{{ r.name }}" maxlength="60" aria-label="Detail name" {% if r.must %}readonly title="Set in Quotation settings › Image to Quotation"{% endif %}></td>
+        <td><input type="text" name="fit_value_{{ i }}" value="{{ r.value }}" maxlength="120" aria-label="{{ r.name }} value">
+          <input type="hidden" name="fit_source_{{ i }}" value="{{ r.source or 'typed' }}"><input type="hidden" name="fit_orig_{{ i }}" value="{{ r.value }}">
+          {% if r.source_words and r.source != 'typed' %}<div class="pe-src">{{ r.source_words }}</div>{% endif %}</td>
+        <td>{% if r.must %}<span class="pe-must" title="Your AI Agent confirms this before quoting">Must confirm</span>{% else %}<span class="pe-src">Standard</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <button type="button" class="btn btn-sm" id="fitAdd" style="margin-top:10px" title="Add another detail, for example Material or Part number">+ Add detail</button>
+    <p class="muted" style="font-size:12.5px;line-height:1.5;margin:12px 0">
+      {% if fit_category %}Must-confirm details for {{ fit_category }} are set in{% else %}Give this item a category to choose its must-confirm details in{% endif %}
+      <a href="{{ url_for('portal.quotes_settings') }}#photo-enquiries">Quotation settings › Image to Quotation</a>.</p>
+    <button type="submit" class="btn btn-primary" title="Save the fit details for this item">Save fit details</button>
+  </form>
+</div>
+<script>
+(function(){
+  var t = document.querySelector('#fitTable tbody'), b = document.getElementById('fitAdd');
+  if (!t || !b) return;
+  b.addEventListener('click', function(){
+    var i = t.rows.length; if (i >= 30) { b.disabled = true; return; }
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td><input type="text" name="fit_name_' + i + '" maxlength="60" aria-label="Detail name" placeholder="e.g. Material"></td>' +
+      '<td><input type="text" name="fit_value_' + i + '" maxlength="120" aria-label="Value"><input type="hidden" name="fit_source_' + i + '" value="typed"></td>' +
+      '<td><span class="pe-src">Standard</span></td>';
+    t.appendChild(tr); tr.querySelector('input').focus();
+  });
+})();
+</script>

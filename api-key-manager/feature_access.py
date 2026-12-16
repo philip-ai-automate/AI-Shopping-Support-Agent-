@@ -60,7 +60,7 @@ PLAN_LOCK_CODE_PATHS = [
 
 # Blueprints whose routes must all carry a label. Admin, school, estate and
 # ambassador have their own separate login systems — not team roles.
-CHECKED_BLUEPRINTS = ("portal", "facebook", "calls", "buffer", "social", "upload", "socialcal", "mailbox", "accounts", "leadfinder", "bookings")
+CHECKED_BLUEPRINTS = ("portal", "facebook", "calls", "buffer", "social", "upload", "socialcal", "mailbox", "accounts", "leadfinder", "bookings", "email_channel")
 
 _PERMISSION_CHECK_RE = re.compile(
     r"_require_team_permission\(|_team_member_has_permission\(|_require_any_team_permission\("
@@ -103,11 +103,26 @@ def team_member_may_enter(view_func) -> bool:
 
 
 def _has_inline_permission_check(view_func) -> bool:
+    """The page checks the role itself, or a helper it calls does (one level:
+    a function of the same module the page calls by name, e.g. _guard() or
+    _inbox_reply(), 7 Dec 2026 — those were reported as false alarms)."""
+    fn = inspect.unwrap(view_func)
     try:
-        src = inspect.getsource(inspect.unwrap(view_func))
+        src = inspect.getsource(fn)
     except (OSError, TypeError):
         return True  # can't read it — don't raise a false alarm
-    return bool(_PERMISSION_CHECK_RE.search(src))
+    if _PERMISSION_CHECK_RE.search(src):
+        return True
+    names = set(re.findall(r"(?<![\w.])([A-Za-z_]\w*)\(", src)) - {fn.__name__}
+    for name in names:
+        helper = getattr(fn, "__globals__", {}).get(name)
+        if inspect.isfunction(helper) and helper.__module__ == fn.__module__:
+            try:
+                if _PERMISSION_CHECK_RE.search(inspect.getsource(helper)):
+                    return True
+            except (OSError, TypeError):
+                continue
+    return False
 
 
 # Every way code asks "does this merchant's PLAN include X?" — X must be a

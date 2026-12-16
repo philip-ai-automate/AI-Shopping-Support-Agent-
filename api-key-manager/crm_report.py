@@ -27,17 +27,31 @@ SOURCE_EXPR = ("CASE WHEN l.source = 'import' OR l.import_id IS NOT NULL THEN 'i
                "WHEN cl.pipeline_lead_id IS NOT NULL THEN 'campaign' "
                "WHEN COALESCE(l.source, '') = '' THEN 'none' ELSE l.source END")
 SOURCE_LABELS = {"whatsapp": "WhatsApp", "campaign": "Campaign reply", "manual": "Added by hand",
-                 "import": "Imported list", "instagram": "Instagram", "none": "Not recorded"}
+                 "import": "Imported list", "instagram": "Instagram", "messenger": "Messenger",
+                 "none": "Not recorded"}
 SOURCE_ORDER = ["whatsapp", "campaign", "manual", "import", "instagram", "none"]
 
 OUTCOME_EXPR = ("CASE WHEN l.outcome IN ('won','lost','dropped','not_a_fit') THEN l.outcome "
                 "WHEN l.is_opportunity THEN 'open_deal' ELSE 'open_lead' END")
 OUTCOME_LABELS = {"open_lead": "Open lead", "open_deal": "Open deal", "won": "Won", "lost": "Lost",
                   "dropped": "Dropped", "not_a_fit": "Not a Fit"}
+RENAMEABLE_OUTCOMES = ("won", "lost", "dropped", "not_a_fit")
 
-STAGES = ["new_lead", "contacted", "qualified", "proposal_sent", "negotiating", "won"]
-STAGE_RANK = ("CASE l.stage WHEN 'new_lead' THEN 0 WHEN 'contacted' THEN 1 WHEN 'qualified' THEN 2 "
-              "WHEN 'proposal_sent' THEN 3 WHEN 'negotiating' THEN 4 WHEN 'won' THEN 5 ELSE 0 END")
+
+def outcome_labels(ctx: dict = None) -> dict:
+    """OUTCOME_LABELS with the business's own names for Won / Lost / Dropped /
+    Not a Fit (CRM › Pipeline Settings › Stage names) laid on top (8 Dec 2026)."""
+    out = dict(OUTCOME_LABELS)
+    own = (ctx or {}).get("stage_labels") or {}
+    for k in RENAMEABLE_OUTCOMES:
+        if (own.get(k) or "").strip():
+            out[k] = own[k].strip()
+    return out
+
+# Enquiry to order (9 Dec 2026): Lead → Quote requested → Quote sent → Won.
+STAGES = ["qualified", "proposal_sent", "won"]
+STAGE_RANK = ("CASE l.stage WHEN 'qualified' THEN 0 WHEN 'proposal_sent' THEN 1 WHEN 'negotiating' THEN 1 "
+              "WHEN 'won' THEN 2 ELSE 0 END")
 
 MESSAGE_ACTIONS = ("wa_sent", "messenger_sent", "webchat_sent")
 MOVE_ACTIONS = ("stage_moved", "opportunity", "proposal", "won", "lost", "not_a_fit", "reopened")
@@ -50,6 +64,9 @@ ACTION_LABELS = {
     "chat_claimed": "Chat taken", "reply_logged": "Reply logged", "contact_created": "Contact added",
     "contact_edited": "Contact edited", "company_created": "Company added", "leads_assigned": "Assigned",
     "linkedin": "LinkedIn step",
+    "followup_approved": "AI follow-up approved", "followup_rejected": "AI follow-up rejected",
+    "followup_done": "AI follow-up",
+    "handover_started": "Handed over to your team", "handover_handled": "Hand-over handled", "temperature_up": "Moved up (Hot / Warm / Cold)", "ai_moved": "Moved by your AI Agent", "same_company_added": "Added to a company by your AI Agent", "ai_move_undone": "AI move undone", "temperature_down": "Moved down (Hot / Warm / Cold)",
 }
 CHANNEL_LABELS = {"email": "Email", "phone_call": "Phone call", "whatsapp": "WhatsApp"}
 CAMPAIGN_STATUS_LABELS = {
@@ -539,7 +556,7 @@ def fmt_cell(val, fmt: str, ctx: dict, row: dict = None) -> str:
     if fmt == "stage":
         return ctx["stage_labels"].get(val, str(val).replace("_", " ").title())
     if fmt == "outcome":
-        return OUTCOME_LABELS.get(val, val)
+        return outcome_labels(ctx).get(val, val)
     if fmt == "source":
         return SOURCE_LABELS.get(val, str(val).title())
     if fmt == "channel":
@@ -592,9 +609,9 @@ def run_groups(cur, ctx, opts):
     for r in raw:
         g = r["grp"]
         if gb == "stage":
-            label = ctx["stage_labels"].get(g, g) if g else "Not a deal yet"
+            label = ctx["stage_labels"].get(g, g) if g else ctx["stage_labels"].get("lead", "Lead")
         elif gb == "outcome":
-            label = OUTCOME_LABELS.get(g, g)
+            label = outcome_labels(ctx).get(g, g)
         elif gb == "assigned":
             label = ctx["person"](g, None) if g else "Unassigned"
         elif gb == "source":
@@ -607,8 +624,8 @@ def run_groups(cur, ctx, opts):
             label = g or "No campaign"
         out.append({"label": label, "count": int(r["n"]), "value": float(r["v"] or 0)})
     if gb == "stage":
-        rank = {ctx["stage_labels"].get(s, s): i for i, s in enumerate(STAGES)}
-        rank["Not a deal yet"] = -1
+        rank = {ctx["stage_labels"].get(s, s): i for i, s in enumerate(STAGES + ["due_again"])}
+        rank[ctx["stage_labels"].get("lead", "Lead")] = -1
         out.sort(key=lambda x: rank.get(x["label"], 99))
     return out
 
@@ -681,7 +698,7 @@ def sec_funnel(cur, ctx, opts):
         for i in range(len(STAGES)))
     ctx["ls"](cur, f"SELECT COUNT(*) AS n, {reach} FROM {base_from(t)} WHERE {' AND '.join(clauses)}", params)
     r = cur.fetchone()
-    rows = [{"label": "New leads", "n": int(r["n"]), "conv": ""}]
+    rows = [{"label": ctx["stage_labels"].get("lead", "Lead"), "n": int(r["n"]), "conv": ""}]
     for i, s in enumerate(STAGES):
         rows.append({"label": ctx["stage_labels"].get(s, s), "n": int(r[f"s{i}"]), "conv": ""})
     for prev, row in zip(rows, rows[1:]):
@@ -710,7 +727,7 @@ def sec_closed(cur, ctx, opts):
         FROM {base_from(t)} WHERE {where} ORDER BY l.dropped_at DESC LIMIT 50""", params)
     rows = [{
         "id": r["id"], "name": r["customer_name"] or "—", "outcome": r["outcome"],
-        "outcome_label": OUTCOME_LABELS.get(r["outcome"], r["outcome"]),
+        "outcome_label": outcome_labels(ctx).get(r["outcome"], r["outcome"]),
         "stage": ctx["stage_labels"].get(r["stage"], r["stage"]), "reason": r["dropped_reason"] or "—",
         "by": ctx["person"](None, r["closed_by"]) if r["closed_by"] else "—",
         "date": r["dropped_at"].strftime("%d %b %Y") if r["dropped_at"] else "—",

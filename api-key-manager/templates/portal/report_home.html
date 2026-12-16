@@ -78,29 +78,6 @@
     <button type="submit" class="rh-btn blue">Ask</button>
   </form>
 
-  <section style="display:flex;flex-direction:column;gap:10px" aria-label="Your dashboard">
-    {% set first = dashboards[0] if dashboards else none %}
-    <a class="rh-dash" href="{{ url_for('reports.dashboard', dash_id=first.id) if first else url_for('reports.dashboards') }}">
-      <div class="t">
-        <div class="k">Your dashboard</div>
-        <div class="n">{{ first.name if first else 'Sales overview' }}</div>
-        <div class="d">This month at a glance — click to open</div>
-      </div>
-      <div class="rh-nums" id="rhNums" aria-live="polite"></div>
-    </a>
-    {% if custom_ok %}
-    <div class="rh-others">
-      {% if dashboards|length > 1 %}<span style="color:var(--sub)">Other dashboards:</span>
-        {% for d in dashboards[1:6] %}<a href="{{ url_for('reports.dashboard', dash_id=d.id) }}">{{ d.name }}</a>{% if not loop.last %} ·{% endif %}{% endfor %}
-        <span style="color:var(--sub)">·</span>{% endif %}
-      <button type="button" id="rhNewDashBtn" aria-expanded="false" aria-controls="rhNewDash" style="border:0;background:none;color:var(--blue);font:inherit;font-size:14px;cursor:pointer;padding:6px 0">+ New dashboard</button>
-    </div>
-    <form method="POST" action="{{ url_for('reports.dashboard_new') }}" class="rh-newdash" id="rhNewDash">
-      <label style="font-size:13px;color:var(--sub)">Dashboard name<br><input name="name" maxlength="80" placeholder="e.g. Monday sales meeting" required></label>
-      <button type="submit" class="rh-btn blue" style="min-height:40px;font-size:14px">Create</button>
-    </form>
-    {% endif %}
-  </section>
 
   {% if topics %}
   <section style="display:flex;flex-direction:column;gap:14px" aria-labelledby="hReady">
@@ -179,22 +156,9 @@
   });
   var f = document.getElementById('rhFolder');
   if (f) f.addEventListener('change', function () { window.location = f.value; });
-  var nb = document.getElementById('rhNewDashBtn'), nf = document.getElementById('rhNewDash');
-  if (nb) nb.addEventListener('click', function () { var o = nf.classList.toggle('open'); nb.setAttribute('aria-expanded', o ? 'true' : 'false'); if (o) nf.querySelector('input').focus(); });
   var sa = document.getElementById('rhShowAll');
   if (sa) sa.addEventListener('click', function () { document.querySelectorAll('[data-more]').forEach(function (r) { r.hidden = false; }); sa.remove(); });
 
-  // The dashboard strip's numbers load after the page, so Reports home opens straight away
-  var box = document.getElementById('rhNums');
-  fetch('{{ url_for("reports.home_numbers") }}', {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : []; })
-    .then(function (xs) {
-      xs.forEach(function (x) {
-        var d = document.createElement('div'); d.className = 'rh-num';
-        var s = document.createElement('span'); s.textContent = x.label;
-        var b = document.createElement('b'); b.textContent = x.value; if (x.warn) b.className = 'warn';
-        d.appendChild(s); d.appendChild(b); box.appendChild(d);
-      });
-    }).catch(function () {});
 })();
 </script>
 {% endblock %}

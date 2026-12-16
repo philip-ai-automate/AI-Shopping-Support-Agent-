@@ -1,0 +1,117 @@
+{# Guardrail in the Inbox (10 Dec 2026, decisions 7 + 8; mock-up https://claude.ai/artifact/9kfjt3Kt4vx5E7jPy6VK8w).
+   A chat your AI Agent handed over opens with the details it gathered and a reply with a gap (___)
+   for the one fact only the business knows. "Save this answer for future customers" adds the answer
+   to About your business › Common questions. Uses the existing reply box; nothing here sends. #}
+<style>
+.gr-ho{border:1px solid #F5C9BD;background:#FFF6F3;border-radius:10px;padding:12px 14px;margin:0 0 10px;font-size:14px;color:#0B1D40}
+.gr-ho b{font-size:14.5px}
+.gr-ho .gr-det{margin:6px 0 0;display:flex;flex-wrap:wrap;gap:6px 14px;color:#344054}
+.gr-ho .gr-det span{white-space:nowrap}
+.gr-ho .gr-q{margin:6px 0 0}
+.gr-ho .gr-why{margin:6px 0 0;color:#7A2E1D;font-size:13px}
+.gr-ho .gr-sug{margin:8px 0 0;background:#fff;border:1px solid #E4E7EC;border-radius:8px;padding:8px 10px;white-space:pre-wrap}
+.gr-ho .gr-row{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.gr-ho button{border:1px solid #0B1D40;background:#0B1D40;color:#fff;border-radius:8px;padding:6px 12px;font-size:13px;cursor:pointer}
+.gr-ho button:focus-visible{outline:2px solid #E8462A;outline-offset:2px}
+.gr-save{display:flex;align-items:center;gap:6px;font-size:13px;color:#344054;margin:6px 0 0}
+.gr-save input{width:16px !important;height:16px;margin:0}
+.gr-gap{color:#B42318;font-size:13px;margin:6px 0 0}
+</style>
+<script>
+(function () {
+  var KEY = {{ (active_phone or '')|tojson }};
+  if (!KEY) { return; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  // 11 Dec 2026: what your AI Agent kept from your team's answer in this chat.
+  fetch('/inbox/api/learned?key=' + encodeURIComponent(KEY), {credentials: 'same-origin'})
+    .then(function (r) { return r.ok ? r.json() : {}; })
+    .then(function (l) {
+      if (!l || !l.question) { return; }
+      var ta2 = document.querySelector('form textarea[name="reply"]:not([disabled])') || document.querySelector('#emOwn textarea[name="body"]');
+      var f2 = ta2 && ta2.closest('form'); if (!f2) { return; }
+      var n = document.createElement('p');
+      n.className = 'gr-save';
+      n.style.cssText = 'margin:0 0 8px;color:#166534';
+      n.title = 'Your AI Agent only keeps answers that are true for every customer, never one customer\'s price, order or details. See them on Set up your AI Agent › Common questions.';
+      n.innerHTML = l.status === 'learned'
+        ? 'Your AI Agent added this to Common questions: <b>' + esc(l.question) + '</b>. It answers it itself next time.'
+        : 'Your AI Agent saved a draft to Common questions for you to check: <b>' + esc(l.question) + '</b>.';
+      f2.parentNode.insertBefore(n, f2);
+    }).catch(function () {});
+  fetch('/inbox/api/handover?key=' + encodeURIComponent(KEY), {credentials: 'same-origin'})
+    .then(function (r) { return r.ok ? r.json() : {}; })
+    .then(function (h) {
+      if (!h || !h.id) { return; }
+      var ta = document.querySelector('form textarea[name="reply"]:not([disabled])') || document.querySelector('#emOwn textarea[name="body"]');
+      if (!ta) { return; }
+      var form = ta.closest('form');
+      var d = h.details || {};
+      var bits = [['Item', d.item], ['How many', d.quantity], ['Where', d.place], ['By when', d.when]]
+        .filter(function (x) { return x[1]; })
+        .map(function (x) { return '<span>' + esc(x[0]) + ': <b>' + esc(x[1]) + '</b></span>'; }).join('');
+      var why = (d.held_because || []).length
+        ? '<p class="gr-why" title="The fact check found claims with no evidence in your business information, so nothing was sent.">Your AI Agent didn\'t send its own reply: ' + esc(d.held_because.join(' ')) + '</p>' : '';
+      var card = document.createElement('div');
+      card.className = 'gr-ho';
+      card.setAttribute('role', 'region');
+      card.setAttribute('aria-label', 'Your AI Agent needs one answer from you');
+      card.innerHTML =
+        '<b title="Your AI Agent handed this chat to you because only your team knows this. It already asked the customer what it could.">Your AI Agent needs one answer from you</b>' +
+        (bits ? '<div class="gr-det" title="What the customer has told your AI Agent so far.">' + bits + '</div>' : '') +
+        (d.question ? '<p class="gr-q" title="The one thing your team needs to answer."><b>Question:</b> ' + esc(d.question) + '</p>' : '') + why +
+        (h.gap_reply ? '<div class="gr-sug" title="A reply your AI Agent wrote from your business information. Each ___ is a fact only your team knows.">' + esc(h.gap_reply) + '</div>' +
+          '<div class="gr-row"><button type="button" class="gr-use" title="Put this reply in the box below. Then fill in each ___ and send.">Use this reply</button></div>' : '');
+      form.parentNode.insertBefore(card, form);
+      var use = card.querySelector('.gr-use');
+      if (use) {
+        use.addEventListener('click', function () {
+          ta.value = h.gap_reply; ta.focus();
+          var i = ta.value.indexOf('___'); if (i >= 0) { ta.setSelectionRange(i, i + 3); }
+          ta.dispatchEvent(new Event('input', {bubbles: true}));
+        });
+      }
+      var lab = document.createElement('label');
+      lab.className = 'gr-save';
+      lab.title = h.can_save
+        ? 'Adds your answer to About your business › Common questions. Next time a customer asks this, your AI Agent answers it itself.'
+        : 'Your answer goes to the account owner to approve. Once approved, your AI Agent answers this itself next time.';
+      lab.innerHTML = '<input type="checkbox" class="gr-save-box"> Save this answer for future customers' + (h.can_save ? '' : ' (the owner approves it first)');
+      lab.title += ' Not ticked: your AI Agent decides by itself, and keeps the answer only if it is true for every customer.';
+      var gapMsg = document.createElement('p');
+      gapMsg.className = 'gr-gap'; gapMsg.hidden = true;
+      gapMsg.textContent = 'Fill in each ___ before sending.';
+      ta.parentNode.parentNode.insertBefore(gapMsg, ta.parentNode.nextSibling);
+      ta.parentNode.parentNode.insertBefore(lab, gapMsg.nextSibling);
+      var done = false;
+      function beforeSend() {
+        if (ta.value.indexOf('___') >= 0) {
+          gapMsg.hidden = false; ta.focus();
+          var b = form.querySelector('button[type="submit"][disabled]'); if (b) { b.disabled = false; }
+          return false;
+        }
+        // 11 Dec 2026: not ticked → your AI Agent decides by itself if the answer is true for every customer.
+        if (!done && !lab.querySelector('input').checked && ta.value.trim()) {
+          done = true;
+          var fl = new FormData();
+          fl.append('question', d.question || d.item || 'Customer question');
+          fl.append('answer', ta.value.trim());
+          fl.append('key', KEY);
+          try { fetch('/inbox/api/team-answered', {method: 'POST', body: fl, credentials: 'same-origin', keepalive: true}); } catch (e) {}
+        }
+        if (!done && lab.querySelector('input').checked && ta.value.trim()) {
+          done = true;
+          var fd = new FormData();
+          fd.append('question', d.question || d.item || 'Customer question');
+          fd.append('answer', ta.value.trim());
+          fd.append('key', KEY);
+          try { fetch('/inbox/api/save-answer', {method: 'POST', body: fd, credentials: 'same-origin', keepalive: true}); } catch (e) {}
+        }
+        return true;
+      }
+      var orig = form.submit;
+      form.submit = function () { if (beforeSend()) { orig.call(form); } };
+      form.addEventListener('submit', function (ev) { if (!beforeSend()) { ev.preventDefault(); } });
+    })
+    .catch(function () {});
+})();
+</script>

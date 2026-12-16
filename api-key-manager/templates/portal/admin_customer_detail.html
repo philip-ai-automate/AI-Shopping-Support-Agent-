@@ -649,48 +649,7 @@
       </p>
     </div>
 
-    {# Visual Product Match — Pro plan only #}
-    {% if customer.plan_slug == 'pro' %}
-    <div style="display:flex; align-items:flex-start; gap:12px; padding:14px;
-                background:#fff7ed; border:1px solid #fdba74; border-radius:8px; margin-bottom:10px;">
-      <input type="checkbox"
-             name="feat_visual_match"
-             id="feat_visual_match"
-             style="width:auto; margin-top:3px;"
-             {% if tenant_features.get('visual_product_match') %}checked{% endif %}/>
-      <div style="flex:1">
-        <label for="feat_visual_match" style="margin:0; font-weight:700; cursor:pointer; font-size:14px;">
-          📸 Shop by Sending a Photo
-        </label>
-        <p style="margin:4px 0 0 0; font-size:12px; color:#374151;">
-          When a customer sends a photo on WhatsApp, the AI matches it against this store's product
-          photos and confirms availability/price automatically. Pro plan only.
-        </p>
-        <div style="margin-top:10px;">
-          <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">
-            When a photo can't be confidently matched:
-          </label>
-          <select name="visual_match_on_uncertain" style="padding:6px 10px; border-radius:8px;
-                  border:1px solid rgba(3,12,24,.18); font-size:13px; font-family:inherit; background:#fff;">
-            <option value="clarify" {% if tenant_features.get('visual_match_on_uncertain', 'clarify') == 'clarify' %}selected{% endif %}>
-              Ask the customer to clarify
-            </option>
-            <option value="handoff" {% if tenant_features.get('visual_match_on_uncertain') == 'handoff' %}selected{% endif %}>
-              Hand off to a team member
-            </option>
-          </select>
-        </div>
-        <p style="margin:10px 0 0 0; font-size:11px; color:#6b7280;">
-          Current status:
-          {% if tenant_features.get('visual_product_match') %}
-            <span style="color:#059669; font-weight:700;">✓ ACTIVE</span>
-          {% else %}
-            <span style="color:#9ca3af; font-weight:700;">✗ Inactive</span>
-          {% endif %}
-        </p>
-      </div>
-    </div>
-    {% endif %}
+    {# Photo enquiries: decided by the plan only (Admin › Plans), no per-business tick (14 Dec 2026) #}
 
 <button type="submit" class="btn btn-primary btn-sm"
             onclick="return confirm('Save feature settings for this customer?')">

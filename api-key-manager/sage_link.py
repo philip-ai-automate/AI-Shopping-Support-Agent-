@@ -73,6 +73,8 @@ def ensure_tables():
         return
     conn, cur = _db()
     try:
+        # Never queue behind a busy table: a waiting ALTER blocks every read of it (26 Nov 2026).
+        cur.execute("SET lock_timeout = '5s'")
         cur.execute("""CREATE TABLE IF NOT EXISTS sage_links (
                            tenant_id     INTEGER PRIMARY KEY,
                            business_id   VARCHAR(64),

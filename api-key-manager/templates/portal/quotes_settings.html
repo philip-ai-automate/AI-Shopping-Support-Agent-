@@ -1,6 +1,7 @@
 {% extends "portal/base.html" %}
 {% block title %}Quotation settings — PhiXtra Portal{% endblock %}
 {% block head %}{% include "portal/_quotes_css.html" %}
+{% if pe_on %}{% from "portal/_photo_enquiries_ui.html" import pe_css %}{{ pe_css() }}{% endif %}
 <style>
   .qs-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}
   .qs-tabs .qt-tab{white-space:nowrap;cursor:pointer;font:inherit;font-weight:600;font-size:13px}
@@ -27,6 +28,7 @@
       <button type="button" class="qt-tab" role="tab" id="qs-tab-online-quotations" aria-controls="qs-online-quotations" data-tab="online-quotations">Online quotations</button>
       <button type="button" class="qt-tab" role="tab" id="qs-tab-follow-ups" aria-controls="qs-follow-ups" data-tab="follow-ups">Follow-ups</button>
       <button type="button" class="qt-tab" role="tab" id="qs-tab-approvals" aria-controls="qs-approvals" data-tab="approvals">Approvals</button>
+      {% if pe_on %}<button type="button" class="qt-tab" role="tab" id="qs-tab-photo-enquiries" aria-controls="qs-photo-enquiries" data-tab="photo-enquiries" title="What your AI Agent must confirm before a photo enquiry item goes on a quotation">Image to Quotation</button>{% endif %}
     </div>
     <fieldset {% if not can_edit %}disabled{% endif %} style="border:0;padding:0;margin:0;display:grid;gap:14px">
     <div class="qs-panel" role="tabpanel" id="qs-general" aria-labelledby="qs-tab-general" data-panel="general">
@@ -47,12 +49,18 @@
         <span><b>AI Agent prepares the draft</b><br>When you press Make quotation, the AI Agent reads the conversation and fills in prices this buyer already accepted, product discounts, answers to their questions, a delivery plan and the covering message. Everything it fills in is shown in purple. You check everything before sending.</span></label>
       <div class="qt-small">Only for quotations made in PhiXtra. The AI Agent never sends a quotation and never invents a price.</div>
     </div>
-    <div class="qt-card">
-      <h2>Your quoting software</h2>
-      <div class="qt-f"><label class="wide">We make quotations in
+    {# 25 Nov 2026: the same setting, asked as "invoicing software" when quotations are made in PhiXtra. #}
+    {% set _inv = s.maker == 'phixtra' %}
+    <div class="qt-card" id="qsSoftware">
+      <h2><span data-sw="own"{% if _inv %} hidden{% endif %}>Your quoting software</span><span data-sw="phixtra"{% if not _inv %} hidden{% endif %}>Your invoicing software</span></h2>
+      <div class="qt-f"><label class="wide"><span data-sw="own"{% if _inv %} hidden{% endif %}>We make quotations in</span><span data-sw="phixtra"{% if not _inv %} hidden{% endif %}>We make invoices in</span>
         <select name="software"><option value="">—</option>{% for k, w in qr.SOFTWARE %}<option value="{{ k }}" {% if s.software == k %}selected{% endif %}>{{ w }}</option>{% endfor %}</select></label></div>
-      <div class="qt-small">For now this is a note for your team. Copy lines and Download Excel work with any software.</div>
+      <div class="qt-small" data-sw="own"{% if _inv %} hidden{% endif %}>Copy lines and Download Excel work with any software. When it's Xero and Xero is connected under <a href="{{ url_for('portal.channels_page') }}">Integration</a>, PhiXtra follows the Xero quote number you type at Quote sent and marks the deal Won or Lost when the quote is answered in Xero. Connecting Xero, QuickBooks or Sage fills this in for you.</div>
+      <div class="qt-small" data-sw="phixtra"{% if not _inv %} hidden{% endif %}>Where accepted quotations are invoiced. When it's Xero, QuickBooks or Sage, connect it under <a href="{{ url_for('portal.channels_page') }}">Integration</a> and a won quotation goes there with one click.</div>
     </div>
+    <script>(function(){function sw(){var m=document.querySelector('input[name=maker]:checked'),v=m&&m.value==='phixtra'?'phixtra':'own';
+      document.querySelectorAll('#qsSoftware [data-sw]').forEach(function(e){e.hidden=e.getAttribute('data-sw')!==v;});}
+      document.querySelectorAll('input[name=maker]').forEach(function(r){r.addEventListener('change',sw);});})();</script>
     </div>
     <div class="qs-panel" role="tabpanel" id="qs-response-time" aria-labelledby="qs-tab-response-time" data-panel="response-time">
     <div class="qt-card">
@@ -154,6 +162,7 @@
       <div class="qt-small">People who can approve never need approval for their own quotations. They get an email when a quotation waits for them.</div>
     </div>
     </div>
+    {% if pe_on %}{% include "portal/_photo_enquiries_settings.html" %}{% endif %}
     </fieldset>
     {% if can_edit %}<div><button class="qt-btn dark">Save settings</button></div>
     {% else %}<div class="qt-small">Only people who can see all leads can change these settings.</div>{% endif %}
@@ -185,4 +194,5 @@
   window.addEventListener('hashchange', function () { var x = location.hash.slice(1); show(alias[x] || x); });
 })();
 </script>
+{% if pe_on %}{% from "portal/_photo_enquiries_ui.html" import chips_js %}{{ chips_js() }}{% endif %}
 {% endblock %}

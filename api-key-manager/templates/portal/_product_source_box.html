@@ -1,0 +1,115 @@
+{#- "Where your products come from" (27 Nov 2026). product_source_ui.py.
+    Include with place = 'products' | 'sync' | 'connect'. One source at a time. -#}
+{% set ps = product_source() if product_source is defined else None %}
+{% if ps %}
+{% set _csrf = csrf_token() if csrf_token is defined else '' %}
+{% set _can_site = staff_can_open('portal.store_info_website_read_products') %}
+{% set n = ps.counts %}
+<style>
+.psb{background:#fff;border:1px solid var(--line,#E4E7EC);border-radius:14px;padding:18px 20px;margin:0 0 18px;max-width:900px}
+.psb-h{font-size:15px;font-weight:800;color:#0B1D40;margin-bottom:6px}
+.psb-now{font-size:14px;color:#344054;line-height:1.5}
+.psb-now b{color:#0B1D40}
+.psb-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.psb-acts form{margin:0}
+.psb-btn{display:inline-block;font:inherit;font-size:13px;font-weight:700;padding:8px 14px;border-radius:9px;border:1px solid #C9D3E6;background:#fff;color:#0B1D40;text-decoration:none;cursor:pointer}
+.psb-btn:hover{background:#EEF2FA}
+.psb-sub{font-size:12px;font-weight:800;color:#475467;text-transform:uppercase;letter-spacing:.04em;margin:16px 0 8px}
+.psb-opts{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.psb-opts li{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#E4E7EC);border-radius:10px}
+.psb-opts .t{font-size:14px;font-weight:700;color:#0B1D40}
+.psb-opts .d{font-size:12.5px;color:#667085;margin-top:2px;max-width:560px}
+.psb-foot{font-size:13px;color:#475467;margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#E4E7EC)}
+</style>
+<section class="psb" id="product-source" aria-labelledby="psbH">
+  <div class="psb-h" id="psbH">{% if place == 'connect' and not ps.website_connected and ps.source is none %}Choose where your products come from{% else %}Where your products come from{% endif %}</div>
+  <div class="psb-now">
+    {% if ps.source == 'xero' %}Your products come from your <b>Xero items</b>: <b>{{ ps.xero_items|length }}</b> item{{ 's' if ps.xero_items|length != 1 }} with their prices, read again from Xero every 5 minutes. Change an item or price in Xero and PhiXtra follows.
+    {% elif ps.source == 'site' %}Your AI Agent reads your products from your website's product pages{% if ps.website_url %} (<b>{{ ps.website_url }}</b>){% endif %}: <b>{{ n.site }}</b> product{{ 's' if n.site != 1 }} so far. Prices update each time your website is read.
+    {% elif ps.source == 'shop' %}Your products come from your <b>{{ ps.shop_name }}</b>: <b>{{ n.shop }}</b> product{{ 's' if n.shop != 1 }}.
+    {% elif ps.source == 'list' %}Your products come from your <b>uploaded list</b>: <b>{{ n.list }}</b> product{{ 's' if n.list != 1 }}.
+    {% elif ps.source == 'own' %}Your AI Agent knows the <b>{{ n.own }}</b> product{{ 's' if n.own != 1 }} and service{{ 's' if n.own != 1 }} you added in My Products &amp; Services.
+    {% else %}Not chosen yet: your AI Agent doesn't know your products and prices. Choose one place below.{% endif %}
+  </div>
+
+  {% if ps.source == 'xero' %}
+  <div class="psb-acts">
+    {% if staff_can_open('xero.page') %}<a class="psb-btn" href="{{ url_for('xero.page', edit=1) }}#settings">Change this in Xero settings</a>{% endif %}
+  </div>
+  <div class="psb-foot">Chosen in your Xero settings, so the other places (your website's product pages, a list, adding products by hand) aren't used while it's on.</div>
+  {% else %}
+  {% if ps.source %}
+  <div class="psb-acts">
+    {% if ps.source == 'site' and _can_site %}
+    <form method="POST" action="{{ url_for('portal.store_info_website_read_products') }}"
+          onsubmit="return confirm('Stop reading products from your website? They will be removed from your AI Agent. Your website\'s other pages (services, prices, policies) stay.')">
+      <input type="hidden" name="csrf_token" value="{{ _csrf }}"><input type="hidden" name="action" value="off">
+      <button type="submit" class="psb-btn">Stop reading products from my website</button>
+    </form>
+    {% elif ps.source == 'list' and staff_can_open('portal.data_sources') %}
+    <a class="psb-btn" href="{{ url_for('portal.data_sources') }}">Manage your list</a>
+    {% elif ps.source == 'shop' %}
+      {% if ps.shop_kind == 'woocommerce' and ps.wp_products_url %}<a class="psb-btn" href="{{ ps.wp_products_url }}" target="_blank" rel="noopener">Change which shop products</a>
+      {% elif ps.shop_kind == 'shopify' and staff_can_open('portal.products_store') %}<a class="psb-btn" href="{{ url_for('portal.products_store') }}">See your Shopify products</a>{% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="psb-sub">{{ 'Or use something else instead' if ps.source else 'Choose one' }}</div>
+  <ul class="psb-opts">
+    {# Website product pages: not for WordPress (the plugin sends them) or Shopify (the app does). #}
+    {% if ps.source != 'site' and ps.shop_kind is none %}
+    <li><div><div class="t">Your website's product pages</div>
+      <div class="d">{% if ps.source in ('list', 'shop') %}To switch, first remove your {{ 'list' if ps.source == 'list' else ps.shop_name }} products.{% elif ps.website_connected %}Your AI Agent reads products and prices from {{ ps.website_url or 'your website' }}. Nothing to prepare.{% else %}Connect your website first, then your AI Agent reads products and prices from its pages.{% endif %}{% if ps.source == 'own' %} Products you added here stay as well.{% endif %}</div></div>
+      {% if ps.source not in ('list', 'shop') %}
+        {% if ps.can_read_site and _can_site %}
+        <form method="POST" action="{{ url_for('portal.store_info_website_read_products') }}" style="margin:0">
+          <input type="hidden" name="csrf_token" value="{{ _csrf }}"><input type="hidden" name="action" value="on">
+          <button type="submit" class="psb-btn">Read products from my website</button>
+        </form>
+        {% elif not ps.website_connected and place != 'connect' and staff_can_open('portal.store_info_website_connect') %}
+        <a class="psb-btn" href="{{ url_for('portal.store_info_website_connect') }}">Connect your website</a>
+        {% endif %}
+      {% endif %}
+    </li>
+    {% endif %}
+
+    {% if ps.source != 'shop' and ps.shop_kind == 'woocommerce' %}
+    <li><div><div class="t">Your WooCommerce shop</div>
+      <div class="d">The free PhiXtra plugin sends your shop's products. In the plugin's Products tab, choose All published products and click Save.</div></div>
+      {% if ps.wp_products_url %}<a class="psb-btn" href="{{ ps.wp_products_url }}" target="_blank" rel="noopener">Open the plugin's Products tab</a>
+      {% else %}<a class="psb-btn" href="{{ ps.plugin_url }}" target="_blank" rel="noopener">Get the plugin</a>{% endif %}
+    </li>
+    {% endif %}
+
+    {% if ps.source != 'list' and staff_can_open('portal.data_sources') %}
+    <li><div><div class="t">An Excel or CSV list</div>
+      <div class="d">Upload your price list.{% if ps.source in ('site', 'shop') %} It replaces the products from your {{ 'website' if ps.source == 'site' else ps.shop_name }}.{% endif %}</div></div>
+      <a class="psb-btn" href="{{ url_for('portal.data_sources') }}">Upload a list</a>
+    </li>
+    {% endif %}
+
+    {% if ps.xero_connected and ps.shop_kind is none %}
+    <li><div><div class="t">Your Xero items</div>
+      <div class="d">Your products and prices are kept in Xero: PhiXtra reads your Xero items and keeps them up to date.{% if ps.source == 'list' %} Remove your list first.{% endif %}</div></div>
+      {% if ps.source != 'list' and staff_can_open('xero.page') %}<a class="psb-btn" href="{{ url_for('xero.page', edit=1) }}#settings">Use my Xero items</a>{% endif %}
+    </li>
+    {% endif %}
+
+    {% if ps.source != 'own' and staff_can_open('portal.product_add') %}
+    <li><div><div class="t">Add them here by hand</div>
+      <div class="d">{% if ps.source == 'site' %}Stop reading products from your website first (button above), so the two don't mix.{% else %}Type each product or service with its price, in My Products &amp; Services.{% endif %}</div></div>
+      {% if ps.source != 'site' %}<a class="psb-btn" href="{{ url_for('portal.product_add') }}">+ Add a product</a>{% endif %}
+    </li>
+    {% endif %}
+  </ul>
+
+  {% endif %}
+
+  {% if ps.shop_kind == 'shopify' %}
+  <div class="psb-foot">Your Shopify store is linked through the PhiXtra app. To disconnect it, uninstall the PhiXtra app in your Shopify admin.</div>
+  {% elif ps.website_connected and place != 'connect' and staff_can_open('portal.store_info_website_delete') %}
+  <div class="psb-foot">Not using {{ ps.website_url or 'your website' }} any more? <a href="{{ url_for('portal.store_info_website_delete') }}">Disconnect your website</a>. Your AI Agent then stops using everything it learned from it, not only products.</div>
+  {% endif %}
+</section>
+{% endif %}

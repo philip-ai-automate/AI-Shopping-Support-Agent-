@@ -124,6 +124,7 @@ Quotes have Invoice columns read from Xero, QuickBooks or Sage: Invoice status (
       </div>
       {% if saved %}
         {% if can_manage %}<button type="button" class="rv-btn" data-open-share>Share</button>{% endif %}
+        {% if can_add_dash %}
         <div class="rv-menu2" data-menu>
           <button type="button" class="rv-btn" aria-haspopup="true" aria-expanded="false">Add to dashboard ▾</button>
           <div class="list" style="min-width:280px;padding:12px">
@@ -141,6 +142,7 @@ Quotes have Invoice columns read from Xero, QuickBooks or Sage: Invoice status (
             </form>
           </div>
         </div>
+        {% endif %}
       {% endif %}
       <form method="POST" action="{{ url_for('reports.save') }}" id="saveForm" class="rv-row">
         {% for k, val in RB.config_of(cfg).items() %}

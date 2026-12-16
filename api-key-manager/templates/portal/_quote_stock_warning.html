@@ -1,0 +1,13 @@
+{# Stock warning (23 Nov 2026), salesperson's quotation screen only: the
+   quotation still goes for the quantity asked (restock may come before
+   shipping); this makes sure the salesperson knows. Drawn from the saved
+   checks, then kept up to date by the page's script as quantities change
+   (#qeStock / #qeStockList). Needs checks, qq. #}
+{% set _stock = qq.stock_warning(checks) %}
+<style>#qeStock{border:2px solid #B42318;background:#FEF3F2;border-radius:12px;padding:12px 14px;display:grid;gap:4px;margin-bottom:10px}
+#qeStock[hidden]{display:none}</style>
+<div id="qeStock" role="alert" {% if not _stock %}hidden{% endif %}>
+  <b style="color:#B42318;font-size:14.5px">⚠ Not enough stock for this quotation</b>
+  <span id="qeStockList" style="font-size:13.5px;color:#7A271A">{{ _stock[qq.STOCK_BLOCK|length:] }}.</span>
+  <span style="font-size:13px;color:#7A271A">You can still quote the quantity the buyer asked for. Make sure the restock will arrive before shipping.</span>
+</div>

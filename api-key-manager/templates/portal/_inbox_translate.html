@@ -112,7 +112,7 @@
     var sel = form.querySelector('.ctr-lang');
     return sel && sel.value !== '' && sel.value !== TEAM;
   }
-  function prevLabel(name){ return '<span class="ctr-l"><span>Buyer will receive · ' + esc(name) + '</span><em>Preview, not editable</em></span>'; }
+  function prevLabel(name){ return '<span class="ctr-l"><span>Customer will receive · ' + esc(name) + '</span><em>Preview, not editable</em></span>'; }
   var timers = new WeakMap();
   function refreshPrev(form){
     if (!form) return;
@@ -168,8 +168,8 @@
       var opts = '<option value="' + esc(TEAM) + '">Send as written (' + esc(TEAMN) + ')</option>';
       (CFG.langs || []).forEach(function(l){ if (l[0] !== TEAM) opts += '<option value="' + esc(l[0]) + '">' + esc(l[1]) + '</option>'; });
       var bar = document.createElement('div'); bar.className = 'ctr-bar';
-      bar.innerHTML = '<span class="ctr-bl"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>PhiXtra translates your reply</span>' +
-                      '<label>Buyer gets <select class="ctr-lang" aria-label="Language the buyer gets">' + opts + '</select></label>';
+      bar.innerHTML = '<span class="ctr-bl"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Your AI Agent translates your reply</span>' +
+                      '<label>Customer gets <select class="ctr-lang" aria-label="Language the customer gets">' + opts + '</select></label>';
       var wrap = ta.closest('.reply-field') || ta.closest('.reply-textarea-wrap') || ta;
       wrap.parentNode.insertBefore(bar, wrap);
       if (/^Type (a message|your reply)…$/.test(ta.placeholder)) ta.placeholder = 'Type your reply in ' + TEAMN + '…';

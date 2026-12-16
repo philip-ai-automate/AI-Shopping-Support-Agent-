@@ -1,6 +1,6 @@
 {# AI Lead Qualification settings (redesign 2026-10-30, approved mock-up
    https://claude.ai/artifact/23wd4TrV1osjSMUcfpCaKu): status, one criteria
-   table (standard + own questions), score bands, buying rules, Hot actions,
+   table (standard + own questions), score bands, order rules, Hot actions,
    assignment, channels, duplicates, and a live score preview. One form;
    the save bar appears when something changes. #}
 {% if aiq_allowed %}
@@ -141,6 +141,33 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
 .aq-err{color:var(--hot);font-size:12px;margin-top:5px}
 @media (max-width:1180px){.aq-wrap{grid-template-columns:1fr}.aq-rail{position:static}}
 @media (max-width:760px){.aq-rcards,.aq-grid2{grid-template-columns:1fr}.aq-ph{flex-direction:column;align-items:flex-start}}
+.aq-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;margin-left:6px;border-radius:50%;border:1px solid #98A2B3;background:#fff;color:#475467;font:700 10.5px var(--fb);cursor:help;padding:0;vertical-align:2px;text-transform:none;letter-spacing:0}
+.aq-tip span{display:none;position:absolute;z-index:40;top:22px;left:50%;transform:translateX(-50%);width:260px;background:var(--navy);color:#fff;font:500 12.5px/1.45 var(--fb);text-align:left;padding:9px 11px;border-radius:8px;white-space:normal}
+.aq-tip:hover span,.aq-tip:focus span{display:block}
+.aq-sr{position:absolute;left:-9999px}
+.aq-attn{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;background:#FFFAEB;border:1px solid #FEDF89;border-radius:10px;padding:10px 14px;font-size:13px}
+.aq-attn b{color:#B54708}
+.aq-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 4px}
+.aq-step{display:flex;gap:10px;align-items:flex-start;text-align:left;border:1px solid var(--ln);background:#fff;border-radius:12px;padding:12px 14px;cursor:pointer;position:relative;color:var(--ink)}
+.aq-step em{font-style:normal;font-weight:700;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--tint);color:var(--navy);flex:0 0 auto}
+.aq-step b{display:block;font-size:13.5px} .aq-step small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.aq-step[aria-current="step"]{background:var(--navy);border-color:var(--navy);color:#fff}
+.aq-step[aria-current="step"] small{color:#C7D2E3} .aq-step[aria-current="step"] em{background:#fff;color:var(--navy)}
+.aq-fix{position:absolute;top:-9px;right:10px;font-style:normal;font-size:11px;font-weight:700;background:#FEF3F2;color:#B42318;border:1px solid #FECDCA;border-radius:999px;padding:1px 8px}
+.aq-stephead{font-size:16px;margin:14px 0 4px !important}
+.aq-stepsay{margin:0 0 12px;font-size:13.5px;color:#475467}
+.aq-wrap.one{grid-template-columns:1fr}
+.aq-rail[hidden],.aq [data-in][hidden]{display:none}
+.aq td small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.aq-mbsel{min-width:230px;padding:7px 9px}
+.aq-turnword{color:var(--mut)}
+.aq-nav{display:flex;justify-content:space-between}
+.aq-order{color:var(--mut);font-weight:600}
+.aq-sc3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.aq-sc3>div{border:1px solid var(--ln);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.aq-sc3 small{margin:0}
+@media (max-width:760px){.aq-sc3{grid-template-columns:1fr}}
+@media (max-width:900px){.aq-steps{grid-template-columns:1fr 1fr}}
 </style>
 
 <div class="aq" id="ai-qualification">
@@ -149,72 +176,141 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
 <div id="aqHidden"></div>
 {% if not can_edit_settings %}<div class="aq-note" style="margin-bottom:14px">You can view these settings. Your role doesn't allow changing them.</div>{% endif %}
 <fieldset {% if not can_edit_settings %}disabled{% endif %} style="border:0;padding:0;margin:0;min-width:0">
-<div class="aq-wrap">
+<section class="aq-card aq-status" aria-labelledby="aq-st-h">
+  <div class="aq-row">
+    <div>
+      <h2 id="aq-st-h">AI Lead Qualification<button type="button" class="aq-tip" aria-label="About AI Lead Qualification">i<span role="tooltip">Your AI Agent reads every new enquiry, asks the customer what's missing, scores them out of 100 and moves customers who are ready to order to your Pipeline. Every decision shows its reason and can be undone.</span></button></h2>
+      <p>Your AI Agent reads each new enquiry, asks what's missing, scores the customer and moves customers who are ready to order to your Pipeline.</p>
+    </div>
+    <div class="aq-swrow" title="Switch AI Lead Qualification on or off for every channel"><span id="aq-on-l">{{ 'On' if aiq.enabled else 'Off' }}</span><button type="button" class="aq-sw" role="switch" id="aqEnabled" aria-checked="{{ 'true' if aiq.enabled else 'false' }}" aria-labelledby="aq-on-l"></button></div>
+  </div>
+  {% if _boxes_bad or aiq_check_open or aiq_same.to_check %}
+  <div class="aq-attn" role="status">
+    <b>Needs your attention</b>
+    {% if _boxes_bad %}<span>{{ _boxes_bad|length }} mailbox{{ '' if _boxes_bad|length == 1 else 'es' }} need{{ 's' if _boxes_bad|length == 1 }} reconnecting, so new emails there aren't read.</span><button type="button" class="aq-btn" data-go="1" title="Go to step 1, where the mailboxes are listed">See mailboxes</button>{% endif %}
+    {% if aiq_same.to_check %}<span>{{ aiq_same.to_check }} customer{{ '' if aiq_same.to_check == 1 else 's' }} to check: the same customer on another channel?</span><a class="aq-btn" href="{{ url_for('portal.leads_same_customer') }}" title="Customers your AI Agent needs you to decide on">Open To check</a>{% endif %}
+    {% if aiq_check_open %}<span>{{ aiq_check_open }} enquir{{ 'y' if aiq_check_open == 1 else 'ies' }} your AI Agent wasn't sure about.</span><a class="aq-btn" href="{{ url_for('portal.leads_check_these') }}" title="Enquiries your AI Agent asks a person to judge">Open Check these</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+<nav class="aq-steps" aria-label="How it works: 4 steps">
+  <button type="button" class="aq-step" data-step="1" title="Where enquiries come from and who owns each new lead"><em>1</em><span><b>An enquiry arrives</b><small id="aqSet1"></small></span>{% if _boxes_bad %}<i class="aq-fix">{{ _boxes_bad|length }} to fix</i>{% endif %}</button>
+  <button type="button" class="aq-step" data-step="2" title="What your AI Agent finds out from each customer and how much each answer counts"><em>2</em><span><b>It asks what is missing</b><small id="aqSet2"></small></span></button>
+  <button type="button" class="aq-step" data-step="3" title="Where Warm and Hot start on the score out of 100"><em>3</em><span><b>It scores the customer</b><small id="aqSet3"></small></span></button>
+  <button type="button" class="aq-step" data-step="4" title="What happens when a lead turns Hot"><em>4</em><span><b>Hot leads move on</b><small id="aqSet4"></small></span></button>
+</nav>
+<h3 class="aq-stephead" id="aqStepHead" tabindex="-1"></h3>
+<p class="aq-stepsay" id="aqStepSay"></p>
+
+<div class="aq-wrap" id="aqWrap">
   <div class="aq-col">
 
-    <section class="aq-card aq-status" aria-labelledby="aq-st-h">
-      <div class="aq-row">
-        <div>
-          <h2 id="aq-st-h">AI Lead Qualification</h2>
-          <p>The AI reads every new enquiry, asks the buyer what's missing, scores them out of 100 and moves real buyers to your Sales Pipeline. Every decision shows its reason and can be undone.</p>
-        </div>
-        <div class="aq-swrow"><span id="aq-on-l">{{ 'On' if aiq.enabled else 'Off' }}</span><button type="button" class="aq-sw" role="switch" id="aqEnabled" aria-checked="{{ 'true' if aiq.enabled else 'false' }}" aria-labelledby="aq-on-l"></button></div>
-      </div>
-      <div class="aq-chips" aria-label="Where the AI reads enquiries">
-        <span class="aq-chip"><span class="aq-dot{{ '' if _boxes_ok and aiq.read_inbox else ' off' }}"></span>Email · {{ _boxes_ok|length }} mailbox{{ '' if _boxes_ok|length == 1 else 'es' }} {{ 'reading' if aiq.read_inbox else 'not read' }}</span>
-        {% if _boxes_bad %}<a class="aq-chip" href="{{ url_for('mailbox.page') }}"><span class="aq-dot warn"></span>{{ _boxes_bad|length }} mailbox{{ '' if _boxes_bad|length == 1 else 'es' }} need{{ 's' if _boxes_bad|length == 1 }} reconnecting</a>{% endif %}
-        <span class="aq-chip"><span class="aq-dot{{ '' if aiq_numbers else ' off' }}"></span>WhatsApp · {{ aiq_numbers|length }} number{{ '' if aiq_numbers|length == 1 else 's' }}</span>
-        <span class="aq-chip"><span class="aq-dot"></span>Website chat</span>
-      </div>
-    </section>
-
-    <section class="aq-card" aria-labelledby="aq-cr-h">
+    <section class="aq-card" data-in="1" aria-labelledby="aq-ch-h">
       <div class="aq-ph">
-        <div>
-          <h3 id="aq-cr-h">Qualification criteria</h3>
-          <p>What the AI finds out from each buyer and how much each answer counts. Switch off anything that doesn't apply to how you sell.</p>
-        </div>
-        <button class="aq-btn ghost" id="aqAdd" type="button">+ Add criterion</button>
+        <div><h3 id="aq-ch-h">Where enquiries come from<button type="button" class="aq-tip" aria-label="About channels">i<span role="tooltip">Invoices, suppliers, newsletters and colleagues are skipped and never stored. Only email that arrives after this was switched on is read.</span></button></h3><p>Your AI Agent reads new enquiries on these.</p></div>
+        <div class="aq-swrow" title="Read new emails in the mailboxes below"><span id="aq-rin-l">Read email inboxes</span><button type="button" class="aq-sw" role="switch" id="aqInbox" aria-checked="{{ 'true' if aiq.read_inbox else 'false' }}" aria-labelledby="aq-rin-l"></button></div>
       </div>
       <div class="aq-tblw">
         <table>
-          <thead><tr><th scope="col">Criterion</th><th scope="col">Ask buyers</th><th scope="col">Points</th><th scope="col">Share of score</th><th scope="col"><span style="position:absolute;left:-9999px">Actions</span></th></tr></thead>
+          <thead><tr><th scope="col">Channel</th><th scope="col">Address</th><th scope="col">New leads go to<button type="button" class="aq-tip" aria-label="About new leads go to">i<span role="tooltip">A shared mailbox (like enquiries@) takes turns. A person's own mailbox gives its new leads to that person.</span></button></th><th scope="col">Status</th><th scope="col"><span class="aq-sr">Actions</span></th></tr></thead>
+          <tbody>
+          {% for m in aiq_mailboxes %}
+          <tr><td>Email</td><td>{{ m.email }}<small>{% if m.owner_label %}Connected by {{ m.owner_label }}{% endif %}</small></td>
+            <td><input type="hidden" name="mb_email" value="{{ m.email|lower }}">
+              <select class="aq-inp aq-mbsel" name="mb_owner" aria-label="New leads from {{ m.email }} go to" title="Who gets new leads from this mailbox">
+                <option value="turns" {{ 'selected' if m.rule == 'turns' }}>Take turns (shared mailbox)</option>
+                {% if m.person %}<option value="{{ m.owner_key }}" {{ 'selected' if m.rule == m.owner_key }}>{{ m.owner_label or 'The person who connected it' }} (own mailbox)</option>{% endif %}
+              </select></td>
+            {% if m.status == 'active' %}<td><span class="aq-pill {{ 'ok' if aiq.read_inbox else 'off' }}">{{ 'Reading' if aiq.read_inbox else 'Not read' }}</span></td><td></td>
+            {% else %}<td><span class="aq-pill warn">Needs reconnecting</span></td><td><a class="aq-btn" href="{{ m.fix_url or url_for('mailbox.page') }}" title="Sign in again so new emails are read">Reconnect</a></td>{% endif %}
+          </tr>
+          {% else %}
+          <tr><td>Email</td><td>No mailbox connected<small>Connect one in Channels so new enquiry emails become leads</small></td><td>–</td><td></td><td></td></tr>
+          {% endfor %}
+          {% for n in aiq_numbers %}
+          <tr><td>WhatsApp</td><td>{{ n.number }}<small>{{ n.label or 'No label' }}</small></td><td class="aq-turnword">Take turns</td><td><span class="aq-pill ok">On</span></td><td></td></tr>
+          {% endfor %}
+          {% for pg in aiq_fb_pages %}
+          <tr><td>Messenger</td><td>{{ pg }}<small>Becomes a lead once the customer qualifies</small></td><td class="aq-turnword">Take turns</td><td><span class="aq-pill ok">On</span></td><td></td></tr>
+          {% endfor %}
+          <tr><td>Website chat</td><td>Your website<small>Becomes a lead once the visitor qualifies</small></td><td class="aq-turnword">Take turns</td><td><span class="aq-pill ok">On</span></td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="aq-pf"><span>Connect another mailbox or number in <a href="{{ url_for('email_channel.page') }}" title="Connect email, WhatsApp or Messenger">Channels</a>.</span></div>
+    </section>
+
+    <section class="aq-card" data-in="1" aria-labelledby="aq-as-h">
+      <div class="aq-ph"><div><h3 id="aq-as-h">Who owns each new lead<button type="button" class="aq-tip" aria-label="About lead owners">i<span role="tooltip">Every lead has one owner: the person who follows it up and gets its alerts. This only decides the owner of a brand-new lead. A lead someone already owns stays theirs.</span></button></h3><p>Each new lead goes to <b>one</b> person. Choose how that person is picked.</p></div></div>
+      <div class="aq-pb">
+        <div class="aq-rcards" role="radiogroup" aria-labelledby="aq-as-h">
+          <label class="aq-rcard"><input type="radio" name="owner_rule" value="inbox" {{ 'checked' if aiq.owner_rule == 'inbox' }}><div><b>Mailbox owner first, then take turns <span class="aq-rec">Recommended</span></b><span>An email to a person's own mailbox goes to that person. Shared mailboxes, WhatsApp, Messenger and website chat take turns.</span></div></label>
+          <label class="aq-rcard"><input type="radio" name="owner_rule" value="turns" {{ 'checked' if aiq.owner_rule == 'turns' }}><div><b>Always take turns</b><span>1st new lead to the first person, 2nd to the next, and so on, whatever channel it came from.</span></div></label>
+          <label class="aq-rcard"><input type="radio" name="owner_rule" value="none" {{ 'checked' if aiq.owner_rule == 'none' }}><div><b>No owner until a manager chooses</b><span>New leads wait in Leads as Unassigned. A manager gives each one to someone.</span></div></label>
+        </div>
+        <div class="aq-subh" style="margin-top:18px">Who takes turns<button type="button" class="aq-tip" aria-label="About who takes turns">i<span role="tooltip">Everyone whose role can see Leads. Switch someone off to leave them out of the turns, for example while they are on holiday. They still own the leads they have.</span></button></div>
+        {% if aiq_team %}
+        <div class="aq-tblw"><table>
+          <thead><tr><th scope="col">Person</th><th scope="col">Takes turns</th><th scope="col">Order<button type="button" class="aq-tip" aria-label="About order">i<span role="tooltip">Who gets the next new lead that is shared in turn.</span></button></th></tr></thead>
+          <tbody id="aqRot">{% for p in aiq_team %}{% set _in = p.id not in (aiq.rotation_skip or []) %}
+            <tr><td>{{ p.name }}</td><td><button type="button" class="aq-sw" role="switch" data-rot="{{ p.id }}" data-name="{{ p.name }}" aria-checked="{{ 'true' if _in else 'false' }}" aria-label="{{ p.name }} takes turns" title="Switch off to leave {{ p.name }} out of the turns"></button></td><td class="aq-order" data-ord="{{ p.id }}"></td></tr>
+          {% endfor %}</tbody>
+        </table></div>
+        {% else %}
+        <small>Nobody yet: give a team role the Leads tick in Settings › Team, or new leads go to you.</small>
+        {% endif %}
+        <div class="aq-note" style="margin-top:14px" id="aqSoWith"></div>
+      </div>
+    </section>
+
+    <section class="aq-card" data-in="1" aria-labelledby="aq-du-h">
+      <div class="aq-ph"><div><h3 id="aq-du-h">Same customer on every channel<button type="button" class="aq-tip" aria-label="About same customer">i<span role="tooltip">A customer who writes on Messenger and later by email is one customer, with one record, one history and one opportunity. When your AI Agent is sure, it joins them. When it isn't, it asks you.</span></button></h3><p>Your AI Agent recognises a customer writing again on another channel and keeps them as one customer.</p></div><a class="aq-btn" href="{{ url_for('portal.leads_same_customer') }}" title="Opens Leads › Same customer: joined, to check and kept apart">See them all</a></div>
+      <div class="aq-pb">
+        <div class="aq-sc3">
+          <div><b>Sure</b><span class="aq-pill ok">Joined</span><small>The same email, number or account, or they gave it in the other conversation. Joined straight away, with Undo.</small></div>
+          <div><b>Likely</b><span class="aq-pill warn">You check</span><small>They mention the earlier conversation, or the same name and request close in time. Waits for you in To check.</small></div>
+          <div><b>Not enough</b><span class="aq-pill off">Kept apart</span><small>A name only is never enough. Kept as separate customers.</small></div>
+        </div>
+        <div class="aq-note" style="margin-top:12px"><b style="color:var(--ink)">This month:</b> {{ aiq_same.joined }} joined · <b style="color:#B54708">{{ aiq_same.to_check }} to check</b> · {{ aiq_same.apart }} kept apart</div>
+      </div>
+    </section>
+
+    <section class="aq-card" data-in="2" aria-labelledby="aq-cr-h">
+      <div class="aq-ph">
+        <div>
+          <h3 id="aq-cr-h">Questions and points<button type="button" class="aq-tip" aria-label="About questions and points">i<span role="tooltip">What your AI Agent finds out from each customer and how much each answer counts. Switch off anything that doesn't fit how you work. Add up to {{ aiq_max_questions }} questions of your own.</span></button></h3>
+          <p>What your AI Agent finds out from each customer and how much each answer counts.</p>
+        </div>
+        <button class="aq-btn ghost" id="aqAdd" type="button" title="Add a question of your own for your AI Agent to ask">+ Add a question</button>
+      </div>
+      <div class="aq-tblw">
+        <table>
+          <thead><tr><th scope="col">Question</th><th scope="col">Ask customers<button type="button" class="aq-tip" aria-label="About ask customers">i<span role="tooltip">Off = your AI Agent doesn't ask it and it doesn't count in the score.</span></button></th><th scope="col">Points</th><th scope="col">Share of score<button type="button" class="aq-tip" aria-label="About share of score">i<span role="tooltip">How much of the score out of 100 this answer is worth.</span></button></th><th scope="col"><span class="aq-sr">Actions</span></th></tr></thead>
           <tbody id="aqCrit"></tbody>
         </table>
       </div>
       <div class="aq-pf"><span id="aqTotal"></span><span id="aqLeft"></span></div>
     </section>
 
-    <section class="aq-card" aria-labelledby="aq-bd-h">
-      <div class="aq-ph"><div><h3 id="aq-bd-h">Score bands</h3><p>Where Warm and Hot start. Hot buyers, and anyone asking for a price, a call or a demo, go straight to the Sales Pipeline.</p></div></div>
-      <div class="aq-pb">
-        <div class="aq-bands" aria-hidden="true"><div class="b-cold" id="aqBc">Cold</div><div class="b-warm" id="aqBw">Warm</div><div class="b-hot" id="aqBh">Hot</div></div>
-        <div class="aq-scale" aria-hidden="true"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
-        <div class="aq-grid2" style="margin-top:16px">
-          <div><label class="aq-lbl" for="aqWarm">Warm from</label><div class="aq-unit"><input id="aqWarm" name="warm_from" type="number" min="0" max="99" value="{{ aiq.warm_from }}"><span class="r">points</span></div></div>
-          <div><label class="aq-lbl" for="aqHot">Hot from</label><div class="aq-unit"><input id="aqHot" name="hot_from" type="number" min="1" max="100" value="{{ aiq.hot_from }}"><span class="r">points</span></div></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="aq-card" aria-labelledby="aq-ru-h">
-      <div class="aq-ph"><div><h3 id="aq-ru-h">Buying rules</h3><p>What counts as a commercial order and where you deliver. The AI uses these when it judges quantity and location.</p></div></div>
+    <section class="aq-card" data-in="2" aria-labelledby="aq-ru-h">
+      <div class="aq-ph"><div><h3 id="aq-ru-h">Order rules<button type="button" class="aq-tip" aria-label="About order rules">i<span role="tooltip">What counts as a real order and where you deliver. Your AI Agent uses these when it judges Quantity and Delivery location.</span></button></h3><p>What counts as a real order and where you deliver.</p></div></div>
       <div class="aq-pb">
         <div class="aq-grid2">
           <div>
-            <span class="aq-lbl">Commercial quantity</span>
+            <span class="aq-lbl">Order size that counts</span>
             <div style="display:flex;gap:8px;align-items:center">
-              <div class="aq-unit"><input id="aqMinQty" name="min_qty" type="number" min="0" value="{{ aiq.min_qty }}" aria-label="Minimum units"><span class="r">units</span></div>
+              <div class="aq-unit"><input id="aqMinQty" name="min_qty" type="number" min="0" value="{{ aiq.min_qty }}" aria-label="Minimum units" title="Smallest quantity that counts"><span class="r">units</span></div>
               <span class="aq-na">or</span>
-              <div class="aq-unit"><span>{{ aiq_currency }}</span><input id="aqMinVal" name="min_value" type="number" min="0" value="{{ aiq.min_value }}" aria-label="Minimum order value in {{ aiq_currency }}"></div>
+              <div class="aq-unit"><span>{{ aiq_currency }}</span><input id="aqMinVal" name="min_value" type="number" min="0" value="{{ aiq.min_value }}" aria-label="Minimum order value in {{ aiq_currency }}" title="Smallest order value that counts"></div>
             </div>
             <small id="aqQtyNote"></small>
           </div>
           <div>
             <span class="aq-lbl" id="aq-dl-l">Delivery area</span>
             <div class="aq-seg" role="group" aria-labelledby="aq-dl-l">
-              <button type="button" id="aqAny" aria-pressed="true">Anywhere</button>
-              <button type="button" id="aqSel" aria-pressed="false">Selected countries</button>
+              <button type="button" id="aqAny" aria-pressed="true" title="Customers in any country can qualify">Anywhere</button>
+              <button type="button" id="aqSel" aria-pressed="false" title="Only customers in the countries you choose">Selected countries</button>
             </div>
             <div id="aqCtryBox" hidden>
               <select class="aq-inp" id="aqCtry" style="margin-top:10px" aria-label="Add a country you deliver to">
@@ -229,90 +325,47 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
       </div>
     </section>
 
-    <section class="aq-card" aria-labelledby="aq-ho-h">
-      <div class="aq-ph"><div><h3 id="aq-ho-h">When a lead turns Hot</h3><p>What happens automatically. Staff can undo any AI decision from the lead's page.</p></div></div>
+    <section class="aq-card" data-in="3" aria-labelledby="aq-bd-h">
+      <div class="aq-ph"><div><h3 id="aq-bd-h">Hot, Warm and Cold<button type="button" class="aq-tip" aria-label="About score bands">i<span role="tooltip">Each customer gets a score out of 100. These two numbers decide where Warm and Hot start.</span></button></h3><p>Hot customers, and anyone asking for a price, a call or a demo, go straight to your Pipeline.</p></div></div>
+      <div class="aq-pb">
+        <div class="aq-bands" aria-hidden="true"><div class="b-cold" id="aqBc">Cold</div><div class="b-warm" id="aqBw">Warm</div><div class="b-hot" id="aqBh">Hot</div></div>
+        <div class="aq-scale" aria-hidden="true"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+        <div class="aq-grid2" style="margin-top:16px">
+          <div><label class="aq-lbl" for="aqWarm">Warm from</label><div class="aq-unit"><input id="aqWarm" name="warm_from" type="number" min="0" max="99" value="{{ aiq.warm_from }}" title="Score where Warm starts"><span class="r">points</span></div></div>
+          <div><label class="aq-lbl" for="aqHot">Hot from</label><div class="aq-unit"><input id="aqHot" name="hot_from" type="number" min="1" max="100" value="{{ aiq.hot_from }}" title="Score where Hot starts"><span class="r">points</span></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="aq-card" data-in="4" aria-labelledby="aq-ho-h">
+      <div class="aq-ph"><div><h3 id="aq-ho-h">When a lead turns Hot<button type="button" class="aq-tip" aria-label="About hot leads">i<span role="tooltip">What happens straight away. Staff can undo any of your AI Agent's decisions from the lead's page.</span></button></h3><p>What happens straight away.</p></div></div>
       <div class="aq-pb" style="padding-top:4px;padding-bottom:4px">
-        <div class="aq-trow"><div><b id="aq-h1">Move to the Sales Pipeline</b><span>The lead becomes an Opportunity with a follow-up for today.</span></div><button type="button" class="aq-sw" role="switch" id="aqQualify" aria-checked="{{ 'true' if aiq.on_hot_qualify else 'false' }}" aria-labelledby="aq-h1"></button></div>
-        <div class="aq-trow"><div><b id="aq-h2">Email the lead owner</b><span>One email per lead, with the AI's reason and a link to the deal.</span></div><button type="button" class="aq-sw" role="switch" id="aqAlert" aria-checked="{{ 'true' if aiq.on_hot_alert else 'false' }}" aria-labelledby="aq-h2"></button></div>
+        <div class="aq-trow"><div><b id="aq-h1">Move to the Pipeline</b><span>The lead becomes an Opportunity with a follow-up for today.</span></div><button type="button" class="aq-sw" role="switch" id="aqQualify" aria-checked="{{ 'true' if aiq.on_hot_qualify else 'false' }}" aria-labelledby="aq-h1" title="Move Hot leads to the Pipeline"></button></div>
+        <div class="aq-trow"><div><b id="aq-h2">Email the lead owner</b><span>One email per lead, with your AI Agent's reason and a link to the opportunity.</span></div><button type="button" class="aq-sw" role="switch" id="aqAlert" aria-checked="{{ 'true' if aiq.on_hot_alert else 'false' }}" aria-labelledby="aq-h2" title="Email the owner when a lead turns Hot"></button></div>
       </div>
     </section>
 
-    <section class="aq-card" aria-labelledby="aq-as-h">
-      <div class="aq-ph"><div><h3 id="aq-as-h">Lead assignment</h3><p>Who owns a new lead when nobody does yet.</p></div></div>
-      <div class="aq-pb">
-        <div class="aq-rcards" role="radiogroup" aria-labelledby="aq-as-h">
-          <label class="aq-rcard"><input type="radio" name="owner_rule" value="inbox" {{ 'checked' if aiq.owner_rule == 'inbox' }}><div><b>Inbox owner first <span class="aq-rec">Recommended</span></b><span>Whoever's mailbox it arrived in; chats share in turn.</span></div></label>
-          <label class="aq-rcard"><input type="radio" name="owner_rule" value="turns" {{ 'checked' if aiq.owner_rule == 'turns' }}><div><b>Share in turn</b><span>Round-robin across the sales team.</span></div></label>
-          <label class="aq-rcard"><input type="radio" name="owner_rule" value="none" {{ 'checked' if aiq.owner_rule == 'none' }}><div><b>Leave unassigned</b><span>A manager assigns each lead.</span></div></label>
-        </div>
-        <div class="aq-subh" style="margin-top:16px">Sales team in the rotation · roles that can see Leads · click a name to leave them out</div>
-        {% if aiq_team %}
-        <div class="aq-people" id="aqRot">{% for p in aiq_team %}{% set _in = p.id not in (aiq.rotation_skip or []) %}<button type="button" class="aq-person" data-rot="{{ p.id }}" aria-pressed="{{ 'true' if _in else 'false' }}" aria-label="{{ p.name }}: {{ 'in the rotation' if _in else 'left out' }}"><i>{{ (p.name.split()|map('first')|join)[:2]|upper }}</i>{{ p.name }}</button>{% endfor %}</div>
-        <small id="aqRotNote"></small>
-        {% else %}
-        <small>Nobody yet: give a team role the Leads tick in Settings › Team, or new leads go to you.</small>
-        {% endif %}
-      </div>
-    </section>
-
-    <section class="aq-card" aria-labelledby="aq-ch-h">
-      <div class="aq-ph">
-        <div><h3 id="aq-ch-h">Channels</h3><p>Where the AI reads enquiries. Invoices, suppliers, newsletters and colleagues are skipped and never stored. Only mail that arrives after AI Lead Qualification was switched on is read.</p></div>
-        <div class="aq-swrow"><span id="aq-rin-l">Read inboxes</span><button type="button" class="aq-sw" role="switch" id="aqInbox" aria-checked="{{ 'true' if aiq.read_inbox else 'false' }}" aria-labelledby="aq-rin-l"></button></div>
-      </div>
-      <div class="aq-pb">
-        <div class="aq-subh">Email inboxes · Microsoft 365</div>
-        {% if aiq_mailboxes %}
-        {% for m in aiq_mailboxes %}
-        <div class="aq-ch"><div>{{ m.email }}<small>{{ m.owner_label or '' }}</small></div>
-          {% if m.status == 'active' %}<span class="aq-pill {{ 'ok' if aiq.read_inbox else 'off' }}">{{ 'Reading' if aiq.read_inbox else 'Not read' }}</span><span></span>
-          {% else %}<span class="aq-pill warn">Needs reconnecting</span><a class="aq-btn" href="{{ url_for('mailbox.page') }}">Reconnect</a>{% endif %}
-        </div>
-        {% endfor %}
-        {% else %}
-        <div class="aq-ch"><div>No mailbox connected<small>Connect Outlook so new enquiry emails become leads</small></div><span></span><a class="aq-btn" href="{{ url_for('mailbox.page') }}">Connect</a></div>
-        {% endif %}
-        <div class="aq-subh">WhatsApp numbers · the AI asks the questions above</div>
-        {% for n in aiq_numbers %}
-        <div class="aq-ch"><div>{{ n.number }}<small>{{ n.label or 'No label' }}</small></div><span class="aq-pill ok">On</span><span></span></div>
-        {% else %}
-        <div class="aq-ch"><div>No WhatsApp number connected<small>Connect one so WhatsApp buyers are qualified too</small></div><span></span><span></span></div>
-        {% endfor %}
-        <div class="aq-subh">Website chat</div>
-        <div class="aq-ch"><div>Your website chat<small>A visitor becomes a lead once they leave an email or number</small></div><span></span><span></span></div>
-      </div>
-    </section>
-
-    <section class="aq-card" aria-labelledby="aq-du-h">
-      <div class="aq-ph"><div><h3 id="aq-du-h">Duplicates and review</h3><p>One buyer, one record. The AI matches email, any way of writing a number, and company domain.</p></div><a class="aq-btn" href="{{ url_for('portal.leads_check_these') }}">Open Check these · {{ aiq_check_open }}</a></div>
-      <div class="aq-pb"><div class="aq-note">When the AI isn't sure two records are the same buyer, it never merges them. The pair goes to <b style="color:var(--ink)">Check these</b> for one-click Merge or Keep separate.</div></div>
-    </section>
-
+    <div class="aq-nav">
+      <button type="button" class="aq-btn" id="aqBack" title="Previous step">← Back</button>
+      <button type="button" class="aq-btn" id="aqNext" title="Next step">Next →</button>
+    </div>
     {% if can_edit_settings %}
     <div class="aq-save" id="aqSave" role="region" aria-label="Unsaved changes" hidden>
       <span>You have unsaved changes</span>
-      <div style="display:flex;gap:8px"><button class="aq-btn" type="button" id="aqDiscard">Discard</button><button class="aq-btn primary" type="submit" id="aqSaveBtn">Save changes</button></div>
+      <div style="display:flex;gap:8px"><button class="aq-btn" type="button" id="aqDiscard" title="Undo the changes you haven't saved">Discard</button><button class="aq-btn primary" type="submit" id="aqSaveBtn" title="Save every step">Save changes</button></div>
     </div>
     {% endif %}
   </div>
 
-  <aside class="aq-rail" aria-label="Score preview">
+  <aside class="aq-rail" id="aqRail" aria-label="Try a customer">
     <section class="aq-card"><div class="aq-pb">
-      <div class="aq-ex">Score preview · example buyer</div>
-      <p class="aq-what">Tick what a buyer has told the AI to see the score your settings give.</p>
+      <div class="aq-ex">Try a customer<button type="button" class="aq-tip" aria-label="About try a customer">i<span role="tooltip">A practice customer. Tick what they told your AI Agent to see the score your settings give. Nothing is saved.</span></button></div>
+      <p class="aq-what">Tick what a customer has told your AI Agent to see the score your settings give.</p>
       <div class="aq-big"><strong id="aqPv">0</strong><span class="aq-badge cold" id="aqPvB">Cold</span></div>
       <div class="aq-marker" id="aqPvM"><i id="aqPvPin" style="left:0"></i></div>
       <div class="aq-pscale"><span style="left:0">0</span><span class="mid" id="aqPvW"></span><span class="mid" id="aqPvH"></span><span style="right:0">100</span></div>
       <ul class="aq-checks" id="aqPvList"></ul>
       <p class="aq-what" id="aqPvOut" style="margin-top:12px"></p>
-    </div></section>
-    <section class="aq-card"><div class="aq-pb">
-      <h3 style="font-size:14px">How the score works</h3>
-      <ul class="aq-howto">
-        <li>Each criterion the buyer meets adds its points.</li>
-        <li>The score is those points as a share of all points you set, so it's always out of 100.</li>
-        <li>A person's edit on the lead always beats the AI's reading.</li>
-      </ul>
     </div></section>
   </aside>
 </div>
@@ -321,10 +374,10 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
 
 <div class="aq-scrim" id="aqScrim" hidden></div>
 <div class="aq-drawer" id="aqDrawer" role="dialog" aria-modal="true" aria-labelledby="aq-dr-h" hidden>
-  <div class="aq-dh"><h3 id="aq-dr-h">Edit criterion</h3><button class="aq-link" type="button" id="aqDrX" aria-label="Close">✕</button></div>
+  <div class="aq-dh"><h3 id="aq-dr-h">Edit question</h3><button class="aq-link" type="button" id="aqDrX" aria-label="Close">✕</button></div>
   <div class="aq-db">
     <div><label class="aq-lbl" for="aqDName">Name</label><input class="aq-inp" id="aqDName" maxlength="40" placeholder="e.g. Team size"><small>Shown on the lead and in the score.</small><div class="aq-err" id="aqDNameErr" hidden>Give it a short name.</div></div>
-    <div><label class="aq-lbl" for="aqDAsk">What the AI finds out</label><input class="aq-inp" id="aqDAsk" maxlength="200" placeholder="e.g. how many salespeople they have"><small>The AI asks this naturally in chat, one question at a time, and reads it from emails.</small><div class="aq-err" id="aqDAskErr" hidden>Say what the AI should find out.</div></div>
+    <div><label class="aq-lbl" for="aqDAsk">What your AI Agent finds out</label><input class="aq-inp" id="aqDAsk" maxlength="200" placeholder="e.g. how many salespeople they have"><small>Your AI Agent asks this naturally in chat, one question at a time, and reads it from emails.</small><div class="aq-err" id="aqDAskErr" hidden>Say what the AI should find out.</div></div>
     <div>
       <span class="aq-lbl" id="aq-dr-l">Counts when</span>
       <div class="aq-seg" role="group" aria-labelledby="aq-dr-l"><button type="button" id="aqRAny" aria-pressed="true">Any real answer</button><button type="button" id="aqRRule" aria-pressed="false">It meets a rule</button></div>
@@ -345,8 +398,8 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
     {k:'requirement', ask:'requirement', name:'Product needed', d:'A clear product or service need you can supply'},
     {k:'commercial', ask:'quantity', name:'Quantity', d:'Meets your commercial quantity'},
     {k:'location', ask:'delivery_country', name:'Delivery location', d:'Within your delivery area'},
-    {k:'timeline', ask:'timeline', name:'Purchase timeline', d:'When they intend to buy'},
-    {k:'authority', ask:'authority', name:'Buying authority', d:'Decision maker or purchasing'}
+    {k:'timeline', ask:'timeline', name:'Timeline', d:'When they need it'},
+    {k:'authority', ask:'authority', name:'Who decides', d:'Decision maker or purchasing'}
   ].map(function(c){ c.std=true; c.on=S.ask.indexOf(c.ask)>=0; c.pts=c.k?(S.points[c.k]||0):null; return c; });
   S.questions.forEach(function(q){ crit.push({id:q.id, name:q.label, ask_t:q.ask, good:q.good_if, pts:q.points, on:q.on!==false}); });
   var met = {}; crit.forEach(function(c, i){ if (i < 4 || !c.std) met[key(c)] = i % 2 === 0; });
@@ -363,7 +416,7 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
       var desc = c.std ? esc(c.d) : 'Finds out ' + esc(c.ask_t) + '. Counts ' + (c.good ? 'when ' + esc(c.good) : 'for any real answer') + '.';
       var share = (c.on && c.pts && t) ? Math.round(c.pts * 100 / t) : 0, dis = CAN ? '' : ' disabled';
       tr.innerHTML = '<td class="c-name"><b>' + esc(c.name) + '</b><span class="aq-tag ' + (c.std ? 'std' : 'cus') + '">' + (c.std ? 'Standard' : 'Your question') + '</span><span class="d">' + desc + '</span></td>' +
-        '<td class="c-ask"><button type="button" class="aq-sw" role="switch" aria-checked="' + c.on + '" aria-label="Ask buyers: ' + esc(c.name) + '" data-on="' + i + '"' + dis + '></button></td>' +
+        '<td class="c-ask"><button type="button" class="aq-sw" role="switch" aria-checked="' + c.on + '" aria-label="Ask customers: ' + esc(c.name) + '" data-on="' + i + '"' + dis + '></button></td>' +
         '<td>' + (c.pts === null ? '<span class="aq-na">Info only</span>' :
           '<span class="aq-pts"><button type="button" aria-label="Fewer points for ' + esc(c.name) + '" data-dn="' + i + '"' + dis + '>−</button><input aria-label="Points for ' + esc(c.name) + '" value="' + c.pts + '" data-p="' + i + '" inputmode="numeric"' + (CAN ? '' : ' readonly') + '><button type="button" aria-label="More points for ' + esc(c.name) + '" data-up="' + i + '"' + dis + '>+</button></span>') + '</td>' +
         '<td>' + (c.pts === null ? '<span class="aq-na">—</span>' : '<div class="aq-share"><div class="aq-bar"><i style="width:' + share + '%"></i></div>' + share + '%</div>') + '</td>' +
@@ -371,13 +424,13 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
       tb.appendChild(tr);
     });
     var n = crit.filter(function(c){ return !c.std; }).length;
-    $('aqTotal').innerHTML = '<b style="color:var(--ink)">' + t + ' points</b> across the criteria you ask about' + (t === 100 ? ' · the score is out of 100' : (t ? ' · scaled to a score out of 100' : ' · switch on at least one criterion with points'));
+    $('aqTotal').innerHTML = '<b style="color:var(--ink)">' + t + ' points</b> across the questions you ask' + (t === 100 ? ' · the score is out of 100' : (t ? ' · scaled to a score out of 100' : ' · switch on at least one question with points'));
     $('aqLeft').textContent = n + ' of ' + MAX + ' own questions used';
     $('aqAdd').disabled = !CAN || n >= MAX;
     var b = bands();
     $('aqBc').style.width = b.w + '%'; $('aqBw').style.width = (b.h - b.w) + '%'; $('aqBh').style.width = (100 - b.h) + '%';
     var q = crit[3];
-    $('aqQtyNote').textContent = q.on ? 'A buyer below both of these doesn’t meet Quantity.' : 'Not used now: Quantity is switched off above.';
+    $('aqQtyNote').textContent = q.on ? 'A customer below both of these doesn’t meet Quantity.' : 'Not used now: Quantity is switched off above.';
     preview();
   }
   function preview(){
@@ -393,8 +446,8 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
     $('aqPvPin').style.left = s + '%';
     $('aqPvM').style.background = 'linear-gradient(90deg,var(--coldbg) 0 ' + b.w + '%,var(--warmbg) ' + b.w + '% ' + b.h + '%,var(--hotbg) ' + b.h + '% 100%)';
     $('aqPvW').textContent = b.w; $('aqPvW').style.left = b.w + '%'; $('aqPvH').textContent = b.h; $('aqPvH').style.left = b.h + '%';
-    $('aqPvOut').textContent = tier === 'hot' ? 'Moves to the Sales Pipeline now and the owner gets an email.' :
-      tier === 'warm' ? 'Stays in All Leads. The AI keeps asking what’s missing and a follow-up is booked.' :
+    $('aqPvOut').textContent = tier === 'hot' ? 'Moves to the Pipeline now and the owner gets an email.' :
+      tier === 'warm' ? 'Stays in All Leads. Your AI Agent keeps asking what’s missing and a follow-up is booked.' :
       'Stays in All Leads. Re-scored when they write again.';
   }
   function dirty(){ var s = $('aqSave'); if (s) s.hidden = false; }
@@ -407,7 +460,7 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
       if (CAN) s.querySelector('button').onclick = function(){ picked.splice(i, 1); drawC(); dirty(); };
       box.appendChild(s); });
     var sel = $('aqSel').getAttribute('aria-pressed') === 'true';
-    $('aqDlNote').textContent = !sel ? 'Buyers in any country can qualify.' : (picked.length ? 'Only buyers delivering to these ' + picked.length + ' countr' + (picked.length === 1 ? 'y' : 'ies') + ' meet Delivery location.' : 'Add the countries you deliver to.'); }
+    $('aqDlNote').textContent = !sel ? 'Customers in any country can qualify.' : (picked.length ? 'Only customers delivering to these ' + picked.length + ' countr' + (picked.length === 1 ? 'y' : 'ies') + ' meet Delivery location.' : 'Add the countries you deliver to.'); }
   seg(picked.length > 0); drawC();
   if (CAN) {
     $('aqAny').onclick = function(){ seg(false); drawC(); dirty(); };
@@ -422,15 +475,15 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
       var v = el.getAttribute('aria-checked') !== 'true'; el.setAttribute('aria-checked', v);
       if (el.dataset.on !== undefined) { crit[+el.dataset.on].on = v; render(); }
       if (el.id === 'aqEnabled') $('aq-on-l').textContent = v ? 'On' : 'Off';
+      if (el.dataset.rot !== undefined || el.id === 'aqInbox') owners();
       dirty(); return; }
     if (el.dataset.dn !== undefined) { var c = crit[+el.dataset.dn]; c.pts = Math.max(0, c.pts - 5); render(); dirty(); return; }
     if (el.dataset.up !== undefined) { var c2 = crit[+el.dataset.up]; c2.pts = Math.min(100, c2.pts + 5); render(); dirty(); return; }
     if (el.dataset.ed !== undefined) { openD(+el.dataset.ed); return; }
-    if (el.dataset.rot !== undefined) { var inR = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', inR);
-      el.setAttribute('aria-label', el.textContent.slice(2) + ': ' + (inR ? 'in the rotation' : 'left out')); rotNote(); dirty(); return; }
-    if (el.matches('input[type=radio]')) dirty();
+    if (el.matches('input[type=radio]')) { owners(); dirty(); }
   });
   root.addEventListener('change', function(e){
+    if (e.target.classList.contains('aq-mbsel')) { owners(); if (CAN) dirty(); return; }
     if (e.target.dataset.pv !== undefined) { met[e.target.dataset.pv] = e.target.checked; preview(); return; }
     if (e.target.dataset.p !== undefined && CAN) { crit[+e.target.dataset.p].pts = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)); render(); dirty(); }
   });
@@ -440,7 +493,7 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
   function setRule(r){ $('aqRRule').setAttribute('aria-pressed', r); $('aqRAny').setAttribute('aria-pressed', !r); $('aqDGood').hidden = !r; }
   function openD(i){ editing = i; lastFocus = document.activeElement;
     var c = i === null ? {name:'', ask_t:'', good:'', pts:10} : crit[i];
-    $('aq-dr-h').textContent = i === null ? 'Add your own criterion' : 'Edit criterion';
+    $('aq-dr-h').textContent = i === null ? 'Add your own question' : 'Edit question';
     $('aqDName').value = c.name; $('aqDAsk').value = c.ask_t; $('aqDGood').value = c.good || ''; setRule(!!c.good);
     $('aqDPts').value = c.pts; $('aqDPtsV').textContent = c.pts; $('aqDDel').hidden = i === null;
     $('aqDNameErr').hidden = true; $('aqDAskErr').hidden = true;
@@ -465,22 +518,74 @@ button.aq-person[aria-pressed="false"] i{background:#EEF1F6;color:var(--mut)}
   $('aqForm').addEventListener('submit', function(){
     var h = $('aqHidden'), add = function(n, v){ var i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v; h.appendChild(i); };
     h.innerHTML = '';
+    [].slice.call(document.querySelectorAll('.aq-mbsel')).forEach(function(x){ x.disabled = false; });   // disabled selects aren't sent
     if ($('aqEnabled').getAttribute('aria-checked') === 'true') add('enabled', '1');
     if ($('aqQualify').getAttribute('aria-checked') === 'true') add('on_hot_qualify', '1');
     if ($('aqAlert').getAttribute('aria-checked') === 'true') add('on_hot_alert', '1');
     if ($('aqInbox').getAttribute('aria-checked') === 'true') add('read_inbox', '1');
     add('deliver_to', $('aqSel').getAttribute('aria-pressed') === 'true' ? picked.join(', ') : '');
-    [].slice.call(document.querySelectorAll('#aqRot [aria-pressed="false"]')).forEach(function(b){ add('rot_skip', b.dataset.rot); });
+    [].slice.call(document.querySelectorAll('#aqRot [aria-checked="false"]')).forEach(function(b){ add('rot_skip', b.dataset.rot); });
     crit.forEach(function(c){
       if (c.std) { if (c.on) add('ask', c.ask); if (c.k) add('pts_' + c.k, c.pts); }
       else { add('q_id', c.id || ''); add('q_label', c.name); add('q_ask', c.ask_t); add('q_good', c.good || ''); add('q_points', c.pts); add('q_on', c.on ? '1' : '0'); }
     });
   });
-  function rotNote(){ var n = $('aqRotNote'); if (!n) return;
-    var out = [].slice.call(document.querySelectorAll('#aqRot [aria-pressed="false"]')).length;
-    n.textContent = out ? out + ' left out of the rotation. They keep their account and can still be given leads by hand.' : ''; }
-  rotNote();
+  // Who owns each new lead: turn order and the "So with these settings" line.
+  var RR = {{ (aiq_rr_last or '')|tojson }};
+  function ownerRule(){ var r = document.querySelector('input[name=owner_rule]:checked'); return r ? r.value : 'inbox'; }
+  function owners(){
+    var sw = [].slice.call(document.querySelectorAll('#aqRot [data-rot]'));
+    var inT = sw.filter(function(b){ return b.getAttribute('aria-checked') === 'true'; });
+    var keys = inT.map(function(b){ return 'team:' + b.dataset.rot; }), at = keys.indexOf(RR);
+    var order = inT.map(function(_, i){ return inT[(at + 1 + i) % inT.length]; });
+    var words = ['Next', '2nd', '3rd'];
+    sw.forEach(function(b){ var i = order.indexOf(b), td = document.querySelector('[data-ord="' + b.dataset.rot + '"]');
+      if (td) td.textContent = i < 0 ? 'Left out' : (words[i] || (i + 1) + 'th'); });
+    var rule = ownerRule(), sels = [].slice.call(document.querySelectorAll('.aq-mbsel'));
+    sels.forEach(function(x){ x.disabled = !CAN || rule !== 'inbox'; });
+    var shared = [], own = [];
+    sels.forEach(function(x){ var em = x.closest('tr').querySelector('input[name=mb_email]').value;
+      if (x.value === 'turns') shared.push(em); else own.push([em, x.options[x.selectedIndex].text.replace(' (own mailbox)', '')]); });
+    var out = sw.filter(function(b){ return b.getAttribute('aria-checked') !== 'true'; }).map(function(b){ return b.dataset.name; });
+    var n1 = order[0] ? order[0].dataset.name : null, n2 = order[1] ? order[1].dataset.name : null, txt;
+    if (rule === 'none') txt = 'New leads wait in Leads as Unassigned until a manager gives each one to someone.';
+    else if (!n1) txt = 'Nobody takes turns, so leads shared in turn go to you.';
+    else {
+      var L = shared.concat(['WhatsApp', 'Messenger', 'website chat']), from = rule === 'inbox' ? L.slice(0, -1).join(', ') + ' or ' + L.at(-1) : 'any channel';
+      txt = 'The next new lead from ' + from + ' goes to ' + n1 + (n2 && n2 !== n1 ? ', the one after to ' + n2 : '') + '.';
+      if (out.length) txt += ' ' + out.join(', ') + ' get' + (out.length === 1 ? 's' : '') + ' none.';
+      if (rule === 'inbox') own.forEach(function(o){ txt += ' An email to ' + o[0] + ' always goes to ' + o[1] + '.'; });
+    }
+    $('aqSoWith').innerHTML = '<b style="color:var(--ink)">So with these settings:</b> ' + esc(txt);
+    var nb = sels.length;
+    $('aqSet1').textContent = 'You set: ' + ({inbox:'mailbox owner, then turns', turns:'always take turns', none:'no owner'})[rule] + (nb ? ' · ' + nb + ' mailbox' + (nb === 1 ? '' : 'es') : '');
+  }
+  // The 4 steps are the only menu: one step shows at a time.
+  var STEPS = {1:'Step 1 of 4: An enquiry arrives', 2:'Step 2 of 4: It asks what is missing', 3:'Step 3 of 4: It scores the customer', 4:'Step 4 of 4: Hot leads move on'}, cur = 1;
+  var SAYS = {1:'Where your AI Agent reads new enquiries, who owns each new lead, and how it recognises the same customer on another channel.', 2:'What your AI Agent finds out from each customer, what each answer is worth, and what counts as a real order.', 3:'How the score out of 100 becomes Cold, Warm or Hot, and what each one means.', 4:'What your AI Agent does by itself when a customer turns Hot.'};
+  function go(n, focus){ cur = Math.max(1, Math.min(4, n));
+    [].slice.call(document.querySelectorAll('.aq-step')).forEach(function(b){ if (+b.dataset.step === cur) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+    [].slice.call(document.querySelectorAll('[data-in]')).forEach(function(x){ x.hidden = +x.dataset.in !== cur; });
+    var rail = cur === 2 || cur === 3; $('aqRail').hidden = !rail; $('aqWrap').classList.toggle('one', !rail);
+    $('aqStepHead').textContent = STEPS[cur]; $('aqStepSay').textContent = SAYS[cur];
+    $('aqBack').style.visibility = cur === 1 ? 'hidden' : 'visible'; $('aqNext').style.visibility = cur === 4 ? 'hidden' : 'visible';
+    try { sessionStorage.setItem('aqStep', cur); } catch (e) {}
+    if (focus) $('aqStepHead').focus(); }
+  root.addEventListener('click', function(e){ var b = e.target.closest('.aq-step,[data-go]'); if (b) go(+(b.dataset.step || b.dataset.go), true); });
+  $('aqBack').onclick = function(){ go(cur - 1, true); }; $('aqNext').onclick = function(){ go(cur + 1, true); };
+  function setLines(){
+    var on = crit.filter(function(c){ return c.on; }).length;
+    $('aqSet2').textContent = 'You set: ' + on + ' question' + (on === 1 ? '' : 's') + ' asked';
+    var b = bands(); $('aqSet3').textContent = 'You set: Warm from ' + b.w + ', Hot from ' + b.h;
+    var q = $('aqQualify').getAttribute('aria-checked') === 'true', a = $('aqAlert').getAttribute('aria-checked') === 'true';
+    $('aqSet4').textContent = 'You set: ' + (q && a ? 'move + email owner' : q ? 'move to the Pipeline' : a ? 'email owner' : 'nothing automatic');
+  }
+  root.addEventListener('click', setLines); root.addEventListener('input', setLines);
+  var first = 1; try { first = +sessionStorage.getItem('aqStep') || 1; } catch (e) {}
+  owners();
   render();
+  setLines();
+  go(first, false);
 })();
 </script>
 </div>

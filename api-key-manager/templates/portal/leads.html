@@ -205,9 +205,9 @@
   .lead-ribbon { position:static; margin-top:4px; display:inline-flex }
 }
 
-/* ── Kanban (Board) view — same board Sales Pipeline has, reachable from
+/* ── Kanban (Board) view — same board Pipeline has, reachable from
    here too (2026-09-20): same Lead records, same score, just a second
-   front door onto it. No per-card kebab menu here (unlike Sales Pipeline) —
+   front door onto it. No per-card kebab menu here (unlike Pipeline) —
    this page has never had inline stage/edit actions, only a link through to
    the Lead's own page, so the board follows that same convention. ── */
 .view-switch { display:inline-flex; border:1.5px solid var(--line); border-radius:999px; padding:2px; gap:2px }
@@ -284,13 +284,17 @@
   <div class="leads-hero-left">
     <div class="leads-hero-icon">🔥</div>
     <div>
-      <h1>Leads</h1>
-      <p>Every Lead awaiting a decision — Qualify one to turn it into a real Opportunity on your <a href="{{ url_for('portal.sales_pipeline') }}">Sales Pipeline</a>, or mark it Not a Fit.</p>
+      <h1>Pipeline · {{ stage_labels.get('lead', 'Lead') }}</h1>
+      <p>New enquiries your AI Agent is answering and qualifying. They move to {{ stage_labels.get('qualified', 'Quote requested') }} by themselves when they ask for a quote, or when you Qualify them. Not a Fit closes one.</p>
     </div>
   </div>
-  <div style="display:flex;gap:10px">
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start">
+    {% if staff_can_open('portal.sales_pipeline') %}
+    <a href="{{ url_for('portal.sales_pipeline', view='board') }}" class="btn btn-sm" title="All five steps as columns" style="text-decoration:none">Board</a>
+    {% endif %}
     {% if aiq_check_count is not none %}{# AI Lead Qualification: what the AI wasn't sure about #}
     <a href="{{ url_for('portal.leads_check_these') }}" class="btn btn-sm" style="text-decoration:none{{ ';background:#fffbeb;border-color:#f59e0b;color:#b45309' if aiq_check_count }}">🔎 Check these{% if aiq_check_count %} ({{ aiq_check_count }}){% endif %}</a>
+    <a href="{{ url_for('portal.leads_same_customer') }}" class="btn btn-sm" title="Customers who wrote again on another channel: joined, to check and kept apart" style="text-decoration:none{{ ';background:#fffbeb;border-color:#f59e0b;color:#b45309' if aiq_same_count }}">Same customer{% if aiq_same_count %} ({{ aiq_same_count }} to check){% endif %}</a>
     {% endif %}
     {% if staff_can_open('portal.sales_pipeline_settings') %}
     <a href="{{ url_for('portal.sales_pipeline_settings') }}" class="btn btn-sm" style="text-decoration:none">⚙️ Settings</a>
@@ -303,6 +307,8 @@
     {% endif %}
   </div>
 </div>
+{% if pst_counts is defined %}{% include 'portal/_pipeline_steps.html' %}{% endif %}
+
 
 {# ══════════════ HOT CONVERSATIONS ══════════════ #}
 <div class="section-title-row"><h2>🔥 Hot Conversations</h2></div>
@@ -421,7 +427,7 @@
     </div>
     <div class="frow">
       <div><label class="flbl">Email</label><input type="email" name="email" class="finp"></div>
-      <div><label class="flbl">Deal Value</label><input type="number" step="0.01" name="deal_value" class="finp" placeholder="e.g. 450000"></div>
+      <div><label class="flbl">Opportunity Value</label><input type="number" step="0.01" name="deal_value" class="finp" placeholder="e.g. 450000"></div>
     </div>
     <div class="frow single">
       <div>{{ other_emails_box('', id='addLeadOtherEmails') }}</div>
@@ -465,7 +471,7 @@
   </form>
 </div>
 
-{# ── Filter bar + Filters panel (redesigned 2026-10-17, same as Sales Pipeline) ── #}
+{# ── Filter bar + Filters panel (redesigned 2026-10-17, same as Pipeline) ── #}
 {% set clear_url = url_for('portal.leads_page', reset=1, view=('board' if view_mode == 'board' else none)) %}
 <form method="GET" action="{{ url_for('portal.leads_page') }}" class="spf-bar" id="spFilterForm" data-noun="leads" onsubmit="spfTidySubmit(this)">
   <div class="spf-row">
@@ -686,11 +692,11 @@
 
 <!-- Board (Kanban) view — 2026-09-22: columns are the Hot/Warm/Cold score
      tiers, not pipeline stages. A not-yet-qualified Lead hasn't earned a
-     pipeline stage yet — that used to be the same board Sales Pipeline
+     pipeline stage yet — that used to be the same board Pipeline
      shows, which just looked like a smaller copy of it. See "How Lead
      Scoring Works" for the score itself. Cards link straight to the Lead's
      own page — this page has never had inline pipeline actions, unlike
-     Sales Pipeline's own board. -->
+     Pipeline's own board. -->
 <div class="board-wrap">
   {% set _tier_fg = {'hot': '#b91c1c', 'warm': '#b45309', 'cold': '#1d4ed8'} %}
   {% set _tier_bg = {'hot': '#fee2e2', 'warm': '#fef3c7', 'cold': '#dbeafe'} %}
@@ -722,17 +728,17 @@
 </div>
 
 {% elif not real_leads and found_elsewhere %}
-{# Search found nothing here but the business is in Sales Pipeline or closed (2026-10-27) #}
+{# Search found nothing here but the business is in Pipeline or closed (2026-10-27) #}
 {% set fe = found_elsewhere %}
 {% set _can_pipe = staff_can_open('portal.sales_pipeline') %}
 <div class="fe-box">
   <div class="fe-title">No leads here match "{{ search }}"</div>
   {% if fe.pipeline.total %}
-  <p class="fe-why">{{ 'This business is' if fe.pipeline.total == 1 else 'These are' }} already qualified, so {{ 'it is' if fe.pipeline.total == 1 else 'they are' }} in <strong>Sales Pipeline</strong>. All Leads only shows leads that haven't been qualified yet.</p>
+  <p class="fe-why">{{ 'This business is' if fe.pipeline.total == 1 else 'These are' }} already qualified, so {{ 'it is' if fe.pipeline.total == 1 else 'they are' }} in <strong>Pipeline</strong>. All Leads only shows leads that haven't been qualified yet.</p>
   <div class="fe-table-box">
     <div class="fe-head">
-      <span>Found in Sales Pipeline · {{ fe.pipeline.total }}</span>
-      {% if _can_pipe %}<a href="{{ url_for('portal.sales_pipeline', q=search) }}">See all {{ fe.pipeline.total }} in Sales Pipeline →</a>{% endif %}
+      <span>Found in Pipeline · {{ fe.pipeline.total }}</span>
+      {% if _can_pipe %}<a href="{{ url_for('portal.sales_pipeline', q=search) }}">See all {{ fe.pipeline.total }} in Pipeline →</a>{% endif %}
     </div>
     <table class="fe-table">
       <thead><tr><th>Company</th><th>Contact</th><th>Email</th><th>Stage</th><th>Assigned To</th><th><span class="spf-sr">Open</span></th></tr></thead>
@@ -763,7 +769,7 @@
 </div>
 {% else %}
 {% if found_elsewhere %}
-<p class="fe-note">{% if found_elsewhere.pipeline.total %}{{ found_elsewhere.pipeline.total }} more matching "{{ search }}" in {% if staff_can_open('portal.sales_pipeline') %}<a href="{{ url_for('portal.sales_pipeline', q=search) }}">Sales Pipeline →</a>{% else %}Sales Pipeline{% endif %}{% endif %}{% if found_elsewhere.pipeline.total and found_elsewhere.closed.total %} · {% endif %}{% if found_elsewhere.closed.total %}{{ found_elsewhere.closed.total }} closed{% endif %}</p>
+<p class="fe-note">{% if found_elsewhere.pipeline.total %}{{ found_elsewhere.pipeline.total }} more matching "{{ search }}" in {% if staff_can_open('portal.sales_pipeline') %}<a href="{{ url_for('portal.sales_pipeline', q=search) }}">Pipeline →</a>{% else %}Pipeline{% endif %}{% endif %}{% if found_elsewhere.pipeline.total and found_elsewhere.closed.total %} · {% endif %}{% if found_elsewhere.closed.total %}{{ found_elsewhere.closed.total }} closed{% endif %}</p>
 {% endif %}
 {% if can_bulk %}
 <div class="lb-bar" id="lbBar" hidden>
@@ -791,7 +797,7 @@
         <tr>
           {% if can_bulk %}<th style="width:34px"><input type="checkbox" id="lbSelectPage" class="lb-ck" onchange="lbTogglePage(this)" aria-label="Select all leads on this page"></th>{% endif %}
           <th>Company</th><th>Business category</th><th>Employees</th><th>Website</th><th>Label</th>{% for c in lead_cols %}{{ cc_head(c, sort_by, c.id in col_filter_state) }}{% endfor %}<th>Location</th><th>Contact</th><th>Phone Number</th><th>WhatsApp Number</th><th>Email</th><th>Source</th>
-          <th>Product / Service</th><th>Deal Value</th><th>Assigned To</th><th>Stage</th><th>Score</th><th>Added</th>
+          <th>Product / Service</th><th>Opportunity Value</th><th>Assigned To</th><th>Stage</th><th>Score</th><th>Added</th>
         </tr>
       </thead>
       <tbody>
@@ -1055,7 +1061,7 @@ tr.lb-sel td{background:#eef2fa}
   <div class="lm-box" role="dialog" aria-labelledby="lmQualifyTitle">
     <div>
       <h2 class="lm-title" id="lmQualifyTitle">Qualify <span class="lmN">0</span> leads?</h2>
-      <p class="lm-sub">They'll move to the Pipeline Board as <b>{{ stage_labels.get('new_lead', 'New Opportunity') }}</b>, ready for the team to work.</p>
+      <p class="lm-sub">They'll move to the Pipeline at <b>{{ stage_labels.get('qualified', 'Quote requested') }}</b>, ready for the team to work.</p>
     </div>
     <div class="lm-sum">
       <div>✅ <b id="lmQOk">0</b> will be qualified</div>
@@ -1240,7 +1246,7 @@ function lbSubmitQualify(){
   lbBusy(btn, true, 'Qualifying…');
   lbPost('/leads/bulk/qualify', fd).then(function(d){
     if (d.error) { err.textContent = d.error; lbBusy(btn, false, 'Try again'); return; }
-    var msg = lbFmt(d.qualified) + ' leads qualified and moved to the Pipeline Board.';
+    var msg = lbFmt(d.qualified) + ' leads qualified and moved to the Pipeline.';
     if (d.skipped_no_details) msg += ' ' + lbFmt(d.skipped_no_details) + ' skipped (no contact details).';
     if (d.assigned) msg += ' ' + lbFmt(d.assigned) + ' assigned.';
     alert(msg); location.reload();

@@ -1,0 +1,143 @@
+{% extends "portal/base.html" %}
+{% block title %}Follow-up — PhiXtra Portal{% endblock %}
+
+{% block head %}
+<style>
+  /* Read and approve (8 Dec 2026, mock-up screen 7): the whole follow-up the
+     AI Agent wrote, as the customer will get it. Laid out for a phone first. */
+  .fr { max-width:640px; margin:0 auto; display:flex; flex-direction:column; gap:14px }
+  .fr-top { display:flex; justify-content:space-between; align-items:center; font-size:13.5px }
+  .fr-top a { font-weight:600; text-decoration:none }
+  .fr-card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:12px }
+  .fr-who { font-size:17px; font-weight:700; color:var(--ink) }
+  .fr-who span { font-weight:400; color:var(--muted) }
+  .fr-meta { font-size:13px; color:var(--muted) }
+  .fr-late { font-size:13px; font-weight:600; color:#B42318 }
+  .fr-mail { border:1px solid var(--line); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:8px; font-size:14px; line-height:1.55 }
+  .fr-hdr { font-size:12.5px; color:var(--muted) }
+  .fr-subj { font-weight:700 }
+  .fr-body { white-space:pre-wrap; overflow-wrap:anywhere }
+  .fr-sig { border-top:1px solid var(--line); padding-top:8px; font-size:13px }
+  .fr-mail input, .fr-mail textarea { font:inherit; width:100%; box-sizing:border-box; border:1.5px solid var(--line); border-radius:9px; padding:8px 10px }
+  .fr-mail textarea { min-height:220px; resize:vertical }
+  .fr-btns { display:flex; flex-direction:column; gap:8px }
+  .fr-row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px }
+  .fr-b { font:inherit; font-weight:700; border-radius:10px; padding:12px; min-height:46px; cursor:pointer; text-align:center; text-decoration:none; border:1px solid var(--line); background:#fff; color:var(--ink) }
+  .fr-b.primary { background:#030C18; color:#fff; border-color:#030C18 }
+  .fr-b:disabled { opacity:.6; cursor:default }
+  .fr-msg { font-size:13.5px; padding:10px 12px; border-radius:10px; background:#F1F5F9 }
+  .fr-msg.err { background:#FEF3F2; color:#B42318 }
+  .fr-next { text-align:center; font-size:13.5px; font-weight:600; text-decoration:none; padding:4px }
+  .fr-reasons { display:none; flex-direction:column; gap:6px }
+  .fr-reasons.show { display:flex }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="fr">
+  <div class="fr-top">
+    <a href="{{ url_for('portal.follow_ups_page', who='me') }}" title="Back to your follow-ups">‹ My list</a>
+    {% if pos %}<span class="fr-meta">{{ pos }} of {{ total }}</span>{% endif %}
+  </div>
+
+  {% if not item %}
+  <div class="fr-card"><b>This follow-up isn't there any more.</b><span class="fr-meta">Someone may have dealt with it already, or the deal was closed.</span>
+    <a class="fr-b" href="{{ url_for('portal.follow_ups_page', who='me') }}">Open my follow-ups</a></div>
+  {% else %}
+  {% set _who = lead.contact_person or lead.customer_name or item.customer_name %}
+  <div class="fr-card">
+    <div>
+      <div class="fr-who">{{ _who }}{% if lead.contact_person and lead.customer_name %} <span>· {{ lead.customer_name }}</span>{% endif %}</div>
+      <div class="fr-meta">{{ item.step_words }} · {{ 'by email' if item.channel == 'email' else 'on ' ~ item.channel_label }}{% if item.kind == 'ai' %} · written by your AI Agent{% endif %}</div>
+      {% if is_open %}<div class="{{ 'fr-late' if late else 'fr-meta' }}">{{ since_words }}</div>{% endif %}
+      {% if item.holdup_label %}<div class="fr-meta" title="Why the customer went quiet, only when they said so, with their own words"><b>Holding up:</b> {% if item.holdup_words %}{{ item.holdup_label|lower }} · &ldquo;{{ item.holdup_words }}&rdquo;{% if item.holdup_when %} ({{ item.holdup_when }}){% endif %}{% else %}not clear yet: they didn&rsquo;t say why{% endif %}</div>{% endif %}
+    </div>
+
+    {% if item.kind == 'call' %}
+    <div class="fr-mail">
+      <div>Call {{ _who.split(' ')[0] }} about {{ item.stage_name|lower }}.</div>
+      {% if item.why %}<div class="fr-meta">{{ item.why }}</div>{% endif %}
+      {% set _ph = lead.phone or lead.whatsapp_number %}
+      {% if _ph %}<a class="fr-b primary" href="tel:{{ _ph }}" title="Calls {{ _ph }} from your phone">Call {{ _ph }}</a>{% else %}<div class="fr-meta">No phone number on this deal.</div>{% endif %}
+    </div>
+    {% else %}
+    <div class="fr-mail" id="frMail">
+      {% if item.channel == 'email' %}
+      <div class="fr-hdr">To: {{ lead.email or 'no email address' }}<br>From: {% if from_email %}{% if from_name %}{{ from_name }} &lt;{{ from_email }}&gt;{% else %}{{ from_email }}{% endif %}{% else %}no email is connected for this deal (Channels › Email){% endif %}{% if reply_to %}<br>Replies go to: {{ reply_to }}{% endif %}</div>
+      <div class="fr-subj" id="frSubjShow">{{ item.subject }}</div>
+      <input id="frSubj" value="{{ item.subject }}" hidden aria-label="Subject">
+      {% else %}
+      <div class="fr-hdr">To: {{ _who }} on {{ item.channel_label }}</div>
+      {% endif %}
+      <div class="fr-body" id="frBodyShow">{{ item.body }}</div>
+      <textarea id="frBody" hidden aria-label="Message">{{ item.body }}</textarea>
+      {% if sig_html %}<div class="fr-sig">{{ sig_html|safe }}</div>{% endif %}
+    </div>
+    {% endif %}
+    <a href="{{ url_for('portal.lead_detail', lead_id=item.lead_id) }}" class="fr-meta" style="font-weight:600" title="Opens the deal, with what {{ _who.split(' ')[0] }} last wrote">See the deal and the chat</a>
+  </div>
+
+  <div class="fr-msg" id="frMsg" hidden></div>
+
+  {% if is_open and may %}
+  <div class="fr-btns" id="frBtns">
+    {% if item.kind == 'ai' %}
+    <button type="button" class="fr-b primary" data-act="approve" title="Sends it in your sending hours{% if item.channel == 'email' and from_email %}, from {{ from_email }}{% endif %}">Approve and send</button>
+    <div class="fr-row2">
+      <button type="button" class="fr-b" id="frEdit" title="Change any words before approving">Edit</button>
+      <button type="button" class="fr-b" data-act="skip" title="Skip this follow-up. The next one stays planned.">Don't send</button>
+    </div>
+    {% else %}
+    <div class="fr-row2">
+      <button type="button" class="fr-b primary" data-act="done" title="Marks the call as done">Done, I called</button>
+      <button type="button" class="fr-b" data-act="later" title="Moves it to tomorrow's list">Tomorrow</button>
+    </div>
+    {% endif %}
+  </div>
+  {% elif is_open %}
+  <div class="fr-msg">Only the person who approves this deal's follow-ups can send it.</div>
+  {% else %}
+  <div class="fr-msg">Already dealt with: {{ {'approved': 'approved', 'sent': 'sent', 'skipped': 'skipped', 'rejected': 'rejected', 'done': 'done', 'stopped': 'stopped', 'failed': "couldn't be sent"}.get(item.status, item.status) }}.</div>
+  {% endif %}
+
+  {% if nxt %}<a class="fr-next" id="frNext" href="{{ nxt[0] }}" title="Number {{ (pos or 0) + 1 }} on your list">Next: {{ nxt[1] }} ›</a>
+  {% elif pos %}<a class="fr-next" href="{{ url_for('portal.follow_ups_page', who='me') }}">That's the last one. Back to my list ›</a>{% endif %}
+  {% endif %}
+</div>
+
+{% if item and is_open and may %}
+<script>
+(function(){
+  var id = {{ item.id }}, msg = document.getElementById('frMsg'), next = document.getElementById('frNext');
+  var edit = document.getElementById('frEdit'), editing = false;
+  function show(t, err){ msg.hidden = false; msg.textContent = t; msg.className = 'fr-msg' + (err ? ' err' : ''); }
+  if (edit) edit.addEventListener('click', function(){
+    editing = !editing;
+    ['frSubj', 'frBody'].forEach(function(i){ var e = document.getElementById(i); if (e) e.hidden = !editing; });
+    ['frSubjShow', 'frBodyShow'].forEach(function(i){ var e = document.getElementById(i); if (e) e.hidden = editing; });
+    edit.textContent = editing ? 'Stop editing' : 'Edit';
+    if (editing) document.getElementById('frBody').focus();
+  });
+  document.querySelectorAll('#frBtns [data-act]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var act = b.getAttribute('data-act'), url, data = {};
+      var body = document.getElementById('frBody'), subj = document.getElementById('frSubj');
+      url = '/follow-ups/ai/' + id + '/' + act;
+      if (act === 'approve' && editing) { data.body = body.value; if (subj) data.subject = subj.value; }
+      document.querySelectorAll('#frBtns button').forEach(function(x){ x.disabled = true; });
+      fetch(url, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)})
+        .then(function(r){ return r.json(); })
+        .then(function(r){
+          if (!r.ok) throw new Error(r.error || "That didn't work.");
+          show({approve: 'Approved. It sends in your sending hours.',
+                skip: "Skipped. The next follow-up stays planned.", done: 'Done.', later: "Moved to tomorrow's list."}[act]);
+          document.getElementById('frBtns').hidden = true;
+          if (next) { next.classList.add('fr-b', 'primary'); next.focus(); }
+        })
+        .catch(function(e){ show(e.message, true); document.querySelectorAll('#frBtns button').forEach(function(x){ x.disabled = false; }); });
+    });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

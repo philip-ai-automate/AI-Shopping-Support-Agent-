@@ -1,0 +1,41 @@
+{# Enquiry to order (9 Dec 2026): the Pipeline's step chips, shown on the Lead
+   step (the Leads list) so it reads as the first step of the one Pipeline.
+   Same look as the stage chips on sales_pipeline.html. #}
+<style>
+  .pst-funnel { background:#fff; border:1px solid rgba(3,12,24,.08); border-radius:14px; padding:6px;
+                display:flex; gap:6px; margin-bottom:20px; overflow:hidden; flex-wrap:nowrap }
+  .pst-chip { flex:1; min-width:100px; border-radius:10px; padding:10px; text-align:left; display:flex;
+              align-items:center; gap:8px; text-decoration:none; color:inherit; cursor:pointer; transition:.15s;
+              background:var(--chip-bg, #f8fafc); box-shadow:inset 0 0 0 1px var(--chip-bd, #e2e8f0) }
+  .pst-chip:hover { text-decoration:none; filter:brightness(.97) }
+  .pst-chip .n, .pst-chip .lbl { color:#101828 !important; opacity:1 }
+  .pst-chip.active { background:#0B1D40; box-shadow:none }
+  .pst-chip.active .n, .pst-chip.active .lbl { color:#fff !important }
+  .pst-chip.active .dot { background:#fff }
+  .pst-chip .dot { width:8px; height:8px; border-radius:50%; background:var(--chip-fg, #030C18); flex-shrink:0 }
+  .pst-chip .n { font-size:15px; font-weight:800; letter-spacing:-.3px; line-height:1.1 }
+  .pst-chip .lbl { font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.01em }
+  @media(max-width:900px){ .pst-funnel{flex-wrap:wrap} .pst-chip{min-width:31%} }
+</style>
+{% set _pst_colors = {
+  'lead':          {'bg':'#f8fafc','border':'#e2e8f0','fg':'#475569'},
+  'qualified':     {'bg':'#eef2ff','border':'#c7d2fe','fg':'#4338ca'},
+  'proposal_sent': {'bg':'#fffbeb','border':'#fde68a','fg':'#92400e'},
+  'won':           {'bg':'#f0fdf4','border':'#bbf7d0','fg':'#15803d'},
+  'due_again':     {'bg':'#eff6ff','border':'#bfdbfe','fg':'#1d4ed8'},
+} %}
+<div class="pst-funnel" aria-label="Pipeline steps">
+  {% for key in ['lead'] + pst_stage_order %}
+  {% set sc = _pst_colors.get(key, _pst_colors['lead']) %}
+  <a href="{{ url_for('portal.leads_page') if key == 'lead' else url_for('portal.sales_pipeline', view='list', stage=key) }}"
+     class="pst-chip {{ 'active' if key == pst_active }}"
+     title="{{ pst_tips.get(key, '') }}"
+     style="--chip-bg:{{ sc.bg }};--chip-fg:{{ sc.fg }};--chip-bd:{{ sc.border }}">
+    <span class="dot"></span>
+    <div>
+      <div class="n">{{ pst_counts.get(key, 0) }}</div>
+      <div class="lbl">{{ stage_labels.get(key, key) }}</div>
+    </div>
+  </a>
+  {% endfor %}
+</div>

@@ -1,5 +1,5 @@
 {% extends "portal/base.html" %}
-{% block title %}Connect Messenger — PhiXtra Portal{% endblock %}
+{% block title %}Facebook Messenger — PhiXtra Portal{% endblock %}
 
 {% block head %}
 {% if embedded_enabled %}
@@ -52,6 +52,25 @@
   .modal-title { font-size: 18px; font-weight: 800; margin-bottom: 6px }
   .modal-sub   { font-size: 13px; color: var(--muted); margin-bottom: 20px }
 
+  .who-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+  @media (max-width: 640px) { .who-grid { grid-template-columns: 1fr } }
+  .who-opt { border: 2px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; cursor: pointer }
+  .who-opt:has(input:checked) { border-color: #0866FF; background: rgba(8,102,255,.06) }
+  .who-opt input { margin-top: 3px; accent-color: #0866FF }
+  .who-t { display: block; font-weight: 700; font-size: 14px }
+  .who-d { display: block; font-size: 12px; color: var(--muted); line-height: 1.45 }
+  .page-box { border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 14px; margin-bottom: 12px }
+  .rx-pill { font-size: 12px; font-weight: 600; color: #027A48; background: #ECFDF3; padding: 4px 10px; border-radius: 999px; white-space: nowrap }
+  /* Board 19: who answers a Page, right after connecting */
+  .ask-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: #fff }
+  .ask-row:hover { border-color: #B2CCFF }
+  .ask-row input[type=checkbox] { width: 18px !important; height: 18px; flex: none; margin: 0; accent-color: #0B1D40; cursor: pointer }
+  .ask-av { width: 32px; height: 32px; border-radius: 50%; background: #E8EEF8; color: #0B1D40; font-size: 12px; font-weight: 800; display: grid; place-items: center; flex: none }
+  .ask-nm { flex: 1; min-width: 0 }
+  .ask-nm b { display: block; font-size: 14px; color: #101828 }
+  .ask-nm small { display: block; font-size: 12px; color: var(--muted) }
+  .ask-owner { background: var(--bg); cursor: default }
+  .free-note { font-size: 13px; color: var(--muted); line-height: 1.5; background: var(--bg); border-radius: 8px; padding: 10px 12px }
   #signupStatus { display: none; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--muted) }
   #signupError  { display: none; margin-top: 12px }
   @keyframes spin { to { transform: rotate(360deg) } }
@@ -62,22 +81,75 @@
 
 <div class="wizard-header">
   <div>
-    <div class="wizard-title">Connect Facebook Messenger</div>
-    <div class="wizard-sub">Reply to Messenger messages from the same Inbox as WhatsApp — one agent, one customer history, no separate app.</div>
+    <div class="wizard-title">Facebook Messenger</div>
+    <div class="wizard-sub">Never miss a Facebook enquiry. Your AI Agent answers questions about your products and services on Messenger day and night, and moves each enquiry towards a quote or order. Your staff can take over any chat from the Inbox.</div>
   </div>
 </div>
+
+{# Board 19 (10 Dec 2026): right after connecting, a business with a team picks who answers this Page. #}
+{% if ask_page %}
+<div class="card" id="fbAskTeam" style="margin-bottom:20px;border-color:#B2CCFF">
+  <div style="font-weight:700;margin-bottom:4px" title="These people see this Page's Messenger chats in the Inbox and get its hand-overs. Until you tick someone, hand-overs come to you. You can change it any time on the Team page.">Who on your team should answer chats on {{ ask_page.page_name or 'your Facebook Page' }}?</div>
+  <div class="muted" style="font-size:13px;margin-bottom:14px;line-height:1.5">When your AI Agent hands a chat over, these people get the alert. You always see every chat.</div>
+  <form method="POST" action="{{ url_for('facebook.messenger_page_team', page_id=ask_page.page_id) }}">
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px">
+      <div class="ask-row ask-owner" title="As the owner you always see every Messenger chat. Until you tick someone, hand-overs come to you.">
+        <span class="ask-av" style="background:#0B1D40;color:#fff">{{ ((customer.first_name or customer.email or '?')[:1])|upper }}</span>
+        <span class="ask-nm"><b>You</b><small>Owner · always sees every chat</small></span>
+      </div>
+      {% for m in ask_team %}
+      <label class="ask-row" title="{{ m.name }} sees and answers this Page's Messenger chats">
+        <span class="ask-av">{{ (m.name or '?').split()|map('first')|join('')|upper|truncate(2, True, '') }}</span>
+        <span class="ask-nm"><b>{{ m.name }}</b>{% if m.role %}<small>{{ m.role }}</small>{% endif %}</span>
+        <input type="checkbox" name="member_ids" value="{{ m.id }}" {% if m.on_page %}checked{% endif %} aria-label="{{ m.name }} answers this Page">
+      </label>
+      {% endfor %}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="submit" class="btn btn-primary" title="Save who answers this Page's chats">Save</button>
+      <button type="submit" name="skip" value="1" class="btn btn-ghost" title="Decide later on the Team page. Until then, this Page's hand-overs come to you.">Skip for now</button>
+    </div>
+  </form>
+</div>
+{% endif %}
 
 {% if pages %}
 <div class="card" style="margin-bottom:20px">
   <div style="font-weight:700;margin-bottom:4px">Connected Pages</div>
-  <div class="muted" style="font-size:13px;margin-bottom:12px">Messages will start appearing in your Inbox once receiving is switched on for your account.</div>
+  <div class="muted" style="font-size:13px;margin-bottom:14px;line-height:1.5">New Messenger enquiries arrive in your Inbox.{% if plan_ai_on %} Choose who replies first on each Page.{% endif %}</div>
+  {% set _can_edit = staff_can_open('facebook.messenger_page_settings') %}
   {% for p in pages %}
-  <div class="connected-page-row">
-    <span class="dot dot-green"></span>
-    <div>
-      <div style="font-weight:700">{{ p.page_name or p.page_id }}</div>
-      <div class="muted" style="font-size:12px">Connected {{ p.connected_at.strftime('%d %b %Y') if p.connected_at else '' }}</div>
+  <div class="page-box">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:700">{{ p.page_name or 'Your Facebook Page' }}</div>
+        <div class="muted" style="font-size:12px">Connected {{ p.connected_at.strftime('%d %b %Y') if p.connected_at else '' }}</div>
+      </div>
+      {% if p.subscribed %}<span class="rx-pill">Receiving enquiries</span>{% endif %}
     </div>
+    {% if plan_ai_on %}
+    <form method="POST" action="{{ url_for('facebook.messenger_page_settings', page_id=p.page_id) }}" style="display:flex;flex-direction:column;gap:14px">
+      <fieldset {% if not _can_edit %}disabled{% endif %} style="border:0;padding:0;margin:0;min-width:0;display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div style="font-size:13px;font-weight:600">Who replies first</div>
+        <div class="who-grid">
+          <label class="who-opt"><input type="radio" name="ai_mode" value="ai" {% if (p.ai_mode or 'ai') == 'ai' %}checked{% endif %} onchange="this.form.submit()">
+            <span><span class="who-t">Your AI Agent replies first</span><span class="who-d">Answers straight away, 24/7. Staff can take over any chat.</span></span></label>
+          <label class="who-opt"><input type="radio" name="ai_mode" value="staff" {% if p.ai_mode == 'staff' %}checked{% endif %} onchange="this.form.submit()">
+            <span><span class="who-t">Staff reply only</span><span class="who-d">Enquiries wait in the Inbox for your staff.</span></span></label>
+        </div>
+      </div>
+      {# 11 Dec 2026: one AI Agent per business, set up on Set up your AI Agent; no profile per Page. #}
+      <noscript><button type="submit" class="btn btn-sm btn-primary">Save</button></noscript>
+      </fieldset>
+    </form>
+    {% else %}
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:0;font-size:13px;color:var(--muted)">Who replies: your staff. Enquiries wait in your Inbox.</div>
+      <a href="{{ url_for('portal.billing_plans') }}" class="btn btn-primary btn-sm">See paid plans</a>
+    </div>
+    <div class="free-note">Turn more enquiries into orders: on any paid plan, your AI Agent replies straight away, day and night, on Messenger, WhatsApp, website chat and email.</div>
+    {% endif %}
   </div>
   {% endfor %}
 </div>
@@ -118,7 +190,7 @@
 <div class="modal-overlay" id="pageModal">
   <div class="modal-box">
     <div class="modal-title">Select your Facebook Page</div>
-    <div class="modal-sub">Your Facebook account manages more than one Page. Choose which one PhiXtra should connect.</div>
+    <div class="modal-sub">You manage more than one Facebook Page. Choose the Page to connect.</div>
     <div id="pageOptions"></div>
     <form id="pageSelectForm" method="POST" action="{{ url_for('facebook.messenger_complete') }}">
       <input type="hidden" name="page_id" id="selectedPageId">
@@ -190,8 +262,8 @@
       var el = document.createElement('div');
       el.className = 'page-option';
       el.innerHTML =
-        '<div class="page-option-name">' + pg.page_name + '</div>' +
-        '<div class="page-option-meta">Page ID: ' + pg.page_id + '</div>';
+        '<div class="page-option-name">' + String(pg.page_name || '').replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }) + '</div>' +
+        '<div class="page-option-meta">Facebook Page</div>';
       el.addEventListener('click', function() {
         document.querySelectorAll('.page-option').forEach(function(o) { o.classList.remove('selected'); });
         el.classList.add('selected');

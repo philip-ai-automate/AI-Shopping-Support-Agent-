@@ -1,0 +1,81 @@
+{# Home Dashboard (Custom Dashboards Phase 2, 6 Dec 2026, approved mock-up CXTSJaCPgSe5u88yihhRuv boards 5–8 + 11–14).
+   Since 7 Dec 2026 (mock-up JEXZYxEerWHAiFojrk4s1M board 4): only the person's own dashboard, with Time
+   ("Show numbers for" removed too, user 7 Dec 2026). No drop-down, Set as my home or Make a copy: "Change ›" opens Settings › Dashboard.
+   Needs hd = report_dashboard_routes.page_data(...). #}
+{% import "portal/_report_chart.html" as rc %}
+{% import "portal/_date_picker.html" as dp %}
+{% set dash = hd.dash %}{% set boxes = hd.boxes %}{% set filter_qs = hd.filter_qs %}{% set flt = hd.flt %}
+<style>
+  .hd{font-variant-numeric:tabular-nums;margin-bottom:22px}
+  .hd-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;background:#0B1D40;color:#fff;border-radius:14px;padding:16px 18px;margin-bottom:14px}
+  .hd-left{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .hd-name{font-size:20px;font-weight:800;color:#fff;margin:0}
+  .hd-change{color:#FBB315;font-weight:700;white-space:nowrap}
+  .hd-change:hover{color:#fff}
+  .hd-sub{font-size:12.5px;color:rgba(255,255,255,.8)}
+  .hd-right{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+  .hd-lbl{display:flex;flex-direction:column;gap:3px;font-size:12px;color:rgba(255,255,255,.8)}
+  .hd-sel{font-family:inherit;font-size:14px;min-height:38px;border:0;border-radius:8px;padding:0 10px;background:#fff;color:#030C18;max-width:100%}
+  .hd-btn{display:inline-flex;align-items:center;min-height:38px;padding:0 14px;border:1px solid rgba(255,255,255,.4);border-radius:8px;background:none;color:#fff;
+    font-family:inherit;font-size:14px;cursor:pointer;white-space:nowrap;text-decoration:none}
+  .hd-btn:hover{border-color:#fff;text-decoration:none;color:#fff}
+  .hd-btn.p{background:#FBB315;border-color:#FBB315;color:#0B0B0B;font-weight:700}
+  .hd-note{border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;margin:0 0 12px;background:#EFF6FF;border:1px solid #BFDBFE;color:#030C18}
+  .hd .dp-trigger{background:#fff}
+  .rb-err{background:#FBE4E4;color:#991B1B;border-radius:8px;padding:10px 14px;font-size:14px}
+  .rb-sumbtn{font-family:inherit;font-size:inherit;border:0;background:none;padding:0;color:#1D4ED8;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  .rb-scroll{overflow-x:auto}.rb-note{font-size:12.5px;color:#5B6675}
+  .db-boxhead{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .db-boxtitle{margin:0;font-size:15.5px;line-height:1.3}.db-boxtitle a{color:#0B1D40;text-decoration:none}
+  .db-boxsub{font-size:12px;color:#5B6675;margin-top:2px}
+  .db-open{font-size:12.5px;color:#1D4ED8;white-space:nowrap;padding:4px 2px}
+  .db-mini{width:100%;border-collapse:collapse;font-size:13px}
+  .db-mini th{color:#5B6675;font-weight:600;text-align:left;padding:7px 6px;border-bottom:1px solid #E3E7ED;white-space:nowrap}
+  .db-mini td{padding:7px 6px;border-bottom:1px solid #F0F2F5}.db-mini .num{text-align:right}.db-mini tr.total td{font-weight:700}
+  .db-more{font-size:13px;font-weight:600}
+</style>
+<div class="hd">
+  <div class="hd-bar">
+    <div class="hd-left">
+      <h2 class="hd-name">{{ dash.name }}</h2>
+      <span class="hd-sub">{% if hd.ready %}{{ hd.desc }}{% else %}Made by {{ dash.created_by or 'someone in your business' }}{% endif %}
+        <a class="hd-change" href="{{ url_for('reports.dash_settings_ready') if hd.ready else url_for('reports.dash_settings_custom') }}">Change ›</a></span>
+    </div>
+    <form method="get" class="hd-right" id="hdFilters" action="{{ url_for('portal.dashboard') }}">
+      {% set active = dash.filters or [] %}
+      {% if 'period' in active %}
+      <div class="hd-lbl">Time
+        {{ dp.trigger('hdTime') }}
+        <input type="hidden" name="period" id="hdPeriod" value="{{ flt.period }}">
+        <input type="hidden" name="date_from" id="hdFrom" value="{{ flt.date_from.isoformat() if flt.date_from and flt.period == 'custom' else '' }}">
+        <input type="hidden" name="date_to" id="hdTo" value="{{ flt.date_to.isoformat() if flt.date_to and flt.period == 'custom' else '' }}">
+      </div>
+      {% endif %}
+    </form>
+  </div>
+  {% if hd.home_note %}<div class="hd-note" role="status">{{ hd.home_note.by }} chose <b>{{ hd.home_note.name }}</b> as your dashboard. You can pick another one in <a href="{{ url_for('reports.dash_settings_ready') }}">Settings › Dashboard</a>.</div>{% endif %}
+  {% if boxes %}{% include "portal/_dash_grid.html" %}{% endif %}
+</div>
+{{ rc.chart_assets() }}
+{{ dp.assets() }}
+<script>
+(function () {
+  var f = document.getElementById('hdFilters');
+  if (f) f.querySelectorAll('select').forEach(function (s) { s.addEventListener('change', function () { f.submit(); }); });
+  var tb = document.getElementById('hdTime');
+  if (tb) {
+    var PRE = {{ hd.dp_presets | tojson }}, OWN = 'Each box’s own time';
+    var val = function () { return {period: document.getElementById('hdPeriod').value, from: document.getElementById('hdFrom').value, to: document.getElementById('hdTo').value}; };
+    var dsc = PXDate.describe(val(), PRE, OWN);
+    tb.querySelector('.main').textContent = dsc.main;
+    tb.querySelector('.sub').textContent = dsc.sub ? '· ' + dsc.sub : '';
+    tb.addEventListener('click', function () {
+      PXDate.open(tb, {value: val(), presets: PRE, ownOption: OWN, title: 'Time for every box', onApply: function (v) {
+        document.getElementById('hdPeriod').value = v.period;
+        document.getElementById('hdFrom').value = v.from; document.getElementById('hdTo').value = v.to;
+        f.submit();
+      }});
+    });
+  }
+})();
+</script>

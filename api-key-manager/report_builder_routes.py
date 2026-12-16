@@ -30,7 +30,8 @@ from db import get_db_connection
 from feature_access import team_feature
 from portal_routes import (
     _crm_report_ctx, _current_actor, _customer_id, _export_csv, _get_customer, _inbox_see_all,
-    _inject_granted_features, _leads_see_all, _quotes_scope, _require_login, _require_team_permission,
+    _inject_granted_features, _leads_see_all, _quotes_scope, _require_any_team_permission, _require_login,
+    _require_team_permission, _team_member_has_permission,
 )
 
 reports_bp = Blueprint("reports", __name__)
@@ -44,13 +45,20 @@ class NotAllowed(Exception):
     pass
 
 
-def _guard():
+def _guard(home=False, need=None):
     """Login + the role's Reports permission. Open to every plan (user 19 Nov 2026:
-    "open to all plans") — unlike the old Custom Report, no plan lock."""
+    "open to all plans") — unlike the old Custom Report, no plan lock.
+    home: the home Dashboard's own calls (Phase 2, 6 Dec 2026) — the Dashboard permission is enough there,
+    and the route itself then allows only ready-made dashboards.
+    need: one permission instead (the Dashboard feature's pages, 7 Dec 2026: dashboard.page / build / share / assign)."""
     r = _require_login()
     if r:
         return None, r
-    r = _require_team_permission("reports.custom")
+    if need:
+        r = _require_team_permission(need)
+    else:
+        r = (_require_any_team_permission(("reports.custom", "dashboard.page")) if home
+             else _require_team_permission("reports.custom"))
     if r:
         return None, r
     customer = _get_customer(_customer_id())
@@ -84,9 +92,9 @@ def _retired_reports():
 
 
 def _custom_only(ctx, json_ok=False):
-    """Growth + Scale only (21 Nov 2026): the report builder, own dashboards, sharing.
-    Starter gets the simple reports; this sends them back with a plain note. None when allowed."""
-    if PLAN.custom_ok(ctx["tenant_id"]):
+    """The report builder needs the plan's Custom Report Builder tick (Admin › Plans).
+    Without it the business gets the simple reports; this sends them back with a plain note. None when allowed."""
+    if PLAN.custom_ok(ctx["tenant_id"]):          # plan tick "Custom Report Builder" (6 Dec 2026)
         return None
     if json_ok:
         return ("", 403)
@@ -94,9 +102,9 @@ def _custom_only(ctx, json_ok=False):
     return redirect(url_for("reports.library"))
 
 
-def _setup():
+def _setup(home=False, need=None):
     """(customer, ctx, allowed_subjects, quote_scope, None) or (…, response)."""
-    customer, err = _guard()
+    customer, err = _guard(home, need)
     if err:
         return None, None, False, None, err
     RA.ensure_columns()
@@ -107,13 +115,14 @@ def _setup():
     return customer, ctx, allowed, _quotes_scope(customer), None
 
 
-def _allowed(tenant_id: int) -> set:
+def _allowed(tenant_id: int, whole: bool = False) -> set:
     """The report subjects this business (and this viewer) may use. Passed around
-    where older code passed the B2B-plan flag — report_builder.allowed_set takes both."""
+    where older code passed the B2B-plan flag — report_builder.allowed_set takes both.
+    whole: the business's subjects whoever is looking (building its ready-made dashboards, 6 Dec 2026)."""
     out = {k for k, s in RB.SUBJECTS.items() if not s["b2b"] and not s.get("gate")}
     if qr.allowed(tenant_id):
         out.add("quotes")
-    gates = {"inbox": _inbox_see_all(), "manager": _leads_see_all()}
+    gates = {"inbox": whole or _inbox_see_all(), "manager": whole or _leads_see_all()}
     missing = {k for k, tables in RS.NEEDS.items() if not all(RB.table_exists(t) for t in tables)}
     try:
         import xero_link as X
@@ -139,7 +148,48 @@ def _allowed(tenant_id: int) -> set:
     for k, s in RB.SUBJECTS.items():
         if s.get("gate") and gates.get(s["gate"]):
             out.add(k)
+    # 10 Dec 2026: campaign messages and email sequences are PhiXtra's own tools (hidden for businesses).
+    try:
+        from portal_routes import marketing_tools_on
+        if not marketing_tools_on(tenant_id):
+            out -= {"campaigns", "sequences"}
+    except Exception as e:
+        print("⚠️ report subjects marketing check:", e)
+    try:   # shop-only (B2C) reports hidden for everyone (16 Dec 2026)
+        from portal_routes import B2C_HIDDEN_REPORT_SUBJECTS
+        out -= set(B2C_HIDDEN_REPORT_SUBJECTS)
+    except Exception as e:
+        print("⚠️ report subjects b2c check:", e)
     return out - missing
+
+
+def _subject_counts(ctx, allowed) -> dict:
+    """How many records each "What is it about?" card covers (all time, as the viewer may see them)."""
+    out = {}
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SET LOCAL statement_timeout = 2500")
+        t = ctx["tenant_id"]
+        for k in RB.SUBJECT_ORDER:
+            if k not in allowed:
+                continue
+            S = RB.SUBJECTS[k]
+            try:
+                cur.execute("SAVEPOINT sc")
+                where = S["tenant"] + " = %s" + (" AND " + S["fixed"] if S.get("fixed") else "")
+                RB._exec(ctx, cur, S, f"SELECT COUNT(*) AS n FROM {S['from'](t, set())} WHERE {where}", [int(t)])
+                out[k] = int(cur.fetchone()["n"] or 0)
+                cur.execute("RELEASE SAVEPOINT sc")
+            except Exception as e:
+                cur.execute("ROLLBACK TO SAVEPOINT sc")
+                print("⚠️ report count", k, e)
+    except Exception as e:
+        print("⚠️ report counts:", e)
+    finally:
+        conn.rollback()
+        conn.close()
+    return out
 
 
 def _unscoped(ctx):
@@ -183,7 +233,7 @@ def _dash_filters(args):
     period = args.get("period") or ""
     return {"period": period if RB.period_ok(period) else "",
             "date_from": RB._iso(args.get("date_from")), "date_to": RB._iso(args.get("date_to")),
-            "member": (args.get("member") or "")[:64],
+            "member": "",          # no dashboard-wide Team member filter ("Show numbers for") since 7 Dec 2026 (user: a dashboard is not a report)
             "cmp": ""}
 
 
@@ -197,7 +247,7 @@ def _box_cfg(box, b2b, flt, active):
     return RW.apply_filters(cfg, box, flt, active)     # dashboard filters, or the widget's own (21 Nov 2026)
 
 
-def _resolve(args, ctx, b2b, quote_scope, drill=False):
+def _resolve(args, ctx, b2b, quote_scope, drill=False, allow_none=False):
     """(cfg, ctx, quote_scope, source) for free settings, a saved report (?rid=) or a
     dashboard box (?did=&bid=). Whole-business sharing only for the saved forms."""
     v = ctx["viewer"]
@@ -209,8 +259,12 @@ def _resolve(args, ctx, b2b, quote_scope, drill=False):
             raise NotAllowed()
         box = next((b for b in d["boxes"] if b["id"] == bid), None)
         import report_widgets as RW
-        if box and RW.kind_of(box) in ("number", "list", "board"):     # widgets (21 Nov 2026)
-            cfg = RW.cfg_for(box, b2b, _dash_filters(args), set(d["filters"] or []))
+        if box and RW.kind_of(box) in RW.SELF:                          # Phase 2 boxes (6 Dec 2026)
+            cfg = RW.self_cfg(box, b2b, _dash_filters(args), set(d["filters"] or []), me=v["key"])
+            if cfg is None and not allow_none:      # its rows link to pages, there is no report behind it
+                raise NotAllowed()
+        elif box and RW.kind_of(box) in ("number", "list", "board"):     # widgets (21 Nov 2026)
+            cfg = RW.cfg_for(box, b2b, _dash_filters(args), set(d["filters"] or []), me=v["key"])
             if not cfg:
                 raise NotAllowed()
         elif not box or not box["report_id"] or not RB.subject_ok(box["subject"], b2b):
@@ -226,7 +280,7 @@ def _resolve(args, ctx, b2b, quote_scope, drill=False):
         whole, source = RA.whole_business(saved), {"report": saved}
     else:
         cfg = RB.read_config(args, b2b)
-    if drill:
+    if drill and cfg is not None:
         cfg = RB.drill_cfg(cfg, args.get("k1") if "k1" in args else None, args.get("k2") if "k2" in args else None)
     if whole:
         return cfg, _unscoped(ctx), None, source
@@ -328,7 +382,8 @@ def library():
     show = request.args.get("show") if request.args.get("show") in ("mine", "shared") else "all"
     folder = (request.args.get("folder") or "").strip()[:RA.MAX_FOLDER]
     custom = PLAN.custom_ok(ctx["tenant_id"])
-    every = _visible_reports(ctx, b2b)
+    # The reports behind ready-made dashboards' boxes are PhiXtra's, not reports anyone saved (Phase 2).
+    every = [r for r in _visible_reports(ctx, b2b) if r.get("created_by_key") != "phixtra"]
     if not custom:    # Starter: the fixed Sales overview's own box reports stay out of "Your saved reports"
         every = [r for r in every if r.get("folder") != "Sales overview"]
     folders = sorted({r["folder"] for r in every if r.get("folder")}, key=str.lower)
@@ -344,7 +399,7 @@ def library():
             continue
         try:
             rcfg = RB.read_config(_args_from_saved(r), b2b)
-            sentence = RP.plain_sentence(rcfg)
+            sentence = RP.plain_sentence(rcfg, ctx["tenant_id"])
             kind = (r["config"] or {}).get("chart") or ("auto" if rcfg["g1"] else "number")
         except Exception:
             sentence, kind = RB.SUBJECTS[r["subject"]]["label"], "auto"
@@ -369,7 +424,8 @@ def library():
             topics.append({"key": key, "label": label, "qs": items})
     return render_template("portal/report_home.html", customer=customer, reports=reports, topics=topics,
                            show=show, folder=folder, folders=folders, counts=counts, dashboards=dashboards, RA=RA,
-                           custom_ok=custom, can_new_dashboard=custom)
+                           custom_ok=custom, can_new_dashboard=PLAN.build_ok(ctx["tenant_id"]) and
+                           PLAN.under(ctx["tenant_id"], "dashboards_limit", len(PLAN.own_dashboard_ids(ctx["tenant_id"]))))
 
 
 @reports_bp.route("/reports/new")
@@ -382,7 +438,7 @@ def wizard():
     stop = _custom_only(ctx)
     if stop:
         return stop
-    spec = RP.wizard_spec(b2b, ctx)
+    spec = RP.wizard_spec(b2b, ctx, _subject_counts(ctx, RB.allowed_set(b2b)))
     start = request.args.get("subject") or ""
     dash = None
     did = request.args.get("dash", type=int)
@@ -411,11 +467,11 @@ def preview():
                            compare_label=(RB.compare_range(cfg) or (None, None, ""))[2])
 
 
-def _sentence(cfg, url_with):
+def _sentence(cfg, url_with, tenant_id=None):
     """The report as a sentence; each pick has its choices as links (mock-up screen 9)."""
     subj = RB.SUBJECTS[cfg["subject"]]
     m = RB.measure_of(cfg)
-    which, rest = RP.which_of(cfg)
+    which, rest = RP.which_of(cfg, tenant_id)
     rest_raw = [f"{f['key']}|{f['op']}|{f['val']}" for f in rest]
 
     def fl(raw):
@@ -432,7 +488,7 @@ def _sentence(cfg, url_with):
              {"t": " "},
              {"pick": "which", "text": which[2], "label": "Which " + subj["noun"],
               "options": [{"label": o[1], "on": o[0] == which[0], "url": url_with(f=fl(rest_raw + o[3]))}
-                          for o in RP.WHICH.get(cfg["subject"], [])]}]
+                          for o in RP.which_options(cfg["subject"], tenant_id)]}]
     splits = [s for s in RP.SPLITS.get(cfg["subject"], []) if RB._group_ok(subj, s[0])]
     split_opts = [{"label": s[1], "on": s[0] == cfg["g1"], "url": url_with(g1=s[0], g2="" if s[0] == cfg["g2"] else cfg["g2"],
                                                                            view="summary", chart="auto")} for s in splits]
@@ -536,7 +592,7 @@ def builder():
                                       "options": RB.choice_options(cfg["subject"], c["key"], ctx)
                                       if c["filter"] == "choice" else []})
     columns = [{"key": c["key"], "label": c["label"], "group": gname} for gname, cols in subj["groups"] for c in cols]
-    sentence, other_filters = _sentence(cfg, url_with)
+    sentence, other_filters = _sentence(cfg, url_with, ctx["tenant_id"])
 
     qs = _query(cfg)
     if as_saved:
@@ -575,6 +631,7 @@ def builder():
         can_edit=RA.can_edit(saved, v) if saved else True,
         can_manage=RA.can_manage(saved, v) if saved else True,
         dashboards=[d for d in RD.list_dashboards(ctx["tenant_id"]) if RA.can_edit(d, v)] if saved else [],
+        can_add_dash=PLAN.build_ok(ctx["tenant_id"]) and _team_member_has_permission("dashboard.build"),     # plan tick "Build own dashboards" (6 Dec 2026)
         used_in=RD.dashboards_using(ctx["tenant_id"], saved["id"]) if saved else [],
         folders=sorted({r["folder"] for r in every if r.get("folder")}, key=str.lower),
         share_people=people, share_roles=role_list,
@@ -606,6 +663,11 @@ def save():
         if not existing or not RA.can_edit(existing, v):
             flash("You can't change this report. Use “Save as new” to keep your own copy.", "warning")
             return redirect(url_for("reports.builder") + "?" + _query(cfg, id=report_id))
+    else:
+        note = PLAN.report_limit_note(ctx["tenant_id"])   # plan limit "Custom reports" (6 Dec 2026)
+        if note:
+            flash(note, "info")
+            return redirect(url_for("reports.builder") + "?" + _query(cfg, **({"id": report_id} if report_id else {})))
     actor = _current_actor(customer)
     config = RB.config_of(cfg)
     conn = _conn()

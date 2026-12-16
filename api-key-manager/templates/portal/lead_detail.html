@@ -7,7 +7,9 @@
 {% from "portal/_address_box.html" import emails_cell, other_emails_box, address_box, location_cell with context %}
 {% from "portal/_biz_fields.html" import biz_inputs with context %}
 {% set _fx_lead = {'leadId': lead.id, 'name': lead.customer_name, 'open': lead_open, 'canClose': lead_open, 'hasEmail': (lead.email and true) or false, 'opp': (lead.is_opportunity and true) or false} %}
-{% block title %}{{ lead.customer_name }} — {{ 'Opportunity' if lead.is_opportunity else 'Lead' }} — PhiXtra Portal{% endblock %}
+{# 27 Nov 2026: an opportunity's tag says how it ended once it's closed (Won opportunity / Lost opportunity). #}
+{% set _opp_word = {'won': 'Won opportunity', 'lost': 'Lost opportunity', 'dropped': 'Closed opportunity'}.get(lead.outcome, 'Opportunity') %}
+{% block title %}{{ lead.customer_name }} — {{ _opp_word if lead.is_opportunity else 'Lead' }} — PhiXtra Portal{% endblock %}
 
 {% block head %}
 <style>
@@ -73,6 +75,9 @@
 .modal-confirm{flex:1;padding:10px;border:none;background:var(--ink);color:#fff;border-radius:9px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
 /* Opportunity page (2026-10-28) */
 .opp-tag{background:#E8EEF8;color:#0B1D40;border-radius:6px;padding:2px 8px;font-weight:700}
+.opp-tag.won{background:#f0fdf4;color:#15803d}
+.opp-tag.lost{background:#fef2f2;color:#b91c1c}
+.opp-tag.dropped{background:#f8fafc;color:#64748b}
 .opp-stage{padding:18px 24px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .opp-stage-head{display:flex;justify-content:space-between;align-items:center}
 .opp-link{background:none;border:0;padding:0;font:inherit;font-size:12.5px;font-weight:700;color:#2563eb;cursor:pointer}
@@ -101,9 +106,15 @@
 {% from "portal/_labels_ui.html" import label_chip %}
 {% from "portal/_columns_ui.html" import cc_value %}
 {% if lead.is_opportunity %}
-<div class="crumb"><a href="{{ url_for('portal.sales_pipeline') }}">Sales Pipeline</a> / <b>{{ lead.customer_name }}</b></div>
+<div class="crumb"><a href="{{ url_for('portal.sales_pipeline') }}">Pipeline</a> / <b>{{ lead.customer_name }}</b></div>
 {% else %}
 <div class="crumb"><a href="{{ url_for('portal.leads_page') }}">Leads</a> / <b>{{ lead.customer_name }}</b></div>
+{% endif %}
+{% if same_customer and same_customer.joins %}{% set _j = same_customer.joins[0] %}
+<div class="sc-joined" role="status">
+  <span><b>One customer on {{ same_customer.channels|length if same_customer.channels|length > 1 else 2 }} channels.</b> Joined {{ _j.decided_at.strftime('%a %-d %b') if _j.decided_at else '' }} by {{ _j.decided_by }}{% if _j.level != 'sure' and _j.decided_by != 'Your AI Agent' %}, from Same customer{% endif %}. {% if _j.decided_by == 'Your AI Agent' %}Your AI Agent's{% else %}The{% endif %} reason: {{ _j.reason }}{% if _j.words %} &ldquo;{{ _j.words }}&rdquo;{% endif %}{% if same_customer.joins|length > 1 %} <a href="{{ url_for('portal.leads_same_customer', tab='joined') }}">{{ same_customer.joins|length - 1 }} more join{{ 's' if same_customer.joins|length > 2 }}</a>{% endif %}</span>
+  {% if can_join %}<form method="POST" action="{{ url_for('portal.leads_same_customer_act', pair_id=_j.id, action='undo') }}" style="margin:0" onsubmit="return confirm('Split them back into two customers, exactly as before?')"><input type="hidden" name="back" value="{{ request.path }}"><button type="submit" class="sc-undo" title="Split them back into two customers, exactly as before">Undo join</button></form>{% endif %}
+</div>
 {% endif %}
 
 <div class="lc-card">
@@ -115,7 +126,7 @@
       <div>
         <div class="lc-name">{{ lead.customer_name }}</div>
         {% if lead.is_opportunity %}
-        <div class="lc-sub"><span class="opp-tag">Opportunity</span>{% if lead.business_category %} · {{ lead.business_category }}{% endif %}{% if has_address(lead) %} · {{ location_text(lead) }}{% endif %}</div>
+        <div class="lc-sub"><span class="opp-tag {{ lead.outcome or '' }}">{{ _opp_word }}</span>{% if lead.business_category %} · {{ lead.business_category }}{% endif %}{% if has_address(lead) %} · {{ location_text(lead) }}{% endif %}</div>
         {% else %}
         <div class="lc-sub">{{ lead.product_interest or 'Sales Lead' }}</div>
         {% endif %}
@@ -133,14 +144,14 @@
       {% if outc == 'not_a_fit' and staff_can_open('portal.leads_reopen') %}
       {# Undo Not a Fit (2026-10-02) #}
       <form method="POST" action="{{ url_for('portal.leads_reopen', lead_id=lead.id) }}" style="margin:0"
-            onsubmit="return confirm({{ ('Reopen this deal? It goes back on your Sales Pipeline at the step it had reached.' if lead.is_opportunity else 'Reopen this lead? It goes back on your Leads list, waiting for a decision again.')|tojson|forceescape }})">
-        <button type="submit" class="lc-edit-btn" style="background:#0B1D40;color:#fff;border-color:#0B1D40">↩️ {{ 'Reopen on Sales Pipeline' if lead.is_opportunity else 'Reopen as Lead' }}</button>
+            onsubmit="return confirm({{ ('Reopen this opportunity? It goes back on your Pipeline at the step it had reached.' if lead.is_opportunity else 'Reopen this lead? It goes back on your Leads list, waiting for a decision again.')|tojson|forceescape }})">
+        <button type="submit" class="lc-edit-btn" style="background:#0B1D40;color:#fff;border-color:#0B1D40">↩️ {{ 'Reopen on Pipeline' if lead.is_opportunity else 'Reopen as Lead' }}</button>
       </form>
       {% endif %}
       {% if not outc and not lead.is_opportunity and staff_can_open('portal.leads_qualify') %}
       <button type="button" class="lc-edit-btn" style="background:#15803d;color:#fff;border-color:#15803d" onclick="document.getElementById('qualifyModal').classList.add('open')">✅ Qualify</button>
       {% endif %}
-      {# Not a Fit works on Qualified deals too since 2026-10-15 (it replaced Dropped) #}
+      {# Not a Fit works on Qualified opportunities too since 2026-10-15 (it replaced Dropped) #}
       {% if not outc and not lead.is_opportunity and staff_can_open('portal.leads_not_a_fit') %}
       <button type="button" class="lc-edit-btn" style="background:#b91c1c;color:#fff;border-color:#b91c1c" onclick="document.getElementById('notAFitModal').classList.add('open')">🚫 Not a Fit</button>
       {% endif %}
@@ -167,7 +178,7 @@
   {% include "portal/_discount_lead_card.html" %}
 
   {% if lead.is_opportunity %}
-  {# Opportunity page (2026-10-28): stage bar and the deal's key facts at the top #}
+  {# Opportunity page (2026-10-28): stage bar and the opportunity's key facts at the top #}
   {% set _cur = stage_order.index(lead.stage) if lead.stage in stage_order else -1 %}
   <div class="opp-stage">
     <div class="opp-stage-head">
@@ -191,7 +202,7 @@
     {% endif %}
   </div>
   <div class="opp-facts">
-    <div><div class="lc-field-label">Deal value</div><div class="opp-fact">{% if lead.deal_value %}{{ lead.deal_value|money(lead.currency) }}{% else %}—{% if staff_can_open('portal.sales_pipeline_edit') %} <button type="button" class="opp-link" onclick="document.getElementById('editLeadModal').classList.add('open')">Add value</button>{% endif %}{% endif %}</div></div>
+    <div><div class="lc-field-label">Opportunity value</div><div class="opp-fact">{% if lead.deal_value %}{{ lead.deal_value|money(lead.currency) }}{% else %}—{% if staff_can_open('portal.sales_pipeline_edit') %} <button type="button" class="opp-link" onclick="document.getElementById('editLeadModal').classList.add('open')">Add value</button>{% endif %}{% endif %}</div></div>
     <div><div class="lc-field-label">Assigned salesperson</div><div class="opp-fact">{{ (lead.assigned_to|who(lead.assigned_key)) if lead.assigned_to else '—' }}</div></div>
     <div><div class="lc-field-label">Contact person</div><div class="opp-fact">{{ lead.contact_person or '—' }}</div></div>
     <div><div class="lc-field-label">Created</div><div class="opp-fact">{{ lead.created_at.strftime('%d %b %Y') if lead.created_at else '—' }}</div></div>
@@ -223,6 +234,10 @@
       <div class="fuc-date muted">No date yet</div>
       <div class="fuc-what">Nobody will be reminded about this lead until a date is set.</div>
       {% endif %}
+      {% if lead_open and sfu_insight %}{# Board 10 (8 Dec 2026): only from the customer's own words #}
+      {% if sfu_insight.holdup %}<div class="fuc-ai" title="What your AI Agent read in the conversation, with the customer's own words"><b>Holding up:</b> {{ sfu_insight.holdup.holdup_label|lower }} · &ldquo;{{ sfu_insight.holdup.holdup_words }}&rdquo;{% if sfu_insight.holdup.holdup_when %} ({{ sfu_insight.holdup.holdup_when }}){% endif %}</div>{% endif %}
+      {% if sfu_insight.plan %}<div class="fuc-ai" title="Your AI Agent found this date in the conversation and planned its next follow-up for then. Change date moves it."><b>AI Agent follow-up planned for {{ sfu_insight.plan.on.strftime('%A %-d %B') }}</b>{% if sfu_insight.plan.moved_by %}, moved by {{ sfu_insight.plan.moved_by }}. {{ sfu_insight.plan.first }}&rsquo;s words{% else %}, the day after {{ sfu_insight.plan.first }}&rsquo;s date{% endif %}: &ldquo;{{ sfu_insight.plan.words }}&rdquo;</div>{% endif %}
+      {% endif %}
       {% if contact_notes %}{% set ln = contact_notes[0] %}
       <div class="fuc-last"><b>Last time · {{ ln.kind_label }}{% if ln.result %}, {{ ln.result|lower }}{% endif %}</b> · {{ ln.actor_name or 'the team' }}, {{ ln.local_at.strftime('%a %-d %b') }}
         <span>{{ ln.note }}</span>
@@ -232,7 +247,7 @@
     {% if lead_open %}
     <div class="fuc-side">
       <div class="fuc-actions">
-        <button type="button" class="fx-btn primary" data-fx-log="{{ _fx_lead|tojson|forceescape }}">Log/Follow-up</button>
+        <button type="button" class="fx-btn primary" data-fx-log="{{ _fx_lead|tojson|forceescape }}">{{ 'Log a call or meeting' if fu_ui and fu_ui.ai else 'Log/Follow-up' }}</button>
       </div>
       {% if _fx_can %}<button type="button" class="fuc-link" data-fx-resched="{{ {'leadId': lead.id, 'name': lead.customer_name, 'due': fu.due_date.isoformat() if fu else None, 'channel': fu.channel if fu else None, 'note': fu.note if fu else None, 'moved': fu.reschedule_count if fu else 0}|tojson|forceescape }}">{{ 'Change date' if fu else 'Set a date' }}</button>{% endif %}
       <div class="fuc-help">{% if fu %}{% if fu.auto %}Set automatically, 3 working days after {{ fu.after_words or 'the last contact' }}.{% else %}Set by {{ fu.set_by_name or 'the team' }}{% if fu.after_words %} after {{ fu.after_words }}{% endif %} on {{ fu.updated_local.strftime('%a %-d %b') }}.{% endif %}{% if fu.state == 'overdue' %} The salesperson and their line manager are reminded at 8am.{% endif %} {% endif %}Log/Follow-up after a call, WhatsApp, email, LinkedIn step or meeting ticks this off and asks for the next date.</div>
@@ -242,6 +257,23 @@
   {% if lead_open %}{% include "portal/_deal_auto_followup.html" %}{% endif %}
   {% if lead.is_opportunity and outreach_on() %}{% include "portal/_outreach_deal_box.html" %}{% endif %}
   <style>
+    .sc-joined{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;background:#ECFDF3;border:1px solid #ABEFC6;border-radius:12px;padding:12px 16px;margin:0 0 14px;font-size:13.5px;color:#0B1D40}
+    .sc-undo{font:600 13px Inter,sans-serif;border-radius:8px;padding:8px 14px;cursor:pointer;border:1px solid #C7D2E3;background:#fff;color:#0B1D40}
+    .sc-cols{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}.sc-cols>div{flex:1 1 380px;min-width:0}
+    .sc-h{font-size:14px;font-weight:700;color:#0B1D40;margin-bottom:8px}
+    .sc-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;margin-left:6px;border-radius:50%;border:1px solid #98A2B3;background:#fff;color:#475467;font:700 10.5px Inter,sans-serif;cursor:help;padding:0;vertical-align:1px}
+    .sc-tip span{display:none;position:absolute;z-index:30;top:22px;left:50%;transform:translateX(-50%);width:240px;background:#0B1D40;color:#fff;font:500 12.5px/1.45 Inter,sans-serif;text-align:left;padding:9px 11px;border-radius:8px}
+    .sc-tip:hover span,.sc-tip:focus span{display:block}
+    .sc-t{width:100%;border-collapse:separate;border-spacing:0;border:1px solid #D0D5DD;border-radius:10px;overflow:hidden;font-size:13px}
+    .sc-t th{background:#F2F4F7;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#344054;text-align:left;padding:9px 12px;border-bottom:1px solid #D0D5DD}
+    .sc-t td{padding:10px 12px;border-bottom:1px solid #E4E7EC;vertical-align:top}.sc-t tr:last-child td{border-bottom:0}
+    .sc-chip{font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;background:#EEF2F8;color:#0B1D40;white-space:nowrap}
+    .sc-hist{display:flex;flex-direction:column;gap:10px;max-height:460px;overflow:auto;padding-right:4px}
+    .sc-msg{max-width:88%}.sc-msg.out{align-self:flex-end;text-align:right}
+    .sc-meta{font-size:11.5px;color:#475467}
+    .sc-bub{background:#F1F5F9;border-radius:10px;padding:8px 11px;margin-top:3px;font-size:13px;text-align:left;white-space:pre-wrap;word-break:break-word}
+    .sc-msg.out .sc-bub{background:#E0EAFF}
+    .fuc-ai { margin-top:8px; font-size:13.5px; line-height:1.5; background:#F8FAFC; border:1px solid var(--line); border-radius:10px; padding:8px 11px }
     .fuc { margin:18px 24px; border:1.5px solid var(--line); border-radius:14px; padding:16px 18px; background:#fff;
            display:grid; grid-template-columns:minmax(0,1fr) minmax(0,360px); gap:16px 24px; align-items:center }
     .fuc-overdue { border-color:#F3C2C2; background:#FDECEC } .fuc-today { border-color:#F5C98B; background:#FFF4E5 }
@@ -432,7 +464,7 @@
   {% endif %}
 
   {% if deal_quote %}{% set dq = deal_quote %}
-  <!-- One Sales Pipeline (2026-11-10): the deal's quotation, followed here once sent -->
+  <!-- One Pipeline (2026-11-10): the opportunity's quotation, followed here once sent -->
   <div class="lc-sec-head">Quotation</div>
   <div class="dqx">
     <div class="dqx-grid">
@@ -448,10 +480,10 @@
       {% if dq.latest %}<a class="lc-edit-btn" style="text-decoration:none" href="{{ url_for('portal.quotes_quotation_pdf', qid=dq.latest.id) }}" target="_blank" rel="noopener">View PDF</a>{% endif %}
       {% if dq.link and dq.link.live %}<button type="button" class="lc-edit-btn" data-url="{{ dq.link.url }}" onclick="dqxCopy(this)">Copy online link</button>{% endif %}
     </div>
-    {% if dq.woo and dq.woo.state != 'none' %}{{ woo_order_box(dq.woo, dq.id, 'deal') }}{% endif %}
-    {% if dq.xero and dq.xero.state != 'none' %}{{ xero_invoice_box(dq.xero, dq.id, 'deal') }}{% endif %}
-    {% if dq.qbo and dq.qbo.state != 'none' %}{{ qbo_invoice_box(dq.qbo, dq.id, 'deal') }}{% endif %}
-    {% if dq.sage and dq.sage.state != 'none' %}{{ sage_invoice_box(dq.sage, dq.id, 'deal') }}{% endif %}
+    {% if dq.woo and dq.woo.state != 'none' %}{{ woo_order_box(dq.woo, dq.id, 'opportunity') }}{% endif %}
+    {% if dq.xero and dq.xero.state != 'none' %}{{ xero_invoice_box(dq.xero, dq.id, 'opportunity') }}{% endif %}
+    {% if dq.qbo and dq.qbo.state != 'none' %}{{ qbo_invoice_box(dq.qbo, dq.id, 'opportunity') }}{% endif %}
+    {% if dq.sage and dq.sage.state != 'none' %}{{ sage_invoice_box(dq.sage, dq.id, 'opportunity') }}{% endif %}
     {% if dq.earlier %}<div class="dqx-note">Earlier: {% for v in dq.earlier %}{{ v.number }}{% if (v.version or 1) > 1 %} v{{ v.version }}{% endif %}{% if v.total is not none %}, {{ v.total|money(v.currency) }}{% endif %}{% if v.sent_at %}, sent {{ v.sent_at.strftime('%d %b') }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}.</div>{% endif %}
     {% if dq.events %}
     <div class="dqx-h">What happened on this quotation</div>
@@ -459,7 +491,7 @@
       {% for e in dq.events %}<li><span class="t">{{ e.created_at.strftime('%d %b %H:%M') if e.created_at else '' }}</span><span>{{ e.what }}{% if e.by_label %}<small>{{ 'AI Agent' if e.by_label == 'AI' else e.by_label }}</small>{% endif %}</span></li>{% endfor %}
     </ol>
     {% endif %}
-    <div class="dqx-note">Marking this deal Won or Lost also closes the quotation and stops its follow-ups.</div>
+    <div class="dqx-note">Marking this opportunity Won or Lost also closes the quotation and stops its follow-ups.</div>
   </div>
   <style>
     .dqx{padding:16px 24px 20px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
@@ -509,7 +541,7 @@
         <div style="margin-top:4px;white-space:pre-line">{{ n.note }}</div>
       </div>
       {% else %}
-      <div style="font-size:12.5px;color:var(--muted)">Nothing logged yet. Each time someone uses "Log/Follow-up", what was said is kept here, so anyone can carry on with this lead.</div>
+      <div style="font-size:12.5px;color:var(--muted)">Nothing logged yet. Each time someone uses "{{ 'Log a call or meeting' if fu_ui and fu_ui.ai else 'Log/Follow-up' }}", what was said is kept here, so anyone can carry on with this lead.</div>
       {% endfor %}
     </div>
     <div id="lcNotesPane" {% if contact_notes %}style="display:none"{% endif %}>
@@ -536,7 +568,7 @@
     <div id="lcCallsPane" style="display:none">
       <div style="margin:0 0 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <button type="button" class="lc-tab active" style="cursor:pointer" data-fx-log="{{ dict(_fx_lead, kind='call')|tojson|forceescape }}">📞 Log a call</button>
-        <span style="font-size:12px;color:var(--muted)">How it went, what was said, and the next follow-up, in one box.</span>
+        <span style="font-size:12px;color:var(--muted)">{% if fu_ui and fu_ui.ai %}How it went and what was said. Your AI Agent plans the next follow-up from it.{% else %}How it went, what was said, and the next follow-up, in one box.{% endif %}</span>
       </div>
       {% for c in lead_calls %}
       <div style="font-size:12.5px;color:var(--ink);background:#f8fafc;border-radius:10px;padding:10px 14px;margin-bottom:8px">
@@ -581,7 +613,7 @@
     </div>
     {% endif %}
     <div id="lcEmailsPane" style="display:none">
-      {% if lead.email %}
+      {% if lead.email and not (fu_ui and fu_ui.ai) %}
       <div style="margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <button type="button" class="lc-tab" style="cursor:pointer" data-fx-log="{{ dict(_fx_lead, kind='email', result='replied')|tojson|forceescape }}">↩️ They replied to our email</button>
         <span style="font-size:12px;color:var(--muted)">{% if 'campaigns_email.mailbox_connect' in granted_features %}Replies show here by themselves when your Outlook is connected (Integration › Microsoft 365). Use this for replies that came another way.{% else %}Replies arrive in your own mailbox. Tick this so the team can see it here.{% endif %}</span>
@@ -686,7 +718,8 @@
       {% set src_meta = {'whatsapp': ('#dcfce7','#15803d','WhatsApp'), 'facebook': ('#dbeafe','#1d4ed8','Facebook'),
                           'instagram': ('#fce7f3','#be185d','Instagram'), 'manual': ('#f1f5f9','#64748b','Manual'),
                           'import': ('#eef2ff','#3730a3','Import'), 'demo_booking': ('#E8EEF8','#0B1D40','Demo booking'), 'lead_finder': ('#E8EEF8','#0B1D40','Lead Finder'),
-                          'email': ('#eff6ff','#1d4ed8','Email enquiry'), 'website': ('#f0fdf4','#15803d','Website chat')} %}
+                          'email': ('#eff6ff','#1d4ed8','Email enquiry'), 'website': ('#f0fdf4','#15803d','Website chat'),
+                          'quote_request': ('#fef3c7','#92400e','Quote request')} %}
       {% if lead.source and lead.source in src_meta %}
       {% set s_bg, s_fg, s_label = src_meta[lead.source] %}
       <span class="stage-pill" style="background:{{ s_bg }};color:{{ s_fg }}">{{ s_label }}</span>
@@ -748,24 +781,24 @@
     {% endif %}
 
     <div style="grid-column: span 4">
-      <div class="lc-field-label">Deal Value</div>
+      <div class="lc-field-label">Opportunity Value</div>
       <div style="font-size:22px;font-weight:800;color:var(--ink);letter-spacing:-.5px">{{ (lead.deal_value)|money(lead.currency) if lead.deal_value else '—' }}</div>
     </div>
     {% endif %}
   </div>
 
-  {% if not lead.is_opportunity %}{# a deal shows its stage in the bar at the top #}
+  {% if not lead.is_opportunity %}{# an opportunity shows its stage in the bar at the top #}
   <!-- Pipeline -->
   <div class="lc-sec-head">
     <span>Pipeline</span>
     {% if lead.is_opportunity %}
-    <a href="{{ url_for('portal.sales_pipeline', q=lead.phone or lead.whatsapp_number or '') }}" style="font-size:11px;color:var(--ink);font-weight:700;text-decoration:none">Open on Pipeline Board →</a>
+    <a href="{{ url_for('portal.sales_pipeline', q=lead.phone or lead.whatsapp_number or '') }}" style="font-size:11px;color:var(--ink);font-weight:700;text-decoration:none">Open on the Pipeline →</a>
     {% endif %}
   </div>
   {% if not lead.is_opportunity %}
   <div style="padding:22px 24px;border-bottom:1px solid var(--line)">
     {% if outc == 'not_a_fit' %}
-    <div style="font-size:13px;font-weight:600;color:var(--ink)">This Lead was marked <strong style="color:#b91c1c">Not a Fit</strong> and never entered the Sales Pipeline.</div>
+    <div style="font-size:13px;font-weight:600;color:var(--ink)">This Lead was marked <strong style="color:#b91c1c">Not a Fit</strong> and never entered the Pipeline.</div>
     {% if lead.dropped_reason %}
     <div style="margin-top:8px;font-size:12px;color:var(--muted)">Reason: <strong style="color:var(--ink)">{{ lead.dropped_reason }}</strong></div>
     {% endif %}
@@ -777,7 +810,7 @@
       </form>
     {% endif %}
     {% else %}
-    <div style="font-size:13px;font-weight:600;color:var(--ink)">Not yet qualified — this Lead isn't in the Sales Pipeline yet.</div>
+    <div style="font-size:13px;font-weight:600;color:var(--ink)">Not yet qualified — this Lead isn't in the Pipeline yet.</div>
     <div style="margin-top:4px;font-size:12px;color:var(--muted)">Decide whether it's worth pursuing: <strong>Qualify</strong> it to turn it into a real Opportunity, or mark it <strong>Not a Fit</strong>.</div>
     {% if staff_can_open('portal.leads_qualify') %}
     <div style="margin-top:12px;display:flex;gap:8px">
@@ -836,37 +869,43 @@
   <!-- Conversations -->
   <div class="lc-sec-head">Conversations</div>
   <div style="padding:16px 24px;border-bottom:1px solid var(--line)">
-    <div style="display:flex;gap:8px;margin-bottom:12px">
-      <button type="button" class="lc-tab active">💬 WhatsApp</button>
-      <button type="button" class="lc-tab disabled">
-        <span style="display:inline-flex;width:14px;height:14px;border-radius:4px;background:linear-gradient(135deg,#FEDA75,#D62976 45%,#4F5BD5);align-items:center;justify-content:center;flex-shrink:0">
-          <svg viewBox="0 0 24 24" width="9" height="9" fill="#fff"><path d="M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077"/></svg>
-        </span>
-        Instagram <span class="lc-soon">SOON</span>
-      </button>
-      <button type="button" class="lc-tab disabled">
-        <span style="display:inline-flex;width:14px;height:14px;border-radius:4px;background:linear-gradient(135deg,#00B2FF,#006AFF);align-items:center;justify-content:center;flex-shrink:0">
-          <svg viewBox="0 0 24 24" width="9" height="9" fill="#fff"><path d="M12 0C5.24 0 0 4.952 0 11.64c0 3.499 1.434 6.521 3.769 8.61a.96.96 0 0 1 .323.683l.065 2.135a.96.96 0 0 0 1.347.85l2.381-1.053a.96.96 0 0 1 .641-.046A13 13 0 0 0 12 23.28c6.76 0 12-4.952 12-11.64S18.76 0 12 0m6.806 7.44c.522-.03.971.567.63 1.094l-4.178 6.457a.707.707 0 0 1-.977.208l-3.87-2.504a.44.44 0 0 0-.49.007l-4.363 3.01c-.637.438-1.415-.317-.995-.966l4.179-6.457a.706.706 0 0 1 .977-.21l3.87 2.505c.15.097.344.094.491-.007l4.362-3.008a.7.7 0 0 1 .364-.13"/></svg>
-        </span>
-        Facebook <span class="lc-soon">SOON</span>
-      </button>
+    {% if same_customer and same_customer.channels %}
+    <div class="sc-cols">
+      <div>
+        <div class="sc-h">How to reach them<button type="button" class="sc-tip" aria-label="About channels">i<span role="tooltip">Every channel this customer has written on. Follow-ups go on the one they used last.</span></button></div>
+        <table class="sc-t">
+          <thead><tr><th scope="col">Channel</th><th scope="col">Address</th><th scope="col">Last message</th></tr></thead>
+          <tbody>{% for c in same_customer.channels %}
+            <tr><td><b>{{ c.channel }}</b>{% if loop.first and same_customer.channels|length > 1 %} <span class="sc-chip">Used last</span>{% endif %}</td><td style="word-break:break-all">{{ c.address }}</td><td>{{ c.last.strftime('%a %-d %b') if c.last else '' }}</td></tr>
+          {% endfor %}</tbody>
+        </table>
+      </div>
+      <div>
+        <div class="sc-h">Conversation history<button type="button" class="sc-tip" aria-label="About history">i<span role="tooltip">Every message on every channel, oldest first, each marked with where it came from.</span></button></div>
+        <div class="sc-hist">
+          {% for m in same_customer.history if m.text %}
+          <div class="sc-msg {{ 'in' if m.dir == 'in' else 'out' }}"><div class="sc-meta"><span class="sc-chip">{{ {'email':'Email','messenger':'Messenger','whatsapp':'WhatsApp','web':'Website chat'}.get(m.channel, m.channel) }}</span> {{ m.at.strftime('%a %-d %b, %H:%M') if m.at else '' }} · {{ {'customer':'Customer','ai':'Your AI Agent','staff':'Your team','followup':'Follow-up'}.get(m.by, '') }}</div><div class="sc-bub">{{ m.text[:600] }}</div></div>
+          {% endfor %}
+        </div>
+      </div>
     </div>
+    {% endif %}
     {% if last_message %}
-    <div style="display:flex;align-items:center;justify-content:space-between;background:#f8fafc;border-radius:10px;padding:10px 14px;flex-wrap:wrap;gap:8px">
-      <span style="font-size:12px;color:var(--muted)">Last message: "{{ (last_message.content or '')[:80] }}" · {{ last_message.created_at.strftime('%d %b %Y, %H:%M') if last_message.created_at else '' }}</span>
+    <div style="display:flex;align-items:center;justify-content:space-between;background:#f8fafc;border-radius:10px;padding:10px 14px;flex-wrap:wrap;gap:8px;margin-top:12px">
+      <span style="font-size:12px;color:var(--muted)">Last WhatsApp message: "{{ (last_message.content or '')[:80] }}" · {{ last_message.created_at.strftime('%d %b %Y, %H:%M') if last_message.created_at else '' }}</span>
       {% if contact_id %}
-      <a href="{{ url_for('portal.whatsapp_contact_detail', contact_id=contact_id) }}" style="font-size:12px;color:var(--ink);font-weight:700;text-decoration:none">View full conversation →</a>
+      <a href="{{ url_for('portal.whatsapp_contact_detail', contact_id=contact_id) }}" style="font-size:12px;color:var(--ink);font-weight:700;text-decoration:none">View full WhatsApp conversation →</a>
       {% endif %}
     </div>
-    {% else %}
-    <div style="font-size:12.5px;color:var(--muted)">No WhatsApp messages with this number yet.</div>
+    {% elif not (same_customer and same_customer.channels) %}
+    <div style="font-size:12.5px;color:var(--muted)">No messages with this customer yet.</div>
     {% endif %}
   </div>
 
 
 </div>
 
-<p style="font-size:11.5px;color:var(--muted);margin:14px 4px 0;line-height:1.6;max-width:900px">Instagram/Facebook conversations aren't built yet — shown here so you know where they'll slot in.</p>
+
 
 <!-- Edit Lead modal -->
 <div class="modal-over" id="editLeadModal" onclick="if(event.target===this)this.classList.remove('open')">
@@ -889,7 +928,7 @@
       </div>
       <div class="frow">
         <div><label class="flbl">Email</label><input type="email" name="email" class="finp" value="{{ lead.email or '' }}"></div>
-        <div><label class="flbl">Deal Value</label><input type="number" step="0.01" name="deal_value" class="finp" value="{{ lead.deal_value if lead.deal_value is not none else '' }}"></div>
+        <div><label class="flbl">Opportunity Value</label><input type="number" step="0.01" name="deal_value" class="finp" value="{{ lead.deal_value if lead.deal_value is not none else '' }}"></div>
       </div>
       <div class="frow" style="grid-template-columns:1fr">
         <div>{{ other_emails_box(lead.other_emails, id='editLeadOtherEmails') }}</div>
@@ -961,7 +1000,7 @@
 </div>
 
 {% if lead.is_opportunity %}
-<!-- Opportunity page (2026-10-28): move to the next stage / Won, same fields as the Sales Pipeline -->
+<!-- Opportunity page (2026-10-28): move to the next stage / Won, same fields as the Pipeline -->
 <div class="modal-over" id="oppMoveModal" onclick="if(event.target===this)this.classList.remove('open')">
   <div class="modal-card">
     <div class="modal-title" id="oppMoveTitle"></div>
@@ -983,7 +1022,7 @@
       </div>
       <div data-target="proposal_sent" hidden>
         <label class="flbl">Proposal Date</label><input type="date" name="proposal_date" class="finp opp-today" required style="margin-bottom:12px">
-        <label class="flbl">Deal Value <span style="font-weight:400;color:#9ca3af">(optional — updates the quoted amount)</span></label>
+        <label class="flbl">Opportunity Value <span style="font-weight:400;color:#9ca3af">(optional — updates the quoted amount)</span></label>
         <input type="number" step="0.01" name="deal_value" class="finp" value="{{ lead.deal_value if lead.deal_value is not none else '' }}" style="margin-bottom:12px">
         <label class="flbl">Notes</label><textarea name="proposal_notes" class="finp" placeholder="What was quoted?"></textarea>
       </div>
@@ -992,7 +1031,7 @@
       </div>
       <div data-target="won" hidden>
         <label class="flbl">Won Date</label><input type="date" name="won_date" class="finp opp-today" required style="margin-bottom:12px">
-        <label class="flbl">Final Deal Value <span style="font-weight:400;color:#9ca3af">(optional — updates the closed amount)</span></label>
+        <label class="flbl">Final Opportunity Value <span style="font-weight:400;color:#9ca3af">(optional — updates the closed amount)</span></label>
         <input type="number" step="0.01" name="deal_value" class="finp" value="{{ lead.deal_value if lead.deal_value is not none else '' }}">
       </div>
       <div id="oppMoveErr" style="color:#b91c1c;font-size:12.5px;font-weight:700;margin-top:8px"></div>
@@ -1007,7 +1046,7 @@
 <div class="modal-over" id="oppLostModal" onclick="if(event.target===this)this.classList.remove('open')">
   <div class="modal-card">
     <div class="modal-title">Mark {{ lead.customer_name }} as Lost?</div>
-    <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px">We tried, and the customer said no. This closes the deal.</div>
+    <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px">We tried, and the customer said no. This closes the opportunity.</div>
     <form method="POST" action="{{ url_for('portal.sales_pipeline_drop', lead_id=lead.id) }}">
       <input type="hidden" name="outcome" value="lost">
       <label class="flbl">Reason <span style="font-weight:400;color:#9ca3af">(required)</span></label>
@@ -1055,7 +1094,7 @@ function oppMoveSubmit(e) {
 <div class="modal-over" id="qualifyModal" onclick="if(event.target===this)this.classList.remove('open')">
   <div class="modal-card">
     <div class="modal-title">Qualify — {{ lead.customer_name }}</div>
-    <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px">This turns the Lead into a real Opportunity and moves it into the Sales Pipeline. Enter a Contact Person and/or a Company — at least one.</div>
+    <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px">This turns the Lead into a real Opportunity and moves it into the Pipeline. Enter a Contact Person and/or a Company — at least one.</div>
     <form method="POST" action="{{ url_for('portal.leads_qualify', lead_id=lead.id) }}">
       <div class="frow single">
         <div><label class="flbl">Contact Person</label><input type="text" name="contact_person" class="finp" value="{{ lead.contact_person or '' }}"></div>
@@ -1071,7 +1110,7 @@ function oppMoveSubmit(e) {
   </div>
 </div>
 
-<!-- Not a Fit modal — "we're stopping" for any open lead or deal; Lost ("they said no") stays on the Sales Pipeline -->
+<!-- Not a Fit modal — "we're stopping" for any open lead or opportunity; Lost ("they said no") stays on the Pipeline -->
 <div class="modal-over" id="notAFitModal" onclick="if(event.target===this)this.classList.remove('open')">
   <div class="modal-card">
     <div class="modal-title">Mark Not a Fit — {{ lead.customer_name }}</div>

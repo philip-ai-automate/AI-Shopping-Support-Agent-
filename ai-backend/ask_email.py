@@ -1,0 +1,150 @@
+"""ask_email.py — your AI Agent asks for the customer's email (9 Dec 2026,
+mock-up board 11 https://claude.ai/artifact/WaucrJbDvUV47FJm8tGnr4).
+
+On every chat channel (website chat, WhatsApp, Messenger) your AI Agent asks,
+early, with one line: "In case we lose connection, can I take your email so I
+can still get back to you?" With the email, follow-ups go by email and don't
+depend on Meta's rules.
+
+  - Never when the customer already gave an email or the business has it.
+  - If they don't give it: one more ask, only when the reply has something
+    real to send ("I've got the prices for you. What email shall I send them
+    to?"). Never more than 2 asks for one chat.
+  - Email conversations (em-) and Chatwoot (cw-) are never asked.
+
+The AI marks the reply that asks with ASK_TAG; after_reply() takes the mark
+out and counts the ask (table chat_email_asks, shown in the Inbox panel).
+The email itself is saved on the customer by AI Lead Qualification
+(lead_qualify.py reads the chat), as before.
+"""
+import re
+
+from db import get_db_connection
+
+ASK_TAG = "<<<PHIXTRA_ASKED_EMAIL>>>"
+MAX_ASKS = 2
+LINE = "In case we lose connection, can I take your email so I can still get back to you?"
+SKIP_PREFIXES = ("cw-", "em-")
+_EMAIL = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_TAG_ANY = re.compile(r"<<<\s*PHIXTRA_ASKED_EMAIL\s*>>>")
+_ready = [False]
+
+
+def ensure_table(cur) -> None:
+    if _ready[0]:
+        return
+    cur.execute("""CREATE TABLE IF NOT EXISTS chat_email_asks (
+                       tenant_id   INTEGER NOT NULL,
+                       session_id  VARCHAR(120) NOT NULL,
+                       asks        SMALLINT NOT NULL DEFAULT 0,
+                       last_ask_at TIMESTAMPTZ,
+                       given_at    TIMESTAMPTZ,
+                       created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                       PRIMARY KEY (tenant_id, session_id))""")
+    _ready[0] = True
+
+
+def has_email(text: str) -> bool:
+    return bool(_EMAIL.search(text or ""))
+
+
+def _known_email(cur, tenant_id: int, session_id: str) -> bool:
+    """The business already has this customer's email: on the chat's lead,
+    or (WhatsApp) on the lead with this number."""
+    cur.execute("""SELECT 1 FROM lead_qual_sources q JOIN merchant_pipeline_leads l ON l.id = q.lead_id
+                    WHERE q.tenant_id=%s AND q.source_key=%s AND COALESCE(l.email,'') LIKE '%%@%%'""",
+                (tenant_id, "chat:" + session_id))
+    if cur.fetchone():
+        return True
+    m = re.search(r"(\d{7,15})$", session_id) if session_id.startswith("wa-") else None
+    if m:
+        cur.execute("""SELECT 1 FROM merchant_pipeline_leads
+                        WHERE tenant_id=%s AND dropped_at IS NULL AND COALESCE(email,'') LIKE '%%@%%'
+                          AND (right(regexp_replace(COALESCE(whatsapp_number,''),'\\D','','g'),9)=%s
+                               OR right(regexp_replace(COALESCE(phone,''),'\\D','','g'),9)=%s)
+                        LIMIT 1""", (tenant_id, m.group(1)[-9:], m.group(1)[-9:]))
+        if cur.fetchone():
+            return True
+    return False
+
+
+def addon(tenant_id: int, session_id: str, message: str, visitor: dict = None) -> str:
+    """The instruction for this reply, or ''. Never raises."""
+    session_id = str(session_id or "")
+    if not session_id or session_id.startswith(SKIP_PREFIXES):
+        return ""
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return ""
+        try:
+            cur = conn.cursor()
+            ensure_table(cur)
+            cur.execute("SELECT asks, given_at FROM chat_email_asks WHERE tenant_id=%s AND session_id=%s",
+                        (tenant_id, session_id))
+            row = cur.fetchone()
+            asks, given = (int(row[0] or 0), row[1]) if row else (0, None)
+            if not given and (has_email(message) or has_email((visitor or {}).get("email") if isinstance(visitor, dict) else "")):
+                cur.execute("""INSERT INTO chat_email_asks (tenant_id, session_id, given_at) VALUES (%s,%s,NOW())
+                               ON CONFLICT (tenant_id, session_id) DO UPDATE SET given_at=COALESCE(chat_email_asks.given_at, NOW())""",
+                            (tenant_id, session_id))
+                given = True
+            known = bool(given) or _known_email(cur, tenant_id, session_id)
+            conn.commit()
+            cur.close()
+        finally:
+            conn.close()
+    except Exception as e:
+        print("⚠️ ask_email.addon:", e)
+        return ""
+    if known:
+        return ("\n\nCUSTOMER'S EMAIL: we already have this customer's email address. Never ask for it again.")
+    if asks >= MAX_ASKS:
+        return ("\n\nCUSTOMER'S EMAIL: you have already asked for this customer's email twice. Never ask for it "
+                "again in this conversation, whatever other instructions say.")
+    if asks == 0:
+        return (
+            "\n\nASK FOR THE CUSTOMER'S EMAIL: in this reply, after you have helped with what they asked, ask "
+            f"for their email with this line: \"{LINE}\" Keep exactly this meaning and reason; you may adjust the "
+            "words slightly so it reads naturally, and write it in the language of your reply. Never give any "
+            "other reason (no offers, news or marketing). Never ask if the customer already gave an email in this "
+            "conversation. When you ask for the email, ask no other question in the same reply. If this reply "
+            "already has to ask something else (for example their name), ask for the email in your next reply "
+            f"instead. In the reply that asks for the email, put {ASK_TAG} at the very end (it is removed before "
+            "the customer sees it)."
+        )
+    return (
+        "\n\nCUSTOMER'S EMAIL (asked once, not given): ask ONE more time, and only in a reply where you give "
+        "or have something real to send them (prices, a quotation, product or booking details), for example: "
+        "\"I've got the prices for you. What email shall I send them to?\" Still give that information here in "
+        "the chat too. Never ask in your reply to them saying no, never give any other reason, and ask no other "
+        "question in that reply. If this reply has nothing real to send, do not ask. In the reply that asks, "
+        f"put {ASK_TAG} at the very end (it is removed before the customer sees it)."
+    )
+
+
+def after_reply(tenant_id: int, session_id: str, answer: str) -> str:
+    """Takes the mark out of the AI's reply and counts the ask. Never raises."""
+    if not answer or "PHIXTRA_ASKED_EMAIL" not in answer:
+        return answer
+    clean = _TAG_ANY.sub("", answer).rstrip()
+    session_id = str(session_id or "")
+    if not session_id or session_id.startswith(SKIP_PREFIXES):
+        return clean
+    try:
+        conn = get_db_connection()
+        if conn:
+            try:
+                cur = conn.cursor()
+                ensure_table(cur)
+                cur.execute("""INSERT INTO chat_email_asks (tenant_id, session_id, asks, last_ask_at) VALUES (%s,%s,1,NOW())
+                               ON CONFLICT (tenant_id, session_id) DO UPDATE
+                                  SET asks=LEAST(chat_email_asks.asks + 1, %s), last_ask_at=NOW()
+                                WHERE chat_email_asks.given_at IS NULL""", (tenant_id, session_id, MAX_ASKS))
+                conn.commit()
+                cur.close()
+            finally:
+                conn.close()
+    except Exception as e:
+        print("⚠️ ask_email.after_reply:", e)
+    return clean

@@ -1,0 +1,112 @@
+{% extends "portal/base.html" %}
+{# Xero release note (7 Dec 2026): one page, linked from Integration › Xero
+   (route xero.release_note). Styles follow help/shopify_guide.html, scoped .xrn.
+   Keep it to one page: what's new, the two ways of working, getting started,
+   good to know. Lives in help/ because templates/portal/ is root-owned. #}
+{% block title %}Xero release notes — PhiXtra Portal{% endblock %}
+{% block head %}
+<style>
+.xrn{
+  --g-ink:#030C18; --g-navy:#0E2240; --g-gold:#B8860B; --g-gold-soft:#FBF3DE;
+  --g-card:#FFFFFF; --g-txt:#1A2433; --g-muted:#5B6678; --g-line:#DDE3EB;
+  --g-chip:#EEF2F7; --g-xero:#13B5EA;
+  color:var(--g-txt); font-size:15px; line-height:1.6; max-width:900px;
+}
+.xrn *{box-sizing:border-box}
+.xrn a{color:#1D4ED8}
+.xrn .hero{background:var(--g-card);border:1px solid var(--g-line);border-radius:14px;padding:18px 20px;display:flex;gap:14px;align-items:flex-start;margin:0 0 16px}
+.xrn .logo{width:44px;height:44px;border-radius:50%;background:var(--g-xero);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.xrn .hero h1{font-size:22px;line-height:1.25;color:var(--g-ink);margin:0 0 4px;font-weight:800}
+.xrn .meta{font-size:12.5px;color:var(--g-muted);margin:0 0 8px}
+.xrn .hero p{margin:0;max-width:70ch}
+.xrn h2{font-size:17px;color:var(--g-ink);margin:0 0 8px;font-weight:800}
+.xrn .card{background:var(--g-card);border:1px solid var(--g-line);border-radius:14px;padding:16px 18px;margin:0 0 16px}
+.xrn ul,.xrn ol{padding-left:20px;margin:0}
+.xrn li{margin:5px 0;max-width:74ch}
+.xrn .ui{display:inline-block;font-size:.88em;font-weight:650;padding:0 7px;border:1px solid var(--g-line);border-radius:5px;background:var(--g-chip);color:var(--g-ink)}
+.xrn .two{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:0 0 16px}
+@media (max-width:760px){.xrn .two{grid-template-columns:1fr}.xrn .hero{flex-direction:column}}
+.xrn .two .card{margin:0}
+.xrn .tag{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--g-gold);background:var(--g-gold-soft);border-radius:6px;padding:2px 8px;margin:0 0 8px}
+.xrn .flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;margin:12px 0 0}
+.xrn .flow span{background:var(--g-chip);border-radius:999px;padding:3px 10px;font-weight:650;color:var(--g-ink)}
+.xrn .flow i{font-style:normal;color:var(--g-gold);font-weight:800}
+.xrn ol.steps{counter-reset:s;list-style:none;padding-left:0}
+.xrn ol.steps > li{counter-increment:s;position:relative;padding-left:34px;margin:9px 0}
+.xrn ol.steps > li::before{content:counter(s);position:absolute;left:0;top:1px;width:23px;height:23px;border-radius:50%;background:var(--g-navy);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center}
+.xrn .know{background:var(--g-gold-soft);border-color:transparent}
+.xrn .back{font-size:13px;font-weight:700;text-decoration:none;display:inline-block;margin:0 0 12px}
+@media print{.xrn .back{display:none}.xrn .card,.xrn .hero{break-inside:avoid}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="xrn">
+  <a class="back" href="{{ url_for('xero.page') }}">← Back to Xero</a>
+
+  <div class="hero">
+    <div class="logo">x</div>
+    <div>
+      <h1>Xero integration: release notes</h1>
+      <div class="meta">December 2026 · AI Sales Agent for B2B plan</div>
+      <p>Connect your Xero once and PhiXtra keeps your quotes, deals and invoices in step. Quotes are followed in Xero
+        and the deal moves by itself: <b>Quote sent</b>, then <b>Won</b> or <b>Lost</b>, then the invoice until it's <b>paid</b>.
+        Nobody types the same sale twice.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>What's new</h2>
+    <ul>
+      <li><b>One connection for the whole business.</b> Sign in to Xero, pick your organisation, then choose your sales account, tax rates and quote branding. PhiXtra only creates quotes and contacts. It never deletes anything in Xero.</li>
+      <li><b>Your buyers become Xero contacts.</b> PhiXtra finds the buyer in Xero by email or name, and only makes a new contact when there isn't one.</li>
+      <li><b>Deals follow Xero within about 2 minutes.</b> Sent, accepted, declined, invoiced and paid all show on the deal and the quotation request.</li>
+      <li><b>No duplicate quotes.</b> A Xero quote can be linked to one request only, and PhiXtra never makes a draft in Xero by itself. When you ask for one, it first shows the open quotes Xero already has for that buyer.</li>
+      <li><b>Products and prices from Xero.</b> No website? Your Xero items become your products (checked every 15 minutes), and the AI Agent quotes from them.</li>
+      <li><b>Send on WhatsApp.</b> Send a Xero quote to the buyer as Xero's own PDF, in your Xero branding. When the buyer says yes, you confirm it, and it's marked accepted in Xero and Won here.</li>
+    </ul>
+  </div>
+
+  <div class="two">
+    <div class="card">
+      <span class="tag">If you quote in PhiXtra</span>
+      <h2>Accepted quotations go to Xero</h2>
+      <ul>
+        <li>When the buyer accepts, press <span class="ui">Send to Xero</span> on the deal or request. It can only be sent once.</li>
+        <li>It arrives as an <b>accepted quote</b> with the items, prices, discounts and tax.</li>
+        <li>In Xero choose <b>Create invoice</b>. The deal then shows awaiting payment, paid or overdue.</li>
+      </ul>
+      <div class="flow"><span>Accepted here</span><i>→</i><span>Accepted quote in Xero</span><i>→</i><span>Invoice</span><i>→</i><span>Paid</span></div>
+    </div>
+    <div class="card">
+      <span class="tag">If you quote in Xero</span>
+      <h2>PhiXtra follows your Xero quote</h2>
+      <ul>
+        <li>Already made it? On the request, type its number (for example QU-0042) and press <span class="ui">Link Xero quote</span>. PhiXtra checks it's for this buyer.</li>
+        <li>Not made yet? <span class="ui">Make a draft quote in Xero</span> puts the request into Xero for you to finish and send.</li>
+        <li>Linked the wrong one? <span class="ui">Unlink it</span>. Nothing changes in Xero.</li>
+      </ul>
+      <div class="flow"><span>Sent in Xero</span><i>→</i><span>Quote sent</span><i>→</i><span>Accepted = Won</span><span>Declined = Lost</span><i>→</i><span>Paid</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Get started</h2>
+    <ol class="steps">
+      <li>Go to <a href="{{ url_for('xero.page') }}">Integration › Xero</a>, press <span class="ui">Connect Xero</span>, sign in and pick your organisation.</li>
+      <li>Answer <b>Where do you make your quotes?</b> (in PhiXtra or in Xero). You can change it later in <a href="{{ url_for('portal.quotes_settings') }}">Quotations › Settings</a>.</li>
+      <li>Choose your sales account, tax rates and quote branding, and answer <b>Are your products and prices in Xero?</b></li>
+      <li>Open a quotation request. The Xero step is waiting there under <b>Next</b>.</li>
+    </ol>
+  </div>
+
+  <div class="card know">
+    <h2>Good to know</h2>
+    <ul>
+      <li>Xero is part of the <b>AI Sales Agent for B2B</b> plan.</li>
+      <li>If your online shop already sends its orders to Xero, say so on the Xero page. Accepted quotations then become shop orders, so a sale is never invoiced twice.</li>
+      <li>WhatsApp only allows sending the quote within 24 hours of the buyer's last message. Otherwise send it from Xero by email. PhiXtra still sees it.</li>
+      <li>If Xero asks you to sign in again, the Xero page shows <b>Needs reconnecting</b>. Nothing is lost, and deals catch up once you reconnect.</li>
+    </ul>
+  </div>
+</div>
+{% endblock %}

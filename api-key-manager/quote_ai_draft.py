@@ -9,8 +9,9 @@ When a salesperson presses Make quotation (PhiXtra quotations, setting
                 Worked out here in code; the AI Agent never chooses a price.
   Delivery    — the charge from this buyer's last quotation, when this one
                 has none.
-  Stock short — a delivery plan: what goes from stock now, the rest with the
-                date left for the salesperson. Never a guessed date.
+  Stock short — nothing (23 Nov 2026): the quotation keeps the exact
+                quantity asked, since restock may come before shipping;
+                the salesperson sees a stock warning on the quotation screen.
   AI Agent    — one call: up to 3 closest products for lines that are not on
                 the business's list (only from candidates given), answers to
                 the buyer's questions from what PhiXtra knows (unknown =
@@ -160,10 +161,11 @@ def _ask(prompt: str) -> dict:
     if not key:
         raise RuntimeError("no AI key")
     client = OpenAI(api_key=key, timeout=TIMEOUT, max_retries=0)
-    resp = client.chat.completions.create(
-        model=os.getenv("QUOTE_DRAFT_MODEL", os.getenv("LEAD_QUALIFY_MODEL", D.TEXT_MODEL)),
+    resp = client.chat.completions.create(**__import__("ai_models").cache_args("quote_draft"),
+        model=__import__("ai_models").model("quote_draft", os.getenv("QUOTE_DRAFT_MODEL", os.getenv("LEAD_QUALIFY_MODEL", D.TEXT_MODEL))),
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"})
+    __import__("ai_models").log_call("quote_draft", resp)
     return json.loads(resp.choices[0].message.content or "{}")
 
 
@@ -192,7 +194,7 @@ Return JSON:
 Rules:
 - questions: only real questions the buyer asked about this order (fit, size, delivery, payment, stock…). Answer ONLY from the facts above. Never invent delivery dates, lead times, stock, prices or terms: leave "answer" empty instead. Max 5.
 - suggest: only for lines not on the list, only ids given for that line. Suggest a product ONLY if it is the same kind of item and could really replace what the buyer asked for (a paper straw for a bamboo straw: yes; a cup for a straw: NO). When nothing is the same kind of item, return "ids": []. Never invent products.
-- cover: never mention lines with "on_list": false (they may not be on the final quotation). Greet the buyer by first name if known ({(req.get('buyer_name') or '').split(' ')[0]}), say the quotation is attached, mention briefly what it covers and anything changed (e.g. a substitute product, part delivery). Do NOT state any prices, amounts or totals (they can still change before sending). Do NOT write anything about delivery dates or timing, and do NOT mention questions you could not answer (the salesperson answers those). Do NOT add a link or sign-off name; end with a polite closing line only. Max 90 words.
+- cover: never mention lines with "on_list": false (they may not be on the final quotation). Greet the buyer by first name if known ({(req.get('buyer_name') or '').split(' ')[0]}), say the quotation is attached, mention briefly what it covers and anything changed (e.g. a substitute product, part delivery). Do NOT state any prices, amounts or totals (they can still change before sending). Do NOT promise any delivery date or timing of your own. You may repeat what the buyer asked for, as theirs: needed by "{req.get('needed_by') or ''}", delivered to "{req.get('deliver_to') or ''}" (e.g. "for delivery to Leeds by 12 January, as you asked"); leave out whichever is empty. Do NOT mention questions you could not answer (the salesperson answers those). Do NOT add a link or sign-off name; end with a polite closing line only. Max 90 words.
 """
 
 
@@ -259,30 +261,10 @@ def prepare(tenant_id: int, qid: int, req: dict) -> dict:
                 changes.append({"kind": "charge", "target": c["name"], "value": float(c["price"]),
                                 "why": f"Same charge as {last_num}"})
 
-    # 3. Stock short → delivery plan (only when the design shows a plan).
+    # 3. Stock short: no split delivery plan any more (23 Nov 2026, user:
+    #    "restock could happen before shipping time"). The quotation keeps the
+    #    quantity asked; quote_quotes.checks() warns the salesperson.
     s_design = qd.get(tenant_id)
-    if not d.get("plan") and s_design.get("template") == "summary":
-        now, later = [], []
-        for ln in d["lines"]:
-            if not ln.get("product_id"):
-                continue          # not on the list: PhiXtra can't know its stock
-            p = products.get(ln.get("product_id"))
-            stock = qr.stock_of(p)
-            qty = float(ln.get("qty") or 0)
-            unit = (" " + ln["unit"]) if ln.get("unit") else ""
-            if stock is None or qty <= stock:
-                now.append(f"{'%g' % qty}{unit} {ln['name']}")
-            elif stock > 0:
-                now.append(f"{'%g' % stock}{unit} {ln['name']}")
-                later.append(f"{'%g' % (qty - stock)}{unit} {ln['name']}")
-            else:
-                later.append(f"{'%g' % qty}{unit} {ln['name']}")
-        if later:
-            why = "Not enough stock for everything"
-            if now:
-                d["plan"].append({"date": "From stock now", "text": " + ".join(now)[:200], "ai": {"why": why}})
-            d["plan"].append({"date": "", "text": " + ".join(later)[:200], "ai": {"why": why}})
-            changes.append({"kind": "plan", "target": "Delivery plan", "why": why + ": the rest needs your date"})
 
     # 4. The AI Agent: not-on-list suggestions, answers, covering message.
     status = "done"

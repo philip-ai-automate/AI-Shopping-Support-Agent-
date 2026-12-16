@@ -1,0 +1,148 @@
+{% extends "portal/base.html" %}
+{# Leads › Same customer (9 Dec 2026, same_customer.py). Approved mock-up
+   https://claude.ai/artifact/3QgGFZumKT3rHrybhmiX6v (CheckThese board): tabs
+   To check · Joined · Kept apart. #}
+{% block title %}Same customer — PhiXtra Portal{% endblock %}
+
+{% block head %}
+<style>
+.sc{font-family:Inter,system-ui,sans-serif;color:#0B1D40;font-size:14px;line-height:1.5}
+.sc *{box-sizing:border-box}
+.sc-crumb{font-size:12.5px;color:#475467;margin-bottom:8px}
+.sc-crumb a{color:#475467;text-decoration:none;font-weight:600}
+.sc h1{font-family:Poppins,sans-serif;font-size:24px;margin:0;color:#0B1D40}
+.sc-lead{margin:4px 0 14px;color:#344054;max-width:760px}
+.sc-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:6px;border-radius:50%;border:1px solid #98A2B3;background:#fff;color:#475467;font:700 11px Inter,sans-serif;cursor:help;padding:0;vertical-align:middle;text-transform:none;letter-spacing:0}
+.sc-tip span{display:none;position:absolute;z-index:30;top:24px;left:50%;transform:translateX(-50%);width:260px;background:#0B1D40;color:#fff;font:500 12.5px/1.45 Inter,sans-serif;text-align:left;padding:9px 11px;border-radius:8px;white-space:normal}
+.sc-tip:hover span,.sc-tip:focus span{display:block}
+.sc-t th:last-child .sc-tip span{left:auto;right:-6px;transform:none}
+.sc-t{overflow:visible}
+.sc-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid #D0D5DD;margin-bottom:18px}
+.sc-tab{font-weight:700;font-size:14px;color:#344054;border-radius:10px 10px 0 0;padding:10px 16px;display:flex;gap:8px;align-items:center;text-decoration:none}
+.sc-tab[aria-current="page"]{background:#0B1D40;color:#fff}
+.sc-n{font-size:12px;border-radius:999px;padding:1px 8px}
+.sc-n.chk{background:#FFFAEB;color:#B54708}.sc-n.jn{background:#ECFDF3;color:#067647}.sc-n.ap{background:#F2F4F7;color:#344054}
+.sc-split{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.sc-list{flex:1 1 280px;max-width:340px;display:flex;flex-direction:column;gap:8px;list-style:none;margin:0;padding:0}
+.sc-row{width:100%;border:1px solid #D0D5DD;background:#fff;border-radius:12px;padding:12px 14px;display:flex;justify-content:space-between;gap:12px;align-items:center;color:#0B1D40;min-height:44px;text-decoration:none}
+.sc-row[aria-current="true"]{background:#0B1D40;border-color:#0B1D40;color:#fff}
+.sc-row .sub{display:block;font-size:12.5px;color:#475467}.sc-row[aria-current="true"] .sub{color:#D0D9E8}
+.sc-lk{font-size:12px;font-weight:700;background:#FFFAEB;color:#B54708;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.sc-card{flex:999 1 600px;min-width:0;background:#fff;border:1px solid #D0D5DD;border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.sc-kind{font-size:12.5px;font-weight:700;color:#B54708;text-transform:uppercase}
+.sc h2{font-size:19px;margin:2px 0 0;color:#0B1D40}
+.sc-t{width:100%;border-collapse:separate;border-spacing:0;border:1px solid #D0D5DD;border-radius:10px;overflow:hidden;font-size:14px}
+.sc-t th{background:#F2F4F7;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#344054;text-align:left;padding:10px 12px;border-bottom:1px solid #D0D5DD}
+.sc-t td,.sc-t tbody th{padding:11px 12px;border-bottom:1px solid #E4E7EC;vertical-align:top;text-align:left;font-size:14px;letter-spacing:0;text-transform:none;background:#fff;font-weight:400}
+.sc-t tbody th{font-weight:700}
+.sc-t tbody tr:last-child td,.sc-t tbody tr:last-child th{border-bottom:0}
+.sc-t small{display:block;font-size:12.5px;color:#475467}
+.sc-m{font-weight:700}.sc-m.Same,.sc-m.Similar{color:#067647}.sc-m.Different{color:#B42318}
+.sc-note{background:#F8FAFC;border:1px solid #E4E7EC;border-radius:10px;padding:10px 12px;font-size:13.5px}
+.sc-btn{font:600 13.5px Inter,sans-serif;border-radius:8px;padding:9px 14px;min-height:40px;cursor:pointer;border:1px solid #C7D2E3;background:#fff;color:#0B1D40;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.sc-btn.pri{background:#0B1D40;border-color:#0B1D40;color:#fff}
+.sc-empty{background:#fff;border:1px dashed #D0D5DD;border-radius:14px;padding:36px;text-align:center;color:#475467}
+.sc a.cust{color:#1D4ED8;font-weight:700;text-decoration:none}
+.sc-sr{position:absolute;left:-9999px}
+</style>
+{% endblock %}
+
+{% block content %}
+{% macro cust_link(id, name, is_opp) %}<a class="cust" href="{{ url_for('portal.opportunity_detail' if is_opp else 'portal.lead_detail', lead_id=id) }}" title="Open the customer">{{ name or 'Customer' }}</a>{% endmacro %}
+<div class="sc">
+  <div class="sc-crumb"><a href="{{ url_for('portal.leads_page') }}">Leads</a> › <b style="color:#0B1D40">Same customer</b></div>
+  <h1>Same customer<button type="button" class="sc-tip" aria-label="About this page">i<span role="tooltip">Every time your AI Agent recognised, or wasn't sure about, a customer writing again on another channel. New ones appear as they happen.</span></button></h1>
+  <p class="sc-lead">Customers who wrote again on another channel: the ones your AI Agent joined, the ones it needs you to check, and the ones kept apart.</p>
+
+  <nav class="sc-tabs" aria-label="Same customer">
+    <a class="sc-tab" href="{{ url_for('portal.leads_same_customer', tab='to_check') }}" {% if tab == 'to_check' %}aria-current="page"{% endif %} title="Likely the same customer: your AI Agent needs you to choose">To check <span class="sc-n chk">{{ counts.to_check }}</span></a>
+    <a class="sc-tab" href="{{ url_for('portal.leads_same_customer', tab='joined') }}" {% if tab == 'joined' %}aria-current="page"{% endif %} title="Joined into one customer, with the reason and Undo">Joined <span class="sc-n jn">{{ counts.joined }}</span></a>
+    <a class="sc-tab" href="{{ url_for('portal.leads_same_customer', tab='apart') }}" {% if tab == 'apart' %}aria-current="page"{% endif %} title="Looked alike but kept separate">Kept apart <span class="sc-n ap">{{ counts.apart }}</span></a>
+  </nav>
+
+  {% if tab == 'to_check' %}
+    {% if rows %}
+    <div class="sc-split">
+      <ul class="sc-list" aria-label="Customers to check">
+        {% for p in rows %}
+        <li><a class="sc-row" href="{{ url_for('portal.leads_same_customer', tab='to_check', p=p.id) }}" aria-current="{{ 'true' if cur and p.id == cur.id else 'false' }}" title="Open this pair">
+          <span><b>{{ p.title }}</b><span class="sub">{{ p.channels }}</span></span><span class="sc-lk">Likely</span></a></li>
+        {% endfor %}
+      </ul>
+      <section class="sc-card" aria-labelledby="sc-h-pair">
+        <div>
+          <div class="sc-kind">Likely the same customer</div>
+          <h2 id="sc-h-pair">{{ cur.title }}</h2>
+          <p style="margin:4px 0 0;color:#344054"><b>Why your AI Agent thinks so:</b> {{ cur.reason }}{% if cur.words %} They wrote: &ldquo;{{ cur.words }}&rdquo;{% endif %}</p>
+        </div>
+        <div style="overflow-x:auto">
+          <table class="sc-t" style="min-width:600px">
+            <thead><tr><th scope="col" style="width:20%"><span class="sc-sr">Detail</span></th><th scope="col" style="width:35%">First contact</th><th scope="col" style="width:35%">New contact</th><th scope="col" style="width:10%">Match<button type="button" class="sc-tip" aria-label="About match">i<span role="tooltip">Same: identical. Similar: close but not identical. Different: not the same. Blank: only one side has it.</span></button></th></tr></thead>
+            <tbody>
+              {% macro nm(x) %}{% if x.kind == 'lead' %}{{ cust_link(x.id, x.name, False) }}{% else %}{{ x.name or 'Not given' }}{% endif %}{% if x.company %}<small>{{ x.company }}</small>{% endif %}{% endmacro %}
+              <tr><th scope="row">Channel</th><td>{{ cur.x.channel }}</td><td>{{ cur.y.channel }}</td><td></td></tr>
+              <tr><th scope="row">Name</th><td>{{ nm(cur.x) }}</td><td>{{ nm(cur.y) }}</td><td class="sc-m {{ cur.m.name }}">{{ cur.m.name }}</td></tr>
+              <tr><th scope="row">Email or number</th><td>{{ cur.x.address or 'Not given' }}</td><td>{{ cur.y.address or 'Not given' }}</td><td class="sc-m {{ cur.m.address }}">{{ cur.m.address }}</td></tr>
+              <tr><th scope="row">What they want</th><td>{{ cur.x.wants or 'Not said' }}</td><td>{{ cur.y.wants or 'Not said' }}</td><td class="sc-m {{ cur.m.wants }}">{{ cur.m.wants }}</td></tr>
+              <tr><th scope="row">When</th><td>{{ cur.x.when.strftime('%a %-d %b, %H:%M') if cur.x.when else '' }}</td><td>{{ cur.y.when.strftime('%a %-d %b, %H:%M') if cur.y.when else '' }}</td><td class="sc-m Same">{{ cur.m.when }}</td></tr>
+              <tr><th scope="row">Their words</th><td>{% if cur.x.words %}&ldquo;{{ cur.x.words[:300] }}&rdquo;{% endif %}</td><td>{% if cur.y.words %}&ldquo;{{ cur.y.words[:300] }}&rdquo;{% endif %}</td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="sc-note"><b>If you join them:</b> one customer record with both channels, one history, one deal, owner {{ cur.assigned_to or 'not given yet' }}. You can undo it on the customer's page or in Joined.</div>
+        {% if can_act %}
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <form method="POST" action="{{ url_for('portal.leads_same_customer_act', pair_id=cur.id, action='join') }}" style="margin:0"><input type="hidden" name="tab" value="to_check"><button class="sc-btn pri" type="submit" title="Join them into one customer record">Same customer: join them</button></form>
+          <form method="POST" action="{{ url_for('portal.leads_same_customer_act', pair_id=cur.id, action='different') }}" style="margin:0"><input type="hidden" name="tab" value="to_check"><button class="sc-btn" type="submit" title="Keep them as two customers. Your AI Agent won't ask about this pair again.">Different customers</button></form>
+        </div>
+        {% endif %}
+      </section>
+    </div>
+    {% else %}
+    <div class="sc-empty">Nothing to check. When your AI Agent isn't sure two customers are the same person, they appear here.</div>
+    {% endif %}
+
+  {% elif tab == 'joined' %}
+    <p style="margin:0 0 12px;color:#475467">Joined into one customer, by your AI Agent when it was sure, or by your staff after checking. Undo splits them back exactly as before.</p>
+    {% if rows %}
+    <div style="overflow-x:auto">
+      <table class="sc-t" style="min-width:900px">
+        <thead><tr><th scope="col" style="width:18%">Customer</th><th scope="col" style="width:18%">Channels joined</th><th scope="col" style="width:34%">Why<button type="button" class="sc-tip" aria-label="About why">i<span role="tooltip">The proof, from the customer's own messages and details.</span></button></th><th scope="col" style="width:16%">Joined by</th><th scope="col" style="width:14%"><span class="sc-sr">Actions</span></th></tr></thead>
+        <tbody>
+        {% for p in rows %}
+          <tr><th scope="row">{{ cust_link(p.lead_id, p.title, p.is_opportunity) }}{% if p.a.company %}<small>{{ p.a.company }}</small>{% endif %}</th>
+            <td>{{ p.channels }}</td>
+            <td>{{ p.reason }}{% if p.words %}<small>&ldquo;{{ p.words }}&rdquo;</small>{% endif %}</td>
+            <td>{{ p.decided_by }}{% if p.level == 'sure' %}, sure{% elif p.decided_by != 'Your AI Agent' %}, after checking{% endif %}<small>{{ p.decided_at.strftime('%a %-d %b') if p.decided_at else '' }}</small></td>
+            <td>{% if can_act %}<form method="POST" action="{{ url_for('portal.leads_same_customer_act', pair_id=p.id, action='undo') }}" style="margin:0" onsubmit="return confirm('Split them back into two customers, exactly as before?')"><input type="hidden" name="tab" value="joined"><button class="sc-btn" type="submit" title="Split them back into two customers">Undo join</button></form>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="sc-empty">No customers joined yet.</div>
+    {% endif %}
+
+  {% else %}
+    <p style="margin:0 0 12px;color:#475467">Looked alike but kept as separate customers: there wasn't enough proof, or your staff said they are different. Your AI Agent won't ask about these again.</p>
+    {% if rows %}
+    <div style="overflow-x:auto">
+      <table class="sc-t" style="min-width:900px">
+        <thead><tr><th scope="col" style="width:22%">Customers</th><th scope="col" style="width:20%">Channels</th><th scope="col" style="width:30%">Why kept apart</th><th scope="col" style="width:14%">Decided by</th><th scope="col" style="width:14%"><span class="sc-sr">Actions</span></th></tr></thead>
+        <tbody>
+        {% for p in rows %}
+          <tr><th scope="row">{{ cust_link(p.lead_id, p.a.name, p.is_opportunity) }}<small>and {% if p.b.kind == 'lead' %}{{ cust_link(p.b.id, p.b.name, False) }}{% else %}{{ p.b.name or 'a ' ~ p.b.channel|lower ~ ' customer' }}{% endif %}</small></th>
+            <td>{{ p.channels }}</td>
+            <td>{{ p.reason }}</td>
+            <td>{{ p.undone_by or p.decided_by or 'Your AI Agent' }}{% if p.level == 'not_enough' and not p.undone_by %}, not enough{% endif %}<small>{{ (p.undone_at or p.decided_at).strftime('%a %-d %b') if (p.undone_at or p.decided_at) else '' }}</small></td>
+            <td>{% if can_act and (p.other_lead_id or p.contact_id) %}<form method="POST" action="{{ url_for('portal.leads_same_customer_act', pair_id=p.id, action='join') }}" style="margin:0" onsubmit="return confirm('Join them into one customer?')"><input type="hidden" name="tab" value="apart"><button class="sc-btn" type="submit" title="You know they are the same: join them">Join them</button></form>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="sc-empty">Nothing kept apart yet.</div>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

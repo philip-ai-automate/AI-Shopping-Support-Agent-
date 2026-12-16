@@ -142,7 +142,7 @@ GROUP_FMTS = {"stage", "outcome", "source", "assigned", "channel", "contact_stat
               "quote_status", "quote_channel", "yesno", "campaign_status", "person", "text"}
 CHOICE_FMTS = {"stage", "outcome", "source", "assigned", "channel", "contact_status", "quote_status",
                "quote_channel", "yesno", "campaign_status"}
-NUM_FMTS = {"money", "money_own", "int", "pct"}
+NUM_FMTS = {"money", "money_own", "int", "pct", "dec1"}
 DATE_BUCKETS = [("month", "by month"), ("week", "by week"), ("quarter", "by quarter"), ("year", "by year"),
                 ("day", "by day")]
 
@@ -431,7 +431,7 @@ def _schema():
             cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()")
             _SCHEMA["tables"] = {r[0] for r in cur.fetchall()}
             cur.execute("SELECT table_name || '.' || column_name FROM information_schema.columns "
-                        "WHERE table_schema = current_schema() AND table_name IN ('quotations')")
+                        "WHERE table_schema = current_schema() AND table_name IN ('quotations', 'sfu_items')")
             _SCHEMA["cols"] = {r[0] for r in cur.fetchall()}
             _SCHEMA["at"] = time.time()
         except Exception as e:
@@ -479,7 +479,7 @@ SUBJECTS = {
         "hint": "Every quote request and the quotation sent for it.",
     },
     "deals": {
-        "label": "Deals", "noun": "deals", "b2b": False, "id": "l.id", "tenant": "l.tenant_id",
+        "label": "Opportunities", "noun": "opportunities", "b2b": False, "id": "l.id", "tenant": "l.tenant_id",
         "groups": CRM_GROUPS, "columns": CRM_COLUMNS, "from": _crm_from,
         "fixed": "(l.is_opportunity OR l.outcome = 'won')",
         "measures": CRM_MEASURES, "extras": CRM_EXTRAS, "dates": CRM_DATES, "date_default": "activity",
@@ -746,6 +746,7 @@ def run_summary(cur, ctx, cfg, quote_scope=None):
     t = ctx["tenant_id"]
     clauses, params, joins = _where(cfg, t, quote_scope)
     joins |= set(SUBJECTS[cfg["subject"]].get("measure_joins", {}).get(cfg["m"], ()))
+    joins |= set(subj.get("always_joins", ()))
     keys = [g for g in (cfg["g1"], cfg["g2"]) if g]
     gexprs, gcols = [], []
     for g in keys:
@@ -828,13 +829,24 @@ def group_label(v, col, ctx):
     return fmt(v, col["fmt"], ctx)
 
 
+def label_map(f, ctx) -> dict:
+    """A fixed word list, except Hot / Warm / Cold, which use the business's
+    own names (CRM › Pipeline Settings › Lead score labels; 8 Dec 2026)."""
+    if f == "lm_tier":
+        own = (ctx or {}).get("score_labels") or {}
+        return {k: (own.get(k) or "").strip() or v for k, v in LABEL_MAPS[f].items()}
+    return LABEL_MAPS[f]
+
+
 def fmt(val, f, ctx, row=None):
     if f.startswith("lm_"):
         if val is None or val == "":
             return "—"
-        return LABEL_MAPS[f].get(str(val), str(val).replace("_", " ").capitalize())
+        return label_map(f, ctx).get(str(val), str(val).replace("_", " ").capitalize())
     if f == "pct":
         return "—" if val is None else f"{float(val):.1f}%"
+    if f == "dec1":
+        return "—" if val is None else f"{float(val):,.1f}"
     if f == "quote_status":
         return "—" if not val else Q_STATUS.get(val, str(val).title())
     if f == "source" and val and val not in crm.SOURCE_LABELS:
@@ -856,7 +868,7 @@ def choice_options(subj_key, col_key, ctx) -> list:
     if f == "stage":
         return list(ctx["stage_labels"].items())
     if f == "outcome":
-        return list(crm.OUTCOME_LABELS.items())
+        return list(crm.outcome_labels(ctx).items())
     if f == "source":
         return [(k, crm.SOURCE_LABELS[k]) for k in crm.SOURCE_ORDER]
     if f == "assigned":
@@ -874,7 +886,7 @@ def choice_options(subj_key, col_key, ctx) -> list:
     if f == "yesno":
         return [("true", "Yes"), ("false", "No")]
     if f.startswith("lm_"):
-        return list(LABEL_MAPS[f].items())
+        return list(label_map(f, ctx).items())
     return []
 
 
@@ -966,6 +978,7 @@ def run_total(cur, ctx, cfg, quote_scope=None):
     subj = SUBJECTS[cfg["subject"]]
     clauses, params, joins = _where(cfg, ctx["tenant_id"], quote_scope)
     joins |= set(SUBJECTS[cfg["subject"]].get("measure_joins", {}).get(cfg["m"], ()))
+    joins |= set(subj.get("always_joins", ()))
     m = next(x for x in subj["measures"] if x[0] == cfg["m"])
     agg = "COUNT(*) AS n" + (f", {m[2]} AS mv" if m[2] else "")
     _exec(ctx, cur, subj, f"SELECT {agg} FROM {subj['from'](ctx['tenant_id'], joins)} "

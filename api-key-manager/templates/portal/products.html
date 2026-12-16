@@ -77,20 +77,28 @@
 
 {% block content %}
 
+{# M5 (27 Nov 2026): which rows are Xero items (changed in Xero, not here). #}
+{% set _psx = product_source() if product_source is defined else None %}
+{% set _xero_items = (_psx.xero_items if _psx else {}) %}
+{% set _xero_on = _psx and _psx.source == 'xero' %}
 <div class="page-header" style="margin-bottom:20px">
   <div>
     <div class="section-title">My Products &amp; Services</div>
     <p class="muted">Products and services your AI Agent recommends to your customers</p>
   </div>
   <div style="display:flex;gap:8px">
+{% if not _xero_on %}
     {% if staff_can_open('portal.product_add') %}
     <a href="{{ url_for('portal.product_add') }}" class="btn btn-primary btn-sm">+ Add Product</a>
     {% endif %}
     {% if staff_can_open('portal.data_sources') %}
     <a href="{{ url_for('portal.data_sources') }}" class="btn btn-sm">Add products from Excel</a>
     {% endif %}
+    {% endif %}
   </div>
 </div>
+
+{% with place = 'products' %}{% include "portal/_product_source_box.html" %}{% endwith %}
 
 {% if store_count %}
 <nav class="pg-tabs" aria-label="Product lists">
@@ -170,6 +178,8 @@
               {% endif %}
               <div>
                 <div class="prod-name">{{ p.name }}</div>
+                {% if p.id|string in _xero_items %}<span class="pg-chip n" title="Change it in Xero: PhiXtra reads it again every 5 minutes">From Xero</span>
+                {% elif _xero_on %}<span class="pg-chip w" title="Your products come from Xero, so your AI Agent doesn't use this one">Not used: products come from Xero</span>{% endif %}
                 {% if p.photo_n %}<span class="pg-chip n">{{ p.photo_n }} photo{{ 's' if p.photo_n != 1 }}</span>{% endif %}
                 {% if p.photo_unl %}<a href="{{ url_for('portal.product_edit', product_id=p.id) }}#photos" class="pg-chip w" style="text-decoration:none">{{ p.photo_unl }} to label</a>{% endif %}
                 {% if p.description %}<div class="prod-desc">{{ p.description }}</div>{% endif %}
@@ -181,7 +191,9 @@
           </td>
           <td data-m="Price">{% if p.price_on_request %}<span class="muted">Price on request</span>{% else %}{{ (p.price|float)|money(p.currency) }}{% endif %}</td>
           <td data-m="Stock" style="text-align:center">
-            {% if p.is_service %}
+            {% if p.id|string in _xero_items and not _xero_items[p.id|string] %}
+            <span class="stock-badge stock-in">Available</span>
+            {% elif p.is_service %}
             <span class="stock-badge stock-in">Service</span>
             {% elif p.stock_quantity and p.stock_quantity > 0 %}
             <span class="stock-badge stock-in">In stock</span>
@@ -191,6 +203,9 @@
           </td>
           <td data-mrole="foot">
             <div class="row-actions" style="justify-content:flex-end">
+              {% if p.id|string in _xero_items %}
+              <span class="muted" style="font-size:12.5px">Change it in Xero</span>
+              {% else %}
               {% if staff_can_open('portal.product_edit') %}
               <a href="{{ url_for('portal.product_edit', product_id=p.id) }}" class="btn btn-sm">Edit</a>
               {% endif %}
@@ -207,6 +222,7 @@
                     onsubmit="return confirm('Remove this product from your catalogue?')">
                 <button type="submit" class="btn btn-sm btn-danger">Remove</button>
               </form>
+              {% endif %}
               {% endif %}
             </div>
           </td>

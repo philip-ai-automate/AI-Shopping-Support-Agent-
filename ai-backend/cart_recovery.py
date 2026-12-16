@@ -439,7 +439,14 @@ def send_touch_3_email(
 # BACKGROUND SEQUENCE RUNNER
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Shop-only (B2C) features SWITCHED OFF for every business (user, 16 Dec 2026).
+# Settings and data are kept; set to False to bring them back.
+CART_RECOVERY_OFF = True
+
+
 def _is_recovered_or_expired(queue_id: int) -> bool:
+    if CART_RECOVERY_OFF:
+        return True   # stops any sequence already running
     """Return True if the queue entry has left the active recovery window."""
     row = get_queue_row(queue_id)
     if row is None:
@@ -575,6 +582,8 @@ def start_recovery_sequence(
     subject so the background thread can use them instead of AI generation.
     Leave empty strings to use AI generation (default behaviour).
     """
+    if CART_RECOVERY_OFF:   # shop-only features off (16 Dec 2026)
+        return None
     # Touch 1 — fire immediately (synchronous)
     send_touch_1_popup(queue_id)
 

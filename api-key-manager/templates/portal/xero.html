@@ -13,7 +13,7 @@
   .xr-how{margin:0;padding-left:18px;font-size:13px;line-height:1.7}
   .xr-form{display:grid;gap:14px;margin:0}
   .xr-form label{font-size:12.5px;font-weight:700;display:block;margin-bottom:5px}
-  .xr-form input[type=text],.xr-form select{max-width:320px}
+  .xr-form input[type=text],.xr-form select{max-width:360px;width:100%}
   .xr-radio{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;font-weight:400 !important}
   .xr-radio input{width:18px;height:18px;margin:2px 0 0}
 </style>
@@ -21,7 +21,7 @@
 {% block content %}
 <div class="wizard-header"><div>
   <div class="wizard-title">Xero</div>
-  <div class="wizard-sub">Accepted quotations become draft invoices in your Xero, and paid or overdue shows on the deal. Part of the AI Sales Agent for B2B plan.</div>
+  <div class="wizard-sub">Accepted quotations go to your Xero as accepted quotes; you turn them into invoices there, and paid or overdue shows on the deal. Part of the AI Sales Agent for B2B plan. <a href="{{ url_for('xero.release_note') }}">What's new in Xero →</a></div>
 </div></div>
 
 <div class="xr-card">
@@ -32,7 +32,7 @@
       <div class="xr-sub">
         {% if link and link.status == 'active' %}<span class="xr-ok">Connected</span> by {{ link.connected_by }} on {{ link.connected_at.strftime('%d %b %Y') }}
         {% elif link %}<span class="xr-warn">Needs reconnecting</span> — {{ link.last_error or 'Xero sign-in expired' }}
-        {% else %}Connect once for the whole business. PhiXtra can only create invoices and contacts; it never deletes anything in Xero.{% endif %}
+        {% else %}Connect once for the whole business. PhiXtra only creates quotes and contacts; it never deletes anything in Xero.{% endif %}
       </div>
     </div>
   </div>
@@ -43,32 +43,106 @@
     {% if configured and (not link or link.status != 'active') %}
     <a class="btn btn-primary" href="{{ url_for('xero.connect') }}">{{ 'Connect Xero again' if link else 'Connect Xero' }} →</a>
     {% endif %}
+    {% if link and settings.setup_done and not request.args.get('edit') %}
+    <a class="btn" href="{{ url_for('xero.page', edit=1) }}#settings">Xero settings</a>
+    {% endif %}
     {% if link %}
     <form method="post" action="{{ url_for('xero.disconnect') }}"><button class="btn" type="submit">Disconnect</button></form>
     {% endif %}
   </div>
 </div>
 
-{% if link %}
-<div class="xr-card">
-  <div class="xr-title">Settings</div>
+{% if link and (not settings.setup_done or request.args.get('edit')) %}
+{% set L = lists or {} %}
+{% set shop_label = shop_name or 'online shop (WooCommerce or Shopify)' %}
+{% macro tax_select(name, current, empty_label, rates) -%}
+<select id="{{ name }}" name="{{ name }}">
+  <option value="">{{ empty_label }}</option>
+  {% for t in rates %}<option value="{{ t.type }}" {% if t.type == current %}selected{% endif %}>{{ t.name }}{% if t.rate is not none %} ({{ '%g' % t.rate }}%){% endif %}</option>{% endfor %}
+  {% if current and current not in rates|map(attribute='type')|list %}<option value="{{ current }}" selected>{{ current }} (saved)</option>{% endif %}
+</select>
+{%- endmacro %}
+<div class="xr-card" id="settings">
+  <div class="xr-title">Xero settings</div>
+  {% if not settings.setup_done %}
+  <div class="xr-note info"><b>Finish setting up Xero.</b> Answer each question once and press Save. You can change any of them here later; a change applies to the next quote, never to one already sent.</div>
+  {% endif %}
+  {% if L.error %}
+  <div class="xr-note warn">{{ L.error }}
+    {% if configured %}<div style="margin-top:8px"><a class="btn btn-primary" href="{{ url_for('xero.connect') }}">Connect Xero again →</a></div>{% endif %}</div>
+  {% endif %}
   <form method="post" action="{{ url_for('xero.settings') }}" class="xr-form">
     {% if link.orgs and link.orgs|length > 1 %}
     <div><label for="xrOrg">Xero organisation</label>
-      <select id="xrOrg" name="org">{% for o in link.orgs %}<option value="{{ o.id }}" {% if o.id == link.xero_tenant_id %}selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></div>
+      <select id="xrOrg" name="org">{% for o in link.orgs %}<option value="{{ o.id }}" {% if o.id == link.xero_tenant_id %}selected{% endif %}>{{ o.name }}</option>{% endfor %}</select>
+      <div class="xr-sub">The organisation PhiXtra works with. Changing it means choosing its account, tax rates and branding again.</div></div>
     {% endif %}
-    <div><label for="xrAcct">Sales account code (optional)</label>
-      <input type="text" id="xrAcct" name="account_code" value="{{ settings.account_code or '' }}" placeholder="e.g. 200" maxlength="20">
-      <div class="xr-sub">The Xero account invoice lines go to. Empty = your accountant picks it when approving the draft.</div></div>
+
+    <div><label>Where do you make your quotes?</label>
+      <label class="xr-radio"><input type="radio" name="quotes_in" value="phixtra" required {% if settings.quotes_in == 'phixtra' %}checked{% endif %}>
+        <span><b>In PhiXtra.</b> The AI Agent builds the quote, your salesperson approves and sends it. When the buyer accepts, it goes into Xero.</span></label>
+      <label class="xr-radio"><input type="radio" name="quotes_in" value="xero" required {% if settings.quotes_in == 'xero' %}checked{% endif %}>
+        <span><b>In Xero.</b> Your team keeps quoting in Xero; PhiXtra follows up with the buyer and marks the deal Won when the quote is accepted in Xero.</span></label></div>
+
     {% if has_shop %}
-    <div><label>Accepted quotations go to</label>
-      <label class="xr-radio"><input type="radio" name="accepted_to" value="shop" {% if settings.accepted_to != 'xero' %}checked{% endif %}>
-        <span><b>Your online shop</b> (WooCommerce or Shopify order). Your shop sends its orders to your accounts as it does today.</span></label>
-      <label class="xr-radio"><input type="radio" name="accepted_to" value="xero" {% if settings.accepted_to == 'xero' %}checked{% endif %}>
-        <span><b>Xero</b> (draft invoice). No shop order is made from quotations.</span></label>
-      <div class="xr-sub">One place only, so the same sale is never counted twice.</div></div>
-    {% else %}<input type="hidden" name="accepted_to" value="xero">{% endif %}
-    <div><button class="btn btn-primary" type="submit">Save</button></div>
+    <div><label>Does your {{ shop_label }} already send its orders to Xero?</label>
+      <div class="xr-sub" style="margin-bottom:6px">For example through Xero's Shopify app, A2X or a WooCommerce plugin.</div>
+      <label class="xr-radio"><input type="radio" name="shop_sends_orders" value="yes" required {% if settings.shop_sends_orders == 'yes' %}checked{% endif %}>
+        <span><b>Yes.</b> A won quote becomes an order in your shop only, and your shop's link puts it in Xero. PhiXtra puts nothing into Xero itself.</span></label>
+      <label class="xr-radio"><input type="radio" name="shop_sends_orders" value="no" required {% if settings.shop_sends_orders == 'no' %}checked{% endif %}>
+        <span><b>No.</b> A won quote goes into Xero, and no shop order is made from it.</span></label>
+      <div class="xr-sub">One place only, so the same sale is never invoiced twice.</div></div>
+    {% endif %}
+
+    {# M5 (27 Nov 2026): Xero items as the business's products. A business with a shop keeps its shop's products. #}
+    {% if not has_shop %}
+    <div><label>Are your products and prices in Xero?</label>
+      <label class="xr-radio"><input type="radio" name="products_from" value="xero" required {% if settings.products_from == 'xero' %}checked{% endif %}>
+        <span><b>Yes, use my Xero items.</b> Every item you sell in Xero becomes a product in PhiXtra, with its price, and stays up to date. Your AI Agent answers product and price questions from them. While this is on, products added by hand and your website's product pages aren't used.</span></label>
+      <label class="xr-radio"><input type="radio" name="products_from" value="no" required {% if settings.products_from != 'xero' and settings.setup_done %}checked{% endif %}>
+        <span><b>No.</b> Your products come from where you set them up in <a href="{{ url_for('portal.products') }}#product-source">My Products &amp; Services</a>.</span></label>
+      {% if settings.products_from == 'xero' %}<div class="xr-sub">{% if settings.items_synced_at %}{{ settings.items_count or 0 }} item{{ 's' if settings.items_count != 1 }} from Xero, read again every 5 minutes.{% else %}Reading your Xero items now: they appear in My Products &amp; Services within a minute.{% endif %}</div>{% endif %}
+    </div>
+    {% endif %}
+
+    <div><label for="account_code">Sales account</label>
+      {% if L.accounts %}
+      <select id="account_code" name="account_code" required>
+        <option value="">Choose an account</option>
+        {% for a in L.accounts %}<option value="{{ a.code }}" {% if a.code == settings.account_code %}selected{% endif %}>{{ a.code }} · {{ a.name }}</option>{% endfor %}
+        {% if settings.account_code and settings.account_code not in L.accounts|map(attribute='code')|list %}<option value="{{ settings.account_code }}" selected>{{ settings.account_code }} (saved)</option>{% endif %}
+      </select>
+      {% else %}
+      <input type="text" id="account_code" name="account_code" value="{{ settings.account_code or '' }}" placeholder="e.g. 200" maxlength="20">
+      {% endif %}
+      <div class="xr-sub">The Xero account for quote lines that don't match one of your Xero items (for example delivery). Matched lines use the item's own account.</div></div>
+
+    <div><label for="tax_default">Default tax rate</label>
+      {% if L.tax_rates %}{{ tax_select('tax_default', settings.tax_default, 'Choose a tax rate', L.tax_rates) }}
+      {% else %}<input type="text" id="tax_default" name="tax_default" value="{{ settings.tax_default or '' }}" placeholder="Xero tax type, e.g. OUTPUT2" maxlength="50">{% endif %}
+      <div class="xr-sub">Used for a line whose product has no tax class.</div></div>
+
+    <div><label>Tax classes</label>
+      <div class="xr-sub" style="margin-bottom:6px">Products from your website, shop or Excel list can have a tax class. Choose the Xero tax rate for each, so a zero-rated product never goes in at the standard rate.</div>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center">
+      {% for k, name in tax_classes or [('standard', 'Standard'), ('reduced', 'Reduced'), ('zero', 'Zero')] %}
+        <label for="tax_class_{{ k }}" style="margin:0;font-weight:400">{{ name }}</label>
+        <div>{% if L.tax_rates %}{{ tax_select('tax_class_' ~ k, (settings.tax_classes or {}).get(k), 'Use the default tax rate', L.tax_rates) }}
+        {% else %}<input type="text" id="tax_class_{{ k }}" name="tax_class_{{ k }}" value="{{ (settings.tax_classes or {}).get(k) or '' }}" maxlength="50">{% endif %}</div>
+      {% endfor %}
+      </div></div>
+
+    <div><label for="branding_theme">Quote branding</label>
+      {% if L.themes %}
+      <select id="branding_theme" name="branding_theme">
+        <option value="">Your Xero default</option>
+        {% for t in L.themes %}<option value="{{ t.id }}" {% if t.id == settings.branding_theme %}selected{% endif %}>{{ t.name }}</option>{% endfor %}
+      </select>
+      {% else %}<input type="hidden" name="branding_theme" value="{{ settings.branding_theme or '' }}"><div class="xr-sub">Your Xero branding themes show here once PhiXtra can read them.</div>{% endif %}
+      <div class="xr-sub">The look of quotes PhiXtra puts into Xero and sends to buyers on WhatsApp.</div></div>
+
+    <div class="xr-acts"><button class="btn btn-primary" type="submit">Save</button>
+      {% if settings.setup_done %}<a class="btn" href="{{ url_for('xero.page') }}">Cancel</a>{% endif %}</div>
   </form>
 </div>
 {% endif %}
@@ -77,10 +151,11 @@
   <div class="xr-title">How it works</div>
   <ol class="xr-how">
     <li>A buyer accepts a quotation (online, by reply, or you mark the deal Won).</li>
-    <li>On the deal or the quotation request, press <b>Create Xero invoice</b>.</li>
-    <li>PhiXtra makes a <b>draft</b> invoice in Xero with the quoted lines and prices, for the buyer's Xero contact (found by email or name, or made new).</li>
-    <li>Your accountant checks and approves it in Xero, and Xero sends it and chases payment as usual.</li>
+    <li>On the deal or the quotation request, press <b>Send to Xero</b> (once; it can't be sent twice).</li>
+    <li>PhiXtra puts it in Xero as an <b>accepted quote</b> with the quoted items, prices, discounts and tax, for the buyer's Xero contact (found by email or name, or made new).</li>
+    <li>In Xero, open the quote and choose <b>Create invoice</b>. Xero sends the invoice and chases payment as usual.</li>
     <li>The deal shows the invoice: awaiting payment, paid or overdue.</li>
+    <li>If your online shop already sends its orders to Xero, the quotation becomes a shop order instead and nothing goes to Xero from PhiXtra, so the sale is never invoiced twice.</li>
   </ol>
 </div>
 {% endblock %}

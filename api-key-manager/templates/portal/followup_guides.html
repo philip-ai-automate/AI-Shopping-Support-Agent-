@@ -1,0 +1,197 @@
+{% extends "portal/base.html" %}
+{% block title %}How your AI Agent writes follow-ups — PhiXtra Portal{% endblock %}
+{# AI Agent follow-up guides (8 Dec 2026, approved mock-up
+   https://claude.ai/artifact/WaucrJbDvUV47FJm8tGnr4 screen 2; rewritten 8 Dec 2026 for boards 2 + 10: nothing to set up,
+   an optional note per stage, no ready-made setups or goals). #}
+{% block head %}
+<style>
+.fg .crumb{font-size:12px;color:var(--muted);margin-bottom:14px}
+.fg .crumb a{color:var(--muted);text-decoration:none;font-weight:600}
+.fg .crumb b{color:var(--ink)}
+.fg h1{font-size:22px;margin:0 0 6px}
+.fg .lead{font-size:14px;color:#475569;line-height:1.55;max-width:760px;margin:0 0 16px}
+.fg .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.fg .setup{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px;font-size:14px;font-weight:600}
+.fg .setup button{font:inherit;font-size:13.5px;border-radius:999px;padding:6px 14px;min-height:36px;cursor:pointer;background:#fff;color:#030C18;border:1px solid #CBD5E1;font-weight:600}
+.fg .setup button[aria-pressed="true"]{background:#030C18;color:#fff;border-color:#030C18;font-weight:700}
+.fg .cols{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;align-items:start}
+.fg .stages{display:flex;flex-direction:column;gap:8px}
+.fg .stages .hd{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#344054;display:flex;align-items:center}
+.fg .st{font:inherit;text-align:left;display:flex;flex-direction:column;gap:3px;align-items:flex-start;width:100%;border-radius:12px;padding:12px 14px;min-height:44px;color:#030C18;background:#fff;border:1px solid rgba(3,12,24,.12);cursor:pointer;text-decoration:none}
+.fg .st[aria-current="true"]{background:#EFF6FF;border:2px solid #1D4ED8}
+.fg .st .nm{font-weight:700;font-size:14px;display:flex;gap:8px;align-items:center}
+.fg .pill{font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px;white-space:nowrap;background:#DCFCE7;color:#166534}
+.fg .pill.off{background:#F1F5F9;color:#475569}
+.fg .st .sub{font-size:12.5px;color:#64748B}
+.fg .st .own{font-size:12.5px;font-weight:600;color:#1D4ED8}
+.fg .side-note{font-size:12.5px;color:#64748B;line-height:1.5;padding:4px 2px}
+.fg h2{font-size:17px;margin:0}
+.fg .when{font-size:13.5px;color:#475569;margin:4px 0 0}
+.fg .row{display:grid;grid-template-columns:170px minmax(0,1fr);gap:14px;padding:14px 0;border-top:1px solid #E4E7EC;align-items:start}
+.fg .row .lbl{font-weight:700;font-size:14px;display:flex;align-items:center}
+.fg input[type=text],.fg textarea{width:100%;padding:8px 10px;border:1px solid #CBD5E1;border-radius:8px;font:inherit;font-size:14px;box-sizing:border-box}
+.fg .radios{display:flex;gap:8px;flex-wrap:wrap}
+.fg .radios label{display:inline-flex;gap:6px;align-items:center;border:1px solid #CBD5E1;border-radius:999px;padding:6px 12px;font-size:13.5px;cursor:pointer}
+.fg .radios label:has(input:checked){background:#EFF6FF;border-color:#1D4ED8;font-weight:700}
+.fg .rules{display:flex;flex-direction:column;gap:6px}
+.fg .rule{display:flex;justify-content:space-between;gap:8px;align-items:center;background:#F8FAFC;border:1px solid #E4E7EC;border-radius:8px;padding:6px 10px;font-size:13.5px}
+.fg .rule button{border:0;background:none;font-size:16px;line-height:1;cursor:pointer;color:#64748B;min-width:28px;min-height:28px}
+.fg .addrule{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.fg .addrule input{flex:1 1 220px}
+.fg .btn{font:inherit;font-size:13px;font-weight:700;color:#334155;border:1px solid #CBD5E1;border-radius:8px;padding:7px 12px;background:#fff;cursor:pointer;min-height:36px}
+.fg .btn.pri{background:var(--ink);color:#fff;border-color:var(--ink)}
+.fg .btn:disabled{opacity:.6;cursor:not-allowed}
+.fg .steps{border:1px solid #D0D5DD;border-radius:10px}
+.fg .steps div{display:flex;gap:12px;flex-wrap:wrap;padding:9px 12px;align-items:baseline;border-bottom:1px solid #D0D5DD;font-size:13.5px}
+.fg .steps div:last-child{border-bottom:0}
+.fg .steps b{min-width:120px}
+.fg .foot{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid #E4E7EC;padding-top:14px}
+.fg .savenote{font-size:13px;font-weight:600}
+.fg .preview{margin-top:18px}
+.fg .custs{display:flex;gap:4px;background:#F1F5F9;border-radius:10px;padding:4px;flex-wrap:wrap;margin:12px 0}
+.fg .custs button{font:inherit;font-size:14px;flex:1 1 90px;display:flex;flex-direction:column;align-items:center;gap:1px;border-radius:8px;padding:6px 10px;min-height:44px;color:#030C18;background:transparent;border:1px solid transparent;cursor:pointer}
+.fg .custs button[aria-pressed="true"]{background:#fff;border:1px solid rgba(3,12,24,.15);box-shadow:0 1px 2px rgba(3,12,24,.08);font-weight:700}
+.fg .custs small{font-size:12px;color:#64748B;font-weight:500}
+.fg .steptabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.fg .steptabs button{font:inherit;font-size:13.5px;border-radius:999px;padding:6px 14px;min-height:36px;background:#fff;color:#030C18;border:1px solid #CBD5E1;font-weight:600;cursor:pointer}
+.fg .steptabs button[aria-pressed="true"]{background:#030C18;color:#fff;border-color:#030C18;font-weight:700}
+.fg .msg{border:1px solid #D0D5DD;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.55;white-space:pre-wrap;min-height:120px}
+.fg .msg .meta{font-size:12.5px;color:#64748B;white-space:normal;margin-bottom:6px}
+.fg .msg .subj{font-weight:700;white-space:normal;margin-bottom:8px}
+.fg .msg.chat{background:#F0FDF4}
+.fg .msg.fb{background:#EFF6FF}
+.fg .sendnote{margin-top:10px;background:#F8FAFC;border:1px solid #E4E7EC;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5}
+.fg .facts{margin-top:12px;font-size:13.5px}
+.fg .facts ul{margin:6px 0 0;padding-left:18px}
+.fg .err{color:#991B1B;font-weight:600;font-size:13.5px}
+.fg .tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #94A3B8;color:#475569;background:#fff;font-size:10.5px;font-weight:700;font-style:normal;margin-left:5px;cursor:help;vertical-align:middle;text-transform:none;letter-spacing:0}
+.fg .tip .tipbox{display:none;position:absolute;z-index:20;top:22px;left:50%;transform:translateX(-50%);width:240px;background:#030C18;color:#fff;font-size:12.5px;font-weight:500;line-height:1.45;padding:8px 10px;border-radius:8px;text-align:left;white-space:normal}
+.fg .tip:hover .tipbox,.fg .tip:focus .tipbox{display:block}
+@media(max-width:900px){.fg .cols{grid-template-columns:1fr}.fg .row{grid-template-columns:1fr}}
+.fg .wa{margin-top:18px}
+.fg .wat{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px}
+.fg .wat th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#344054;padding:8px 10px;border-bottom:1px solid #D0D5DD;border-right:1px solid #E4E7EC}
+.fg .wat td{padding:10px;border-bottom:1px solid #E4E7EC;border-right:1px solid #E4E7EC;vertical-align:top}
+.fg .wat th:last-child,.fg .wat td:last-child{border-right:0}
+.fg .wat textarea{min-height:70px}
+.fg .wst{font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px;white-space:nowrap;display:inline-block}
+.fg .wst.approved{background:#DCFCE7;color:#166534}.fg .wst.pending{background:#FEF3C7;color:#92400E}
+.fg .wst.draft,.fg .wst.rejected,.fg .wst.paused{background:#FEE2E2;color:#991B1B}
+.fg .wact{display:flex;gap:6px;flex-wrap:wrap}
+.fg .wnote{font-size:12.5px;color:#64748B;margin-top:4px}
+@media(max-width:900px){.fg .wat thead{display:none}.fg .wat td{display:block;border-right:0}}
+.fg .uses{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:12px}
+.fg .use{border:1px solid #E2E8F0;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.55}
+.fg .use b{display:block;font-size:14px;margin-bottom:3px}
+.fg .always{margin-top:12px;background:#F1F5F9;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.5}
+.fg .ex{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px;margin-top:12px;align-items:start}
+.fg .bub{border-radius:10px;padding:8px 11px;font-size:13.5px;line-height:1.5;max-width:88%;margin-bottom:6px}
+.fg .bub.c{background:#F1F5F9}.fg .bub.a{background:#E0EAFF;margin-left:auto}
+.fg .mail{border:1px solid #D0D5DD;border-radius:12px;overflow:hidden;font-size:14px;line-height:1.55}
+.fg .mail .mh{padding:9px 13px;border-bottom:1px solid #E4E7EC;font-size:12.5px;color:#64748B}
+.fg .mail .mh b{display:block;color:#030C18;font-size:14px;margin-top:2px}
+.fg .mail .mb{padding:10px 13px;white-space:pre-line}
+.fg .why{margin-top:10px;background:#F8FAFC;border:1px solid #E4E7EC;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.5}
+.fg .nt{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+.fg .nt th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#344054;padding:8px 10px;background:#F2F4F7;border:1px solid #D0D5DD}
+.fg .nt td{padding:10px;border:1px solid #D0D5DD;vertical-align:top}
+.fg .nt .none{color:#64748B}
+.fg .nt .say{white-space:pre-line}
+.fg .wtabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 2px}
+.fg .wtabs a{font-size:13px;font-weight:600;border:1px solid #CBD5E1;border-radius:999px;padding:5px 12px;color:#030C18;text-decoration:none}
+.fg .wtabs a[aria-current="true"]{background:#030C18;color:#fff;border-color:#030C18}
+.fg section+section{margin-top:16px}
+@media(max-width:900px){.fg .ex{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block content %}
+{% macro tip(text) %}<span class="tip" tabindex="0" aria-label="{{ text }}">i<span class="tipbox" role="tooltip">{{ text }}</span></span>{% endmacro %}
+<div class="fg">
+  <div class="crumb"><a href="{{ url_for('portal.sales_pipeline_settings') }}">Pipeline Settings</a> › <a href="{{ url_for('portal.sales_pipeline_settings') }}#followups">Automatic follow-ups</a> › <b>How follow-ups are written</b></div>
+  <h1>How your AI Agent writes follow-ups</h1>
+  <p class="lead">There is nothing to set up. Your AI Agent works out each follow-up for each customer by itself. <b>Nothing is sent until your staff approve it.</b></p>
+
+  <section class="card" aria-labelledby="u-title">
+    <h2 id="u-title">What your AI Agent uses</h2>
+    <div class="uses">
+      <div class="use"><b>The customer's conversation</b>What they asked for (the product or service, how many, where, by when), what is still unanswered, and what was said last.</div>
+      <div class="use"><b>The deal's stage</b>For example: after a quote is sent, it follows up on the quote. While price or delivery is being discussed, it picks that up.{{ tip("Your own stage names from Pipeline Settings. A new stage starts a fresh follow-up.") }}</div>
+      <div class="use"><b>Your business</b>From <a href="{{ about_url }}" title="Opens About your business">About your business</a> and your website: what you offer and how customers buy from you, for example by quote, booking or order.</div>
+    </div>
+    <div class="always"><b>Always:</b> only facts from the conversation, the quote and your business. Never a made-up price, discount, delivery date or stock. When it isn't sure, it says a member of staff will confirm.{{ tip("Built in for every business. Staff still read and approve every follow-up.") }}</div>
+    <p class="when" style="margin-top:10px">It writes on the channel the customer used, and in their language on Growth plans and above.</p>
+  </section>
+
+  <section class="card" aria-labelledby="e-title">
+    <h2 id="e-title">Example{{ tip("A sample customer. Real follow-ups are written from each customer's own conversation.") }}</h2>
+    <div class="ex">
+      <div>
+        <p class="when" style="margin:0 0 8px">Daniel Hughes · Brightwell Ltd · website chat · stage: Lead · quiet for 3 days</p>
+        <div class="bub c">Do you have ergonomic office chairs? We need 50, delivered to Manchester by end of March. What warranty?</div>
+        <div class="bub a">Yes, two models. We can deliver 50 to Manchester by end of March. Both have a 5-year warranty. Can I take your email to send prices?</div>
+        <div class="bub c">daniel.hughes@brightwell.co.uk</div>
+      </div>
+      <div>
+        <div class="mail"><div class="mh">From your connected email · To Daniel<b>Your 50 ergonomic chairs for Manchester</b></div>
+          <div class="mb">Hi Daniel,
+
+Following up on the 50 ergonomic chairs for your Manchester office. Both models are in stock for delivery by the end of March, with the 5-year warranty.
+
+Shall I send you a quote for both so you can compare?
+
+{{ sender or business or 'Your team' }}</div></div>
+        <div class="why"><b>Why your AI Agent wrote this</b>{{ tip("Staff see this reason next to every follow-up before they approve it.") }}<br>Daniel's questions on delivery and warranty were answered, but he hasn't had a price yet. The business sells by quote, so it offers to send one. He left the chat, so it goes by email.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="n-title">
+    <h2 id="n-title">Anything your AI Agent should know (optional){{ tip("Write in your own words, only if you want to. Leave it empty and your AI Agent works it out.") }}</h2>
+    <p class="when">Empty to start. Most businesses never need it.</p>
+    {% if not can_edit %}<p class="when">You can view these notes. Your role doesn't allow changing them.</p>{% endif %}
+    <table class="nt">
+      <thead><tr><th scope="col" style="width:24%">Stage</th><th scope="col">Your note</th><th scope="col" style="width:150px"><span style="position:absolute;left:-9999px">Actions</span></th></tr></thead>
+      <tbody>
+      {% for st in stages %}
+        <tr data-note="{{ st.key }}" data-url="{{ url_for('sfu.guide_save', stage=st.key) }}">
+          <td><b>{{ st.name }}</b>{% if not st.on %}<div class="when" style="font-size:12.5px">Follow-up off</div>{% endif %}</td>
+          <td><div class="say {{ '' if guides[st.key].note else 'none' }}" data-say>{{ guides[st.key].note or 'Nothing added' }}</div>
+            <textarea data-text rows="3" maxlength="{{ max_note }}" hidden aria-label="Your note for {{ st.name }}" placeholder="For example: our quotes are valid for 14 days. Never offer a discount.">{{ guides[st.key].note }}</textarea>
+            <div class="err" data-err role="alert"></div></td>
+          <td>{% if can_edit %}<div class="wact">
+            <button type="button" class="btn" data-edit title="{{ 'Change' if guides[st.key].note else 'Add' }} your note for your AI Agent at {{ st.name }}">{{ 'Change' if guides[st.key].note else 'Add' }}</button>
+            <button type="button" class="btn pri" data-save hidden title="Save this note. Leave it empty to remove it.">Save</button>
+            <button type="button" class="btn" data-cancel hidden title="Keep the note as it was">Cancel</button></div>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  {# Board 11 (9 Dec 2026): no Meta WhatsApp templates for follow-ups any more. #}
+</div>
+<script>
+(function () {
+  var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || ''
+  document.querySelectorAll('tr[data-note]').forEach(function (tr) {
+    var say = tr.querySelector('[data-say]'), ta = tr.querySelector('[data-text]'), err = tr.querySelector('[data-err]')
+    var ed = tr.querySelector('[data-edit]'), sv = tr.querySelector('[data-save]'), cn = tr.querySelector('[data-cancel]')
+    if (!ed) return
+    var was = ta.value
+    function mode(edit) { ta.hidden = !edit; say.hidden = edit; ed.hidden = edit; sv.hidden = !edit; cn.hidden = !edit; err.textContent = ''; if (edit) ta.focus() }
+    ed.onclick = function () { mode(true) }
+    cn.onclick = function () { ta.value = was; mode(false) }
+    sv.onclick = function () {
+      sv.disabled = true
+      fetch(tr.dataset.url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify({note: ta.value})})
+        .then(function (r) { return r.json() }).then(function (j) {
+          if (!j.ok) throw new Error(j.error || 'Something went wrong. Please try again.')
+          was = j.guide.note || ''; ta.value = was
+          say.textContent = was || 'Nothing added'; say.className = 'say' + (was ? '' : ' none')
+          ed.textContent = was ? 'Change' : 'Add'; mode(false)
+        }).catch(function (e) { err.textContent = e.message }).then(function () { sv.disabled = false })
+    }
+  })
+})()
+</script>
+{% endblock %}

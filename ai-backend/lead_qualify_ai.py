@@ -194,7 +194,8 @@ def addon(tenant_id: int, session_id: str) -> str:
             "their request has gone to the sales team and the quotation will be sent to them "
             + s.get("quote_when", QUOTE_WHEN["1h"]) + ". You may give list prices exactly as listed, but never "
             "offer a discount, a final price, a delivery cost or a delivery date of your own: those come in the "
-            "quotation from the sales team."
+            "quotation from the sales team. Always ask when they need it if they haven't said (board 14, 9 Dec "
+            "2026), and never promise a date for the order or its delivery."
         )
         known = _known(int(tenant_id), session_id or "") if session_id else {}
         if s.get("quotes"):

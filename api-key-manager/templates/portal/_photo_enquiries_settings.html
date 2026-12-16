@@ -1,0 +1,43 @@
+{# Quotation settings › Image to Quotation (Image to Quotation, 13 Dec 2026, mock-up screen 3).
+   Inside the page's one form; saved by the page's Save settings button. #}
+{% from "portal/_photo_enquiries_ui.html" import pe_tip %}
+<div class="qs-panel" role="tabpanel" id="qs-photo-enquiries" aria-labelledby="qs-tab-photo-enquiries" data-panel="photo-enquiries">
+<div class="qt-card" id="photo-enquiries">
+  <h2>Image to Quotation<span class="pe-new">New</span></h2>
+  <div class="qt-small" style="color:var(--ink)">Customers can send a photo of what they need on WhatsApp, Messenger, email or your website chat. Your AI Agent finds the closest products and services in your list, then checks the details below before anything goes on a quotation.</div>
+  <div class="pe-rule"><b>A photo's look never confirms a detail.</b> Only a label or part number in the photo, your product's fit details, or the customer's answer does.</div>
+  <div class="pe-choices">
+    <div class="pe-choice"><b>Wait</b>No quotation for that item until the detail is confirmed. Your AI Agent asks again in its follow-up.</div>
+    <div class="pe-choice"><b>Quote both options</b>The quotation shows each option, and asks the customer to confirm which one before ordering.</div>
+    <div class="pe-choice"><b>Manual confirmation and review</b>A team member always checks the fit, even when every detail is confirmed. For pressure, load-bearing and electrical items.</div>
+  </div>
+  {% if pe_rows %}
+  <div style="overflow-x:auto">
+  <table class="pe-table">
+    <thead><tr>
+      <th scope="col">Category{{ pe_tip("Categories from your products and services, as set on each one in My Products & Services.") }}</th>
+      <th scope="col">Must confirm before quoting{{ pe_tip("Details your AI Agent must confirm before an item from this category goes on a quotation. Type a detail and press Enter to add it. Use the same names as in each product's Fit details.") }}</th>
+      <th scope="col">If still unknown after asking{{ pe_tip("What happens when a must-confirm detail is still unknown after your AI Agent has asked the customer.") }}</th>
+    </tr></thead>
+    <tbody>
+    {% for r in pe_rows %}{% set i = loop.index0 %}
+    <tr>
+      <td class="pe-cat"><b>{{ r.category }}</b><span>{{ r.count }} item{{ '' if r.count == 1 else 's' }}</span>
+        <input type="hidden" name="pe_cat_{{ i }}" value="{{ r.category }}"></td>
+      <td><input type="hidden" name="pe_must_{{ i }}" id="pe_must_{{ i }}" value="{{ r.must|tojson|forceescape }}">
+        <div class="pe-chips" data-pe-chips="pe_must_{{ i }}" data-cat="{{ r.category }}">
+          <input type="text" class="pe-add" placeholder="+ Add" maxlength="60" aria-label="Add a detail to confirm for {{ r.category }}" title="Type a detail, for example Size, and press Enter"></div></td>
+      <td><select name="pe_unknown_{{ i }}" aria-label="If still unknown after asking, for {{ r.category }}" title="What happens when a detail for {{ r.category }} is still unknown after asking">
+        {% for k, w in pe_if_unknown %}<option value="{{ k }}" {% if r.if_unknown == k %}selected{% endif %}>{{ w }}</option>{% endfor %}
+      </select></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="qt-small">Add a category to your products and services in <a href="{{ url_for('portal.products') }}">My Products &amp; Services</a>, then choose here what must be confirmed for each one.</div>
+  {% endif %}
+  <div class="qt-small">Every quotation lists the confirmed details under each line, for example <i>"Based on: M10, 40 mm, thread pitch 1.5, as you confirmed."</i> The customer can check them before ordering.</div>
+</div>
+</div>

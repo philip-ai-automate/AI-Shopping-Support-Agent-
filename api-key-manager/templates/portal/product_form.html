@@ -245,6 +245,8 @@
 </div>
 {% endif %}
 
+{% if mode == 'edit' and fit %}{% include "portal/_fit_details_card.html" %}{% endif %}
+
 <script>
 function previewImage(input) {
   const wrap = document.getElementById('uploadPreview');

@@ -1,7 +1,7 @@
 {% extends "portal/base.html" %}
 {% import "portal/_report_chart.html" as rc %}
 {% import "portal/_date_picker.html" as dp %}
-{# ask: Reports › All reports › "+ New report" opens "Create a report". First pick what the report is about (Quotes, Deals, Enquiries & leads, Contacts & companies, Conversations, Calls, Campaign messages, Email sequences, Follow-ups & tasks, Team activity, AI Agent usage, Orders, Products sold, Discount codes, Cart recovery — only the ones your business uses), then "How do you want to see it?": "A list" (every record as a row; next step "Which columns do you want?" — tick columns under Most used or open a group, search with "Find a column", drag or use ↑ ↓ on the right to order them; then "Time and filters"; press "Create list") or "A chart or totals" (steps: "What should we count?", "Split it by", "Which time, and anything to leave out?" with "+ Only show … where…" for conditions, and "Show it as" — Bar, Pie, Line, Table, Big number or More chart types; press "Create report"). Or click a ready-made question to go straight to "Show it as". The Preview on the right shows your real rows or chart from step 2 on. On the report page press "Save report" to keep it. #}
+{# ask: Reports › All reports › "+ New report" opens "Create a report". First pick what the report is about (a card grouped under Customers, Quotes and follow-up, Channels and conversations, Products, services and orders, Your team: Enquiries & leads, Opportunities, Contacts & companies, Quotes, Follow-ups & tasks, Calls, Channels, Conversations, AI Agent usage, Products & services, Orders, Discount codes, Cart recovery, Team activity — only the ones your business uses; each card shows how many records it covers; "Search" finds a card), then "How do you want to see it?": "A list" (every record as a row; next step "Which columns do you want?" — tick columns under Most used or open a group, search with "Find a column", drag or use ↑ ↓ on the right to order them; then "Time and filters"; press "Create list") or "A chart or totals" (steps: "What should we count?", "Split it by", "Which time, and anything to leave out?" with "+ Only show … where…" for conditions, and "Show it as" — Bar, Pie, Line, Table, Big number or More chart types; press "Create report"). Or click a ready-made question to go straight to "Show it as". The Preview on the right shows your real rows or chart from step 2 on. On the report page press "Save report" to keep it. #}
 {% block title %}Create a report — Reports — PhiXtra Portal{% endblock %}
 
 {% block head %}
@@ -87,6 +87,32 @@
   .wz-loading i{width:18px;height:18px;border-radius:50%;border:3px solid #DBEAFE;border-top-color:#2563EB;animation:wzspin .8s linear infinite}
   @keyframes wzspin{to{transform:rotate(360deg)}}
   .wz h2[tabindex="-1"]:focus{outline:none}
+  /* "What is it about?" grouped cards (10 Dec 2026, approved mock-up 4ekZuV5JynEDrZmkxoC9bp) */
+  .wz-ab{display:flex;flex-direction:column;gap:14px;margin-bottom:20px}
+  .wz-ab-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .wz-ab-find{position:relative;max-width:420px;width:100%}
+  .wz-ab-find svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);pointer-events:none}
+  .wz-ab-find input{width:100%;margin:0;min-height:40px;padding:0 12px 0 34px;border:1px solid #D0D5DD;border-radius:10px;font:inherit;font-size:14px}
+  .wz-ab-gh{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin:2px 0 8px}
+  .wz-ab-gh i{width:8px;height:8px;border-radius:2px;display:inline-block}
+  .wz-ab-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:10px}
+  #wzSubjects{display:flex;flex-direction:column;gap:16px}
+  .wz-sc{position:relative;display:flex;gap:11px;align-items:flex-start;text-align:left;padding:12px 14px;border:1px solid #E2E8F0;border-radius:12px;background:#fff;cursor:pointer;font:inherit;color:#1F2A37;min-height:72px}
+  .wz-sc:hover{border-color:var(--c)}
+  .wz-sc:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+  .wz-sc.on{border:2px solid var(--c);padding:11px 13px;background:var(--t)}
+  .wz-sc .si{flex:none;width:34px;height:34px;border-radius:9px;background:var(--t);display:flex;align-items:center;justify-content:center}
+  .wz-sc.on .si{background:var(--c)}
+  .wz-sc .si svg{width:18px;height:18px;fill:none;stroke:var(--c);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .wz-sc.on .si svg{stroke:#fff}
+  .wz-sc .sb{flex:1;min-width:0}
+  .wz-sc .st{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;font-weight:700;font-size:14px;line-height:1.3}
+  .wz-sc .sn{flex:none;white-space:nowrap;line-height:18px;font-size:12px;font-weight:600;color:var(--c);background:var(--t);border-radius:999px;padding:1px 8px}
+  .wz-sc .sl{min-width:0;overflow-wrap:anywhere}
+  .wz-sc .sd{display:block;font-size:12.5px;color:#475467;line-height:1.4;margin-top:2px}
+  .wz-sc .sk{position:absolute;top:-7px;right:-7px;width:18px;height:18px;border-radius:50%;background:var(--c);display:none;align-items:center;justify-content:center}
+  .wz-sc.on .sk{display:flex}
+  .wz-ab-none{font-size:14px;color:#475467}
 </style>
 {% endblock %}
 
@@ -103,12 +129,21 @@
   <div class="wz-layout">
     <section class="wz-main" aria-live="polite">
       <div data-step="1">
-        <h2 style="margin-bottom:10px">1. What is it about?</h2>
-        <div role="tablist" aria-label="Report about" class="wz-row" id="wzSubjects" style="margin-bottom:20px"></div>
+        <div class="wz-ab">
+          <div class="wz-ab-top">
+            <h2 style="margin:0" title="Pick what your report counts. Each card says what it covers and how many records you have.">1. What is it about?</h2>
+            <span class="wz-sub" style="margin:0">Pick one</span>
+          </div>
+          <div class="wz-ab-find" title="Type a word to find the right card, e.g. replies, quotes, orders">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#667085" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+            <input type="search" id="wzSubjFind" placeholder="Search, e.g. replies, quotes, orders" aria-label="Search what the report is about">
+          </div>
+          <div id="wzSubjects"></div>
+        </div>
         <h2 style="margin-bottom:10px;font-size:18px">2. How do you want to see it?</h2>
         <div class="wz-kinds" role="radiogroup" aria-label="How to see it" id="wzKinds"></div>
         <div style="border-top:1px solid #F0F2F5;margin-top:20px;padding-top:16px">
-          <div style="font-size:15px;font-weight:700;color:var(--navy);margin-bottom:10px">Or start from a ready-made question</div>
+          <div style="font-size:15px;font-weight:700;color:var(--navy);margin-bottom:10px" id="wzQHead" title="Click one to open it as a report you can change">Or start from a ready-made question</div>
           <div class="wz-q" id="wzQuestions"></div>
         </div>
       </div>
@@ -367,14 +402,45 @@
     document.getElementById('wzStepText').textContent = 'Step ' + (ord.indexOf(S.step) + 1) + ' of ' + ord.length;
   }
 
-  function step1() {
-    var tabs = document.getElementById('wzSubjects'); tabs.innerHTML = '';
-    SPEC.subjects.forEach(function (s) {
-      var b = el('button', 'wz-pill' + (s.key === S.subj ? ' on' : ''), s.label); b.type = 'button';
-      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', s.key === S.subj ? 'true' : 'false');
-      b.addEventListener('click', function () { setSubject(s.key); step1(); });
-      tabs.appendChild(b);
+  var ICONS = {list: '<path d="M4 6h16M4 12h10M4 18h7"/>', trend: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+    person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', doc: '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', phone: '<path d="M5 4h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+    chan: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-4M8.2 13l7.6 4"/>',
+    chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8"/>', bot: '<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/>',
+    box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/>', bag: '<path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2"/>',
+    tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
+    team: '<circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9" r="2.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5M16 14.5c3 0 6 1.5 6 4.5"/>'};
+  function subjCards() {
+    var box = document.getElementById('wzSubjects'); box.innerHTML = '';
+    var q = (document.getElementById('wzSubjFind').value || '').trim().toLowerCase(), shown = 0;
+    SPEC.groups.forEach(function (g) {
+      var items = SPEC.subjects.filter(function (s) {
+        return s.group === g.name && (!q || (s.label + ' ' + s.desc + ' ' + s.hint + ' ' + g.name).toLowerCase().indexOf(q) >= 0);
+      });
+      if (!items.length) return;
+      var wrap = el('div', ''), gh = el('div', 'wz-ab-gh'), dot = el('i', '');
+      gh.style.color = g.c; dot.style.background = g.c; gh.appendChild(dot); gh.appendChild(document.createTextNode(g.name));
+      var grid = el('div', 'wz-ab-grid'); grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', g.name);
+      items.forEach(function (s) {
+        var on = s.key === S.subj, b = el('button', 'wz-sc' + (on ? ' on' : '')); b.type = 'button';
+        b.style.setProperty('--c', g.c); b.style.setProperty('--t', g.t);
+        b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', on ? 'true' : 'false'); b.title = s.hint;
+        b.innerHTML = '<span class="si"><svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[s.icon] || ICONS.list) + '</svg></span>' +
+          '<span class="sb"><span class="st"><span class="sl"></span><span class="sn"></span></span><span class="sd"></span></span>' +
+          '<span class="sk"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></span>';
+        b.querySelector('.sl').textContent = s.label; b.querySelector('.sd').textContent = s.desc;
+        var n = b.querySelector('.sn');
+        if (s.count === null || s.count === undefined) n.remove(); else { n.textContent = Number(s.count).toLocaleString(); n.title = Number(s.count).toLocaleString() + ' ' + s.noun + ' so far'; }
+        b.addEventListener('click', function () { setSubject(s.key); step1(); });
+        grid.appendChild(b); shown++;
+      });
+      wrap.appendChild(gh); wrap.appendChild(grid); box.appendChild(wrap);
     });
+    if (!shown) box.appendChild(el('p', 'wz-ab-none', 'Nothing matches. Try another word, e.g. quotes, replies, orders.'));
+  }
+  document.getElementById('wzSubjFind').addEventListener('input', subjCards);
+  function step1() {
+    subjCards();
     var kinds = document.getElementById('wzKinds'); kinds.innerHTML = '';
     var sj = subj();
     [{key: 'list', title: 'A list', sub: 'Every ' + sj.noun.replace(/s$/, '') + ' as a row. You choose the columns.', next: 'Next: choose your columns', bg: '#2563EB',
@@ -390,6 +456,7 @@
       kinds.appendChild(b);
     });
     var qbox = document.getElementById('wzQuestions'); qbox.innerHTML = '';
+    document.getElementById('wzQHead').textContent = 'Ready-made questions about ' + sj.label;
     sj.questions.forEach(function (q) {
       var b = el('button', ''); b.type = 'button'; b.textContent = q.q; b.title = q.how;
       b.addEventListener('click', function () { S.path = 'q'; S.q = q; S.chart = ''; go(5); });

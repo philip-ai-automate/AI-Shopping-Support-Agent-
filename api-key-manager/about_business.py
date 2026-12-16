@@ -114,6 +114,17 @@ def business_info(cur, tenant_id: int) -> dict:
     cur.execute("SELECT 1 FROM website_sources WHERE tenant_id=%s AND last_read_at IS NOT NULL", (tenant_id,))
     t["site_read"] = cur.fetchone() is not None
     t.update(kind=kind, model="b2b" if b2b else "b2c", shopify=shopify)
+    # 11 Dec 2026 (Set up your AI Agent): team hours + hand-over rules count here.
+    t["cb_hours"] = cb_hours(tenant_id)
+    try:
+        cur.execute("SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE is_active::text IN ('true','1')) AS on_n "
+                    "FROM handoff_rules WHERE tenant_id=%s", (tenant_id,))
+        hr = cur.fetchone()
+        # No rules yet = the standard set, which starts with rules switched on.
+        t["handover_on"] = (int(hr["n"]) == 0) or int(hr["on_n"]) > 0
+    except Exception:
+        cur.connection.rollback()
+        t["handover_on"] = True
     return t
 
 
@@ -156,7 +167,9 @@ def _blank(info: dict, prod: dict) -> dict:
             "hours": [""] * 7, "addr": "", "moq": "", "moq_none": False, "lead": "", "del": "",
             "book": "", "canc": "", "dl": "", "rt": "", "pay": {}, "pay_other": "", "faqs": [], "else_text": "",
             # Starter questions (22 Nov 2026): see starter_questions.py
-            "starter_qs": [], "starter_saved": False, "wa_btn_on": False, "wa_btns": []}
+            "starter_qs": [], "starter_saved": False, "wa_btn_on": False, "wa_btns": [],
+            # What customers are told when a reply waits for the team (11 Dec 2026, setup_extras.py); "" = standard.
+            "hold_open": "", "hold_closed": ""}
 
 
 def _legacy_store_info(cur, tenant_id: int) -> dict:
@@ -216,7 +229,7 @@ def load(cur, tenant_id: int, info: dict, prod: dict) -> tuple[dict, bool]:
 def _clean(p: dict) -> dict:
     """Saved answers in the shapes the page expects (never trust old or odd data)."""
     for k in ("business_name", "what", "bp", "addr", "moq", "lead", "del", "book", "canc", "dl", "rt",
-              "pay_other", "else_text"):
+              "pay_other", "else_text", "hold_open", "hold_closed"):
         if not isinstance(p.get(k), str):
             p[k] = "" if p.get(k) is None else str(p.get(k))
     if p.get("sells") not in ("products", "services", "both"):
@@ -283,6 +296,21 @@ def from_form(form, info: dict, current: dict) -> dict:
 
 
 # ── What is still needed (the red * fields) ──────────────────────────────────
+def cb_hours(tenant_id: int) -> list:
+    """Customise chat box hours as 7 lines (Mon–Sun), or [] when not set (10 Dec 2026)."""
+    try:
+        import chatbox_settings
+        cb = chatbox_settings.get(int(tenant_id)) or {}
+    except Exception as e:
+        print("⚠️ about: chat box hours:", e)
+        return []
+    days = cb.get("hours")
+    if not cb.get("hours_on") or not isinstance(days, list) or len(days) != 7:
+        return []
+    fmt = lambda t: (t or "").lstrip("0") if not (t or "").startswith("00") else t
+    return [f"{fmt(d.get('from'))} – {fmt(d.get('to'))}" if d.get("on") else "Closed" for d in days]
+
+
 def sections(info: dict, p: dict, prod: dict, web: dict | None, can_web: bool) -> list[dict]:
     """The page's sections for this business, each with status:
     auto (done for you), need (a * field is empty), added, opt (optional)."""
@@ -292,49 +320,54 @@ def sections(info: dict, p: dict, prod: dict, web: dict | None, can_web: bool) -
 
     do = set(p.get("do") or [])
 
-    def add(key, title, sub, req=None, auto=False, show=True, hidden=False, show_if=None):
+    def add(key, title, sub, req=None, auto=False, show=True, hidden=False, show_if=None, group="answers"):
         """hidden: on the page but not shown until its box is ticked (show_if)."""
         if not show:
             return
         missing = [m for ok, m in (req or []) if not ok]
         st = "opt" if hidden else ("auto" if auto else ("need" if missing else ("added" if req else "opt")))
         out.append({"key": key, "title": title, "sub": sub, "status": st, "missing": [] if hidden else missing,
-                    "hidden": hidden, "show_if": show_if})
+                    "hidden": hidden, "show_if": show_if, "group": group})
 
     s = lambda k: bool((p.get(k) or "").strip()) if isinstance(p.get(k), str) else bool(p.get(k))
     # A website that has been read can answer these, so they are optional then
     # (22 Nov 2026). Decisions no website can make stay required.
     site = bool(info.get("site_read"))
-    about_req = [(s("business_name"), "Business name")] + ([] if site else [(s("what"), "What your business does")]) + [
+    # 10 Dec 2026 (guardrail): always needed, website or not; your AI Agent
+    # uses it to tell what you do apart from what you don't.
+    about_req = [(s("business_name"), "Business name"), (s("what"), "What your business does")] + [
                  (bool(p.get("do")), "What your AI Agent should do")]
     if model == "b2b":
         about_req.append((p.get("bp") in ("list", "quote"), "What to do when a buyer asks for a price"))
-    add("about", "About your business", "What you do and what your AI Agent should do", about_req)
+    add("about", "What your business does", "What you do and what your AI Agent should do", about_req, group="business")
+
+    # 11 Dec 2026 (Set up your AI Agent): address, country, currency and time zone
+    # moved here from Account Settings; address moved here from the hours step.
+    add("details", "Business details", "Address, country, currency and time zone",
+        [(s("addr"), "Address")] if (svc and not site) else None, group="business")
+
+    # Team hours moved here from Customise chat box (11 Dec 2026). Always needed:
+    # they tell customers when your team will reply, on every channel.
+    add("hours", "Your team's hours", "When a person is around to reply",
+        [(bool(info.get("cb_hours")), "Your team's hours")], group="business")
 
     ptitle = {"services": "Your services and prices", "both": "Your products, services and prices"}.get(sells, "Your products and prices")
     one = {"services": "service", "both": "product or service"}.get(sells, "product")
     if kind == "wa" and info.get("site_read"):
         # Website read: not "Needed", but never claimed as done either (22 Nov 2026).
-        add("products", ptitle, "The same list as My Products & Services, not a copy")
+        add("products", ptitle, "Your AI Agent gives these and their prices", group="offer")
     elif kind == "wa":
-        add("products", ptitle, "The same list as My Products & Services, not a copy",
-            [(prod["count"] > 0, "At least one " + one)])
+        add("products", ptitle, "Your AI Agent gives these and their prices",
+            [(prod["count"] > 0, "At least one " + one)], group="offer")
     else:
         sub = {"custom": "From your website or an uploaded list", "woo": "From WooCommerce, through the PhiXtra plugin",
                "shopify": "From your Shopify store, through the PhiXtra app"}[kind]
-        add("products", ptitle, sub, auto=prod["count"] > 0)
+        add("products", ptitle, sub, auto=prod["count"] > 0, group="offer")
 
     if kind == "wa" and not info.get("site_read"):
-        add("website", "Your website", "If you have one", show=can_web, auto=bool(web and web.get("last_read_at")))
+        add("website", "Your website", "If you have one", show=can_web, auto=bool(web and web.get("last_read_at")), group="offer")
     else:
-        add("website", "Your website", "Read when you connected it", auto=bool(web and web.get("last_read_at")))
-
-    hours_req = [] if site else [(any((h or "").strip() for h in (p.get("hours") or [])), "Hours (at least one day)")]
-    if svc and not site:
-        hours_req.append((s("addr"), "Address"))
-    add("hours", "Opening hours and where you are" if svc else "Your team's hours and address",
-        "So it can say when you're open and how to find you" if svc else "So it can say when your team will reply",
-        hours_req)
+        add("website", "Your website", "Read when you connected it", auto=bool(web and web.get("last_read_at")), group="offer")
 
     # If/then rules (22 Nov 2026): these sections follow the ticks in section 1.
     if model == "b2b":
@@ -363,12 +396,17 @@ def sections(info: dict, p: dict, prod: dict, web: dict | None, can_web: bool) -
                 breq or None)
     if model == "b2c":
         add("pay", "How customers can pay", "So it can answer questions about paying")
+    add("docs", "Documents", "Price lists, brochures, spec sheets · PDF, Word, text, CSV", group="offer")
     add("faq", "Common questions", "Questions customers ask, with your answers")
     add("starter", "Starter questions", "Questions customers can tap instead of typing")
-    add("docs", "Documents", "Price lists, brochures, FAQs · PDF, Word, text, CSV")
-    add("else", "Anything else your AI Agent should know", "Rules and things you don't do")
-    # The page shows the "Done for you" sections first; number them in that order.
-    out = [x for x in out if x["status"] == "auto"] + [x for x in out if x["status"] != "auto"]
+    add("languages", "Languages", "Your AI Agent answers in the customer's language")
+    add("handover", "Hand-over rules", "When your AI Agent hands a customer to your team",
+        [(bool(info.get("handover_on")), "At least one rule switched on")], group="handover")
+    add("else", "Anything else your AI Agent should know",
+        "Your own instructions, and what customers are told when it doesn't know", group="else")
+    # Fixed order by group (11 Dec 2026: Set up your AI Agent), numbered in that order.
+    order = ["business", "offer", "answers", "handover", "else"]
+    out = sorted(out, key=lambda x: order.index(x["group"]))
     n = 0
     for x in out:
         if not x["hidden"]:
@@ -466,7 +504,7 @@ def documents(cur, tenant_id: int) -> list[dict]:
     return [dict(r) for r in cur.fetchall()]
 
 
-def own_instructions(info: dict, has_active_agent: bool) -> list[dict]:
+def own_instructions(info: dict, has_active_agent) -> list[dict]:
     """Hand-written instructions (decision D1), shown in Anything else so the
     business can still see and change them. The standard one is never shown.
     WhatsApp uses tenants.system_prompt (unless AI Agent Profiles are used);
@@ -474,6 +512,11 @@ def own_instructions(info: dict, has_active_agent: bool) -> list[dict]:
     from portal_routes import _is_wizard_template_prompt
     custom = lambda t: bool(t) and not _is_wizard_template_prompt(t)
     out = []
+    # 11 Dec 2026: one AI Agent per business. Its profile instructions (if the
+    # business had one) are shown and changed here, in Anything else.
+    if isinstance(has_active_agent, dict) and (has_active_agent.get("system_prompt") or "").strip():
+        out.append({"field": "own_agent_instruction", "column": "agent", "agent_id": int(has_active_agent["id"]),
+                    "text": has_active_agent["system_prompt"].strip(), "label": "Your AI Agent's own instructions"})
     wa = (info.get("system_prompt") or "").strip()
     if not has_active_agent and custom(wa) and (info["kind"] == "wa" or info.get("wa_on")):
         out.append({"field": "own_instruction", "column": "system_prompt", "text": wa,

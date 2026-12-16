@@ -58,7 +58,8 @@ INTENT_WORDS = {"full_rfq": "Full RFQ", "wants_talk": "Wants to talk", "price_re
                 "question": "Enquiry", "not_now": "Not now", "not_interested": "Not interested",
                 "auto_reply": "Auto-reply", "not_enquiry": "Not an enquiry"}
 STRONG_INTENTS = ("full_rfq", "wants_talk", "price_request")
-CHANNEL_WORDS = {"email": "email enquiry", "reply": "email reply", "whatsapp": "WhatsApp", "web": "website chat"}
+CHANNEL_WORDS = {"email": "email enquiry", "reply": "email reply", "whatsapp": "WhatsApp", "web": "website chat",
+                 "messenger": "Messenger chat"}
 
 DEFAULTS = {
     "enabled": True,
@@ -76,7 +77,11 @@ DEFAULTS = {
     "questions": [],
     # Team members left out of "share in turn" (ids), e.g. a training account.
     "rotation_skip": [],
+    # Who gets new leads from each mailbox (9 Dec 2026): {"sales@x.com": "turns" |
+    # "owner:<id>" | "team:<id>"}. Missing = mailbox_rule()'s default.
+    "mailbox_owner": {},
 }
+_OWNER_KEY = re.compile(r"^(owner|team):\d+$")
 MAX_QUESTIONS = 8
 _QID = re.compile(r"^q[a-z0-9]{4,12}$")
 
@@ -226,6 +231,9 @@ def _clean_settings(raw: dict) -> dict:
         s["deliver_to"] = re.sub(r"\s+", " ", raw["deliver_to"]).strip()[:4000]
     if raw.get("owner_rule") in ("inbox", "turns", "none"):
         s["owner_rule"] = raw["owner_rule"]
+    if isinstance(raw.get("mailbox_owner"), dict):
+        s["mailbox_owner"] = {str(k).strip().lower()[:255]: v for k, v in list(raw["mailbox_owner"].items())[:200]
+                              if "@" in str(k) and (v == "turns" or _OWNER_KEY.match(str(v or "")))}
     if isinstance(raw.get("rotation_skip"), list):
         s["rotation_skip"] = sorted({int(x) for x in raw["rotation_skip"] if str(x).isdigit()})[:500]
     if isinstance(raw.get("questions"), list):
@@ -408,13 +416,14 @@ def score_sql(s: dict, a: str = "mpl") -> str:
 
 # ── the AI read ─────────────────────────────────────────────────────────────
 
-def _ask(prompt: str) -> dict:
-    import ai_designer as D
+def _ask(prompt: str, job: str = "lead_qualify") -> dict:
+    import ai_designer as D, ai_models
     client = D._client("lead_qualify", "platform")
-    resp = client.chat.completions.create(
-        model=os.getenv("LEAD_QUALIFY_MODEL", D.TEXT_MODEL),
+    resp = client.chat.completions.create(**__import__("ai_models").cache_args(job),
+        model=ai_models.model(job, os.getenv("LEAD_QUALIFY_MODEL", D.TEXT_MODEL)),
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"})
+    __import__("ai_models").log_call(job, resp)
     return json.loads(resp.choices[0].message.content or "{}")
 
 
@@ -523,6 +532,21 @@ Reply with JSON only:
                                  // keeping their EXACT figures (e.g. "£29 a case for 150 cases instead of 100")
  "deliver_to": string|null,      // the delivery place they gave (city, country or address) for this order
  "needed_by": "YYYY-MM-DD"|null, // the date they need it by, only if it can be worked out
+ "company_answer": "yes" | "no" | null,
+   // ONLY when the business asked them whether they are with a named company ("Are you with X? We already work
+   // with Y there.") and they answered it in their LATEST messages: yes = they are with that company; no = they
+   // are not. null otherwise. Never guess.
+ "company_answer_words": string|null,  // the buyer's EXACT words of that answer (copied), else null
+ "move": "lost" | "dropped" | "not_fit" | null,
+   // ONLY when the buyer CLEARLY says it in their LATEST messages: lost = they chose another supplier / bought
+   // elsewhere; dropped = their project or need was cancelled; not_fit = they can't buy from this business (e.g. they
+   // only buy from local or approved suppliers, or are outside the area served). null otherwise. Never guess.
+ "move_words": string|null,      // the buyer's EXACT words that say it (copied, not translated), else null
+ "interest": "up" | "down" | null,
+   // Compared with before, in the buyer's LATEST messages: up = clearly more interested (asks for details, a quote,
+   // wants to go ahead); down = clearly less interested (not a priority now, postponed, cooling off). null = no change
+   // or not clear. Never guess.
+ "interest_words": string|null,  // the buyer's EXACT words that show it (copied, not translated), else null
  "reason": "one short plain sentence: why you decided this (what they want, how much, where, when, what is missing)",
  "confidence": number 0-1
 }}
@@ -536,7 +560,7 @@ TEXT:
     # text (a number like 200 becomes "200"), phones a list, confidence a number.
     for k in ("company", "contact_person", "job_title", "email", "website", "requirement", "quantity",
               "buyer_country", "buyer_city", "delivery_country", "timeline", "deadline_date",
-              "follow_up_date", "not_fit_reason", "reason", "authority", "business_type"):
+              "follow_up_date", "not_fit_reason", "reason", "authority", "business_type", "interest_words", "move_words", "company_answer_words"):
         v = out.get(k)
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             out[k] = str(v)
@@ -702,11 +726,44 @@ def _stage_history(cur, lead_id, from_stage, to_stage, notes):
                    VALUES (%s,%s,%s,%s,%s)""", (lead_id, from_stage, to_stage, AI_NAME, (notes or "")[:2000]))
 
 
-def _pick_owner(cur, tenant_id: int, s: dict, inbox_owner: tuple = None):
+def mailbox_rule(s: dict, mb: dict) -> str:
+    """Who gets new leads from this mailbox: "turns" or a person's key.
+    The business's choice on the page; else a shared mailbox, or one the
+    business owner connected, takes turns, and a person's own mailbox
+    gives its leads to that person (user, 9 Dec 2026)."""
+    email = (mb.get("email") or "").strip().lower()
+    chosen = (s.get("mailbox_owner") or {}).get(email)
+    if chosen:
+        return chosen
+    key = mb.get("owner_key") or ""
+    if mb.get("shared") or key.startswith("owner:") or not _OWNER_KEY.match(key):
+        return "turns"
+    return key
+
+
+def _person(cur, tenant_id: int, key: str):
+    """(key, name) of an owner or active team member, or None."""
+    kind, _, pid = key.partition(":")
+    if kind == "team":
+        cur.execute("SELECT name FROM team_members WHERE id=%s AND tenant_id=%s AND is_active", (int(pid), tenant_id))
+        r = cur.fetchone()
+        return (key, r["name"]) if r else None
+    cur.execute("SELECT first_name FROM customers WHERE id=%s AND tenant_id=%s", (int(pid), tenant_id))
+    r = cur.fetchone()
+    return (key, (r["first_name"] or "").strip() or "Owner") if r else None   # as _current_actor names the owner
+
+
+def _pick_owner(cur, tenant_id: int, s: dict, inbox_owner: tuple = None, mailbox: dict = None):
     """(key, label) for a lead nobody owns, by the business's rule."""
     if s["owner_rule"] == "none":
         return None
-    if s["owner_rule"] == "inbox" and inbox_owner and inbox_owner[0]:
+    if s["owner_rule"] == "inbox" and mailbox:
+        rule = mailbox_rule(s, mailbox)
+        if rule != "turns":
+            who = _person(cur, tenant_id, rule)
+            if who:
+                return who
+    elif s["owner_rule"] == "inbox" and inbox_owner and inbox_owner[0]:
         return inbox_owner
     if s["owner_rule"] in ("inbox", "turns"):
         cur.execute("""SELECT tm.id, tm.name FROM team_members tm
@@ -741,7 +798,7 @@ def _create_lead(cur, tenant_id: int, r: dict, channel: str, ctx: dict, like: di
     if like and not company:
         company = like.get("customer_name")
     name = company or person or email or (f"+{wa}" if wa else "New enquiry")
-    source = {"email": "email", "reply": "email", "whatsapp": "whatsapp", "web": "website"}[channel]
+    source = {"email": "email", "reply": "email", "whatsapp": "whatsapp", "web": "website", "messenger": "messenger"}[channel]
     cur.execute("""INSERT INTO merchant_pipeline_leads
                      (tenant_id, customer_name, contact_person, email, phone, whatsapp_number, website,
                       addr_country, addr_city, stage, contact_channel, source, wa_contact_id, company_id, notes)
@@ -775,9 +832,17 @@ def _fill(cur, lead: dict, r: dict, staff_owned: bool) -> dict:
         sets[col] = val
         lead[col] = val
 
-    if (lead.get("customer_name") or "").startswith("+") and r.get("company"):
+    if r.get("company") and _placeholder_name(lead):
+        # 14 Dec 2026: the entry was named after the person, the email address
+        # or the number only because no company was known yet. Once the buyer
+        # names their company (often in an email signature) it takes over.
+        # A name a person typed is never a placeholder, so it is never replaced.
         put_name = r["company"].strip()[:300]
-        before["customer_name"], sets["customer_name"], lead["customer_name"] = lead["customer_name"], put_name, put_name
+        if put_name.lower() != (lead.get("customer_name") or "").strip().lower():
+            before["customer_name"], sets["customer_name"], lead["customer_name"] = lead["customer_name"], put_name, put_name
+            new_co = _company_for_name(cur, lead, put_name)
+            if new_co and new_co != lead.get("company_id"):
+                before["company_id"], sets["company_id"], lead["company_id"] = lead.get("company_id"), new_co, new_co
     put("contact_person", (r.get("contact_person") or "").strip()[:200] or None)
     put("website", (r.get("website") or "").strip()[:300] or None)
     put("product_interest", (r.get("requirement") or "").strip()[:500] or None, replace_own=True)
@@ -848,12 +913,49 @@ def _fill(cur, lead: dict, r: dict, staff_owned: bool) -> dict:
     return {k: (v.isoformat() if isinstance(v, (date, datetime)) else v) for k, v in before.items()}
 
 
+def _placeholder_name(lead: dict) -> bool:
+    """True when the entry's name is only standing in for a company not
+    known yet: the number, the email address, the person's own name, or
+    "New enquiry"."""
+    name = (lead.get("customer_name") or "").strip().lower()
+    if not name or name.startswith("+") or name == "new enquiry" or "@" in name:
+        return True
+    return name in {(lead.get(k) or "").strip().lower() for k in ("contact_person", "email")} - {""}
+
+
+def _company_for_name(cur, lead: dict, name: str):
+    """Moves an entry off a company the AI Agent made from a stand-in name
+    (the person's name) to the real company. Returns the company id to use,
+    or None to leave the entry's company as it is. A company a person made
+    or chose is never changed."""
+    co = lead.get("company_id")
+    if co:
+        cur.execute("SELECT name, added_by_key FROM crm_companies WHERE id=%s AND tenant_id=%s", (co, lead["tenant_id"]))
+        row = cur.fetchone()
+        if not row or row["added_by_key"] != "ai":
+            return None
+        old = (row["name"] or "").strip().lower()
+        if old not in {(lead.get(k) or "").strip().lower() for k in ("contact_person", "email")} - {""}:
+            return None
+    cur.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (lead["tenant_id"], name.lower()))
+    cur.execute("SELECT id FROM crm_companies WHERE tenant_id=%s AND lower(name)=lower(%s)", (lead["tenant_id"], name))
+    row = cur.fetchone()
+    if row:
+        return row["id"]
+    if not co:
+        return None          # no company yet: _qualify makes one when the entry qualifies
+    cur.execute("INSERT INTO crm_companies (tenant_id, name, added_by_key) VALUES (%s,%s,%s) RETURNING id",
+                (lead["tenant_id"], name[:200], "ai"))
+    return cur.fetchone()["id"]
+
+
 def _qualify(cur, lead: dict, why: str) -> bool:
     if lead.get("is_opportunity") or not _is_open(lead):
         return False
     company_id = lead.get("company_id")
     name = (lead.get("customer_name") or "").strip()
-    if not company_id and name and not name.startswith("+") and "@" not in name:
+    # 14 Dec 2026: never make a company out of the person's own name.
+    if not company_id and name and not _placeholder_name(lead):
         cur.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (lead["tenant_id"], name.lower()))
         cur.execute("SELECT id FROM crm_companies WHERE tenant_id=%s AND lower(name)=lower(%s)", (lead["tenant_id"], name))
         row = cur.fetchone()
@@ -863,12 +965,18 @@ def _qualify(cur, lead: dict, why: str) -> bool:
             cur.execute("INSERT INTO crm_companies (tenant_id, name, added_by_key) VALUES (%s,%s,%s) RETURNING id",
                         (lead["tenant_id"], name[:200], "ai"))
             company_id = cur.fetchone()["id"]
-    cur.execute("""UPDATE merchant_pipeline_leads SET is_opportunity=TRUE, opportunity_at=NOW(), updated_at=NOW(),
+    import merchant_pipeline as _mp
+    cur.execute(f"""UPDATE merchant_pipeline_leads SET is_opportunity=TRUE, opportunity_at=NOW(), updated_at=NOW(),
+                          {_mp.TO_QUOTE_REQUESTED_SQL},
                           company_id=COALESCE(company_id, %s) WHERE id=%s AND NOT is_opportunity""",
                 (company_id, lead["id"]))
     if not cur.rowcount:
         return False
     _stage_history(cur, lead["id"], lead["stage"], "opportunity", f"Qualified by AI — became an Opportunity. {why}")
+    new_stage = _mp.open_stage(lead["stage"])
+    if new_stage != lead["stage"]:
+        _stage_history(cur, lead["id"], lead["stage"], new_stage, "Moved by itself: qualified by your AI Agent")
+        lead["stage"] = new_stage
     lead["is_opportunity"] = True
     return True
 
@@ -932,6 +1040,63 @@ def _shopify_trade(cur, tenant_id: int, lead: dict, r: dict, ctx: dict, created:
         return {}
 
 
+def follow_ai_agent(tenant_id: int, r: dict, words: str, session_id: str = "", since=None) -> dict:
+    """Quote requests follow your AI Agent (approved 11 Dec 2026, the wardrobes /
+    inverters enquiries). Each item the customer asks about keeps the decision
+    the AI Agent made in its reply (offered / could fit / outside); where it
+    didn't reply, the same item check runs without a reply (ai-backend
+    /guardrail/items). Items outside what the business does never become quote
+    lines. When EVERY item is outside: no quote request, no Quote requested,
+    no sales opportunity and no Product interest change; the lead stays.
+    Unknown is never outside. Only when GUARDRAIL_MODE is on; shadow = logged
+    only. Never raises; any failure leaves the reading as it was."""
+    try:
+        if not r.get("is_enquiry") or r.get("intent") in ("not_enquiry", "auto_reply", "not_interested"):
+            return {}
+        if r.get("quote_answer") and not r.get("new_requirement"):
+            return {}       # an answer to a quotation already sent
+        items = list(r.get("items") or [])
+        names = [it["product"] for it in items if it.get("product")]
+        if not names and (r.get("requirement") or "").strip():
+            names = [r["requirement"].strip()[:120]]
+        if not names:
+            return {}
+        import requests
+        body = {"tenant_id": int(tenant_id), "names": names[:12], "message": (words or "")[-3000:],
+                "session_id": session_id or "", "since": since.isoformat() if hasattr(since, "isoformat") else (since or "")}
+        url = os.getenv("AI_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/") + "/guardrail/items"
+        hdr = {"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")}
+        res = requests.post(url, json=body, headers=hdr, timeout=60)
+        out = res.json() if res.ok else {}
+        dec = out.get("items") or {}
+        outside = [n for n in names if dec.get(n) == "outside"]
+        info = {"mode": out.get("mode"), "outside": outside, "source": out.get("source")}
+        if not outside:
+            return info
+        if out.get("mode") != "on":
+            print(f"   [AI-QUALIFY] shadow: would leave out {outside} (tenant={tenant_id})")
+            return info
+        low = {n.lower() for n in outside}
+        r["items"] = [it for it in items if (it.get("product") or "").lower() not in low]
+        if len(outside) == len(names):
+            r["all_outside"] = True
+            r["items"] = []
+            r["requirement"] = None
+            r["quantity"] = None
+            r["new_requirement"] = False
+            if r.get("intent") in STRONG_INTENTS:
+                r["intent"] = "question"
+            if isinstance(r.get("checks"), dict):
+                r["checks"]["requirement"] = False
+                r["checks"]["commercial"] = None
+            r["reason"] = (f"Asked about {', '.join(outside)}, which your AI Agent said the business doesn't "
+                           f"offer. " + (r.get("reason") or "")).strip()[:1000]
+        return info
+    except Exception as e:
+        print(f"⚠️ lead_qualify follow AI Agent tenant={tenant_id}:", e)
+        return {}
+
+
 def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
     """Do what the reading says. ctx: lead_id (known), email, wa_number,
     name, inbox_owner (key, label), source_key, text. Returns what was done."""
@@ -954,7 +1119,7 @@ def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
         if not lead:
             if not r.get("is_enquiry") or r.get("intent") in ("not_enquiry", "auto_reply"):
                 return {**done, "skipped": True}
-            if channel == "web" and not (r.get("email") or r.get("phones")):
+            if channel in ("web", "messenger") and not (r.get("email") or r.get("phones")):
                 # A website visitor who left no email or number: no lead yet
                 # (nobody could contact them). Read again when they write more.
                 return {**done, "skipped": True, "no_contact": True}
@@ -964,6 +1129,12 @@ def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
             if m.get("lead") and _is_open(m["lead"]) and not (r.get("new_requirement") and m["lead"].get("is_opportunity")):
                 lead = m["lead"]
                 done["matched"] = m["how"]
+                if ctx.get("session_id"):
+                    # A chat on another channel, the same email or number: one customer (Sure).
+                    import same_customer as SC
+                    value = (r.get("email") or ctx.get("email") or "") if m["how"] == "email" else \
+                        next((p for p in phones if _digits(p)[-9:] in (_digits(lead.get("phone")) + _digits(lead.get("whatsapp_number")))), phones[0] if phones else "")
+                    SC.on_exact_match(cur, tenant_id, lead, ctx["session_id"], channel, m["how"], value)
             else:
                 like = m.get("lead") or m.get("company_lead")
                 lead_id = _create_lead(cur, tenant_id, r, channel, ctx, like=like)
@@ -974,7 +1145,7 @@ def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
                     done["repeat_of"] = m["lead"]["id"]
                 if m.get("unsure"):
                     check = (m["unsure"]["id"], f"Same company name as {m['unsure']['customer_name']}, "
-                                                "but a different email and number. The same buyer?")
+                                                "but a different email and number.", m["unsure"])
         lead = dict(lead)
         wa = _digits(ctx.get("wa_number"))
         if wa and not lead.get("whatsapp_number"):
@@ -1008,7 +1179,7 @@ def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
                     actions.append(f"assigned to {who[1]} (looks after {trade['company']})")
         # Owner for a lead nobody owns.
         if not lead.get("assigned_key") and (trade or created or intent in STRONG_INTENTS or tier == "hot"):
-            who = _pick_owner(cur, tenant_id, s, ctx.get("inbox_owner"))
+            who = _pick_owner(cur, tenant_id, s, ctx.get("inbox_owner"), ctx.get("mailbox"))
             if who:
                 cur.execute("""UPDATE merchant_pipeline_leads SET assigned_key=%s, assigned_to=%s
                                WHERE id=%s AND assigned_key IS NULL""", (who[0], who[1], lead["id"]))
@@ -1025,12 +1196,16 @@ def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
             reason = f"Existing Shopify trade customer: {trade['company']}" + (f" ({site})" if site else "") + "."
         if r.get("quote_answer"):
             pass    # an answer to a quotation: Quotations decides (Won / Lost / change), never Not a Fit here
-        elif intent == "not_interested" and channel in ("chat", "whatsapp", "web"):
+        elif r.get("move") in ("lost", "dropped", "not_fit") and r.get("move_words"):
+            pass    # board 13 (9 Dec 2026): sfu_moves decides from their own words (_quote_hook)
+        elif intent == "not_interested" and channel in ("chat", "whatsapp", "web", "messenger"):
             pass    # a chat is too casual ("just looking") to close a lead by itself; it stays as it is
         elif intent == "not_interested":
             why = "Not interested" + (f": {r['not_fit_reason']}" if r.get("not_fit_reason") else "")
             if _not_a_fit(cur, lead, why):
                 actions.append("closed as Not a Fit, follow-ups stopped")
+        elif r.get("all_outside"):
+            pass    # only things the business doesn't offer (11 Dec 2026): no Quote requested, no opportunity
         elif trade and _is_open(lead):
             # Existing customers skip lead scoring: straight to the Sales Pipeline.
             qualified = _qualify(cur, lead, f"Existing Shopify trade customer: {trade['company']}.")
@@ -1050,8 +1225,9 @@ def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
         summary = " · ".join(summary_bits)
         dec_id = _log_decision(cur, tenant_id, lead["id"], channel, r, summary, total, tier, before, created, qualified)
         if check:
-            cur.execute("""INSERT INTO lead_check_items (tenant_id, lead_id, other_lead_id, kind, reason)
-                           VALUES (%s,%s,%s,'duplicate',%s)""", (tenant_id, lead["id"], check[0], check[1]))
+            # Same company name, different email and number. Board 13 (9 Dec 2026):
+            # your AI Agent asks the customer (after this is saved), never your team.
+            done["_ask_company"] = dict(check[2])
         elif r.get("confidence") is not None and r["confidence"] < 0.6 and r.get("is_enquiry"):
             cur.execute("""INSERT INTO lead_check_items (tenant_id, lead_id, kind, reason)
                            SELECT %s,%s,'unsure',%s WHERE NOT EXISTS (SELECT 1 FROM lead_check_items
@@ -1061,6 +1237,13 @@ def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
         conn.commit()
         done.update({"lead_id": lead["id"], "created": created, "score": total, "tier": tier,
                      "qualified": qualified, "decision_id": dec_id, "actions": actions})
+        other = done.pop("_ask_company", None)
+        if other:
+            try:
+                import sfu_company
+                done["company_question"] = sfu_company.ask(tenant_id, lead["id"], other)
+            except Exception as e:
+                print("⚠️ lead_qualify company question:", e)
     except Exception as e:
         conn.rollback()
         print(f"⚠️ lead_qualify.act tenant={tenant_id} channel={channel}:", e)
@@ -1076,6 +1259,13 @@ def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
             _link_lead_to_contact_now(tenant_id, lead_id)
         except Exception as e:
             print("⚠️ lead_qualify contact link:", e)
+        if ctx.get("session_id") or channel in ("email", "whatsapp"):
+            try:
+                # Someone who wrote before on another channel? (Likely → Same customer › To check)
+                import same_customer as SC
+                done["same_customer"] = SC.recognise_lead(tenant_id, lead_id, ctx.get("text"))
+            except Exception as e:
+                print("⚠️ lead_qualify same customer:", e)
     _after(tenant_id, lead_id, channel, r, done, s)
     return done
 
@@ -1122,9 +1312,9 @@ def _after(tenant_id, lead_id, channel, r, done, s):
             import auto_followups as _af
             conn, cur = _db()
             try:
-                who = lead.get("contact_person") or lead.get("customer_name") or "A buyer"
+                who = lead.get("contact_person") or lead.get("customer_name") or "A customer"
                 biz = lead.get("customer_name") or ""
-                lines = [f"The AI qualified {who}{' (' + biz + ')' if biz and biz != who else ''} "
+                lines = [f"Your AI Agent qualified {who}{' (' + biz + ')' if biz and biz != who else ''} "
                          f"from a {CHANNEL_WORDS.get(channel, channel)}. Score {done['score']}.",
                          f"Why: {r.get('reason') or '—'}",
                          "It is on the Sales Pipeline and on your Follow-ups for today.",
@@ -1318,7 +1508,7 @@ def resolve_check(tenant_id: int, item_id: int, action: str, by_label: str) -> t
                                   dropped_reason='Duplicate' WHERE id=%s AND outcome IS NULL""", (new["id"],))
             cur.execute("""INSERT INTO merchant_pipeline_stage_history (lead_id, from_stage, to_stage, changed_by, notes)
                            VALUES (%s,%s,'not_a_fit',%s,%s)""",
-                        (new["id"], new["stage"], by_label[:100], f"Merged into {old['customer_name']} (same buyer)"))
+                        (new["id"], new["stage"], by_label[:100], f"Merged into {old['customer_name']} (same customer)"))
             cur.execute("""INSERT INTO merchant_pipeline_stage_history (lead_id, from_stage, to_stage, changed_by, notes)
                            VALUES (%s,%s,%s,%s,%s)""",
                         (old["id"], old["stage"], old["stage"], by_label[:100],
@@ -1360,9 +1550,14 @@ def _mark(tenant_id, key, verdict, lead_id=None, last_seen=None):
         cur.close(); conn.close()
 
 
-def on_inbox_email(mb: dict, msg: dict, sender: str, received: datetime, token: str) -> dict:
+def on_inbox_email(mb: dict, msg: dict, sender: str, received: datetime, token: str,
+                   body: str = None, checked: bool = False, record_name: str = None,
+                   session_id: str = None) -> dict:
     """A message in a connected mailbox that isn't a reply to a campaign.
-    Never raises. Only a buyer's enquiry is kept (on the lead, like a reply)."""
+    Never raises. Only a buyer's enquiry is kept (on the lead, like a reply).
+    Channels › Email (6 Dec 2026, email_channel.py) passes the words it has
+    already read (body) and checked=True: it has already left out automatic
+    emails and newsletters, and may be a shared mailbox (not /me)."""
     tenant_id = mb["tenant_id"]
     try:
         s = active(tenant_id)
@@ -1388,11 +1583,15 @@ def on_inbox_email(mb: dict, msg: dict, sender: str, received: datetime, token: 
         finally:
             cur.close(); conn.close()
         import outlook_mail as M
-        if M.is_automatic(token, msg) or _is_newsletter(token, msg):
+        if not checked and (M.is_automatic(token, msg) or _is_newsletter(token, msg)):
             _mark(tenant_id, key, "skipped")
             return {}
-        body = _message_text(token, msg)
+        body = body if body is not None else _message_text(token, msg)
         name = (((msg.get("from") or {}).get("emailAddress") or {}).get("name") or "").strip()
+        # 10 Dec 2026: the person who signed, not the email account's name
+        # (Channels › Email passes the name it decided, incl. one contact per address).
+        import email_names
+        name = record_name or email_names.best(name, body)
         text = f"From: {name} <{sender}>\nSubject: {msg.get('subject') or ''}\n\n{body}"
         # A buyer answering a quotation (sent from the business's own software,
         # so the answer arrives as a new email): the AI is told about the quote.
@@ -1407,13 +1606,17 @@ def on_inbox_email(mb: dict, msg: dict, sender: str, received: datetime, token: 
             _add_quote_context(tenant_id, m["lead"]["id"], known)
             known = known or None
         r = read(tenant_id, "email", text, s, known=known)
+        follow_ai_agent(tenant_id, r, text, session_id or "", received if session_id else None)
+        if record_name and r.get("is_enquiry"):
+            r["contact_person"] = record_name      # the same name on the contact, pipeline and Inbox
         if r.get("quote_answer"):
             r["is_enquiry"] = True      # "Yes, go ahead, PO 4471" is about the quote, not a new enquiry
         if not r.get("is_enquiry") or r.get("intent") in ("not_enquiry", "auto_reply"):
             _mark(tenant_id, key, "not_enquiry")    # nothing about the email is kept
             return {"skipped": True}
         ctx = {"email": sender, "name": name if name and "@" not in name else None,
-               "inbox_owner": (mb["owner_key"], mb.get("owner_label") or mb.get("email"))}
+               "inbox_owner": (mb["owner_key"], mb.get("owner_label") or mb.get("email")), "mailbox": mb,
+               "text": f"{msg.get('subject') or ''}\n{body}"}
         if known and r.get("quote_answer"):
             ctx["lead_id"] = m["lead"]["id"]
         done = act(tenant_id, "email", r, ctx, s)
@@ -1505,6 +1708,7 @@ def on_reply(tenant_id: int, lead_id: int, reply_id: int, text: str, owner: tupl
         if r.get("intent") in ("auto_reply", "not_enquiry") and not r.get("is_enquiry"):
             return {"skipped": True}
         r["is_enquiry"] = True
+        follow_ai_agent(tenant_id, r, text)
         done = act(tenant_id, "reply", r, {"lead_id": lead_id, "inbox_owner": owner}, s)
         _quote_hook(tenant_id, "reply", r, done, f"reply:{reply_id}", text)
         print(f"   [AI-QUALIFY] reply tenant={tenant_id} lead={lead_id} → {done}")
@@ -1526,8 +1730,40 @@ def _add_quote_context(tenant_id, lead_id, known: dict):
 
 
 def _quote_hook(tenant_id, channel, r, done, source_key, buyer_words):
+    _quote_hook_inner(tenant_id, channel, r, done, source_key, buyer_words)
+    try:
+        if done.get("lead_id") and not done.get("error") and r.get("company_answer"):
+            import sfu_company
+            a = sfu_company.answer(tenant_id, done["lead_id"], r, buyer_words or "")
+            if a:
+                done["company_answer"] = a
+    except Exception as e:
+        print("⚠️ lead_qualify company answer:", e)
+    # Board 13 (9 Dec 2026): Lost / Dropped / Not a Fit from the customer's own
+    # clear words, after any quote answer was dealt with. Never raises.
+    try:
+        if done.get("lead_id") and not done.get("error") and r.get("move"):
+            import sfu_moves
+            moved = sfu_moves.from_words(tenant_id, done["lead_id"], r, buyer_words or "", channel)
+            if moved:
+                done["moved"] = moved
+    except Exception as e:
+        print("⚠️ lead_qualify move:", e)
+
+
+def _quote_hook_inner(tenant_id, channel, r, done, source_key, buyer_words):
     """A price request / full RFQ naming products becomes a quote request
     in Quotations › Requests (Intelligent RFQ Phase 2). Never raises."""
+    # Board 15 (9 Dec 2026): a reply after a follow-up moves the customer up or
+    # down (Hot / Warm / Cold), only from their own words.
+    try:
+        if done.get("lead_id") and not done.get("error") and r.get("interest"):
+            import sfu_temp
+            moved = sfu_temp.from_reply(tenant_id, done["lead_id"], r, buyer_words or "")
+            if moved:
+                done["temperature"] = moved
+    except Exception as e:
+        print("⚠️ lead_qualify temperature:", e)
     try:
         if not done.get("lead_id") or done.get("error"):
             return
@@ -1549,11 +1785,13 @@ def _quote_hook(tenant_id, channel, r, done, source_key, buyer_words):
 
 CHAT_PAUSE = timedelta(seconds=45)     # read a chat once the buyer has paused
 CHAT_LOOK_BACK = timedelta(days=2)
-_SKIP_SESSIONS = ("test-", "demo-", "cw-")
+_SKIP_SESSIONS = ("test-", "demo-", "cw-", "em-")   # em- = Channels › Email, read when the email arrives
 
 
 def _chat_channel(session_id: str) -> tuple:
-    """('whatsapp', number) or ('web', None)."""
+    """('whatsapp', number), ('messenger', None) or ('web', None)."""
+    if (session_id or "").startswith("fb-"):          # Facebook Messenger (7 Dec 2026)
+        return "messenger", None
     m = re.match(r"^wa-(?:meta-)?(?:\d+-)?(\d{7,15})$", session_id or "")
     if session_id.startswith("wa-") and m:
         return "whatsapp", m.group(1)
@@ -1568,7 +1806,7 @@ def _due_chats(tenant_ids: list) -> list:
         cur.execute("""SELECT m.tenant_id, m.session_id, max(m.id) AS last_id
                          FROM chat_messages m
                         WHERE m.tenant_id = ANY(%s) AND m.role='user' AND m.created_at > NOW() - %s
-                          AND NOT (m.session_id LIKE 'test-%%' OR m.session_id LIKE 'demo-%%' OR m.session_id LIKE 'cw-%%')
+                          AND NOT (m.session_id LIKE 'test-%%' OR m.session_id LIKE 'demo-%%' OR m.session_id LIKE 'cw-%%' OR m.session_id LIKE 'em-%%')
                         GROUP BY m.tenant_id, m.session_id
                        HAVING max(m.created_at) < NOW() - %s""", (tenant_ids, CHAT_LOOK_BACK, CHAT_PAUSE))
         rows = cur.fetchall()
@@ -1595,7 +1833,7 @@ def qualify_chat(tenant_id: int, session_id: str, last_id: int, lead_id: int = N
     channel, number = _chat_channel(session_id)
     conn, cur = _db()
     try:
-        cur.execute("""SELECT role, content FROM (SELECT id, role, content FROM chat_messages
+        cur.execute("""SELECT role, content, created_at FROM (SELECT id, role, content, created_at FROM chat_messages
                          WHERE tenant_id=%s AND session_id=%s AND id <= %s ORDER BY id DESC LIMIT 40) x ORDER BY id""",
                     (tenant_id, session_id, last_id))
         import data_crypto   # chat words encrypted at rest (10 Nov 2026)
@@ -1606,6 +1844,10 @@ def qualify_chat(tenant_id: int, session_id: str, last_id: int, lead_id: int = N
             m = find_buyer(cur, tenant_id, (), [number])
             if m.get("lead") and _is_open(m["lead"]):
                 lead_id = m["lead"]["id"]
+                # The customer's number, now on WhatsApp: one customer (Sure).
+                import same_customer as SC
+                SC.on_exact_match(cur, tenant_id, m["lead"], session_id, "whatsapp", "number", "+" + number)
+                conn.commit()
         if lead_id:
             cur.execute(f"SELECT {_LEAD_COLS} FROM merchant_pipeline_leads WHERE id=%s AND tenant_id=%s", (lead_id, tenant_id))
             lead = cur.fetchone()
@@ -1631,13 +1873,30 @@ def qualify_chat(tenant_id: int, session_id: str, last_id: int, lead_id: int = N
     _add_logged_in(tenant_id, session_id, r)
     if lead_id and r.get("quote_answer"):
         r["is_enquiry"] = True
+    if lead_id and not r.get("is_enquiry"):
+        r["is_enquiry"] = True
+    _first_in = next((m["created_at"] for m in msgs if m["role"] == "user"), None)
+    follow_ai_agent(tenant_id, r, "\n".join(l[7:] for l in lines if l.startswith("BUYER: ")), session_id, _first_in)
     if not lead_id and (not r.get("is_enquiry") or r.get("intent") in ("not_enquiry", "auto_reply")):
         _mark(tenant_id, key, "not_enquiry", None, last_id)
         return {"skipped": True}
-    ctx = {"lead_id": lead_id, "wa_number": number}
+    ctx = {"lead_id": lead_id, "wa_number": number, "session_id": session_id,
+           "text": "\n".join(l[7:] for l in lines if l.startswith("BUYER: "))}
     if lead_id:
         r["is_enquiry"] = True
     done = act(tenant_id, channel, r, ctx, s)
+    try:
+        import same_customer as SC
+        if done.get("no_contact"):
+            # No email or number yet: kept as a contact (not in Leads) so it can be joined later.
+            cid = SC.save_contact(tenant_id, session_id, r)
+            buyer = " ".join(l[7:] for l in lines if l.startswith("BUYER: "))
+            if SC.should_check_contact(tenant_id, cid, buyer):
+                done["same_customer"] = SC.recognise_contact(tenant_id, cid)
+        elif done.get("lead_id"):
+            SC.link_contact(tenant_id, session_id, done["lead_id"])
+    except Exception as e:
+        print("⚠️ lead_qualify chat contact:", e)
     _quote_hook(tenant_id, channel, r, done, key,
                 "\n".join(l[7:] for l in lines if l.startswith("BUYER: ")))
     _mark(tenant_id, key, "no_contact" if done.get("no_contact") else (r.get("intent") or "enquiry"),
@@ -1722,6 +1981,7 @@ def _loop():
                             except Exception as e:
                                 print(f"⚠️ lead_qualify chat {c['session_id']}:", e)
                                 _mark(c["tenant_id"], "chat:" + c["session_id"], "error", c.get("lead_id"), c["last_id"])
+                        _same_customer_chores(tenants)
                 finally:
                     lc.execute("SELECT pg_advisory_unlock(80301030)")
         except Exception as e:
@@ -1733,6 +1993,36 @@ def _loop():
                 except Exception:
                     pass
         time.sleep(60)
+
+
+_sc_last_purge = [0.0]
+
+
+def _same_customer_chores(tenants: list) -> None:
+    """Same customer (9 Dec 2026): the one-off look through each business's
+    existing customers (10 customers a minute), and once a day the chat
+    contacts that never became customers after 12 months go."""
+    try:
+        import same_customer as SC
+        SC.ensure_tables()
+        conn, cur = _db()
+        try:
+            cur.execute("SELECT tenant_id FROM sc_scans WHERE tenant_id = ANY(%s) AND finished", (tenants,))
+            done = {r["tenant_id"] for r in cur.fetchall()}
+        finally:
+            cur.close(); conn.close()
+        todo = [t for t in tenants if t not in done]
+        if todo:
+            n = SC.scan_existing(todo[0])          # a few customers a minute, so live chats aren't held up
+            if n.get("done"):
+                print(f"   [SAME-CUSTOMER] scan tenant={todo[0]} finished → {n['found']} to check")
+        if time.time() - _sc_last_purge[0] > 86400:
+            _sc_last_purge[0] = time.time()
+            n = SC.purge_old_contacts()
+            if n:
+                print(f"   [SAME-CUSTOMER] {n} old chat contacts removed")
+    except Exception as e:
+        print("⚠️ same customer chores:", e)
 
 
 def start():

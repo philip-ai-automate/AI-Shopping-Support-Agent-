@@ -20,13 +20,13 @@
         <input type="hidden" name="switch_offer" id="abSwitch" value=""></div>
     </div>
     <div data-f="what"><label class="ab-l{% if not info.site_read %} ab-req{% endif %}" for="f-what">What does your business do? (one or two lines)</label>
-      <textarea class="ab-ta" id="f-what" name="what" maxlength="1500" placeholder="{{ 'For example: Private dental clinic in Leeds. Check-ups, whitening and emergency appointments.' if svc else ('For example: Wholesale packaging for food businesses across the UK.' if b2b else 'For example: Homeware shop selling kitchenware, bedding and candles, delivered across the UK.') }}">{{ p.what }}</textarea>{% if info.site_read %}<div class="ab-hint">{{ site_read_line }} If your website doesn't say clearly what your business does, add one or two lines here.</div>{% endif %}{{ err('what', 'Add one or two lines about what you do.') }}</div>
+      <textarea class="ab-ta" id="f-what" name="what" maxlength="1500" placeholder="{{ 'For example: Accountancy firm in Leeds. Bookkeeping, VAT returns and payroll for small businesses.' if svc else ('For example: Wholesale packaging for food businesses across the UK.' if b2b else 'For example: Homeware brand: kitchenware, bedding and candles, delivered across the UK.') }}">{{ p.what }}</textarea>{% if info.site_read %}<div class="ab-hint">{{ site_read_line }} If your website doesn't say clearly what your business does, add one or two lines here.</div>{% endif %}{{ err('what', 'Add one or two lines about what you do.') }}</div>
     <div data-f="do"><span class="ab-l ab-req">What should your AI Agent do?</span>
       <div class="ab-chk">{% for key, label in tasks %}<label><input type="checkbox" name="do" value="{{ key }}"{% if key in (p.do or []) %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>{{ err('do', 'Tick at least one thing for your AI Agent to do.') }}
       <ul class="ab-ifnot" id="abIfNot"></ul></div>
     {% if b2b %}
-    <div data-f="bp"><span class="ab-l ab-req">When a buyer asks for a price</span>
-      <div class="ab-rad"><label><input type="radio" name="bp" value="list"{% if p.bp == 'list' %} checked{% endif %}> Give the price from my list</label><label><input type="radio" name="bp" value="quote"{% if p.bp == 'quote' %} checked{% endif %}> Collect a quotation request</label></div>{{ err('bp', 'Choose what your AI Agent does when a buyer asks for a price.') }}</div>
+    <div data-f="bp"><span class="ab-l ab-req">When a customer asks for a price</span>
+      <div class="ab-rad"><label><input type="radio" name="bp" value="list"{% if p.bp == 'list' %} checked{% endif %}> Give the price from my list</label><label><input type="radio" name="bp" value="quote"{% if p.bp == 'quote' %} checked{% endif %}> Collect a quotation request</label></div>{{ err('bp', 'Choose what your AI Agent does when a customer asks for a price.') }}</div>
     {% endif %}
 
 {% elif s.key == 'products' %}
@@ -49,34 +49,69 @@
     {% endif %}
     {% if k in ('wa', 'custom') and info.site_read %}<div class="ab-note">{{ site_read_line }}<br><b>If any of your {{ 'products, services' if p.sells == 'both' else what_word }} or prices are not on your website, add them below.</b></div>
     <div class="ab-hint">If anything you add here is different from your website, your AI Agent uses what you add here.</div>{% endif %}
-    {% if k in ('wa', 'custom') %}
+    {# 11 Dec 2026: everything is done here. The products list opens in a panel on this page. #}
     <div class="ab-acts">
-      {% if p.sells in ('products', 'both') %}<a class="ab-btn line sm" href="{{ url_for('portal.product_add') }}">Add a product</a>{% endif %}
-      {% if p.sells in ('services', 'both') %}<a class="ab-btn line sm" href="{{ url_for('portal.product_add', service=1) }}">Add a service</a>{% endif %}
-      <a class="ab-btn line sm" href="{{ url_for('portal.data_sources') }}">Upload a list (Excel or CSV)</a>
-      {% if prod.count %}<a class="ab-btn line sm" href="{{ url_for('portal.products') }}">See them all</a>{% endif %}
-    </div>{% endif %}
+      <button class="ab-btn line sm" type="button" data-panel="prodPanel" data-src="{{ url_for('portal.products') }}?tab=own" title="See, search, add, change or delete your {{ what_word }} here on this page">{% if prod.count %}See and change them{% else %}Add {{ what_word }}{% endif %}</button>
+      {% if k in ('wa', 'custom') %}<button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.data_sources') }}" data-pop-title="Add from Excel" title="Upload an Excel or CSV list, in a pop-up on this page">Add from Excel</button>{% endif %}
+      {% if k == 'woo' %}<button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.woo_sync') }}" data-pop-title="WooCommerce products" title="See when your WooCommerce products last arrived, in a pop-up on this page">WooCommerce sync</button>{% endif %}
+      {% if k == 'shopify' %}<button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.shopify_store') }}" data-pop-title="Shopify products" title="See when your Shopify products last arrived and read them again, in a pop-up on this page">Shopify sync</button>{% endif %}
+    </div>
+    <div class="ab-panel" id="prodPanel" hidden><div class="ab-panel-h"><b>Your {{ what_word }}</b><button type="button" class="ab-link" data-panel-close="prodPanel" title="Close this list">Close</button></div><iframe title="Your {{ what_word }}" loading="lazy"></iframe></div>
 
 {% elif s.key == 'website' %}
     {% if web and web.last_read_at %}
       <div class="ab-ok">{% if k == 'shopify' %}Read your store's pages{% else %}Read {{ web.pages_read or 0 }} pages of {{ (web.url or '')|replace('https://', '')|replace('http://', '') }}{% endif %} on {{ web.last_read_at.strftime('%-d %b %Y') }}.</div>
-      <div class="ab-acts"><a class="ab-btn line sm" href="{{ url_for('portal.store_info_website_sync') }}">Read it again</a></div>
+      <div class="ab-acts"><button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.store_info_website_sync') }}" data-pop-title="Read your website again" title="Your AI Agent reads your website again for new pages and prices">Read it again</button>
+        <button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.store_info_website_delete') }}" data-pop-title="Remove your website" title="Your AI Agent stops using your website">Remove website</button></div>
     {% elif web %}
       <div class="ab-note">Your website is connected but hasn't been read yet.</div>
-      <div class="ab-acts"><a class="ab-btn line sm" href="{{ url_for('portal.store_info_website_sync') }}">Read my website</a></div>
+      <div class="ab-acts"><button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.store_info_website_sync') }}" data-pop-title="Read your website" title="Your AI Agent reads your website's pages">Read my website</button></div>
     {% else %}
       <p class="ab-hint" style="margin:0">If you have a website, your AI Agent reads its pages and keeps up with changes.</p>
-      <div class="ab-acts"><a class="ab-btn line sm" href="{{ url_for('portal.store_info_website_connect') }}">Connect your website</a></div>
+      <div class="ab-acts"><button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.store_info_website_connect') }}" data-pop-title="Connect your website" title="Type your website address; your AI Agent reads it">Connect your website</button></div>
     {% endif %}
 
-{% elif s.key == 'hours' %}
-    {% if info.site_read %}<div class="ab-note">{{ site_read_line }}<br><b>If your {{ 'opening hours and address are' if svc else 'hours are' }} not on your website, add them below.</b></div>{% endif %}
-    <div data-f="hours"><span class="ab-l{% if not info.site_read %} ab-req{% endif %}">{{ 'Opening hours' if svc else 'When your team replies' }} (at least one day)</span>
-      <div class="ab-hours">{% for d in days %}<span>{{ d }}</span><input class="ab-in" name="h{{ loop.index0 }}" maxlength="80" aria-label="{{ d }} hours" value="{{ p.hours[loop.index0] }}" placeholder="{{ '9:00 am – 5:30 pm' if loop.index0 < 5 else 'Closed' }}">{% endfor %}</div>
-      {{ err('hours', 'Add your hours for at least one day.') }}</div>
-    <div data-f="addr"><label class="ab-l{% if svc and not info.site_read %} ab-req{% endif %}" for="f-addr">Address{% if not svc %} (optional for online and trade businesses){% endif %}</label>
-      <input class="ab-in" id="f-addr" name="addr" maxlength="300" value="{{ p.addr }}" placeholder="Street, town, postcode">{% if svc %}{{ err('addr', 'Add your address so customers can find you.') }}{% endif %}</div>
+{% elif s.key == 'details' %}
+    <div class="ab-two">
+      <div data-f="addr"><label class="ab-l{% if svc and not info.site_read %} ab-req{% endif %}" for="f-addr">Address{% if not svc %} (optional for online and trade businesses){% endif %}</label>
+        <input class="ab-in" id="f-addr" name="addr" maxlength="300" value="{{ p.addr }}" placeholder="Street, town, postcode" title="Your AI Agent gives this when a customer asks where you are">{% if svc %}{{ err('addr', 'Add your address so customers can find you.') }}{% endif %}</div>
+      {% if owner %}
+      <div><label class="ab-l" for="fBusinessCountry">Country</label>
+        {% set pc_name = 'business_country' %}{% set pc_id = 'fBusinessCountry' %}{% set pc_required = false %}
+        {% set pc_selected = det.country or '' %}{% set pc_style = '' %}{% set pc_placeholder = 'Choose your country…' %}
+        {% include "portal/_phone_country_select.html" %}</div>
+      {% endif %}
+    </div>
+    {% if owner %}
+    <div class="ab-two">
+      <div><label class="ab-l" for="f-cur">Currency</label>
+        <select class="ab-in" id="f-cur" name="selling_currency" title="The currency your AI Agent gives prices in, and the currency for deals and reports">
+          {% for c in currencies %}<option value="{{ c.code }}"{% if c.code == det.currency %} selected{% endif %}>{{ c.prefix|trim }} · {{ c.name }}</option>{% endfor %}
+        </select></div>
+      <div><label class="ab-l" for="f-tz">Time zone</label>
+        <select class="ab-in" id="f-tz" name="timezone" title="Used for your team's hours and every day and time your AI Agent gives">
+          {% for z, label in det.tz_choices %}<option value="{{ z }}"{% if z == det.tz %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></div>
+    </div>
+    {% else %}<div class="ab-hint">Country {{ det.country or '—' }} · currency {{ det.currency or '—' }} · time zone {{ det.tz }}. Only the account owner can change these.</div>{% endif %}
     {% if info.site_read %}<div class="ab-hint">If anything you write here is different from your website, your AI Agent uses what you write here.</div>{% endif %}
+
+{% elif s.key == 'hours' %}
+    <input type="hidden" name="hours_shown" value="1">
+    <p class="ab-hint" style="margin:0">Your AI Agent answers all day, every day. These hours tell customers when your team will reply, on every channel: website chat, email, WhatsApp and Messenger. Times are in your time zone ({{ det.tz }}, step "Business details").</p>
+    {# 11 Dec 2026: team hours are required (user decision). hours_on is "1" once saved or once the business changes a day here. #}
+    <input type="hidden" name="hours_on" id="hrOn" value="{{ '1' if hrs.on else '0' }}">
+    <div class="ab-l ab-req" data-f="hours">Tick the days your team works, and its hours</div>
+    <div class="ab-hrs" id="hrDays">
+      {% for d in hrs.days %}
+      <div class="ab-hr"><label class="ab-hr-day"><input type="checkbox" name="hr_on{{ loop.index0 }}" value="1"{% if d.on %} checked{% endif %} title="Tick the days your team works"> {{ hours_days[loop.index0] }}</label>
+        <select class="ab-in" name="hr_from{{ loop.index0 }}" aria-label="{{ hours_days[loop.index0] }} from" title="When your team starts">{% for h in range(24) %}{% for m in ['00','30'] %}{% set t = '%02d'|format(h) ~ ':' ~ m %}<option value="{{ t }}"{% if d['from'] == t %} selected{% endif %}>{{ t }}</option>{% endfor %}{% endfor %}</select>
+        <span>to</span>
+        <select class="ab-in" name="hr_to{{ loop.index0 }}" aria-label="{{ hours_days[loop.index0] }} to" title="When your team stops">{% for h in range(24) %}{% for m in ['00','30'] %}{% set t = '%02d'|format(h) ~ ':' ~ m %}<option value="{{ t }}"{% if d['to'] == t %} selected{% endif %}>{{ t }}</option>{% endfor %}{% endfor %}</select></div>
+      {% endfor %}
+    </div>
+    {{ err('hours', 'Tick at least one day your team works, with its hours.') }}
+    <div class="ab-hint">What customers are told when your team is needed: step "Anything else".</div>
 
 {% elif s.key == 'trade' %}
     {% if info.site_read %}<div class="ab-note">{{ site_read_line }}<br><b>If your trade terms are not on your website, add them below.</b></div>{% endif %}
@@ -88,14 +123,14 @@
     </div>
     <div class="ab-two">
       <div data-f="del"><label class="ab-l{% if not info.site_read %} ab-req{% endif %}" for="f-del">Where you deliver</label><input class="ab-in" id="f-del" name="del" maxlength="300" value="{{ p.del }}" placeholder="UK mainland and Ireland">{{ err('del', 'Add where you deliver.') }}</div>
-      <div><label class="ab-l" for="f-pay">Payment terms</label><input class="ab-in" id="f-pay" value="{{ payment_terms or 'Not set yet' }}" readonly>
-        <div class="ab-hint">From your quotation settings (Quotations › Design), the same terms your quotations use.</div></div>
+      <div><label class="ab-l" for="f-pay">Payment terms</label><input class="ab-in" id="f-pay" name="payment_terms" maxlength="300" value="{{ payment_terms }}" placeholder="30 days from invoice for account customers" title="Your AI Agent gives these when asked. Your quotations print them too.">
+        <div class="ab-hint">Your quotations print these too.</div></div>
     </div>
 
 {% elif s.key == 'bookings' %}
     {% if info.site_read %}<div class="ab-note">{{ site_read_line }}<br><b>If how customers book{{ ' and your cancellation rule are' if p.sells == 'services' and 'cancellations' in (p.do or []) else ' is' }} not on your website, add {{ 'them' if p.sells == 'services' and 'cancellations' in (p.do or []) else 'it' }} below.</b></div>{% endif %}
     <div data-f="book"><label class="ab-l{% if 'bookings' in (p.do or []) and not info.site_read %} ab-req{% endif %}" for="f-book" id="lblBook">How do customers book?</label>
-      <textarea class="ab-ta" id="f-book" name="book" maxlength="800" placeholder="For example: Take their name, phone number and the treatment they want. Reception calls back within 2 working hours.">{{ p.book }}</textarea>
+      <textarea class="ab-ta" id="f-book" name="book" maxlength="800" placeholder="For example: Take their name, phone number and what they need. We call back within 2 working hours.">{{ p.book }}</textarea>
       <div class="ab-hint" id="hintBook">{{ 'Your AI Agent takes booking requests: say what it should ask for.' if 'bookings' in (p.do or []) else 'Your AI Agent explains this to customers.' }}</div>{{ err('book', 'Add how customers book.') }}</div>
     {% if p.sells == 'services' %}
     <div data-f="canc" data-show-if="cancellations"{% if 'cancellations' not in (p.do or []) %} hidden{% endif %}><label class="ab-l{% if not info.site_read %} ab-req{% endif %}" for="f-canc">Cancellation rule</label><input class="ab-in" id="f-canc" name="canc" maxlength="300" value="{{ p.canc }}" placeholder="48 hours' notice, or a £30 fee">{{ err('canc', 'Add your cancellation rule.') }}</div>
@@ -118,11 +153,23 @@
     {% if info.site_read %}<div class="ab-note">{{ site_read_line }}<br><b>If the ways customers can pay are not on your website, tick them below.</b></div>{% endif %}
     <input type="hidden" name="pay_shown" value="1">
     <div class="ab-chk">{% for key, label in pay_opts %}<label><input type="checkbox" name="pay_{{ key }}" value="1"{% if (p.pay or {}).get(key) %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>
-    <div><label class="ab-l" for="f-pay_other">Anything to add</label><input class="ab-in" id="f-pay_other" name="pay_other" maxlength="300" value="{{ p.pay_other }}" placeholder="{{ 'For example: Payment plans for treatments over £500' if svc else 'For example: No cash on delivery outside the UK' }}"></div>
+    <div><label class="ab-l" for="f-pay_other">Anything to add</label><input class="ab-in" id="f-pay_other" name="pay_other" maxlength="300" value="{{ p.pay_other }}" placeholder="{{ 'For example: Fixed monthly fee for bookkeeping clients' if svc else 'For example: No cash on delivery outside the UK' }}"></div>
     {% if info.site_read %}<div class="ab-hint">If anything you tick here is different from your website, your AI Agent uses what you tick here.</div>{% endif %}
 
 {% elif s.key == 'faq' %}
     <div class="ab-hint" style="margin:0">Add the questions your team answers again and again. Your AI Agent uses your exact answer.</div>
+    {% for g in faq_pending or [] %}
+    {% set _ai = (g.suggested_by or '').startswith('Your AI Agent') %}
+    <div class="ab-item" style="border-color:#FDBA74;background:#FFF7ED" title="{{ 'Your AI Agent wrote this from your team\'s answer in the Inbox but is not sure it is true for every customer. It uses it only after you approve it.' if _ai else 'A team member answered this in the Inbox and wants your AI Agent to use the answer for future customers. Your AI Agent uses it only after you approve it.' }}">
+      <div class="ab-l">{{ 'Draft to check · ' ~ g.suggested_by if _ai else 'Waiting for your OK · from ' ~ g.suggested_by }}</div>
+      <div><b>Question:</b> {{ g.question }}</div>
+      <div><b>Answer:</b> {{ g.answer }}</div>
+      <div style="display:flex;gap:8px">
+        <button class="ab-btn sm" type="submit" form="faqSug{{ g.id }}" name="action" value="approve" title="Add this to your common questions. Your AI Agent answers it itself from the next message.">Approve</button>
+        <button class="ab-btn line sm" type="submit" form="faqSug{{ g.id }}" name="action" value="remove" title="Don't save this answer. Nothing changes for your AI Agent.">Remove</button>
+      </div>
+    </div>
+    {% endfor %}
     <div id="faqList" style="display:flex;flex-direction:column;gap:10px">
       {% for f in p.faqs or [] %}
       <div class="ab-item"><div><label class="ab-l">Question</label><input class="ab-in" name="faq_q" maxlength="300" value="{{ f.q }}"></div>
@@ -131,7 +178,7 @@
       {% endfor %}
     </div>
     <div><button class="ab-btn line sm" type="button" id="faqAdd">Add a question</button></div>
-    <template id="faqTpl"><div class="ab-item"><div><label class="ab-l">Question</label><input class="ab-in" name="faq_q" maxlength="300" placeholder="{{ 'Do you take NHS patients?' if svc else ('Can you print our logo on boxes?' if b2b else 'Can I return a candle I\'ve lit?') }}"></div>
+    <template id="faqTpl"><div class="ab-item"><div><label class="ab-l">Question</label><input class="ab-in" name="faq_q" maxlength="300" placeholder="{{ 'Do you work with businesses outside the UK?' if svc else ('Can you print our logo on boxes?' if b2b else 'Can I return a candle I\'ve lit?') }}"></div>
       <div><label class="ab-l">Your answer</label><textarea class="ab-ta" name="faq_a" maxlength="1200" style="min-height:56px"></textarea></div>
       <div><button class="ab-btn line sm" type="button" data-faqrm>Remove</button></div></div></template>
     <div style="border-top:1px solid #E3E8EF;padding-top:12px;display:flex;flex-direction:column;gap:8px">
@@ -191,14 +238,68 @@
       <button class="ab-btn line sm" type="submit" form="docUp">Add document</button>
     </div>{% endif %}
 
+{% elif s.key == 'languages' %}
+    <div class="ab-hint" style="margin:0">Your AI Agent always answers customers in their own language.</div>
+    {% if chat_tr %}
+    <input type="hidden" name="tr_shown" value="1">
+    {% if owner %}
+    <label class="ab-chkrow"><input type="checkbox" name="tr_enabled"{% if chat_tr.s.enabled %} checked{% endif %}> <span><b>Translate chats for your team in the Inbox</b><br><span class="ab-hint">Customers' messages show your team's language underneath. WhatsApp, website chat and Messenger.</span></span></label>
+    <div class="ab-two">
+      <div><label class="ab-l" for="f-tl">Your team's language</label><select class="ab-in" id="f-tl" name="team_lang" title="Chats are shown in this language, and your team writes in it">{% for code, name in chat_tr.langs %}<option value="{{ code }}"{% if chat_tr.s.team_lang == code %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+      <div><span class="ab-l">When your team replies</span>
+        <div class="ab-rad"><label title="Your team writes in its language; the customer gets their language"><input type="radio" name="reply_mode" value="translate"{% if chat_tr.s.reply_mode != 'as_written' %} checked{% endif %}> Translate into the customer's language</label>
+          <label title="Sent exactly as your team wrote it"><input type="radio" name="reply_mode" value="as_written"{% if chat_tr.s.reply_mode == 'as_written' %} checked{% endif %}> Send as written</label></div></div>
+    </div>
+    {% else %}<div class="ab-hint">Translating chats for your team is {{ 'on' if chat_tr.s.enabled else 'off' }}. Only the account owner can change this.</div>{% endif %}
+    {% else %}
+    <div class="ab-note">Translating chats for your team in the Inbox comes with Growth and above.</div>
+    {% endif %}
+
+{% elif s.key == 'handover' %}
+    <div class="ab-hint" style="margin:0">When a rule fits, your team gets an alert and the chat waits for them. Your AI Agent's follow-ups use the same rules.</div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+    {% for r in rules %}
+      <div class="ab-item ab-rule">
+        <div class="ab-rule-row">
+          <label class="ab-rule-on" title="Switch this rule on or off"><input type="checkbox" form="ruleTog" data-rule-toggle="{{ r.id }}"{% if r.on %} checked{% endif %}{% if not can_rules %} disabled{% endif %}> <span><b>{{ r.text }}</b><br><span class="ab-hint">{{ 'The customer says so' if r.type == 'visitor_initiated' else 'Your AI Agent decides' }}</span></span></label>
+          {% if can_rules or can_rules_del %}<span class="ab-rule-acts">{% if can_rules %}<button class="ab-link" type="button" data-rule-edit="re{{ r.id }}" title="Change this rule's words">Edit</button>{% endif %}{% if can_rules and can_rules_del %} · {% endif %}{% if can_rules_del %}<button class="ab-link ab-del" type="button" data-rule-del="{{ r.id }}" title="Delete this rule">Delete</button>{% endif %}</span>{% endif %}
+        </div>
+        <div id="re{{ r.id }}" class="ab-rule-ed" hidden>
+          <input class="ab-in" form="ruleEdit{{ r.id }}" name="trigger_text" maxlength="280" value="{{ r.text }}" aria-label="Rule">
+          <div class="ab-rad"><label><input type="radio" form="ruleEdit{{ r.id }}" name="trigger_type" value="visitor_initiated"{% if r.type == 'visitor_initiated' %} checked{% endif %}> The customer says so</label><label><input type="radio" form="ruleEdit{{ r.id }}" name="trigger_type" value="ai_initiated"{% if r.type != 'visitor_initiated' %} checked{% endif %}> Your AI Agent decides</label></div>
+          <div><button class="ab-btn sm" type="submit" form="ruleEdit{{ r.id }}" title="Save this rule">Save rule</button></div>
+        </div>
+      </div>
+    {% endfor %}
+    </div>
+    {% if can_rules_add %}
+    <div class="ab-item" style="border-style:dashed">
+      <label class="ab-l" for="f-newrule">Add a rule</label>
+      <input class="ab-in" id="f-newrule" form="ruleAdd" name="trigger_text" maxlength="280" placeholder="For example: Customer asks about an order over 500 cases" title="Describe when your AI Agent should hand the customer to your team">
+      <div class="ab-rad"><label><input type="radio" form="ruleAdd" name="trigger_type" value="visitor_initiated"> The customer says so</label><label><input type="radio" form="ruleAdd" name="trigger_type" value="ai_initiated" checked> Your AI Agent decides</label></div>
+      <div><button class="ab-btn line sm" type="submit" form="ruleAdd" title="Add this hand-over rule">Add rule</button></div>
+    </div>{% endif %}
+    <div class="ab-hint">What the customer is told while they wait: step "Anything else". It uses your team's hours.</div>
+
 {% elif s.key == 'else' %}
     <div><label class="ab-l" for="f-else">Write it the way you would tell a new member of staff</label>
-      <textarea class="ab-ta" id="f-else" name="else_text" maxlength="20000" style="min-height:100px" placeholder="{{ 'For example: We don\'t sell to consumers. Custom printed boxes need artwork before we can quote.' if b2b else ('For example: We don\'t offer NHS treatment. Never give medical advice; offer an appointment instead.' if svc else 'For example: We don\'t ship outside the UK. Gift wrapping is free on request.') }}">{{ p.else_text }}</textarea></div>
+      <textarea class="ab-ta" id="f-else" name="else_text" maxlength="20000" style="min-height:100px" placeholder="{{ 'For example: We only supply businesses. Custom printed boxes need artwork before we can quote.' if b2b else ('For example: We don\'t give tax advice by chat; offer a call with an accountant instead.' if svc else 'For example: We don\'t ship outside the UK. Gift wrapping is free on request.') }}">{{ p.else_text }}</textarea></div>
     {% for o in owns %}
     <div><label class="ab-l" for="f-{{ o.field }}">{{ o.label }}</label>
       <textarea class="ab-ta" id="f-{{ o.field }}" name="{{ o.field }}" maxlength="20000" style="min-height:180px;font-size:12.5px">{{ o.text }}</textarea>
       <div class="ab-hint">You wrote this instruction yourself, so your AI Agent keeps following it. Change it here if you need to.</div></div>
     {% endfor %}
+    <div class="ab-hold" style="border-top:1px solid #E3E8EF;padding-top:12px;display:flex;flex-direction:column;gap:10px">
+      <b style="color:#0B1D40;font-size:14px">When your AI Agent doesn't know the answer</b>
+      <div class="ab-hint" style="margin:0">Your AI Agent never guesses. It tells the customer your team will reply, and your team gets an alert in the Inbox and the app.</div>
+      <div><label class="ab-l" for="f-ho">During your team's hours</label>
+        <textarea class="ab-ta" id="f-ho" name="hold_open" maxlength="300" style="min-height:52px" title="Sent in the customer's own language. Up to 300 characters.">{{ hold.open }}</textarea></div>
+      <div><label class="ab-l" for="f-hc">Outside your team's hours</label>
+        <textarea class="ab-ta" id="f-hc" name="hold_closed" maxlength="300" style="min-height:52px" title="{{ hold_token }} is filled in from your team's hours, for example 9:00 tomorrow. It must stay in the message.">{{ hold.closed }}</textarea>
+        <div class="ab-hint">{{ hold_token }} is filled in from your team's hours, for example "9:00 tomorrow".</div></div>
+      <div class="ab-acts"><button class="ab-btn line sm" type="button" id="holdStd" data-o="{{ hold.open_std }}" data-c="{{ hold.closed_std }}" title="Put the original wording back in both boxes">Use standard wording</button><span class="ab-hint">Your AI Agent sends these in the customer's own language.</span></div>
+      <div class="ab-ok" style="margin:0"><b>Your AI Agent learns from your team's answers, by itself.</b> When your team answers a question your AI Agent couldn't, it adds the answer to Common questions and uses it with the next customer. It only keeps answers that are true for every customer, never one customer's price, order or personal details. When it isn't sure, it adds a draft for you to check. Your team can also press <b>Save this answer for future customers</b> in the Inbox.</div>
+    </div>
 {% endif %}
   </div>
 </div>

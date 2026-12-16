@@ -39,7 +39,36 @@ from portal_routes import (
     _require_login, _customer_id, _get_customer, _exchange_code_for_tokens, _GRAPH,
     _require_team_permission, _team_member_has_permission,
     _inject_granted_features,
+    _tenant_has_team, _set_team_member_page_ids, _get_team_member_page_ids,
 )
+
+
+def _ask_team_after_connect(tenant_id: int, page_id: str) -> None:
+    """Board 19 (10 Dec 2026): right after a Page is connected, a business
+    that already has team members is asked who answers it. No team yet =
+    no question (the owner covers every chat). Only asked of someone who
+    may change Messenger access."""
+    try:
+        if _tenant_has_team(tenant_id) and _team_member_has_permission("team.members_messenger_access"):
+            session["fb_ask_team"] = page_id
+    except Exception as e:
+        print("⚠️ fb ask team:", e)
+
+
+def _team_for_page(tenant_id: int, page_id: str) -> list:
+    """Active team members (who can log in) with whether they answer this Page."""
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+    try:
+        cur.execute("""SELECT tm.id, COALESCE(NULLIF(tm.name,''), tm.email) AS name, r.name AS role,
+                              EXISTS (SELECT 1 FROM team_member_fb_pages f
+                                       WHERE f.team_member_id = tm.id AND f.page_id = %s) AS on_page
+                         FROM team_members tm LEFT JOIN tenant_roles r ON r.id = tm.role_id
+                        WHERE tm.tenant_id = %s AND tm.is_active AND tm.password_hash IS NOT NULL
+                        ORDER BY tm.name""", (page_id, tenant_id))
+        return [dict(r) for r in cur.fetchall() or []]
+    finally:
+        cur.close(); conn.close()
 
 facebook_bp = Blueprint("facebook", __name__, url_prefix="/facebook")
 # The side menu's padlocks read these; they're registered on portal_bp only,
@@ -141,6 +170,9 @@ def deletion_callback():
         # wipe them" step the earlier version of this file was waiting on.
         removed = 0
         if fb_user_id and fb_user_id != "unknown":
+            # Board 19: a Page that goes takes its team switches with it.
+            cur.execute("""DELETE FROM team_member_fb_pages WHERE page_id IN
+                             (SELECT page_id FROM fb_pages WHERE fb_user_id = %s)""", (fb_user_id,))
             cur.execute("DELETE FROM fb_pages WHERE fb_user_id = %s", (fb_user_id,))
             removed = cur.rowcount or 0
 
@@ -295,6 +327,13 @@ def _save_fb_page_connection(tenant_id: int, page_id: str, page_name: str,
         """, (tenant_id, page_id, page_name, page_access_token, fb_user_id or None, subscribed))
         conn.commit()
         cur.close(); conn.close()
+        # The AI Agent needs the business's AI key to answer on Messenger
+        # (7 Dec 2026); a Messenger-only business gets one, as email does.
+        try:
+            import email_channel
+            email_channel._api_key(tenant_id)
+        except Exception as _ke:
+            print("⚠️ Messenger AI key:", _ke)
         return True
     except Exception as e:
         print("⚠️ _save_fb_page_connection error:", e)
@@ -326,13 +365,87 @@ def messenger_connect():
     customer  = _get_customer(_customer_id())
     tenant_id = int(customer["tenant_id"])
     meta_app_id = os.getenv("META_APP_ID", "")
+    import messenger_settings as _ms
+    pages = _get_fb_pages(tenant_id)
+    ask_page, ask_team = None, []
+    _ask = session.get("fb_ask_team")
+    if _ask and _team_member_has_permission("team.members_messenger_access"):
+        ask_page = next((p for p in pages if p["page_id"] == _ask), None)
+        ask_team = _team_for_page(tenant_id, _ask) if ask_page else []
+        if not ask_team:
+            ask_page = None
+            session.pop("fb_ask_team", None)
     return render_template(
         "portal/messenger_connect.html",
         customer=customer,
         meta_app_id=meta_app_id,
         embedded_enabled=bool(meta_app_id),
-        pages=_get_fb_pages(tenant_id),
+        pages=pages,
+        plan_ai_on=_ms.plan_ai_on(tenant_id),
+        ai_agents=_ms.agents(tenant_id),
+        ask_page=ask_page,
+        ask_team=ask_team,
     )
+
+
+@facebook_bp.route("/messenger/page/<page_id>/team", methods=["POST"])
+@team_feature("team.members_messenger_access")
+def messenger_page_team(page_id: str):
+    """Board 19: save who answers this Page (or skip). Each ticked person
+    gets the Page added; each unticked person has it taken away; their
+    other Pages stay as they were."""
+    r = _require_login()
+    if r: return r
+    r2 = _require_team_permission("team.members_messenger_access")
+    if r2: return r2
+    customer  = _get_customer(_customer_id())
+    tenant_id = int(customer["tenant_id"])
+    session.pop("fb_ask_team", None)
+    if request.form.get("skip"):
+        flash("No one added yet. Until you tick someone, this Page's hand-overs come to you. "
+              "You can choose people any time on the Team page.", "info")
+        return redirect(url_for("facebook.messenger_connect"))
+    if not any(p["page_id"] == page_id for p in _get_fb_pages(tenant_id)):
+        flash("That Facebook Page isn't connected.", "danger")
+        return redirect(url_for("facebook.messenger_connect"))
+    chosen = set(request.form.getlist("member_ids"))
+    names = []
+    for m in _team_for_page(tenant_id, page_id):
+        have = _get_team_member_page_ids(m["id"])
+        want = (have | {page_id}) if str(m["id"]) in chosen else (have - {page_id})
+        if want != have:
+            _set_team_member_page_ids(tenant_id, m["id"], list(want))
+        if str(m["id"]) in chosen:
+            names.append(m["name"])
+    page_name = next((p["page_name"] for p in _get_fb_pages(tenant_id) if p["page_id"] == page_id), "this Page")
+    if names:
+        flash(f"{', '.join(names)} will answer chats on {page_name}. ✅", "success")
+    else:
+        flash(f"No one ticked for {page_name}. Its hand-overs come to you.", "info")
+    return redirect(url_for("facebook.messenger_connect"))
+
+
+@facebook_bp.route("/messenger/page/<page_id>/settings", methods=["POST"])
+@team_feature("channels.connect_messenger")
+def messenger_page_settings(page_id: str):
+    """Who replies first on a Page, and its AI Agent Profile (7 Dec 2026)."""
+    r = _require_login()
+    if r: return r
+    r2 = _require_team_permission("channels.connect_messenger")
+    if r2: return r2
+    customer  = _get_customer(_customer_id())
+    tenant_id = int(customer["tenant_id"])
+    import messenger_settings as _ms
+    ai_mode  = (request.form.get("ai_mode") or "ai").strip()
+    agent_id = (request.form.get("agent_id") or "").strip()
+    ok = _ms.save_page(tenant_id, page_id, ai_mode, int(agent_id) if agent_id.isdigit() and int(agent_id) else None)
+    if ok:
+        insert_audit_log(action="fb_page_ai_settings", tenant_id=tenant_id,
+                         details={"page_id": page_id, "ai_mode": ai_mode, "agent_id": agent_id or None})
+        flash("Saved.", "success")
+    else:
+        flash("Could not save. Please try again.", "danger")
+    return redirect(url_for("facebook.messenger_connect"))
 
 
 @facebook_bp.route("/messenger/callback", methods=["POST"])
@@ -388,6 +501,7 @@ def messenger_callback():
             return jsonify({"error": "Could not save connection to database. Please try again."}), 500
         insert_audit_log(action="fb_page_connected", tenant_id=tenant_id,
                          details={"page_id": pg["page_id"], "page_name": pg["page_name"]})
+        _ask_team_after_connect(tenant_id, pg["page_id"])
         return jsonify({"status": "connected", "page_name": pg["page_name"]})
 
     # Multiple Pages — remember them server-side, keyed by page_id, so the
@@ -461,6 +575,7 @@ def messenger_complete():
         insert_audit_log(action="fb_page_connected", tenant_id=tenant_id,
                          details={"page_id": chosen["page_id"], "page_name": chosen["page_name"]})
         flash(f"Facebook Page connected! ✅  {chosen['page_name']}", "success")
+        _ask_team_after_connect(tenant_id, chosen["page_id"])
     else:
         flash("Could not save connection. Please try again.", "danger")
 

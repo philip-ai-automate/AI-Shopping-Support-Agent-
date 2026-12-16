@@ -1,0 +1,138 @@
+{% extends "portal/base.html" %}
+{# ask: Settings › Dashboard › Ready-made: each ready-made dashboard answers one question about your sales. "Your dashboard" is the one that opens first when you log in (the Dashboard menu). Press "Use this one" on a card to make it yours, or "Preview" to look at it first. If your administrator chose a dashboard for you, it says "Chosen for you by …" and you can still pick another one.
+The owner, and anyone whose role has "Assign dashboards to staff", also sees "Your team's dashboards": choose a dashboard for each team member; it saves as you change it. "Default for their role" = owners and managers see Sales overview, staff see My day. Choosing one for someone replaces the one they picked, and they see a note the next time they open the Dashboard.
+Make your own dashboards in Settings › Dashboard › Custom (Growth and Scale plans). #}
+{% block title %}Ready-made dashboards — Settings — PhiXtra Portal{% endblock %}
+
+{% block head %}
+<style>
+  .sdr{padding-top:52px;max-width:1180px;display:flex;flex-direction:column;gap:20px;--navy:#0B1F3A;--blue:#1D4ED8;--sub:#5B6675;--edge:#E3E7ED}
+  @media (max-width:640px){.sdr{padding-top:40px}}
+  .sdr-crumb{font-size:13px;color:var(--sub)}
+  .sdr h1{font-size:26px;font-weight:800;color:var(--navy);margin:2px 0 4px}
+  .sdr-lead{font-size:15px;color:#344054;margin:0;line-height:1.5}
+  .sdr-mine{background:#0B1D40;color:#fff;border-radius:14px;padding:18px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+  .sdr-mine .k{font-size:12.5px;color:rgba(255,255,255,.8)}
+  .sdr-mine .n{font-size:20px;font-weight:800;margin:2px 0}
+  .sdr-mine .h{font-size:14px;color:rgba(255,255,255,.88)}
+  .sdr-mine a{color:#FBB315;font-weight:700;font-size:14px}
+  .sdr-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+  .sdr-card{background:#fff;border:1px solid var(--edge);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px}
+  .sdr-card.on{border:2px solid var(--blue);background:#F5F8FF}
+  .sdr-card h2{font-size:17px;margin:0;color:var(--navy)}
+  .sdr-for{font-size:12.5px;color:var(--sub)}
+  .sdr-desc{font-size:14px;color:#344054;line-height:1.5;flex-grow:1;margin:0}
+  .sdr-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .sdr-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:600;
+    border:1px solid #D5DBE3;background:#fff;color:var(--navy);text-decoration:none;cursor:pointer;font-family:inherit}
+  .sdr-btn:hover{border-color:var(--navy);text-decoration:none}
+  .sdr-btn.p{background:var(--blue);border-color:var(--blue);color:#fff}
+  .sdr-yes{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:8px;background:#ECFDF3;color:#027A48;font-weight:700;font-size:14px}
+  .sdr-team{background:#fff;border:1px solid var(--edge);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+  .sdr-team h2{font-size:18px;margin:0;color:var(--navy)}
+  .sdr-scroll{overflow-x:auto}
+  .sdr-tbl{width:100%;border-collapse:collapse;font-size:14px;min-width:620px}
+  .sdr-tbl th{color:var(--sub);font-weight:600;text-align:left;padding:9px 8px;border-bottom:1px solid var(--edge);font-size:13px}
+  .sdr-tbl td{padding:9px 8px;border-bottom:1px solid #F0F2F5;vertical-align:middle}
+  .sdr-sel{font-family:inherit;font-size:14px;min-height:40px;border:1px solid #D5DBE3;border-radius:8px;padding:0 10px;background:#fff;color:#030C18;max-width:100%}
+  .sdr-how{font-size:13px;color:var(--sub)}
+  .sdr-how.err{color:#B42318}
+  .sdr-foot{font-size:13px;color:var(--sub);line-height:1.5;margin:0}
+  .sdr-saved{font-size:12.5px;color:#027A48;background:#ECFDF3;border-radius:999px;padding:3px 10px;align-self:flex-start}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="sdr">
+  <div>
+    <div class="sdr-crumb">Settings › Dashboard</div>
+    <h1>Ready-made dashboards</h1>
+    <p class="sdr-lead">Each dashboard answers one question about your sales. Your dashboard opens first every time you log in.</p>
+  </div>
+
+  {% if mine %}
+  <div class="sdr-mine">
+    <div>
+      <div class="k">Your dashboard</div>
+      <div class="n">{{ mine.name }}</div>
+      <div class="h">{{ how }}</div>
+    </div>
+    <a href="{{ custom_page }}">Make your own in Custom ›</a>
+  </div>
+  {% endif %}
+
+  <div class="sdr-cards">
+    {% for c in cards %}
+    <div class="sdr-card {{ 'on' if c.d.id == home_id }}">
+      <h2>{{ c.d.name }}</h2>
+      {% if c.for_label %}<div class="sdr-for">For: {{ c.for_label }}</div>{% endif %}
+      <p class="sdr-desc">{{ c.desc }}</p>
+      <div class="sdr-acts">
+        {% if c.d.id == home_id %}<span class="sdr-yes">✓ Your dashboard</span>
+        {% else %}
+        <form method="POST" action="{{ url_for('reports.dashboard_set_home', dash_id=c.d.id) }}" style="display:inline">
+          <input type="hidden" name="back" value="ready"><button type="submit" class="sdr-btn p">Use this one</button>
+        </form>{% endif %}
+        <a class="sdr-btn" href="{{ url_for('reports.dashboard', dash_id=c.d.id) }}">Preview</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  {% if team is not none %}
+  <section class="sdr-team" aria-labelledby="sdrTeam">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center">
+      <h2 id="sdrTeam">Your team's dashboards</h2>
+      <span class="sdr-saved">Saved as you change it</span>
+    </div>
+    {% if team %}
+    <div class="sdr-scroll">
+      <table class="sdr-tbl">
+        <thead><tr><th scope="col">Team member</th><th scope="col">Role</th><th scope="col">Dashboard</th><th scope="col">How it was set</th></tr></thead>
+        <tbody>
+          {% for m in team %}
+          <tr>
+            <td><b>{{ m.name }}</b></td>
+            <td>{{ m.role }}</td>
+            <td>
+              <label for="sdrSel{{ loop.index }}" class="visually-hidden" style="position:absolute;left:-9999px">Dashboard for {{ m.name }}</label>
+              <select class="sdr-sel" id="sdrSel{{ loop.index }}" data-person="{{ m.key }}">
+                {% for d in ready %}<option value="{{ d.id }}" {{ 'selected' if m.chosen == d.id }}>{{ d.name }}</option>{% endfor %}
+                {% if m.chosen and m.chosen not in ready|map(attribute='id')|list %}<option value="{{ m.chosen }}" selected disabled>{{ m.chosen_name }} (their own)</option>{% endif %}
+                <option value="" {{ 'selected' if not m.chosen }}>Default for their role ({{ m.default_name }})</option>
+              </select>
+            </td>
+            <td><span class="sdr-how" aria-live="polite">{{ m.how }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="sdr-foot">You have no team members yet. Add them in Settings › Team.</p>
+    {% endif %}
+    <p class="sdr-foot">New team members get the default for their role: owners and managers see Sales overview, staff see My day. If you choose a dashboard here, it replaces the one the person picked, and they see a note the next time they log in.</p>
+  </section>
+  {% endif %}
+</div>
+<script>
+(function () {
+  var URL = '{{ url_for("reports.dash_settings_assign") }}';
+  document.querySelectorAll('select[data-person]').forEach(function (s) {
+    var was = s.value;
+    s.addEventListener('change', function () {
+      var how = s.closest('tr').querySelector('.sdr-how');
+      var body = new FormData(); body.append('person', s.getAttribute('data-person')); body.append('dash_id', s.value);
+      how.classList.remove('err'); how.textContent = 'Saving…';
+      fetch(URL, {method: 'POST', body: body, credentials: 'same-origin'})
+        .then(function (r) { return r.json().then(function (j) { return {ok: r.ok, j: j}; }); })
+        .then(function (x) {
+          if (!x.ok) throw new Error(x.j && x.j.error || 'Not saved');
+          was = s.value; how.textContent = x.j.how || 'Saved';
+        })
+        .catch(function (e) { s.value = was; how.classList.add('err'); how.textContent = (e && e.message) || 'Not saved. Please try again.'; });
+    });
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,85 @@
+{# About your business: drafts from the website (decision 6, 10 Dec 2026; mock-up v1796915360-3772).
+   Empty answers your AI Agent needs are drafted from your website and marked "Drafted from your website,
+   please check". Nothing is used until you press Save. Delivery and payment are highlighted when empty,
+   never forced. #}
+<style>
+.ab-drafted{border-color:#F59E0B !important;background:#FFFBEB !important}
+.ab-dnote{font-size:12.5px;color:#92400E;background:#FEF3C7;border-radius:8px;padding:6px 10px;margin-top:6px}
+.ab-gap{font-size:12.5px;color:#92400E;margin-top:6px}
+</style>
+<script>
+(function(){
+  if(!{{ (can_edit or false)|tojson }}) return;
+  var form=document.getElementById('abForm'); if(!form) return;
+  var SITE={{ (info.site_read or false)|tojson }};
+  var GAP={what:'Your AI Agent needs this to tell what you do apart from what you don’t.',
+           dl:'Not on your website yet. Add it so your AI Agent can answer delivery questions itself.',
+           del:'Not on your website yet. Add it so your AI Agent can answer delivery questions itself.',
+           pay_other:'Not on your website yet. Add it so your AI Agent can answer payment questions itself.',
+           payment_terms:'Not set yet. Your AI Agent can’t answer payment questions until they are.'};
+  var TEXT=['what','dl','del','pay_other','addr','payment_terms','lead','moq','rt','book'];
+  function shown(el){ var s=el.closest('.ab-sec'); return el && !(s && s.hidden); }
+  function note(el, cls, text, tip){
+    var n=document.createElement('div'); n.className=cls; n.textContent=text; n.title=tip;
+    el.insertAdjacentElement('afterend', n); return n;
+  }
+  var empty=[];
+  TEXT.forEach(function(k){
+    var el=form.querySelector('[name="'+k+'"]');
+    if(el && shown(el) && !el.disabled && !el.value.trim()) empty.push(k);
+  });
+  // 11 Dec 2026: Common questions (when none written yet) and team hours (when not set) too.
+  var faqEmpty=!Array.prototype.some.call(form.querySelectorAll('[name="faq_q"]'),function(i){return i.value.trim()});
+  var faqAdd=document.getElementById('faqAdd');
+  if(faqAdd && shown(faqAdd) && faqEmpty) empty.push('faqs');
+  var hrOn=document.getElementById('hrOn');
+  if(hrOn && hrOn.value!=='1') empty.push('hours');
+  if(!empty.length) return;
+  function gaps(list){
+    list.forEach(function(k){
+      if(!GAP[k]) return;
+      var el=form.querySelector('[name="'+k+'"]'); if(!el || k==='what') return;
+      note(el,'ab-gap',GAP[k],'Not required. Your AI Agent asks your team when a customer needs this and it isn’t written here.');
+    });
+  }
+  if(!SITE){ gaps(empty); return; }
+  var fd=new FormData(); fd.append('fields', empty.join(','));
+  fetch('/ai-agent/about-your-business/draft',{method:'POST',body:fd,credentials:'same-origin'})
+    .then(function(r){ return r.ok ? r.json() : {}; })
+    .then(function(d){
+      var got=(d && d.drafts) || {}, left=[];
+      var DN='Drafted from your website, please check. Your AI Agent uses it only after you press Save.';
+      if(got.faqs && got.faqs.length && faqAdd){
+        got.faqs.forEach(function(f,i){
+          var qs=form.querySelectorAll('[name="faq_q"]'), q=qs[qs.length-1];
+          if(i>0 || !q || q.value.trim()){ var tpl=document.getElementById('faqTpl'); document.getElementById('faqList').appendChild(tpl.content.firstElementChild.cloneNode(true)); qs=form.querySelectorAll('[name="faq_q"]'); q=qs[qs.length-1]; }
+          var item=q.closest('.ab-item'), a=item && item.querySelector('[name="faq_a"]');
+          q.value=f.q; if(a) a.value=f.a; if(item) item.classList.add('ab-drafted');
+        });
+        note(document.getElementById('faqList'),'ab-dnote',DN,'Your AI Agent found these on your website. Change or remove any that aren’t right, then Save.');
+        form.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      if(got.hours && got.hours.length===7 && hrOn){
+        hrOn.value='1'; var hd=document.getElementById('hrDays'); if(hd){hd.classList.add('ab-drafted');}
+        got.hours.forEach(function(h,i){
+          var on=form.querySelector('[name="hr_on'+i+'"]'), f=form.querySelector('[name="hr_from'+i+'"]'), t=form.querySelector('[name="hr_to'+i+'"]');
+          if(on) on.checked=!!h.on; if(f) f.value=h.from; if(t) t.value=h.to;
+        });
+        note(hd||hrOn,'ab-dnote',DN,'Your AI Agent found these hours on your website. Check them, then Save.');
+        form.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+      empty.forEach(function(k){
+        if(k==='faqs'||k==='hours') return;
+        var el=form.querySelector('[name="'+k+'"]');
+        if(got[k] && el && !el.value.trim()){
+          el.value=got[k]; el.classList.add('ab-drafted');
+          el.dispatchEvent(new Event('input',{bubbles:true}));
+          var n=note(el,'ab-dnote','Drafted from your website, please check. Your AI Agent uses it only after you press Save.',
+                     'Your AI Agent wrote this from your website. Change anything that isn’t right, then Save.');
+          el.addEventListener('input',function(){ el.classList.remove('ab-drafted'); },{once:true});
+        } else { left.push(k); }
+      });
+      gaps(left);
+    }).catch(function(){ gaps(empty); });
+})();
+</script>

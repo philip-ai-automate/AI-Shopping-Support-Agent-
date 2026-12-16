@@ -187,32 +187,6 @@
       </div>
     </div>
 
-    <div style="display:flex; align-items:flex-start; gap:12px; padding:14px;
-            background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; margin-bottom:10px;">
-  <input type="checkbox"
-         name="feat_verified_specs_web_lookup"
-         id="feat_verified_specs_web_lookup"
-         style="width:auto; margin-top:3px;"
-         {% if tenant_features.get('verified_specs_web_lookup') %}checked{% endif %}/>
-  <div style="flex:1">
-    <label for="feat_verified_specs_web_lookup" style="margin:0; font-weight:700; cursor:pointer; font-size:14px;">
-      🔎 Verified Specs Lookup (Web)
-    </label>
-    <p style="margin:4px 0 0 0; font-size:12px; color:#374151;">
-      If a customer asks for a numeric specification (e.g., “How much does this laptop weigh?”) and the value is not
-      in your store’s RAG data, PhiXtra will browse trusted manufacturer sources and cite them — never guessing.
-      Verified specs are cached back into your search index for faster future answers.
-    </p>
-    <p style="margin:6px 0 0 0; font-size:11px; color:#6b7280;">
-      Current status:
-      {% if tenant_features.get('verified_specs_web_lookup') %}
-        <span style="color:#059669; font-weight:700;">✓ ACTIVE</span>
-      {% else %}
-        <span style="color:#9ca3af; font-weight:700;">✗ Inactive</span>
-      {% endif %}
-    </p>
-  </div>
-</div>
 
 <button type="submit" class="btn btn-primary btn-sm"
             onclick="return confirm('Save feature settings for this customer?')">

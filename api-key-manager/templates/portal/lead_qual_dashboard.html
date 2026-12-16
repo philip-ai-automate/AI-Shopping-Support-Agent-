@@ -130,7 +130,7 @@
     <a class="lq-kpi {% if K.needs %}alert{% endif %}" href="#needs"><span class="lq-kl">Needs you now</span><span class="lq-kv">{{ K.needs }}</span>
       <span class="lq-kd {% if K.needs_over_day %}warn{% endif %}">{% if K.needs_over_day %}{{ K.needs_over_day }} waiting over 24 hours{% else %}Qualified, no quotation yet{% endif %}</span></a>
     <div class="lq-kpi"><span class="lq-kl">Orders</span><span class="lq-kv">{{ K.orders }}</span>
-      <span class="lq-kd {{ K.orders_change.dir }}">{% if K.orders_change.text %}{{ K.orders_change.text }} {{ d.prev_label }}{% else %}Won in the Sales Pipeline{% endif %}</span></div>
+      <span class="lq-kd {{ K.orders_change.dir }}">{% if K.orders_change.text %}{{ K.orders_change.text }} {{ d.prev_label }}{% else %}{{ stage_labels.get('won', 'Won') }} on the Pipeline{% endif %}</span></div>
     <div class="lq-kpi wide"><span class="lq-kl">Revenue from qualified leads</span><span class="lq-kv">{{ K.revenue|money_total }}</span>
       <span class="lq-kd">{{ K.revenue_ai|money_total }} from leads the AI qualified</span></div>
   </div>
@@ -148,7 +148,7 @@
         <div class="lq-fconv">{{ F.won_pct }}% became orders · {{ F.waiting }} still waiting · {{ F.lost }} lost</div>
         <div><div class="lq-fbar last" style="width:{{ (F.orders * 100 / base)|round(1) }}%"><span>Orders</span><b>{{ F.orders }}</b></div></div>
       </div>
-      <div class="lq-small">A quotation counts once the deal reaches Proposal Sent in the Sales Pipeline.</div>
+      <div class="lq-small">A quotation counts once the opportunity reaches {{ stage_labels.get('proposal_sent', 'Quote sent') }} on the Pipeline.</div>
     </div>
     <div class="lq-card">
       <h2 class="lq-h3">{{ score_labels.get('hot','Hot') }}, {{ score_labels.get('warm','warm')|lower }} and {{ score_labels.get('cold','cold')|lower }} by {{ d.group }}</h2>
@@ -176,7 +176,7 @@
     {% if d.needs %}
     <div class="lq-scroll">
     <table class="lq-t">
-      <thead><tr><th>Buyer</th><th>Wants</th><th>Came in by</th><th class="r">Score</th><th>Waiting</th><th>Owner</th><th></th></tr></thead>
+      <thead><tr><th>Customer</th><th>Wants</th><th>Came in by</th><th class="r">Score</th><th>Waiting</th><th>Owner</th><th></th></tr></thead>
       <tbody>
       {% for r in d.needs[:10] %}
         <tr>
@@ -192,7 +192,7 @@
       </tbody>
     </table>
     </div>
-    {% if d.needs|length > 10 %}<div class="lq-small">Showing 10 of {{ d.needs|length }} · <a href="{{ url_for('portal.sales_pipeline') }}">See all in the Sales Pipeline</a></div>{% endif %}
+    {% if d.needs|length > 10 %}<div class="lq-small">Showing 10 of {{ d.needs|length }} · <a href="{{ url_for('portal.sales_pipeline') }}">See all on the Pipeline</a></div>{% endif %}
     {% else %}
     <div class="lq-empty">Nobody is waiting. Every qualified lead has a quotation.</div>
     {% endif %}
@@ -204,14 +204,14 @@
     {% if d.quotes %}
     <div class="lq-scroll">
     <table class="lq-t">
-      <thead><tr><th>Buyer</th><th class="r">Value</th><th>Sent</th><th>Stage</th><th>Next follow-up</th><th>Owner</th></tr></thead>
+      <thead><tr><th>Customer</th><th class="r">Value</th><th>Sent</th><th>Stage</th><th>Next follow-up</th><th>Owner</th></tr></thead>
       <tbody>
       {% for r in d.quotes[:10] %}
         <tr>
           <td><b><a href="{{ url_for('portal.opportunity_detail', lead_id=r.id) }}">{{ r.customer_name or '—' }}</a></b><span class="s">{{ place(r) }}</span></td>
           <td class="r">{{ r.deal_value|money(r.currency) if r.deal_value else '—' }}</td>
           <td>{% if r.proposal_date %}{{ r.proposal_date.strftime('%-d %b') }} · {% set dd = (d.today - r.proposal_date).days %}{{ 'today' if dd <= 0 else (dd ~ ' day' ~ ('s' if dd != 1 else '')) }}{% else %}—{% endif %}</td>
-          <td>{{ 'Negotiating' if r.stage == 'negotiating' else 'Proposal Sent' }}</td>
+          <td>{{ stage_labels.get('proposal_sent', 'Quote sent') }}</td>
           <td>{% if r.next_fu %}{{ r.next_fu.strftime('%a %-d %b') }}{% if r.next_fu_auto %} · automatic{% endif %}{% else %}<span class="lq-pill p-warm">None set</span>{% endif %}</td>
           <td>{{ r.assigned_to or '—' }}</td>
         </tr>
@@ -219,9 +219,9 @@
       </tbody>
     </table>
     </div>
-    {% if d.quotes|length > 10 %}<div class="lq-small">Showing 10 of {{ d.quotes|length }} · <a href="{{ url_for('portal.sales_pipeline') }}">See all in the Sales Pipeline</a></div>{% endif %}
+    {% if d.quotes|length > 10 %}<div class="lq-small">Showing 10 of {{ d.quotes|length }} · <a href="{{ url_for('portal.sales_pipeline') }}">See all on the Pipeline</a></div>{% endif %}
     {% else %}
-    <div class="lq-empty">No quotations waiting. Deals at Proposal Sent or Negotiating show here.</div>
+    <div class="lq-empty">No quotations waiting. Opportunities at {{ stage_labels.get('proposal_sent', 'Quote sent') }} show here.</div>
     {% endif %}
   </div>
 

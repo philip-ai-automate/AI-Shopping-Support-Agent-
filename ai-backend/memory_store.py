@@ -174,14 +174,15 @@ def maybe_summarize_session(session_id: str, tenant_id: int, keep_last_n: int = 
             )
             user_content = transcript
 
-        resp = client.chat.completions.create(
-            model=os.getenv("OPENAI_CHAT_MODEL", "gpt-5.6-luna"),
+        resp = client.chat.completions.create(**__import__("ai_models").cache_args("memory_summary"),
+            model=__import__("ai_models").model("memory_summary", os.getenv("OPENAI_CHAT_MODEL", "gpt-5.6-luna")),
             max_completion_tokens=max_out,
             messages=[
                 {"role": "system", "content": system_content},
                 {"role": "user", "content": user_content},
             ],
         )
+        __import__("ai_models").log_call("memory_summary", resp)
 
         summary_text = (resp.choices[0].message.content or "").strip()
         if not summary_text:

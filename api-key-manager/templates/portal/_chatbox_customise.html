@@ -179,18 +179,21 @@ textarea.cz-in{resize:vertical;min-height:70px}
         <span class="cz-h">Words on the button show in the visitor's language automatically. If your website already has a button in that corner, choose the other side.</span>
       </div>
 
+      {# 11 Dec 2026: quick questions (= starter questions) and team hours moved to Set up your AI Agent.
+         Kept here hidden and without names (nothing is sent), only so the preview shows them. #}
+      <div hidden aria-hidden="true">
       <div class="cz-f">
         <span class="cz-l">Quick-question buttons</span>
         <span class="cz-h">Up to 4 questions visitors can tap instead of typing. They show under your welcome message. Leave empty for none.</span>
         {% for i in range(4) %}
-        <input class="cz-in czqq" type="text" name="quick_q" maxlength="40" aria-label="Quick question {{ i + 1 }}" placeholder="{{ 'Question 1, e.g. Do you deliver to my area?' if i == 0 else 'Question ' ~ (i + 1) }}" value="{{ cb.quick_qs[i] if cb.quick_qs|length > i else '' }}">
+        <input class="cz-in czqq" type="text" maxlength="40" aria-label="Quick question {{ i + 1 }}" placeholder="{{ 'Question 1, e.g. Do you deliver to my area?' if i == 0 else 'Question ' ~ (i + 1) }}" value="{{ cb.quick_qs[i] if cb.quick_qs|length > i else '' }}">
         {% endfor %}
         <span class="cz-h">Up to 40 characters each. Shown in the visitor's language automatically.</span>
       </div>
 
       <div class="cz-f">
         <span class="cz-l">Business hours</span>
-        <label class="cz-tick"><input type="checkbox" id="czHrs" name="hours_on" value="1" {% if cb.hours_on %}checked{% endif %}> Set business hours</label>
+        <label class="cz-tick"><input type="checkbox" id="czHrs" value="1" {% if cb.hours_on %}checked{% endif %}> Set business hours</label>
         <span class="cz-h">When your team is around to take over a chat. Without hours, the chat box always shows you as online.</span>
         <div id="czHrsBox" style="display:flex;flex-direction:column;gap:8px">
           <div class="cz-row"><span class="cz-h">Time zone</span><b style="font-size:13px">{{ cb.tz }} (your business time zone)</b></div>
@@ -199,11 +202,11 @@ textarea.cz-in{resize:vertical;min-height:70px}
           {% for d in cb.hours %}
           <div class="cz-day" data-i="{{ loop.index0 }}">
             <b>{{ _days[loop.index0] }}</b>
-            <label class="cz-tick"><input type="checkbox" class="czOpen" name="open_{{ loop.index0 }}" value="1" {% if d.on %}checked{% endif %}> Open</label>
+            <label class="cz-tick"><input type="checkbox" class="czOpen" value="1" {% if d.on %}checked{% endif %}> Open</label>
             <span class="czTimes">
-              <select class="cz-in czFrom" name="from_{{ loop.index0 }}" aria-label="{{ _days[loop.index0] }} opening time">{% for h in range(24) %}{% for m in ['00','30'] %}{% set t = '%02d'|format(h) ~ ':' ~ m %}<option {% if t == d['from'] %}selected{% endif %}>{{ t }}</option>{% endfor %}{% endfor %}</select>
+              <select class="cz-in czFrom" aria-label="{{ _days[loop.index0] }} opening time">{% for h in range(24) %}{% for m in ['00','30'] %}{% set t = '%02d'|format(h) ~ ':' ~ m %}<option {% if t == d['from'] %}selected{% endif %}>{{ t }}</option>{% endfor %}{% endfor %}</select>
               to
-              <select class="cz-in czTo" name="to_{{ loop.index0 }}" aria-label="{{ _days[loop.index0] }} closing time">{% for h in range(24) %}{% for m in ['00','30'] %}{% set t = '%02d'|format(h) ~ ':' ~ m %}<option {% if t == d['to'] %}selected{% endif %}>{{ t }}</option>{% endfor %}{% endfor %}</select>
+              <select class="cz-in czTo" aria-label="{{ _days[loop.index0] }} closing time">{% for h in range(24) %}{% for m in ['00','30'] %}{% set t = '%02d'|format(h) ~ ':' ~ m %}<option {% if t == d['to'] %}selected{% endif %}>{{ t }}</option>{% endfor %}{% endfor %}</select>
             </span>
             <span class="czClosed cz-h">Closed</span>
           </div>
@@ -211,6 +214,8 @@ textarea.cz-in{resize:vertical;min-height:70px}
           <button type="button" class="cb-btn line" id="czCopyMon" style="align-self:flex-start;min-height:34px;font-size:13px">Copy Monday to Tuesday–Friday</button>
           <span class="cz-h"><b>Out of hours:</b> the AI Agent keeps answering visitors. If a visitor asks for a person, the chat box says when your team is back and asks for their email or WhatsApp number, so your team can reply then.</span>
         </div>
+      </div>
+
       </div>
 
       <div class="cz-f">

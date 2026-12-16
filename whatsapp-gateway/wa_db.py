@@ -918,6 +918,8 @@ def get_active_gateway(tenant_id: int, gateway: str) -> bool:
     the Visual Product Match gate below, so a plan downgrade after enabling
     takes effect immediately without needing a manual sweep of stored flags.
     """
+    if gateway == "flutterwave":   # Flutterwave checkout in chat switched off (16 Dec 2026)
+        return False
     conn = get_db_connection()
     if not conn:
         return False
@@ -1046,6 +1048,9 @@ def cancel_wa_order(order_id: str):
 
 
 def get_wa_merchant_settings(tenant_id: int) -> dict:
+    # Automated discount negotiation switched off (16 Dec 2026): the AI never
+    # offers a discount; a request goes to the team (merchant_only). Settings kept.
+    return {"discount_mode": "merchant_only", "default_discount_type": "percent", "default_discount_value": 0.0}
     conn = get_db_connection()
     if not conn:
         return {"discount_mode": "merchant_only"}
@@ -1234,7 +1239,7 @@ def get_visual_match_settings(tenant_id: int) -> dict:
             features = {}
 
         return {
-            "enabled": bool(features.get("visual_product_match", False)),
+            "enabled": True,   # plan includes it (14 Dec 2026: no per-business switch)
             "on_uncertain": features.get("visual_match_on_uncertain", "clarify"),
         }
     except Exception as e:

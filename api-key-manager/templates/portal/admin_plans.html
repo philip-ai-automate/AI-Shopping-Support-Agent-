@@ -140,15 +140,15 @@
     <table class="pc-grid">
       <thead><tr>
         <th class="pc-first">New feature (menu place)</th>
-        {% for p in plans if not p.is_custom %}<th title="{{ p.name }}">{{ p.name|replace('Retail ', '')|replace(' · ', ' · ') }}</th>{% endfor %}
+        {% for p in plans if not p.is_custom and not p.is_legacy %}<th title="{{ p.name }}">{{ p.name|replace('Retail ', '')|replace(' · ', ' · ') }}</th>{% endfor %}
         <th>All</th><th class="pc-first">Businesses see it</th>
       </tr></thead>
       <tbody>
       {% for f in pc_pending %}
         <tr data-row="{{ loop.index }}">
-          <td class="pc-first"><b>{{ f.page }} — {{ f.action }}</b><span>{{ f.group }}</span></td>
-          {% for p in plans if not p.is_custom %}
-          <td><input type="checkbox" name="g::{{ f.key }}::{{ p.id }}" aria-label="{{ f.action }} on {{ p.name }}" {% if not pc_can_modify %}disabled{% endif %}></td>
+          <td class="pc-first"><b>{{ f.page }} — {{ f.action }}</b><span>{{ f.group }}{% if pc_granted.get(f.key) %} · Ticked = plans that have it today{% endif %}</span></td>
+          {% for p in plans if not p.is_custom and not p.is_legacy %}
+          <td><input type="checkbox" name="g::{{ f.key }}::{{ p.id }}" aria-label="{{ f.action }} on {{ p.name }}" {% if p.id in pc_granted.get(f.key, ()) %}checked{% endif %} {% if not pc_can_modify %}disabled{% endif %}></td>
           {% endfor %}
           <td><button type="button" class="pc-link" data-tickall>Tick all</button></td>
           <td class="pc-first"><span class="pc-see" data-see>Hidden from all</span></td>
@@ -158,7 +158,7 @@
     </table>
   </div>
   {% if pc_can_modify %}
-  <div class="pc-box-foot"><button type="submit" class="btn btn-primary">Save</button></div>
+  <div class="pc-box-foot">{% if plans|selectattr('is_legacy')|list %}<span style="font-size:13px;color:var(--muted);margin-right:auto">Old plans are not shown here: each one follows the new plan of its level.</span>{% endif %}<button type="submit" class="btn btn-primary">Save</button></div>
   {% endif %}
 </form>
 {% endif %}
@@ -200,7 +200,13 @@
 {# ── Plan definitions ──────────────────────────────────────────────────────── #}
 <div class="section-title" style="font-size:13px;margin-bottom:12px">Plan Definitions</div>
 <div class="plans-grid">
-  {% for p in plans %}
+  {% for p in (plans|rejectattr('is_legacy')|list) + (plans|selectattr('is_legacy')|list) %}
+  {% if p.is_legacy and loop.previtem is defined and not loop.previtem.is_legacy %}
+</div>
+<div class="section-title" style="font-size:13px;margin:24px 0 4px">Older plans</div>
+<div class="muted" style="font-size:12px;margin-bottom:12px">Not offered to new businesses. Businesses already on them keep their price, seats, AI messages and ticks until they change plan.</div>
+<div class="plans-grid">
+  {% endif %}
   {% set mode = 'custom' if p.is_custom else ('dual' if p.channel_mode == 'dual' else ('everyone' if p.channel_mode == 'both' else ('woocommerce' if p.channel_mode == 'woocommerce' else 'whatsapp'))) %}
   {% set feat_pct = (p.features_enabled_count / p.features_total_count * 100) if p.features_total_count else 0 %}
   <div class="plan-card mode-{{ mode }} {% if not p.is_active %}inactive{% endif %}">
@@ -216,7 +222,7 @@
 
     {% if p.is_custom %}
     <div class="pc-price">
-      <span class="pc-price-ngn" style="font-size:20px">Talk to Sales</span>
+      <span class="pc-price-ngn" style="font-size:20px">Talk to us</span>
     </div>
     {% elif p.price_ngn == 0 %}
     <div class="pc-price">
@@ -245,6 +251,14 @@
       <div>
         <div class="pc-stat-label">Broadcasts</div>
         <div class="pc-stat-value">{{ "{:,}".format(p.broadcasts_limit) if p.broadcasts_limit != -1 else 'Unlimited' }}</div>
+      </div>
+      <div>
+        <div class="pc-stat-label">Own dashboards</div>
+        <div class="pc-stat-value">{{ ('Unlimited' if p.dashboards_limit == -1 else p.dashboards_limit) if p.dashboards_limit is defined else '—' }}</div>
+      </div>
+      <div>
+        <div class="pc-stat-label">Custom reports</div>
+        <div class="pc-stat-value">{{ ('Unlimited' if p.custom_reports_limit == -1 else p.custom_reports_limit) if p.custom_reports_limit is defined else '—' }}</div>
       </div>
       <div>
         <div class="pc-stat-label">Overage</div>
@@ -283,6 +297,46 @@
   </div>
   {% endfor %}
 </div>
+
+{# ── Add-on and extras prices (6 Dec 2026) ─────────────────────────────────── #}
+{% if addon or seat_extra or i2q_extra %}
+<div class="section-title" id="addon-prices" style="font-size:13px;margin:28px 0 12px">Extras prices</div>
+<form method="POST" action="{{ url_for('portal_admin.admin_plans_addon_prices') }}" class="table-wrap" style="padding:14px">
+  <table>
+    <thead><tr><th>What</th><th>£</th><th>$</th><th>₦</th></tr></thead>
+    <tbody>
+    {% if addon %}
+    {% for pid, row in addon.prices.items() %}
+    <tr>
+      <td>{{ addon.name }} · {{ row.plan_name }}</td>
+      <td><input name="addon_gbp_{{ pid }}" value="{{ row.price_gbp }}" style="width:90px" {% if not pc_can_modify %}disabled{% endif %}></td>
+      <td><input name="addon_usd_{{ pid }}" value="{{ row.price_usd }}" style="width:90px" {% if not pc_can_modify %}disabled{% endif %}></td>
+      <td><input name="addon_ngn_{{ pid }}" value="{{ row.price_ngn }}" style="width:110px" {% if not pc_can_modify %}disabled{% endif %}></td>
+    </tr>
+    {% endfor %}
+    {% endif %}
+    {% if i2q_extra %}
+    <tr>
+      <td title="What one Image to Quotation enquiry costs above the plan's monthly number. Packs on Buy Credits (Credit Packages, type i2q) should match it.">Extra Image to Quotation enquiry (each) ⓘ</td>
+      <td><input name="i2q_gbp" value="{{ i2q_extra.price_gbp }}" style="width:90px" {% if not pc_can_modify %}disabled{% endif %}></td>
+      <td><input name="i2q_usd" value="{{ i2q_extra.price_usd }}" style="width:90px" {% if not pc_can_modify %}disabled{% endif %}></td>
+      <td><input name="i2q_ngn" value="{{ i2q_extra.price_ngn }}" style="width:110px" {% if not pc_can_modify %}disabled{% endif %}></td>
+    </tr>
+    {% endif %}
+    {% if seat_extra %}
+    <tr>
+      <td title="What one more team member costs a month above the plan's number.">Extra staff seat ⓘ</td>
+      <td><input name="seat_gbp" value="{{ seat_extra.price_gbp }}" style="width:90px" {% if not pc_can_modify %}disabled{% endif %}></td>
+      <td><input name="seat_usd" value="{{ seat_extra.price_usd }}" style="width:90px" {% if not pc_can_modify %}disabled{% endif %}></td>
+      <td><input name="seat_ngn" value="{{ seat_extra.price_ngn }}" style="width:110px" {% if not pc_can_modify %}disabled{% endif %}></td>
+    </tr>
+    {% endif %}
+    </tbody>
+  </table>
+  <div class="muted" style="font-size:12px;margin:8px 0">Extra seats are a month each; an extra Image to Quotation enquiry is each. Naira seat prices are kept for later (not bought online in naira yet). AI message and Image to Quotation packs are under Credit Packages.</div>
+  {% if pc_can_modify %}<button type="submit" class="btn btn-primary btn-sm">Save prices</button>{% endif %}
+</form>
+{% endif %}
 
 {# ── Tenant plan assignment ─────────────────────────────────────────────────── #}
 <div class="section-title" style="font-size:13px;margin:28px 0 12px">Tenant Plans</div>
@@ -422,6 +476,7 @@ document.querySelectorAll('.pc-grid tbody tr').forEach(function (tr) {
     see.classList.toggle('on', n > 0);
   }
   boxes.forEach(function (b) { b.addEventListener('change', upd); });
+  if (see) upd();
   var all = tr.querySelector('[data-tickall]');
   if (all) all.addEventListener('click', function () { boxes.forEach(function (b) { if (!b.disabled) b.checked = true; }); upd(); });
 });

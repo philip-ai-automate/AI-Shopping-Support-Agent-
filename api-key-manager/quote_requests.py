@@ -22,6 +22,7 @@ Same plan rule as AI Lead Qualification (B2B plan + PhiXtra's own account).
 """
 import io
 
+import json
 import re
 import threading
 import time
@@ -34,6 +35,7 @@ from db import get_db_connection
 STATUSES = [("to_quote", "To quote"), ("quote_sent", "Quote sent"), ("won", "Won"), ("lost", "Lost")]
 STATUS_WORDS = dict(STATUSES)
 CHANNELS = [("manual", "Typed in"), ("email", "Email"), ("whatsapp", "WhatsApp"), ("chat", "Website chat"),
+            ("messenger", "Messenger"),
             ("website", "Website quote list"), ("phone", "Phone call")]
 CHANNEL_WORDS = dict(CHANNELS)
 SENT_BY = [("email", "Email"), ("whatsapp", "WhatsApp"), ("software", "From our quoting software"),
@@ -198,9 +200,13 @@ def allowed(tenant_id) -> bool:
     try:
         cur.execute("""SELECT 1 FROM tenants t JOIN plan_feature_grants g ON g.plan_id = t.plan_id
                         WHERE t.id = %s AND g.feature_key = 'quotes.page' LIMIT 1""", (int(tenant_id),))
-        return cur.fetchone() is not None
+        if cur.fetchone() is not None:
+            return True
     finally:
         cur.close(); conn.close()
+    # The Quotes & RFQ add-on (6 Dec 2026) grants it on any paid plan.
+    import plan_set
+    return "quotes.page" in plan_set.addon_feature_keys(tenant_id)
 
 
 # ── settings ────────────────────────────────────────────────────────────────
@@ -265,6 +271,25 @@ def save_settings(tenant_id, raw: dict, by_label: str = "") -> dict:
     finally:
         cur.close(); conn.close()
     return s
+
+
+def set_software(tenant_id, software: str, maker: str = None, only_if_empty: bool = False,
+                 by_label: str = "") -> dict:
+    """Quotations › Settings is the ONE place for "where quotes are made" (maker)
+    and "which software" (software) (27 Nov 2026). Connecting Xero / QuickBooks /
+    Sage fills the software in, and the Xero page's "Where do you make your
+    quotes?" writes the maker here, so background jobs read a single answer.
+    only_if_empty: fill the software only when none is chosen yet (opening an
+    integration page for a connection made before 27 Nov 2026)."""
+    s = settings(tenant_id)
+    new = dict(s)
+    if software in dict(SOFTWARE) and not (only_if_empty and s.get("software")):
+        new["software"] = software
+    if maker in ("own", "phixtra"):
+        new["maker"] = maker
+    if new == s:
+        return s
+    return save_settings(tenant_id, new, by_label)
 
 
 # ── the clock ───────────────────────────────────────────────────────────────
@@ -369,9 +394,35 @@ def clean_lines(raw, products: dict) -> list:
     return out
 
 
+PHOTO_KEYS = ("fit", "n", "what", "based_on", "option", "missing", "enquiry_id", "photos", "options")
+
+
+def keep_photo_keys(old_lines: list, new_lines: list) -> list:
+    """Staff edited the lines: a line still the same product (or the same
+    typed words) keeps what the customer's photos said about it (phase 5).
+    A line changed to another product is the team's own choice: no photo facts."""
+    pool = [x for x in old_lines if x.get("fit")]
+    out = []
+    for ln in new_lines:
+        ln = dict(ln)
+        hit = next((x for x in pool if (ln.get("product_id") and x.get("product_id") == ln.get("product_id"))
+                    or (not ln.get("product_id") and not x.get("product_id")
+                        and (x.get("name") or "").strip().lower() == (ln.get("name") or "").strip().lower())), None)
+        if hit:
+            pool.remove(hit)
+            ln.update({k: hit[k] for k in PHOTO_KEYS if k in hit})
+        elif str(ln.get("note") or "").startswith(("Based on:", "Team to confirm", "On hold:", "Not found in the range",
+                                                    "None of the options fits", "Option A:", "Option B:", "Quote both:")):
+            ln["note"] = ""     # a photo note no longer true for this line (the team changed it)
+        out.append(ln)
+    return out
+
+
 def estimate(lines: list):
     tot, any_price = 0.0, False
     for ln in lines:
+        if ln.get("option") == "B" or ln.get("fit") == "held":
+            continue        # photo enquiries: the alternative / items on hold aren't in the value
         if ln.get("price") is not None and ln.get("qty") is not None:
             tot += ln["price"] * ln["qty"]
             any_price = True
@@ -384,19 +435,43 @@ def products_for(tenant_id: int, ids=None) -> dict:
     live only in the AI's index. A website sends in stock yes/no, not a count."""
     conn, cur = _db()
     try:
+        # Products in Xero (M5, 27 Nov 2026): only the Xero items are offered, with
+        # their Xero item code as the SKU (the same products the AI Agent uses).
+        xero_mode = False
+        try:
+            cur.execute("""SELECT 1 FROM xero_links WHERE tenant_id=%s AND status='active'
+                             AND settings->>'products_from'='xero'""", (tenant_id,))
+            xero_mode = cur.fetchone() is not None
+        except Exception:
+            conn.rollback()
+        cols = """id, name, price, currency, stock_quantity, reserved_quantity, category, is_service, price_on_request,
+                  source_ref, attributes"""
         if ids is not None:
             ids = [i for i in ids if i]
             if not ids:
                 return {}
-            cur.execute("""SELECT id, name, price, currency, stock_quantity, reserved_quantity, category,
-                                  is_service, price_on_request
-                             FROM products WHERE tenant_id=%s AND id = ANY(%s)""", (tenant_id, ids))
+            cur.execute(f"SELECT {cols} FROM products WHERE tenant_id=%s AND id = ANY(%s)", (tenant_id, ids))
         else:
-            cur.execute("""SELECT id, name, price, currency, stock_quantity, reserved_quantity, category,
-                                  is_service, price_on_request
-                             FROM products WHERE tenant_id=%s AND is_active ORDER BY lower(name) LIMIT 5000""",
-                        (tenant_id,))
-        out = {r["id"]: dict(r, sku="") for r in cur.fetchall()}
+            cur.execute(f"""SELECT {cols} FROM products WHERE tenant_id=%s AND is_active
+                              AND (COALESCE(source_ref, '') LIKE 'xero:%%') = %s
+                            ORDER BY lower(name) LIMIT 5000""", (tenant_id, xero_mode))
+        out = {}
+        for r in cur.fetchall():
+            r = dict(r)
+            ref, attrs = r.pop("source_ref") or "", r.pop("attributes") or ""
+            sku = ""
+            if ref.startswith("xero:"):
+                try:
+                    a = json.loads(attrs or "{}")
+                    sku = a.get("xero_code") or ""
+                    if not a.get("tracked"):
+                        r["stock_quantity"] = None      # Xero keeps no count: available
+                        r["in_stock"] = True
+                except (TypeError, ValueError):
+                    pass
+            out[r["id"]] = dict(r, sku=sku)
+        if xero_mode and ids is None:
+            return out          # website products aren't used while Xero is the source
         # Website products. 'man-' and 'xls-' rows are copies of My Products / an uploaded list.
         sql = """SELECT id, title, sku, price_min, currency, in_stock, categories_text FROM documents
                   WHERE tenant_id=%s AND type='product' AND id NOT LIKE 'man-%%' AND id NOT LIKE 'xls-%%'
@@ -672,12 +747,23 @@ def _ensure_lead(cur, tenant_id: int, d: dict, by_label: str, like: dict = None,
             return lead["id"]
         like = lead or m.get("company_lead")
     name = d.get("buyer_company") or d.get("buyer_name") or d.get("buyer_email") or d.get("buyer_phone") or "Quote request"
+    # 28 Nov 2026: the buyer's number is also the deal's WhatsApp number when it
+    # came in on WhatsApp or WhatsApp shows it (a chat or a WhatsApp contact),
+    # so the deal's Conversations box, follow-ups and WhatsApp sends find it.
+    wa = None
+    try:
+        import auto_followups as _af
+        wa = _af._proven_whatsapp(cur, tenant_id, phones or [d.get("buyer_phone")], d.get("buyer_country")) or None
+        if not wa and d.get("channel") == "whatsapp" and phones:
+            wa = _af.digits(phones[0]) or None
+    except Exception as e:
+        print("⚠️ quote request deal WhatsApp number:", e)
     cur.execute("""INSERT INTO merchant_pipeline_leads
-                     (tenant_id, customer_name, contact_person, email, phone, addr_country, stage, source,
+                     (tenant_id, customer_name, contact_person, email, phone, whatsapp_number, addr_country, stage, source,
                       company_id, product_interest, currency)
-                   VALUES (%s,%s,%s,%s,%s,%s,'new_lead','quote_request',%s,%s,%s) RETURNING id""",
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,'new_lead','quote_request',%s,%s,%s) RETURNING id""",
                 (tenant_id, name[:300], d.get("buyer_name"), d.get("buyer_email"),
-                 phones[0] if phones else d.get("buyer_phone"),
+                 phones[0] if phones else d.get("buyer_phone"), wa,
                  d.get("buyer_country"), (like or {}).get("company_id"),
                  ", ".join(ln["name"] for ln in d["lines"])[:500] or None, d.get("currency")))
     lead_id = cur.fetchone()["id"]
@@ -701,12 +787,32 @@ def _make_opportunity(cur, lead: dict, by_label: str, why: str):
             cur.execute("INSERT INTO crm_companies (tenant_id, name, added_by_key) VALUES (%s,%s,%s) RETURNING id",
                         (lead["tenant_id"], name[:200], "quote"))
             company_id = cur.fetchone()["id"]
-    cur.execute("""UPDATE merchant_pipeline_leads SET is_opportunity=TRUE, opportunity_at=NOW(), updated_at=NOW(),
+    import merchant_pipeline as _mp
+    cur.execute(f"""UPDATE merchant_pipeline_leads SET is_opportunity=TRUE, opportunity_at=NOW(), updated_at=NOW(),
+                          {_mp.TO_QUOTE_REQUESTED_SQL},
                           company_id=COALESCE(company_id,%s) WHERE id=%s AND NOT is_opportunity""",
                 (company_id, lead["id"]))
     if cur.rowcount:
         _history(cur, lead["id"], lead["stage"], "opportunity", by_label, why)
         lead["is_opportunity"] = True
+        new_stage = _mp.open_stage(lead["stage"])
+        if new_stage != lead["stage"]:
+            _history(cur, lead["id"], lead["stage"], new_stage, by_label, "Moved by itself: " + (why or "quote requested"))
+            lead["stage"] = new_stage
+
+
+def _to_quote_requested(cur, lead: dict, by_label: str, why: str):
+    """Enquiry to order (9 Dec 2026): a quote request moves a Lead, or a Due
+    again customer, to Quote requested by itself. Further steps never move back."""
+    if not lead or lead.get("outcome") or lead.get("dropped_at"):
+        return
+    if not lead.get("is_opportunity"):
+        _make_opportunity(cur, lead, by_label, why)
+        return
+    if lead.get("stage") in ("new_lead", "contacted", "due_again"):
+        cur.execute("UPDATE merchant_pipeline_leads SET stage='qualified', updated_at=NOW() WHERE id=%s", (lead["id"],))
+        _history(cur, lead["id"], lead["stage"], "qualified", by_label, "Moved by itself: " + why)
+        lead["stage"] = "qualified"
 
 
 @_logs_moves
@@ -715,6 +821,7 @@ def create(tenant_id: int, d: dict, actor: dict, s: dict, tz) -> dict:
     deliver_to, needed_by (date), notes, buyer_words, lines (clean), channel,
     lead_id (optional), assigned_key/assigned_to, currency."""
     ensure_tables()
+    d = dict(d, buyer_phone=intl_phone(d.get("buyer_phone"), d.get("buyer_country")))
     conn, cur = _db()
     try:
         cur.execute("SELECT pg_advisory_xact_lock(80301031, %s)", (tenant_id,))
@@ -764,6 +871,7 @@ def create(tenant_id: int, d: dict, actor: dict, s: dict, tz) -> dict:
         _history(cur, lead_id, (lead or {}).get("stage"), (lead or {}).get("stage") or "new_lead", actor["label"],
                  f"Quote request R-{ref_no}: {len(d['lines'])} line(s)")
         cur.execute("UPDATE merchant_pipeline_leads SET updated_at=NOW() WHERE id=%s", (lead_id,))
+        _to_quote_requested(cur, lead, actor["label"], f"quote request R-{ref_no}")
         conn.commit()
     except Exception:
         conn.rollback()
@@ -773,12 +881,41 @@ def create(tenant_id: int, d: dict, actor: dict, s: dict, tz) -> dict:
     r = get(tenant_id, rid)
     if s.get("alert_new") and r.get("assigned_key") != actor["key"]:
         _alert(tenant_id, r, "new")     # nobody assigned → the account owner
+    # M5 (27 Nov 2026): quotes made in Xero → the AI Agent puts this request into
+    # Xero as a draft quote, in the background (Quotations › Settings decides).
+    try:
+        import xero_link as _X
+        # Not for a request typed in by the team (28 Nov 2026): its quote is
+        # usually already made in Xero, and the form asks for that number instead.
+        if (actor or {}).get("key") == AI_ACTOR["key"] and _X.follows_own_quotes(tenant_id):
+            _X.draft_quote_later(tenant_id, rid)
+    except Exception as e:
+        print("⚠️ xero draft quote hook:", e)
     return r
 
 
+def intl_phone(phone, country=None):
+    """The buyer's number as +<country><number> (28 Nov 2026): typed as 0706…
+    with Country Nigeria it's kept as +234706…, the form WhatsApp uses, so the
+    24-hour check, the Inbox and the deal all find the same buyer. A number that
+    can't be read is kept as typed."""
+    if not phone:
+        return phone
+    try:
+        import lead_qualify as _lq
+        got = _lq._norm_phones([phone], country)
+        return got[0] if got else phone
+    except Exception:
+        return phone
+
+
 def update_details(tenant_id: int, request_id: int, d: dict, actor: dict) -> bool:
+    d = dict(d, buyer_phone=intl_phone(d.get("buyer_phone"), d.get("buyer_country")))
     conn, cur = _db()
     try:
+        cur.execute("SELECT lines FROM quote_requests WHERE id=%s AND tenant_id=%s FOR UPDATE", (request_id, tenant_id))
+        old = cur.fetchone()
+        d["lines"] = keep_photo_keys((old or {}).get("lines") or [], d["lines"])
         cur.execute("""UPDATE quote_requests SET buyer_company=%s, buyer_name=%s, buyer_email=%s, buyer_phone=%s,
                               buyer_country=%s, deliver_to=%s, needed_by=%s, notes=%s, lines=%s, estimate=%s,
                               assigned_key=%s, assigned_to=%s, edited=TRUE, updated_at=NOW()
@@ -799,6 +936,30 @@ def update_details(tenant_id: int, request_id: int, d: dict, actor: dict) -> boo
 @_logs_moves
 def mark_sent(tenant_id: int, request_id: int, f: dict, actor: dict) -> tuple:
     """f: value, currency, valid_until (date|None), number, via, pdf (bytes|None), pdf_name."""
+    # Quotes made in Xero (Milestone 3, wired here 27 Nov 2026): the number typed
+    # at Quote sent is looked up in the connected Xero and checked against the
+    # buyer BEFORE anything is saved, then kept on the request so the 2-minute
+    # job can follow it. Only when Quotations › Settings says the business
+    # quotes in Xero; PhiXtra-made quotations (quote_quotes.py) never come here.
+    xq, xero_note = None, ""
+    try:
+        import xero_link as _X
+        follows = _X.follows_own_quotes(tenant_id)
+    except Exception as e:
+        print("⚠️ mark_sent xero check:", e)
+        follows = False
+    if follows and f.get("xero_quote"):
+        # Already read from Xero by the status job (a draft the team sent from Xero).
+        xq = f["xero_quote"]
+    elif follows:
+        with_status = get(tenant_id, request_id)
+        if with_status and with_status.get("status") == "won":
+            return False, "This request is already Won."
+        if not (f.get("number") or "").strip():
+            return False, "Type the Xero quote number (for example QU-0042). Nothing was saved."
+        ok, xq, xero_note = _X.link_own_quote(tenant_id, request_id, f["number"], f.get("value"), actor)
+        if not ok:
+            return False, xero_note
     conn, cur = _db()
     try:
         cur.execute(f"SELECT {_LIST_COLS} FROM quote_requests WHERE id=%s AND tenant_id=%s FOR UPDATE",
@@ -824,6 +985,11 @@ def mark_sent(tenant_id: int, request_id: int, f: dict, actor: dict) -> tuple:
                 + (f", valid until {f['valid_until'].strftime('%d %b %Y')}" if f.get("valid_until") else "")
                 + (f", by {SENT_BY_WORDS.get(f.get('via'), '')}" if f.get("via") else ""))
         _event(cur, request_id, what, actor["label"])
+        if xq:
+            _X._save_own(cur, request_id, xq)
+            if not xq.get("unlinked") and (not f.get("xero_quote") or f.get("linked_on_form")):
+                _event(cur, request_id, f"Found quote {f['number']} in Xero for this buyer: PhiXtra follows it "
+                       "and marks the deal Won or Lost when it is answered in Xero.", actor["label"])
         lead = _lead(cur, tenant_id, r["lead_id"]) if r["lead_id"] else None
         if lead:
             lead = dict(lead)
@@ -849,8 +1015,13 @@ def mark_sent(tenant_id: int, request_id: int, f: dict, actor: dict) -> tuple:
                 elif again:
                     _history(cur, lead["id"], lead["stage"], new_stage, actor["label"], "New " + notes[0].lower() + notes[1:])
         conn.commit()
-        return True, (f"{'New quote' if again else 'Quote'} for R-{r['ref_no']} recorded. "
-                      "The deal is on the Sales Pipeline at Proposal sent.")
+        done = (f"{'New quote' if again else 'Quote'} for R-{r['ref_no']} recorded. "
+                f"It is on the Pipeline at {__import__('merchant_pipeline').get_effective_stage_labels(tenant_id).get('proposal_sent', 'Quote sent')}.")
+        if xq and not xq.get("unlinked"):
+            done += f" PhiXtra found quote {f['number']} in Xero and will follow it."
+            if xq.get("total_differs"):
+                done += " Xero's total differs from the total you typed: check which one is right."
+        return True, done + (" " + xero_note if xero_note else "")
     except Exception:
         conn.rollback()
         raise
@@ -890,9 +1061,20 @@ def mark_won(tenant_id: int, request_id: int, value, actor: dict, note: str = ""
             except Exception as e:
                 print("⚠️ quote_requests won follow-up close:", e)
         conn.commit()
-        return True, f"R-{r['ref_no']} Won.", lead_id
+        done = (True, f"R-{r['ref_no']} Won.", lead_id)
     finally:
         cur.close(); conn.close()
+    # M5 (27 Nov 2026): a person marked it Won → the Xero quote PhiXtra follows is
+    # marked Accepted in Xero too. Not when Xero itself (key None) or the AI did it.
+    if (actor or {}).get("key") not in (None, "ai"):
+        try:
+            import xero_link as _X
+            ok_x, msg_x = _X.accept_in_xero(tenant_id, request_id, actor)
+            if msg_x:
+                done = (True, done[1] + " " + msg_x, lead_id)
+        except Exception as e:
+            print(f"⚠️ mark_won xero accept {request_id}:", e)
+    return done
 
 
 @_logs_moves
@@ -1032,7 +1214,7 @@ def lines_xlsx(r: dict, business: str = "") -> bytes:
 # ── requests the AI makes (Phase 2) ─────────────────────────────────────────
 
 AI_ACTOR = {"key": "ai", "label": "AI"}
-AI_CHANNEL = {"email": "email", "reply": "email", "whatsapp": "whatsapp", "web": "chat"}
+AI_CHANNEL = {"email": "email", "reply": "email", "whatsapp": "whatsapp", "web": "chat", "messenger": "messenger"}
 QUOTE_INTENTS = ("full_rfq", "price_request")
 _STOP = {"the", "a", "an", "of", "for", "and", "with", "in", "x", "pcs", "pc", "piece", "pieces", "box", "boxes",
          "case", "cases", "pack", "packs", "unit", "units", "please", "price"}
@@ -1093,6 +1275,200 @@ def lines_from_items(items: list, products: dict) -> list:
         if len(out) >= MAX_LINES:
             break
     return out
+
+
+def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, source_key: str,
+                previous_keys: list = None):
+    """Image to Quotation phase 4 (13 Dec 2026): the items settled from the
+    customer's photos become lines of the customer's quote request, each
+    with its "Based on" in the note. lines_in: [{product, qty, note, free}];
+    previous_keys: the keys of the lines this photo set put in before
+    (replaced, not doubled). Returns {"id", "ref", "action", "keys"} or None."""
+    if not allowed(tenant_id) or not lines_in:
+        return None
+    ensure_tables()
+    products = products_for(tenant_id)
+    lines = []
+    for ln in lines_in[:MAX_LINES]:
+        p = None if ln.get("free") else match_product(ln.get("product"), products)
+        qty = _num(ln.get("qty"), 0, 1e9)
+        row = {"product_id": p["id"] if p else None, "name": (p["name"] if p else str(ln.get("product") or ""))[:300],
+               "qty": qty, "unit": "",
+               "price": (float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None),
+               "note": str(ln.get("note") or "")[:300]}
+        # phase 5: the photo facts each line carries (pills, fit check, the quotation's "Based on")
+        if ln.get("fit") in FIT_WORDS:
+            row["fit"] = ln["fit"]
+            for k in ("n", "what", "based_on", "option", "missing", "enquiry_id"):
+                if ln.get(k) not in (None, ""):
+                    row[k] = ln[k] if k in ("n", "enquiry_id") else str(ln[k])[:300]
+            if ln.get("photos"):
+                row["photos"] = [int(x) for x in ln["photos"] if str(x).isdigit()][:10]
+            if ln.get("options"):
+                row["options"] = [{"id": str(o.get("id") or "")[:80], "name": str(o.get("name") or "")[:300],
+                                   "price": str(o.get("price") or "")[:40],
+                                   "details": {str(k)[:60]: str(v)[:80] for k, v in (o.get("details") or {}).items()}}
+                                  for o in ln["options"][:6] if isinstance(o, dict)]
+        lines.append(row)
+    key = lambda ln: ln.get("product_id") or (ln.get("name") or "").strip().lower()   # noqa: E731
+    gone = set(previous_keys or [])
+    keys = [key(ln) for ln in lines]
+    conn, cur = _db()
+    try:
+        cur.execute("SELECT pg_advisory_xact_lock(80301031, %s)", (tenant_id,))
+        cur.execute(f"""SELECT {_LIST_COLS}, edited FROM quote_requests WHERE tenant_id=%s
+                          AND (source_key=%s OR lead_id=%s) AND status IN ('to_quote','quote_sent')
+                        ORDER BY (source_key=%s) DESC, id DESC LIMIT 1""", (tenant_id, source_key, lead_id, source_key))
+        act_r = cur.fetchone()
+        if act_r:
+            ref = f"R-{act_r['ref_no']}"
+            if act_r["status"] != "to_quote" or act_r["edited"]:
+                _event_once(cur, act_r["id"], "The customer settled more items from their photos; not changed, because "
+                            + ("the quote was sent" if act_r["status"] != "to_quote" else "someone edited this request")
+                            + ". Check the conversation.", AI_ACTOR["label"])
+                conn.commit()
+                return {"id": act_r["id"], "ref": ref, "action": "kept", "keys": None}
+            new_keys = {key(ln) for ln in lines}
+            kept = [ln for ln in act_r["lines"] if key(ln) not in new_keys and key(ln) not in gone]
+            merged = (kept + lines)[:MAX_LINES]
+            if merged == act_r["lines"]:
+                conn.commit()
+                return {"id": act_r["id"], "ref": ref, "action": "same", "keys": keys}
+            cur.execute("UPDATE quote_requests SET lines=%s, estimate=%s, updated_at=NOW() WHERE id=%s",
+                        (psycopg2.extras.Json(merged), estimate(merged), act_r["id"]))
+            _event(cur, act_r["id"], f"Updated from the customer's photos: {len(lines)} line(s)", AI_ACTOR["label"])
+            conn.commit()
+            return {"id": act_r["id"], "ref": ref, "action": "updated", "keys": keys}
+        cur.execute("""SELECT customer_name, contact_person, email, phone, whatsapp_number, addr_country,
+                              assigned_key, assigned_to FROM merchant_pipeline_leads WHERE id=%s AND tenant_id=%s""",
+                    (lead_id, tenant_id))
+        L = cur.fetchone()
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    if not L:
+        return None
+    company = L["customer_name"] if L["customer_name"] and not L["customer_name"].startswith("+") and "@" not in L["customer_name"] else None
+    phone = ("+" + L["whatsapp_number"].lstrip("+")) if L.get("whatsapp_number") else L.get("phone")
+    try:
+        import selling_currency
+        cur_code = selling_currency.tenant_currency(tenant_id)
+    except Exception:
+        cur_code = None
+    from team_performance import tz_for
+    d = {"lead_id": lead_id, "buyer_company": company, "buyer_name": L["contact_person"],
+         "buyer_email": L["email"], "buyer_phone": phone, "buyer_country": L["addr_country"],
+         "deliver_to": None, "needed_by": None, "notes": "Made from the customer's photos.", "buyer_words": None,
+         "lines": lines, "channel": PHOTO_CHANNEL.get(channel, "email"), "assigned_key": L["assigned_key"],
+         "assigned_to": L["assigned_to"], "currency": cur_code, "source_key": source_key}
+    req = create(tenant_id, d, AI_ACTOR, settings(tenant_id), tz_for(tenant_id))
+    if req.get("_existing"):
+        return {"id": req["id"], "ref": f"R-{req['ref_no']}", "action": "same", "keys": None}
+    print(f"   [QUOTE] tenant={tenant_id} lead={lead_id} → R-{req['ref_no']} ({len(lines)} lines, photos)")
+    auto_draft(tenant_id, req["id"])
+    return {"id": req["id"], "ref": f"R-{req['ref_no']}", "action": "created", "keys": keys}
+
+
+PHOTO_CHANNEL = {"whatsapp": "whatsapp", "messenger": "messenger", "email": "email", "webchat": "chat"}
+# The fit of a line from the customer's photos (phase 5): pill words + tooltips
+FIT_WORDS = {
+    "confirmed": ("Confirmed", "p-ok", "Matched from a label in the customer's photo or the customer's own words."),
+    "team": ("Team to confirm", "p-warn", "Your AI Agent couldn't tell which product fits. Check the photo and pick the "
+                                         "right one in the box above before sending the quotation."),
+    "held": ("On hold", "p-grey", "Waiting for the customer to check a detail. It stays off the quotation until they do."),
+    "option": ("Option", "p-grey", "The customer couldn't confirm a detail, so both options are quoted. The total counts "
+                                   "Option A; Option B is shown as the alternative."),
+    "not_found": ("Not found", "p-warn", "Not in your products and services. Decide what to quote, or remove the line."),
+}
+
+
+def team_to_confirm(lines: list) -> list:
+    """Lines from the customer's photos still waiting for the team to pick the product."""
+    return [ln for ln in lines or [] if ln.get("fit") == "team"]
+
+
+def photo_pick(tenant_id: int, request_id: int, index: int, option_id, actor: dict, n=None, enquiry_id=None) -> tuple:
+    """Fit check (phase 5): the team picks which product fits a line from the
+    customer's photos ("This one fits"), or says none of them does. Saved on
+    the request and the customer's timeline; the draft quotation follows; your
+    AI Agent writes the customer a one-line message to approve
+    (Follow-ups › To approve). Returns (ok, message)."""
+    conn, cur = _db()
+    try:
+        cur.execute("SELECT pg_advisory_xact_lock(80301031, %s)", (tenant_id,))
+        cur.execute(f"SELECT {_LIST_COLS} FROM quote_requests WHERE id=%s AND tenant_id=%s FOR UPDATE",
+                    (request_id, tenant_id))
+        r = cur.fetchone()
+        if not r or r["status"] != "to_quote":
+            return False, "This request can't be changed now."
+        lines = [dict(x) for x in r["lines"]]
+        if not (0 <= index < len(lines)) or lines[index].get("fit") != "team" \
+                or (n is not None and str(lines[index].get("n")) != str(n)) \
+                or (enquiry_id is not None and str(lines[index].get("enquiry_id")) != str(enquiry_id)):
+            return False, "That item was already checked or the request changed. Refresh the page."
+        old = lines[index]
+        who = actor.get("label") or "the team"
+        n = old.get("n")
+        first = (who.split()[0] if who and who not in ("the team",) else "")
+        if not first or first.lower() in ("team", "owner", "admin", "the", "staff"):
+            first = "our team"
+        opt = None
+        if option_id:
+            opt = next((o for o in old.get("options") or [] if o.get("id") == option_id), None)
+            if not opt:
+                return False, "That product isn't one of the options."
+            p = match_product(opt["name"], products_for(tenant_id))
+            based = f"checked by {first} from your photo"
+            lines[index] = dict(old, product_id=p["id"] if p else None, name=(p["name"] if p else opt["name"])[:300],
+                                price=(float(p["price"]) if p and p.get("price") is not None
+                                       and not p.get("price_on_request") else None),
+                                fit="confirmed", based_on=based, note="Based on: " + based)
+            lines[index].pop("options", None)
+            what = f"Fit checked for item {n} from the photos: {lines[index]['name']}"
+        else:
+            lines[index] = dict(old, fit="not_found",
+                                note=f"None of the options fits (checked by {who}). Not on your list: decide what to quote.")
+            lines[index].pop("options", None)
+            what = f"Fit checked for item {n} from the photos: none of the options fits"
+        cur.execute("UPDATE quote_requests SET lines=%s, estimate=%s, updated_at=NOW() WHERE id=%s",
+                    (psycopg2.extras.Json(lines), estimate(lines), request_id))
+        _event(cur, request_id, what, who)
+        lead = _lead(cur, tenant_id, r["lead_id"]) if r.get("lead_id") else None
+        if lead:
+            _history(cur, lead["id"], lead.get("stage"), lead.get("stage"), who, f"R-{r['ref_no']}: {what}")
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    try:        # the photo set remembers the decision, so a later settle keeps it (review fix)
+        import photo_intake as _pi
+        _pi.fit_decided(tenant_id, old.get("enquiry_id"), n, lines[index] if option_id else None,
+                        opt if option_id else None, who)
+    except Exception as e:
+        print(f"⚠️ photo_pick photo set R{request_id}:", e)
+    try:        # the draft quotation, if there is one, gets the same line
+        import quote_quotes as _qq
+        _qq.replace_line(tenant_id, request_id, old["name"], lines[index])
+    except Exception as e:
+        print(f"⚠️ photo_pick draft quotation R{request_id}:", e)
+    if not option_id:
+        return True, "Saved. The line stays on the request as not on your list."
+    told = ""
+    if lead:
+        try:     # A (approved 13 Dec): the customer is told, in a message the team approves
+            import sfu_engine as _se
+            pr = lines[index].get("price")
+            txt = (f"The team checked your photo: item {n} is the {lines[index]['name']}"
+                   + (f" ({money(pr, r.get('currency'))})" if pr is not None else "") + ".")
+            told = _se.ask_customer(tenant_id, lead["id"], txt, f"the team checked which product fits item {n} of their photos")
+        except Exception as e:
+            print(f"⚠️ photo_pick message R{request_id}:", e)
+    if told == "asked":
+        return True, "Saved. Your AI Agent wrote the customer a short message: approve it in Follow-ups › To approve."
+    if told == "already asking":
+        return True, ("Saved. Your AI Agent already has a message for this customer waiting in Follow-ups › To approve, "
+                      "so it didn't write another.")
+    return True, ("Saved. Your AI Agent couldn't message the customer about it right now (no open chat or connected "
+                  "email for them), so tell them when you send the quotation.")
 
 
 def _parse_day(v):
@@ -1223,7 +1599,43 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
     if req.get("_existing"):
         return {"id": req["id"], "ref": f"R-{req['ref_no']}", "action": "same"}
     print(f"   [QUOTE] tenant={tenant_id} lead={lead_id} → R-{req['ref_no']} ({len(lines)} lines, {channel})")
+    auto_draft(tenant_id, req["id"])
     return {"id": req["id"], "ref": f"R-{req['ref_no']}", "action": "created"}
+
+
+AUTO_ACTOR = {"key": "ai", "label": "Your AI Agent"}
+
+
+def auto_draft(tenant_id: int, request_id: int):
+    """Board 14 (9 Dec 2026): your AI Agent prepares the draft quotation as soon
+    as the quote is asked for (businesses making quotations "In PhiXtra").
+    Prices only from the product list or the customer's last accepted quote;
+    a missing price stays empty and blocks sending. Nothing is sent: it waits
+    in Follow-ups › To approve. Returns the quotation id or None. Never raises."""
+    try:
+        import quote_quotes as _qq
+        if not _qq.is_on(tenant_id) or _qq.for_request(tenant_id, request_id):
+            return None
+        req = get(tenant_id, request_id)
+        if not req or req["status"] != "to_quote":
+            return None
+        qid = _qq.start(tenant_id, req, AUTO_ACTOR)
+        conn, cur = _db()
+        try:
+            cur.execute("""UPDATE quotations SET data = data || '{"auto_ai": true}'::jsonb WHERE id=%s AND tenant_id=%s""",
+                        (qid, tenant_id))
+            conn.commit()
+        finally:
+            cur.close(); conn.close()
+        try:
+            import quote_ai_draft as _qad
+            _qad.prepare(tenant_id, qid, req)
+        except Exception as e:
+            print(f"⚠️ auto draft prepare {qid}:", e)
+        return qid
+    except Exception as e:
+        print(f"⚠️ auto draft request {request_id}:", e)
+        return None
 
 
 # ── after the quote (Phase 3) ───────────────────────────────────────────────
@@ -1255,6 +1667,35 @@ def context_for_lead(tenant_id: int, lead_id: int):
             + f" ({items})")
 
 
+def summary_for_lead(tenant_id: int, lead_id: int):
+    """The latest quote sent to this buyer, for an AI Agent follow-up (board 10,
+    8 Dec 2026): {"words": for the AI Agent, "summary": a short summary built
+    only from the quote itself, for the buyer to forward}. None when none."""
+    if not lead_id or not allowed(tenant_id):
+        return None
+    ensure_tables()
+    conn, cur = _db()
+    try:
+        cur.execute("""SELECT ref_no, quote_number, quote_value, quote_currency, quote_valid_until, quote_sent_at, lines
+                         FROM quote_requests WHERE tenant_id=%s AND lead_id=%s AND status='quote_sent'
+                        ORDER BY quote_sent_at DESC LIMIT 1""", (tenant_id, lead_id))
+        q = cur.fetchone()
+    finally:
+        cur.close(); conn.close()
+    if not q:
+        return None
+    lines = [ln for ln in (q["lines"] or []) if ln.get("name")][:12]
+    items = [(("%g × " % ln["qty"]) if ln.get("qty") is not None else "") + str(ln["name"]) for ln in lines]
+    total = money(q["quote_value"], q["quote_currency"]) if q.get("quote_value") is not None else ""
+    valid = q["quote_valid_until"].strftime("%-d %B %Y") if q.get("quote_valid_until") else ""
+    parts = [", ".join(items)] if items else []
+    if total:
+        parts.append(f"{total} total")
+    if valid:
+        parts.append(f"quote valid until {valid}")
+    return {"words": context_for_lead(tenant_id, lead_id) or "", "summary": " · ".join(parts)}
+
+
 def _active_for_lead(cur, tenant_id, lead_id, status="quote_sent"):
     cur.execute(f"""SELECT {_LIST_COLS} FROM quote_requests WHERE tenant_id=%s AND lead_id=%s AND status=%s
                      ORDER BY id DESC LIMIT 1""", (tenant_id, lead_id, status))
@@ -1281,22 +1722,29 @@ def on_answer(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: s
     via = CHANNEL_WORDS.get(AI_CHANNEL.get(channel), channel).lower()
     conf = r.get("confidence")
     out = {"id": q["id"], "ref": f"R-{q['ref_no']}"}
-    if ans in ("accept", "decline") and (conf is None or conf < SURE):
-        # Never Won or Lost on a guess.
+    sure = conf is not None and conf >= SURE
+    # Board 13 (9 Dec 2026): a clear yes moves a quote PhiXtra follows in Xero to
+    # Won in PhiXtra only (mark_won never touches Xero for the AI); an unclear
+    # one is asked about below. The old "salesperson confirms" step is gone.
+    if ans in ("accept", "decline") and not sure:
+        # Never Won or Lost on a guess. Board 13 (9 Dec 2026): your AI Agent asks
+        # the customer to confirm (a message your team approves), never Check these.
+        num = q.get("quote_number") or f"R-{q['ref_no']}"
+        try:
+            import sfu_engine as _se
+            asked = _se.ask_customer(tenant_id, lead_id, f"Just to confirm, shall we go ahead with quote {num}?",
+                                     f"did they accept quote {num}? Their words: {detail or 'see the conversation'}")
+        except Exception as e:
+            print(f"⚠️ quote answer ask {q['id']}:", e)
+            asked = "error"
         conn, cur = _db()
         try:
-            cur.execute("""INSERT INTO lead_check_items (tenant_id, lead_id, kind, reason)
-                           SELECT %s,%s,'unsure',%s WHERE NOT EXISTS (SELECT 1 FROM lead_check_items
-                                  WHERE lead_id=%s AND kind='unsure' AND status='open' AND reason=%s)""",
-                        (tenant_id, lead_id, f"Quote R-{q['ref_no']}: the buyer may have {by} ({via}). {detail}"[:1000],
-                         lead_id, f"Quote R-{q['ref_no']}: the buyer may have {by} ({via}). {detail}"[:1000]))
-            _event_once(cur, q["id"], f"The buyer may have {by} ({via}): {detail}. The AI wasn't sure, so it's in "
-                                      "Check these for a person to decide.", AI_ACTOR["label"])
+            _event_once(cur, q["id"], f"The customer may have {by} ({via}): {detail}. Your AI Agent wasn't sure, so it "
+                                      "wrote a short question to confirm (Follow-ups › To approve).", AI_ACTOR["label"])
             conn.commit()
         finally:
             cur.close(); conn.close()
-        _answer_alert(tenant_id, q, "unsure", detail, via, source_key)
-        return {**out, "action": "unsure"}
+        return {**out, "action": "asked" if asked in ("asked", "already asking") else "unsure"}
     before = {"status": q["status"], "lead_stage": (lead or {}).get("stage"), "lead_outcome": (lead or {}).get("outcome"),
               "at": datetime.utcnow().isoformat(timespec="seconds"), "answer": ans, "detail": detail, "via": via,
               "po": r.get("quote_po")}
@@ -1305,6 +1753,17 @@ def on_answer(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: s
         ok, _msg, won_lead = mark_won(tenant_id, q["id"], None, AI_ACTOR, note[:300])
         if not ok:
             return None
+        try:
+            import xero_link as _X
+            if (_X.own_quote(tenant_id, q["id"]) or {}).get("quote_id"):
+                conn, cur = _db()
+                try:
+                    _event(cur, q["id"], "Won in PhiXtra by your AI Agent. Nothing was changed in Xero.", AI_ACTOR["label"])
+                    conn.commit()
+                finally:
+                    cur.close(); conn.close()
+        except Exception as e:
+            print(f"⚠️ quote answer xero note {q['id']}:", e)
         if won_lead:
             try:
                 from portal_routes import _on_lead_won, _stamp_campaign_converted
@@ -1365,6 +1824,11 @@ def _answer_alert(tenant_id, q, ans, detail, via, source_key, po=None):
         "question": (f"{buyer} asked about {num}",
                      [f"{buyer} asked about quotation {num} by {via}: {detail or 'see the conversation'}.",
                       "The AI doesn't discuss prices or terms: please reply to them."]),
+        "confirm": (f"{buyer} said yes to {num}: please confirm",
+                    [f"{buyer} replied about quotation {num} ({val}) by {via}: {detail or 'see the conversation'}."
+                     + (f" Their order number: {po}." if po else ""),
+                     "Nothing is marked yet. Open the request and press Confirm: the quote becomes Accepted in Xero "
+                     "and the deal Won."]),
         "unsure": (f"Check this: {buyer} replied about {num}",
                    [f"{buyer} replied about quotation {num} by {via}: {detail or 'see the conversation'}.",
                     "The AI wasn't sure whether they accepted or declined, so nothing was changed.",
@@ -1653,7 +2117,7 @@ def to_regclass_ok(cur, name: str) -> bool:
 # deal gets one quote status from its latest quote request.
 DEAL_QUOTE_STATUSES = [
     ("none", "No quotation"), ("to_quote", "To quote"), ("approval", "Waiting for approval"),
-    ("sent_unopened", "Sent, not opened"), ("sent_opened", "Sent, opened"), ("replied", "Buyer replied"),
+    ("sent_unopened", "Sent, not opened"), ("sent_opened", "Sent, opened"), ("replied", "Customer replied"),
     ("expired", "Expired"), ("accepted", "Accepted"), ("declined", "Declined"),
 ]
 DEAL_QUOTE_WORDS = dict(DEAL_QUOTE_STATUSES)

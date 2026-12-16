@@ -51,15 +51,16 @@
 
 {% set _stage_colors = {
   'new_lead':'#C7CDD6', 'contacted':'#8C9AAE', 'qualified':'#586D8A',
-  'proposal_sent':'#334966', 'negotiating':'#0F2340', 'won':'#12B76A'
+  'proposal_sent':'#334966', 'negotiating':'#0F2340', 'won':'#12B76A', 'due_again':'#8C9AAE'
 } %}
-{% set _open_order = ['new_lead','contacted','qualified','proposal_sent','negotiating'] %}
+{# Enquiry to order (9 Dec 2026): the open steps of an opportunity #}
+{% set _open_order = ['qualified','proposal_sent','due_again'] %}
 {% set _max_count = ([1] + open_stages|map(attribute='count')|list)|max %}
 
 <div class="report-header">
   <div>
     <div class="report-title">📈 Pipeline Overview</div>
-    <div class="muted" style="margin-top:4px">Every open deal, by stage — how many, what they're worth, and how long they sit before moving.</div>
+    <div class="muted" style="margin-top:4px">Every open opportunity, by stage — how many, what they're worth, and how long they sit before moving.</div>
   </div>
   <div class="export-bar">
     <span>Export:</span>
@@ -90,14 +91,14 @@
   </form>
 </div>
 <div class="period-note">
-  <span>Applies to Won / Lost / Dropped, Win Rate and Avg. Time to Close below — {{ period_label }}. Active Deals and Open Value are always right now, not a period sum.</span>
+  <span>Applies to {{ stage_labels.get('won', 'Won') }} / {{ stage_labels.get('lost', 'Lost') }} / {{ stage_labels.get('dropped', 'Dropped') }}, Win Rate and Avg. Time to Close below — {{ period_label }}. Active Opportunities and Open Value are always right now, not a period sum.</span>
   {% if is_custom %}<a href="?days=30" class="period-reset">Reset to last 30 days</a>{% endif %}
 </div>
 
 <!-- KPI Cards -->
 <div class="grid g4" style="margin-bottom:20px">
   <div class="card card-sm">
-    <div class="card-title">Active Deals</div>
+    <div class="card-title">Active Opportunities</div>
     <div class="kpi">{{ active_deals }}</div>
   </div>
   <div class="card card-sm">
@@ -105,23 +106,23 @@
     <div class="kpi">{{ (open_value)|money_total }}</div>
   </div>
   <div class="card card-sm">
-    <div class="card-title">Won</div>
+    <div class="card-title">{{ stage_labels.get('won', 'Won') }}</div>
     <div class="kpi">{{ (won_value)|money_total }}</div>
-    <div class="muted" style="margin-top:4px">{{ won_count }} deal{{ 's' if won_count != 1 }}</div>
+    <div class="muted" style="margin-top:4px">{{ won_count }} opportunity{{ 's' if won_count != 1 }}</div>
   </div>
   <div class="card card-sm">
     <div class="card-title">Win Rate</div>
     <div class="kpi">{{ "%.1f"|format(win_rate) ~ '%' if win_rate is not none else '—' }}</div>
-    <div class="muted" style="margin-top:4px">Won ÷ (Won + Lost)</div>
+    <div class="muted" style="margin-top:4px">{{ stage_labels.get('won', 'Won') }} ÷ ({{ stage_labels.get('won', 'Won') }} + {{ stage_labels.get('lost', 'Lost') }})</div>
   </div>
 </div>
 <div class="grid g3" style="margin-bottom:20px">
   <div class="card card-sm">
-    <div class="card-title">Lost</div>
+    <div class="card-title">{{ stage_labels.get('lost', 'Lost') }}</div>
     <div class="kpi-sm">{{ lost_count }}</div>
   </div>
   <div class="card card-sm">
-    <div class="card-title">Dropped</div>
+    <div class="card-title">{{ stage_labels.get('dropped', 'Dropped') }}</div>
     <div class="kpi-sm">{{ dropped_count }}</div>
   </div>
   <div class="card card-sm">
@@ -132,8 +133,8 @@
 
 <!-- Funnel -->
 <div class="funnel-card">
-  <h3>Funnel — deals by stage</h3>
-  <div class="funnel-hint">Bar width = number of deals right now</div>
+  <h3>Funnel — opportunities by stage</h3>
+  <div class="funnel-hint">Bar width = number of opportunities right now</div>
 
   {% for stage in _open_order %}
     {% set s = (open_stages|selectattr('stage','equalto',stage)|first) %}
@@ -143,7 +144,7 @@
       <div class="flabel">{{ stage_labels.get(stage, stage) }}</div>
       <div class="fbar-wrap">
         <div class="fbar" style="width:{{ [pct, 8]|max }}%;background:{{ _stage_colors[stage] }};{% if stage=='new_lead' %}color:#030C18{% endif %}">
-          {{ count }} deal{{ 's' if count != 1 }}
+          {{ count }} opportunity{{ 's' if count != 1 }}
         </div>
       </div>
       <div class="fmeta">
@@ -157,7 +158,7 @@
     <div class="fbar-wrap">
       {% set won_pct = ((won_count / _max_count) * 100)|round(0, 'floor') %}
       <div class="fbar" style="width:{{ [won_pct, 8]|max }}%;background:{{ _stage_colors['won'] }}">
-        {{ won_count }} deal{{ 's' if won_count != 1 }}
+        {{ won_count }} opportunity{{ 's' if won_count != 1 }}
       </div>
     </div>
     <div class="fmeta">
@@ -170,12 +171,12 @@
   <div>
     <div class="card" style="margin-bottom:20px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
-        <h3 style="font-size:15px;font-weight:700">Deals by stage</h3>
+        <h3 style="font-size:15px;font-weight:700">Opportunities by stage</h3>
       </div>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Stage</th><th>Deals</th><th>Total Value</th><th>Avg. Deal Size</th></tr>
+            <tr><th>Stage</th><th>Opportunities</th><th>Total Value</th><th>Avg. Opportunity Size</th></tr>
           </thead>
           <tbody>
             {% for stage in _open_order %}
@@ -202,9 +203,11 @@
   <div>
     <div class="bench-card">
       <h3>Avg. time in each stage</h3>
+      {% set _sl = stage_labels %}
       {% set _stage_next_label = {
-        'new_lead':'New → Contacted', 'contacted':'→ Qualified', 'qualified':'→ Proposal',
-        'proposal_sent':'→ Negotiating', 'negotiating':'→ Won'
+        'qualified': _sl.get('qualified', 'Quote requested') ~ ' → ' ~ _sl.get('proposal_sent', 'Quote sent'),
+        'proposal_sent': _sl.get('proposal_sent', 'Quote sent') ~ ' → ' ~ _sl.get('won', 'Won'),
+        'due_again': _sl.get('due_again', 'Due again') ~ ' → ' ~ _sl.get('qualified', 'Quote requested')
       } %}
       {% set _max_bench = ([1] + stage_times|selectattr('avg_days','ne',none)|map(attribute='avg_days')|list)|max %}
       {% for st in stage_times %}
@@ -212,7 +215,7 @@
           <div class="bench-label">{{ _stage_next_label.get(st.stage, st.stage) }}</div>
           <div class="bench-track">
             {% if st.avg_days is not none %}
-            <div class="bench-fill" style="width:{{ ((st.avg_days / _max_bench) * 100)|round(0,'floor') }}%;{% if st.stage=='negotiating' %}background:#12B76A{% endif %}"></div>
+            <div class="bench-fill" style="width:{{ ((st.avg_days / _max_bench) * 100)|round(0,'floor') }}%;{% if st.stage=='proposal_sent' %}background:#12B76A{% endif %}"></div>
             {% endif %}
           </div>
           <div class="bench-days">{{ (st.avg_days ~ 'd') if st.avg_days is not none else '—' }}</div>

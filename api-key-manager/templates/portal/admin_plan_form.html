@@ -169,7 +169,7 @@
       <div class="pf-field">
         <label>&nbsp;</label>
         <label class="pf-check"><input type="checkbox" name="is_active" {% if plan.is_active %}checked{% endif %}> Active (visible to merchants)</label>
-        <label class="pf-check"><input type="checkbox" name="is_custom" {% if plan.is_custom %}checked{% endif %}> Custom / "Talk to Sales" (no self-serve checkout)</label>
+        <label class="pf-check"><input type="checkbox" name="is_custom" {% if plan.is_custom %}checked{% endif %}> Custom / "Talk to us" (no self-serve checkout)</label>
       </div>
     </div>
   </div>
@@ -235,6 +235,42 @@
       <div class="pf-field">
         <label>Staff seats</label>
         <input type="number" name="staff_limit" value="{{ plan.staff_limit }}">
+      </div>
+    </div>
+    {# Image to Quotation (14 Dec 2026): PhiXtra's main offering #}
+    <div style="border-top:1px solid var(--line);margin-top:16px;padding-top:14px">
+      <div style="font-size:13px;font-weight:800;color:var(--ink);margin-bottom:10px">Image to Quotation</div>
+      <div class="pf-grid" style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:12px;padding:14px">
+        <div class="pf-field">
+          <label title="How many photo enquiries this plan's businesses get each month. One counts when your AI Agent drafts the quotation. Resets on the 1st; unused ones don't carry over. 0 = none.">Image to Quotation enquiries a month ⓘ</label>
+          <input type="number" name="i2q_allowance" min="0" value="{{ plan.i2q_allowance or 0 }}">
+        </div>
+        <div class="pf-field">
+          <label title="How many other systems (ERP, inventory or an in-house tool) we connect for businesses on this plan. Shown as Custom App Connection on the plans page when 1 or more.">Custom app connections ⓘ</label>
+          <input type="number" name="custom_connections" min="0" value="{{ plan.custom_connections or 0 }}">
+        </div>
+      </div>
+      <div class="muted" style="font-size:12px;margin-top:6px">The plan tick is "Image to Quotation (plan unlock)", first in the feature list below. The price of an extra enquiry is under Admin › Plans › Extras prices.</div>
+    </div>
+    {# Custom Dashboards Phase 1 (6 Dec 2026, approved mock-up CXTSJaCPgSe5u88yihhRuv board 1) #}
+    <div style="border-top:1px solid var(--line);margin-top:16px;padding-top:14px">
+      <div style="font-size:13px;font-weight:800;color:var(--ink);margin-bottom:10px">Reports and dashboards</div>
+      <div class="pf-grid" style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:12px;padding:14px">
+        <div class="pf-field">
+          <label>Own dashboards</label>
+          <input type="number" name="dashboards_limit" min="-1" value="{{ plan.dashboards_limit if plan.dashboards_limit is not none else 0 }}">
+          <div class="pf-hint">Dashboards the business builds. 0 = ready-made only.</div>
+        </div>
+        <div class="pf-field">
+          <label>Widgets per dashboard</label>
+          <input type="number" name="dashboard_widgets_limit" min="-1" value="{{ plan.dashboard_widgets_limit if plan.dashboard_widgets_limit is not none else 25 }}">
+          <div class="pf-hint">Boxes on one dashboard.</div>
+        </div>
+        <div class="pf-field">
+          <label>Custom reports</label>
+          <input type="number" name="custom_reports_limit" min="-1" value="{{ plan.custom_reports_limit if plan.custom_reports_limit is not none else 0 }}">
+          <div class="pf-hint">Reports saved from the custom report builder.</div>
+        </div>
       </div>
     </div>
   </div>

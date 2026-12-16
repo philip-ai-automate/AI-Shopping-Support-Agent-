@@ -186,6 +186,18 @@
       ".av{width:28px;height:28px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;overflow:hidden;background:" + color + ";color:" + fg + "}",
       ".av img{width:100%;height:100%;object-fit:cover}.av svg{width:17px;height:17px}",
       ".eb{width:36px!important;background:transparent!important;color:#111E2D!important;font-size:20px;padding:0}",
+      /* photo button + tray (Image to Quotation phase 2, 13 Dec 2026) */
+      ".pb{width:36px!important;background:transparent!important;color:#111E2D!important;padding:0}",
+      ".pb svg{width:22px;height:22px}",
+      ".tray{display:flex;gap:8px;align-items:center;padding:4px 10px 4px;border-top:1px solid #D9E1EE;background:#fff}",
+      ".tray .strip{display:flex;gap:8px;flex:1;min-width:0;overflow-x:auto;padding:8px 8px 2px 0}",
+      ".tray .ti{position:relative;flex:0 0 auto;width:52px;height:52px;border-radius:8px;background:#F4F6FA;display:flex;align-items:center;justify-content:center;font-size:11px;color:#5b6472}",
+      ".tray .ti img{width:52px;height:52px;object-fit:cover;border-radius:8px;display:block}",
+      ".tray .rm{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:0;background:#0B1D40;color:#fff;font-size:13px;line-height:20px;padding:0;cursor:pointer}",
+      ".tray .cnt{flex:0 0 auto;font-size:12px;color:#5b6472;white-space:nowrap}",
+      ".m.me.ph{display:flex;flex-wrap:wrap;gap:4px}",
+      ".m.me.ph img{width:64px;height:64px;object-fit:cover;border-radius:8px;display:block;background:rgba(255,255,255,.3)}",
+      ".m.me.ph span{flex-basis:100%}",
       ".pk{border-top:1px solid #D9E1EE;background:#fff;padding:10px 12px;display:flex;flex-direction:column;gap:8px}",
       ".pk[hidden]{display:none}",
       ".pk .e{display:flex;flex-wrap:wrap;gap:2px}.pk .e button{border:0;background:none;font-size:21px;cursor:pointer;padding:3px;border-radius:6px}",
@@ -238,9 +250,44 @@
       eb.addEventListener("click", function () { pick.hidden = !pick.hidden; });
       bar.appendChild(eb);
     }
+    // Photos (Image to Quotation phase 2, 13 Dec 2026): shown only when photo
+    // enquiries are on for the business; up to cfg.photos_max in one message.
+    var PMAX = (!TEAM && cfg.photos_max > 0) ? cfg.photos_max : 0, picked = [], tray = null, fi = null;
+    if (PMAX) {
+      var pb = el("button", "pb"); pb.type = "button";
+      pb.setAttribute("aria-label", "Send photos"); pb.title = "Send photos of what you need (up to " + PMAX + ")";
+      pb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+      fi = el("input"); fi.type = "file"; fi.accept = "image/*,.heic,.heif"; fi.multiple = true; fi.hidden = true;
+      tray = el("div", "tray"); tray.hidden = true;
+      pb.addEventListener("click", function () { fi.click(); });
+      fi.addEventListener("change", function () {
+        var list = Array.prototype.slice.call(fi.files || []), over = false;
+        list.forEach(function (f) { if (picked.length < PMAX) { picked.push(f); } else { over = true; } });
+        fi.value = "";
+        if (over) { addMsg("You can send up to " + PMAX + " photos at a time. Please send the main ones.", "sys"); }
+        drawTray(); input.focus();
+      });
+      bar.appendChild(pb); bar.appendChild(fi);
+    }
+    function drawTray() {
+      if (!tray) { return; }
+      tray.innerHTML = "";
+      var strip = el("div", "strip"); tray.appendChild(strip);
+      picked.forEach(function (f, i) {
+        var ti = el("div", "ti"), im = el("img"); im.alt = "";
+        try { im.src = URL.createObjectURL(f); } catch (e) { /* no preview */ }
+        im.onload = function () { try { URL.revokeObjectURL(im.src); } catch (e) { /* ignore */ } };
+        im.onerror = function () { im.remove(); ti.insertBefore(document.createTextNode("Photo"), ti.firstChild); };
+        var rm = el("button", "rm"); rm.type = "button"; rm.textContent = "\u00d7"; rm.setAttribute("aria-label", "Remove this photo");
+        rm.addEventListener("click", function () { picked.splice(i, 1); drawTray(); });
+        ti.appendChild(im); ti.appendChild(rm); strip.appendChild(ti);
+      });
+      var c = el("span", "cnt"); c.textContent = picked.length + " of " + PMAX; tray.appendChild(c);
+      tray.hidden = !picked.length;
+    }
     bar.appendChild(input); bar.appendChild(send);
     var foot = el("div", "foot"); foot.textContent = "Powered by PhiXtra AI";
-    panel.appendChild(top); panel.appendChild(msgs); if (pick) { panel.appendChild(pick); } panel.appendChild(bar); panel.appendChild(foot);
+    panel.appendChild(top); panel.appendChild(msgs); if (pick) { panel.appendChild(pick); } if (tray) { panel.appendChild(tray); } panel.appendChild(bar); panel.appendChild(foot);
     root.appendChild(panel); root.appendChild(btn);
     setupQuote(panel, top, msgs, bar);
 
@@ -415,12 +462,42 @@
       }
     }
 
-    async function ask(text) {
-      var typing = addMsg("Typing\u2026", "ai typing"), bubble = null, shown = "", timer = null;
+    // Photos (approved 13 Dec 2026): after photos the AI Agent asks whether all
+    // are sent. While the chat box is open it checks each minute whether a
+    // nudge (or carrying on with the photos) is ready.
+    var photoCheck = false, photoTimer = null;
+    try { photoCheck = localStorage.getItem("phx_pw_" + SITE) === "1"; } catch (e) { photoCheck = false; }
+    function setPhotoCheck(on) {
+      photoCheck = on;
+      try { if (on) { localStorage.setItem("phx_pw_" + SITE, "1"); } else { localStorage.removeItem("phx_pw_" + SITE); } } catch (e) { /* none */ }
+    }
+    if (photoCheck) { setTimeout(function () { photoWatch(); }, 0); }   // after a page reload: keep checking
+    function photoWatch() {
+      if (photoTimer) { clearTimeout(photoTimer); }
+      photoTimer = setTimeout(async function () {
+        photoTimer = null;
+        try {
+          var r = await fetch(BASE + "/widget/photo-state", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ site: SITE, session_id: sessionId }) });
+          var d = r.ok ? await r.json() : { state: "waiting" };
+          if (d.state === "none") { setPhotoCheck(false); return; }
+          if (d.state === "due" && !send.disabled) { await ask("", null, true); }
+        } catch (e) { /* try again next minute */ }
+        photoWatch();
+      }, 60000);
+    }
+
+    async function ask(text, photoEnquiry, followup) {
+      var typing = followup ? null : addMsg("Typing\u2026", "ai typing"), bubble = null, shown = "", timer = null;
+      if (!typing) { typing = { remove: function () {} }; }
       function draw() { timer = null; if (bubble) { bubble.innerHTML = format(shown); msgs.scrollTop = msgs.scrollHeight; } }
       try {
+        var body = withVisitor({ site: SITE, message: text, session_id: sessionId });
+        if (photoEnquiry) { body.photo_enquiry_id = photoEnquiry; }
+        if (photoCheck) { body.photo_check = true; }
+        if (followup) { body.photo_followup = true; }
         var res = await fetch(BASE + "/widget/chat/stream", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(withVisitor({ site: SITE, message: text, session_id: sessionId })) });
+          body: JSON.stringify(body) });
         if (!res.ok || !res.body) { throw new Error("http " + res.status); }
         var reader = res.body.getReader(), dec = new TextDecoder(), buf = "";
         while (true) {
@@ -471,12 +548,44 @@
       } catch (e) {
         typing.remove();
         if (bubble) { draw(); return; }
+        if (followup) { return; }     // nothing to send this time
         addMsg("Sorry, we couldn't send that. Please try again in a moment.", "ai");
       }
     }
 
+    async function sendPhotos(t) {
+      var files = picked.slice(); picked = []; drawTray();
+      var m = el("div", "m me ph");
+      files.forEach(function (f) { var im = el("img"); im.alt = "Photo"; try { im.src = URL.createObjectURL(f); } catch (e) { /* none */ } im.onerror = function () { im.remove(); }; m.appendChild(im); });
+      if (t) { var sp = el("span"); sp.textContent = t; m.appendChild(sp); }
+      msgs.appendChild(m); msgs.scrollTop = msgs.scrollHeight;
+      send.disabled = true;
+      var typing = addMsg("Typing\u2026", "ai typing");
+      try {
+        var fd = new FormData();
+        fd.append("site", SITE); fd.append("session_id", sessionId); fd.append("caption", t || "");
+        files.forEach(function (f) { fd.append("files", f, f.name || "photo.jpg"); });
+        var r = await fetch(BASE + "/widget/photos", { method: "POST", body: fd });
+        var d = {};
+        try { d = await r.json(); } catch (e2) { d = {}; }
+        if (!r.ok) { throw new Error(typeof d.detail === "string" ? d.detail : "error"); }
+        typing.remove();
+        await ask(t, d.enquiry_id);
+        setPhotoCheck(true); photoWatch();
+      } catch (e) {
+        typing.remove();
+        addMsg((e && e.message && e.message !== "error") ? e.message : "Sorry, your photos didn't send. Please try again in a moment.", "sys");
+      }
+      send.disabled = false; input.focus();
+    }
+
     function sendText(t) {
-      t = (t || "").trim(); if (!t || send.disabled) { return; }
+      t = (t || "").trim();
+      if (picked.length && !send.disabled) {
+        if (suggBox) { suggBox.remove(); suggBox = null; SUGG = []; }
+        input.value = ""; sendPhotos(t); return;
+      }
+      if (!t || send.disabled) { return; }
       if (suggBox) { suggBox.remove(); suggBox = null; SUGG = []; }
       input.value = ""; addMsg(t, "me"); send.disabled = true;
       (TEAM ? tell(t) : ask(t)).then(function () { send.disabled = false; input.focus(); });

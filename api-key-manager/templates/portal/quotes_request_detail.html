@@ -61,6 +61,46 @@
   </script>
   {% endif %}
 
+  {% if team_lines and r.status == 'to_quote' %}
+  {# Image to Quotation phase 5: the fit check for items your AI Agent couldn't confirm #}
+  <div class="qt-card qt-fit" title="Your AI Agent couldn't tell which product fits these items from the customer's photos. Pick the right one before sending the quotation.">
+    <div class="qt-row"><span class="qt-lbl">Check which product fits</span></div>
+    {% for ln in r.lines %}{% if ln.fit == 'team' %}{% set li = loop.index0 %}
+    <div class="fit-item">
+      <div class="fit-what"><b>Item {{ ln.n }} in the photos: {{ ln.what }}</b>{% if ln.qty is not none %} · {{ '%g'|format(ln.qty) }} wanted{% endif %}</div>
+      <div class="fit-body">
+        <div class="fit-photos">{% for ph in r.photos if ln.n in ph['items'] and ph.enquiry_id == ln.enquiry_id %}<a href="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=ph.token) }}" target="_blank" rel="noopener" title="Photo {{ ph.num }}: open full size"><img src="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=ph.token) }}" alt="Customer photo {{ ph.num }}"></a>{% endfor %}</div>
+        <div class="fit-opts">
+          {% for o in ln.options %}
+          <form method="post" action="{{ url_for('portal.quotes_request_photo_fit', request_id=r.id) }}" class="fit-opt">
+            <input type="hidden" name="line" value="{{ li }}"><input type="hidden" name="n" value="{{ ln.n }}"><input type="hidden" name="enquiry" value="{{ ln.enquiry_id }}"><input type="hidden" name="choice" value="{{ o.id }}">
+            <div><b>{{ o.name }}</b>{% if o.price %} · {{ o.price }}{% endif %}
+              {% if o.details %}<span class="s">{% for k, v in o.details.items() if k|lower != 'part number' %}{{ k }} {{ v }}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endif %}</div>
+            <button class="qt-btn sm" title="This product fits the customer's item. It goes on the request with 'Based on: checked by you from the photo', and your AI Agent writes the customer a short message for you to approve.">This one fits</button>
+          </form>
+          {% endfor %}
+          <form method="post" action="{{ url_for('portal.quotes_request_photo_fit', request_id=r.id) }}" class="fit-none">
+            <input type="hidden" name="line" value="{{ li }}"><input type="hidden" name="n" value="{{ ln.n }}"><input type="hidden" name="enquiry" value="{{ ln.enquiry_id }}"><input type="hidden" name="choice" value="none">
+            <button class="qt-btn sm" title="None of these products fits. The line stays on the request as not on your list, for you to decide what to quote.">None of these</button>
+          </form>
+        </div>
+      </div>
+    </div>
+    {% endif %}{% endfor %}
+  </div>
+  <style>
+    .qt-fit{margin-bottom:14px;border-color:#F5C26B}
+    .fit-item{border-top:1px solid #EEF2F6;padding:10px 0}
+    .fit-item:first-of-type{border-top:0}
+    .fit-body{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px}
+    .fit-photos{display:flex;gap:6px;flex-wrap:wrap}
+    .fit-photos img,.qt-photos img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid #E4E7EC}
+    .fit-opts{display:flex;flex-direction:column;gap:6px;flex:1;min-width:260px}
+    .fit-opt{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #E4E7EC;border-radius:10px;padding:8px 10px}
+    .fit-opt .s{display:block;font-size:12px;color:#667085}
+  </style>
+  {% endif %}
+
   <div class="qt-grid">
     <div class="qt-card">
       <div class="qt-row"><span class="qt-lbl">What the buyer asked</span>
@@ -68,8 +108,12 @@
           <button type="button" class="qt-btn sm" id="copyLines">Copy lines</button>
           <a class="qt-btn sm" href="{{ url_for('portal.quotes_request_xlsx', request_id=r.id) }}">Download Excel</a>
         </span></div>
+      {% if r.photos %}<div class="qt-photos" title="The photos the customer sent. The number on each is the item it shows.">
+        <span class="qt-small"><b>Photos from the customer</b></span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px">{% for ph in r.photos %}<a href="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=ph.token) }}" target="_blank" rel="noopener" title="Photo {{ ph.num }}{% if ph['items'] %}: item {{ ph['items']|join(', ') }}{% endif %}. Open full size" style="position:relative;display:inline-block"><img src="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=ph.token) }}" alt="Customer photo {{ ph.num }}">{% if ph['items'] %}<span style="position:absolute;left:4px;top:4px;background:#0B1D40;color:#fff;font-size:11px;font-weight:700;border-radius:6px;padding:0 6px">Item {{ ph['items']|join(', ') }}</span>{% endif %}</a>{% endfor %}</div>
+        <style>.qt-photos img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid #E4E7EC}</style></div>{% endif %}
       <div class="qt-scroll"><table>
-        <thead><tr><th>Product</th><th class="r">Qty</th><th class="r">List price</th><th class="r">Line</th><th>Stock</th><th>Check</th></tr></thead>
+        <thead><tr><th>Product</th><th class="r">Qty</th><th class="r">List price</th><th class="r">Line</th><th>Stock</th><th title="What to check on each line. For items from the customer's photos: how the product was matched.">Check</th></tr></thead>
         <tbody>
         {% for ln in r.lines %}
           {% set short = ln.stock is not none and ln.qty is not none and ln.qty > ln.stock %}
@@ -79,7 +123,8 @@
             <td class="r">{{ qr.money(ln.price, r.currency) if ln.price is not none else '—' }}</td>
             <td class="r">{{ qr.money(ln.price * ln.qty, r.currency) if ln.price is not none and ln.qty is not none else '—' }}</td>
             <td>{{ ln.stock if ln.stock is not none else '—' }}</td>
-            <td>{% if not ln.on_list %}<span class="qt-pill p-warn">Not on your list</span>
+            <td>{% if ln.fit and fit_words.get(ln.fit) %}{% set fw = fit_words[ln.fit] %}<span class="qt-pill {{ fw[1] }}" title="{{ fw[2] }}">{{ fw[0] }}{% if ln.fit == 'option' and ln.option %} {{ ln.option }}{% endif %}</span>{% if ln.fit == 'confirmed' and short %} <span class="qt-pill p-warn">{{ '%g'|format(ln.qty - ln.stock) }} short</span>{% endif %}
+                {% elif not ln.on_list %}<span class="qt-pill p-warn">Not on your list</span>
                 {% elif short %}<span class="qt-pill p-warn">{{ '%g'|format(ln.qty - ln.stock) }} short</span>
                 {% elif ln.price is none %}<span class="qt-pill p-grey">Price on request</span>
                 {% else %}<span class="qt-pill p-ok">OK</span>{% endif %}</td>
@@ -93,6 +138,8 @@
       {% if r.notes %}<div class="qt-ai"><b>Notes</b><span style="white-space:pre-line">{{ r.notes }}</span></div>{% endif %}
       {% if r.buyer_words %}<details><summary class="qt-small" style="cursor:pointer">The buyer's own words</summary>
         <div style="white-space:pre-line;font-size:13px;padding-top:6px">{{ r.buyer_words }}</div></details>{% endif %}
+      {% if r.files %}<div class="qt-small" style="margin-top:8px"><b>Attachments from the email</b>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">{% for f in r.files %}<a href="{{ url_for('email_channel.request_file', request_id=r.id, token=f.token) }}" target="_blank" rel="noopener" style="font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:#E8EEF8;color:#0B1D40;text-decoration:none">📎 {{ f.name }} · {{ f.size }}</a>{% endfor %}</div></div>{% endif %}
       <div id="copyMsg" class="qt-small" role="status" aria-live="polite"></div>
     </div>
 
@@ -119,6 +166,52 @@
         {% endif %}
         <button type="button" class="qt-btn sm" data-open="mSent">Sent it another way: record Quote sent</button>
         <button type="button" class="qt-btn sm bad" data-open="mNotQuoted">Not quoting</button>
+      {% elif r.status == 'to_quote' and xero_follows_own_quotes is defined and xero_follows_own_quotes(r.tenant_id) %}
+        {# Quotes made in Xero (7 Dec 2026): nothing is made in Xero by itself. The team
+           links the quote they already made there, or asks for a draft with the button,
+           which first shows the open quotes Xero already has for this buyer. #}
+        <span class="qt-lbl" style="margin-top:6px" id="xeroNext">Next</span>
+        {% if xr and xr.own %}
+        {{ xero_invoice_box(xr, r.id, 'request') }}
+        <ol class="qt-steps">
+          {% if xr.invoice.source == 'ai_draft' %}<li>Open the quote in Xero: check the items, and add prices for any line that isn't one of your Xero items.</li>
+          {% else %}<li>Finish the quote in Xero if it's still a draft.</li>{% endif %}
+          <li>Send it to the buyer: from Xero as usual, or with <b>Send on WhatsApp</b> here (the buyer gets Xero's PDF).</li>
+          <li>Either way PhiXtra sees it in Xero: Quote sent, then Won or Lost when it's answered.</li>
+        </ol>
+        {% if xr.invoice.key in ('Q_DRAFT', 'Q_SENT') %}<button type="button" class="qt-btn dark" data-open="mXeroWa">Send on WhatsApp</button>{% endif %}
+        <form method="post" action="{{ url_for('xero.unlink_quote', request_id=r.id) }}" style="margin:0"
+              onsubmit="return confirm('Unlink this Xero quote from the request? Nothing changes in Xero.')">
+          <button class="qt-btn sm">Wrong quote? Unlink it</button></form>
+        {% else %}
+        {% if request.args.get('xero_check') %}{% set xok, xfound, xmsg = xero_open_quotes(r.tenant_id, r.id) %}{% else %}{% set xok, xfound, xmsg = True, [], '' %}{% endif %}
+        {% if xfound %}
+        <div class="xr-warn" style="display:grid;gap:8px">
+          <div><b>Xero already has {{ 'a quote' if xfound|length == 1 else xfound|length ~ ' quotes' }} for this buyer.</b> Is this request one of them? Link it instead of making another.</div>
+          {% for q in xfound %}
+          <form method="post" action="{{ url_for('xero.link_quote', request_id=r.id) }}" style="margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input type="hidden" name="number" value="{{ q.number }}">
+            <span style="font-size:13px"><a href="{{ q.url }}" target="_blank" rel="noopener"><b>{{ q.number }}</b></a> · {{ q.status }}{% if q.total is not none %} · {{ q.currency }} {{ '{:,.2f}'.format(q.total|float) }}{% endif %}{% if q.date %} · {{ q.date }}{% endif %}{% if q.reference %} · {{ q.reference }}{% endif %}</span>
+            <button class="qt-btn sm ok">Link {{ q.number }}</button></form>
+          {% endfor %}
+          <form method="post" action="{{ url_for('xero.draft_quote', request_id=r.id) }}" style="margin:0"
+                onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Making the draft in Xero\u2026'">
+            <input type="hidden" name="force" value="1">
+            <button class="qt-btn sm">None of these: make a new draft anyway</button></form>
+        </div>
+        {% elif request.args.get('xero_check') and not xok %}<div class="xr-warn">{{ xmsg }}</div>{% endif %}
+        <form method="post" action="{{ url_for('xero.link_quote', request_id=r.id) }}" style="margin:0;display:grid;gap:6px">
+          <label class="qt-small" style="margin:0"><b>Already made the quote in Xero?</b> Type its number
+            <input name="number" maxlength="60" required placeholder="e.g. QU-0042" style="margin-top:4px"></label>
+          <button class="qt-btn dark" style="width:100%" onclick="var b=this;setTimeout(function(){if(b.form.checkValidity()){b.disabled=true;b.textContent='Checking Xero\u2026';}},0)">Link Xero quote</button></form>
+        <div class="qt-small">PhiXtra finds it in your Xero, checks it's for this buyer, and follows it: sent → Quote sent, accepted → Won, declined → Lost.</div>
+        <form method="post" action="{{ url_for('xero.draft_quote', request_id=r.id) }}" style="margin:0"
+              onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Checking Xero\u2026'">
+          <button class="qt-btn" style="width:100%">Not made yet: make a draft quote in Xero</button></form>
+        <div class="qt-small">The AI Agent puts this request into your Xero as a draft, with your Xero items and their prices. If Xero already has an open quote for this buyer, PhiXtra shows it first so you don't get two.</div>
+        {% endif %}
+        <button type="button" class="qt-btn sm" data-open="mSent">{{ 'Sent a different quote' if xr and xr.own else 'Already sent it' }}: record Quote sent</button>
+        <button type="button" class="qt-btn sm bad" data-open="mNotQuoted">Not quoting</button>
       {% elif r.status == 'to_quote' %}
         <span class="qt-lbl" style="margin-top:6px">Next</span>
         <ol class="qt-steps">
@@ -135,6 +228,21 @@
           Sent {{ dt(r.quote_sent_at) }}{% if r.quote_sent_via %} · {{ qr.SENT_BY_WORDS.get(r.quote_sent_via) }}{% endif %}<br>
           {% if r.quote_valid_until %}Valid until {{ r.quote_valid_until.strftime('%d %b %Y') }}{% if r.quote_valid_until < today %} <span class="qt-pill p-warn">Expired</span>{% endif %}{% endif %}</div>
         {% if r.has_pdf %}<a class="qt-small" href="{{ url_for('portal.quotes_request_pdf', request_id=r.id) }}" target="_blank" rel="noopener">📄 {{ r.quote_pdf_name or 'quotation.pdf' }}</a>{% endif %}
+        {% if xr and xr.own and xr.invoice.buyer_yes %}{% set _y = xr.invoice.buyer_yes %}
+        {# M5: the AI read a yes; nothing is accepted until the salesperson confirms. #}
+        <div class="xr-warn" style="display:grid;gap:8px">
+          <div><b>The buyer said yes{% if _y.via %} on {{ _y.via }}{% endif %}.</b>{% if _y.detail %} “{{ _y.detail }}”{% endif %}{% if _y.po %} · their order number {{ _y.po }}{% endif %}</div>
+          <div>Nothing is marked yet. Confirm to mark {{ xr.invoice.label }} <b>Accepted in Xero</b> and this deal <b>Won</b>.</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <form method="post" action="{{ url_for('xero.confirm_yes', request_id=r.id) }}" style="margin:0"><input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+              <button class="qt-btn ok">Confirm: accepted</button></form>
+            <form method="post" action="{{ url_for('xero.confirm_yes', request_id=r.id) }}" style="margin:0"><input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+              <input type="hidden" name="action" value="dismiss"><button class="qt-btn">Not yet</button></form>
+          </div>
+        </div>
+        {% endif %}
+        {% if xr and xr.own %}{{ xero_invoice_box(xr, r.id, 'request') }}
+        {% if xr.invoice.key in ('Q_DRAFT', 'Q_SENT') %}<button type="button" class="qt-btn sm" data-open="mXeroWa">Send it again on WhatsApp</button>{% endif %}{% endif %}
         <div class="qt-small">What did the buyer say?</div>
         <div class="qt-btns">
           <button type="button" class="qt-btn ok" data-open="mWon">Won: they accepted</button>
@@ -251,6 +359,22 @@
   </div>
 </div>
 
+{# ── Send the Xero quote on WhatsApp (M5, 27 Nov 2026) ── #}
+{% if xr and xr.own and xr.invoice.key in ('Q_DRAFT', 'Q_SENT') %}
+<div class="qt-modal" id="mXeroWa" role="dialog" aria-modal="true" aria-labelledby="mXeroWaT">
+  <form class="qt-card" method="post" action="{{ url_for('xero.quote_whatsapp', request_id=r.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <h2 id="mXeroWaT">Send {{ xr.invoice.label }} on WhatsApp · {{ buyer }}</h2>
+    <div class="qt-f">
+      <label class="wide">Buyer's WhatsApp number <input name="phone" inputmode="tel" required value="{{ r.buyer_phone or '' }}" placeholder="+44 7700 900123"></label>
+      <label class="wide">Message <textarea name="message" rows="4" maxlength="1000" required>{{ xero_whatsapp_cover(r.tenant_id, r.id) }}</textarea></label>
+    </div>
+    <div class="qt-small">The buyer gets the quote as Xero's own PDF, in your Xero branding, with this message. It shows in the Inbox, and the quote is marked Sent in Xero. WhatsApp only allows this within 24 hours of the buyer's last message; otherwise send it from Xero by email.</div>
+    <div class="qt-btns"><button class="qt-btn ok" onclick="var b=this;setTimeout(function(){if(b.form.checkValidity()){b.disabled=true;b.textContent='Sending\u2026';}},0)">Send on WhatsApp</button><button type="button" class="qt-btn" data-close>Cancel</button></div>
+  </form>
+</div>
+{% endif %}
+
 {# ── Quote sent ── #}
 <div class="qt-modal" id="mSent" role="dialog" aria-modal="true" aria-labelledby="mSentT">
   <form class="qt-card" method="post" enctype="multipart/form-data" action="{{ url_for('portal.quotes_request_sent', request_id=r.id) }}">
@@ -259,14 +383,17 @@
       <label class="wide">Quotation total ({{ cur_sign(cur) }}) <input name="value" inputmode="decimal" required placeholder="6430.00"
              value="{{ '%.2f'|format(r.quote_value) if r.quote_value else '' }}"></label>
       <label>Valid until <input type="date" name="valid_until" min="{{ today.isoformat() }}"></label>
-      <label>Your quotation number <input name="number" maxlength="60" placeholder="Optional" value="{{ r.quote_number or '' }}"></label>
+      {% set num_needed = maker != 'phixtra' %}{% set in_xero = num_needed and xero_follows_own_quotes(r.tenant_id) %}
+      <label>{{ 'Xero quote number' if in_xero else 'Your quotation number' }}
+        <input name="number" maxlength="60" {% if num_needed %}required placeholder="{{ 'e.g. QU-0042' if in_xero else 'As on your quotation' }}"{% else %}placeholder="Optional"{% endif %} value="{{ r.quote_number or '' }}"></label>
       <label class="wide">Sent by
         <select name="via">{% for k, w in sent_by %}<option value="{{ k }}" {% if (r.quote_sent_via or ('whatsapp' if r.channel == 'whatsapp' else 'email')) == k %}selected{% endif %}>{{ w }}</option>{% endfor %}</select></label>
       <label class="wide">Attach the PDF (optional, so the team can see what was quoted)
         <input type="file" name="pdf" accept="application/pdf,.pdf"></label>
     </div>
     <div class="qt-small">The deal moves to Proposal sent on the Sales Pipeline with this value. Your automatic follow-ups for that stage start, if you have them.</div>
-    <div class="qt-btns"><button class="qt-btn ok">Save</button><button type="button" class="qt-btn" data-close>Cancel</button></div>
+    {% if in_xero %}<div class="qt-small">PhiXtra finds this quote in your Xero and checks it's for this buyer. When it's marked Accepted or Declined in Xero, the deal becomes Won or Lost by itself.</div>{% endif %}
+    <div class="qt-btns"><button class="qt-btn ok" {% if in_xero %}onclick="var b=this;setTimeout(function(){if(b.form.checkValidity()){b.disabled=true;b.textContent='Checking Xero…';}},0)"{% endif %}>Save</button><button type="button" class="qt-btn" data-close>Cancel</button></div>
   </form>
 </div>
 

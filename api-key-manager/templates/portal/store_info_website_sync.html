@@ -54,6 +54,8 @@
   {% endif %}
 </section>
 
+{% with place = 'sync' %}{% include "portal/_product_source_box.html" %}{% endwith %}
+
 <section class="ws-card" style="padding:0;overflow:hidden">
   <div style="padding:14px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
     <div style="font-size:15px;font-weight:800">Pages your AI uses ({{ pages_read|length }})</div>

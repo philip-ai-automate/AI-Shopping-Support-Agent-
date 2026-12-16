@@ -64,7 +64,7 @@ _LABELS = [
 ]
 
 
-_FIELD_NAMES = {"report_phone": "Alerts number", "alert_phone": "Alert number",
+_FIELD_NAMES = {"report_phone": "Alerts number", "alert_phone": "Work phone",
                 "phone_number": "Their own number", "phone": "Phone number",
                 "whatsapp_number": "WhatsApp number", "customer_phone": "Customer's number"}
 

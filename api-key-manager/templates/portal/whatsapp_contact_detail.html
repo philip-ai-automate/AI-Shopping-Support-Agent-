@@ -306,6 +306,18 @@
        About / Sales / Notes. Status and Labels change in place (saved
        straight away); segments live only in the Segments box below. #}
     {% set cc_badge = '<span title="This number has no country code. Edit it to add one, or set your business country in Settings." class="pc-cc">Add country code</span>' %}
+{% set _nc = name_check_for_contact(contact.tenant_id, contact.id) if staff_can_open('portal.whatsapp_contacts_edit') else None %}
+{% if _nc %}
+<div role="region" aria-label="A different name signed this email" style="background:#FFF7ED;border:1px solid #FDBA74;border-radius:10px;padding:12px 14px;font-size:13px;margin:0 0 12px;display:flex;flex-direction:column;gap:10px">
+  <div><b>A different name signed this email.</b><br>An email from {{ _nc.email }} is signed <b>{{ _nc.new_name }}</b>. The contact for this address is <b>{{ _nc.old_name }}</b>.</div>
+  <form method="POST" action="/contacts/name-check/{{ _nc.id }}" style="display:flex;gap:8px;flex-wrap:wrap;margin:0">
+    <input type="hidden" name="back" value="/whatsapp/contacts/{{ contact.id }}">
+    <button type="submit" name="action" value="change" title="The contact, its Sales Pipeline cards and its emails change to {{ _nc.new_name }}. Earlier messages stay on the contact." style="border:1px solid #0f172a;background:#0f172a;color:#fff;border-radius:9px;padding:9px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;min-height:40px">Change the name to {{ _nc.new_name }}</button>
+    <button type="submit" name="action" value="keep" title="Nothing changes: the contact stays {{ _nc.old_name }}. You won't be asked again about this name." style="border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:9px;padding:9px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;min-height:40px">Keep {{ _nc.old_name }}</button>
+  </form>
+  <div style="font-size:11.5px;color:#7a4f00">Until someone chooses, nothing changes. Your AI Agent greets the person who signed.</div>
+</div>
+{% endif %}
     <div class="profile-card">
       <div class="pc-head">
         <div class="profile-avatar pc-av {% if not contact.display_name %}unnamed{% endif %}">
@@ -344,7 +356,8 @@
         <div class="pc-row">
           <span class="pc-ic" aria-hidden="true">✉️</span><span class="pc-k">Email</span>
           <span class="pc-v">
-            {% if contact.email %}{{ contact.email }}
+            {% if contact.email %}{{ contact.email }}{% if contact.email_account_name %}
+            <span title="The name on this email account. The person who signed the emails is saved as the contact; this line only explains the difference." style="display:block;margin-top:3px;font-size:11.5px;font-weight:400;color:rgba(3,12,24,0.62)">Writes from an email account named {{ contact.email_account_name }}</span>{% endif %}
             {% elif can_edit_contact %}<button type="button" class="pc-add" onclick="openEdit('ep-email')">+ Add email</button>
             {% else %}<span class="pc-none">—</span>{% endif %}
           </span>

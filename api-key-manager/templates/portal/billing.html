@@ -57,19 +57,18 @@
 {# ══ BALANCE + SUBSCRIPTION SUMMARY ══ #}
 <div class="grid g2" style="margin-bottom:24px;">
 
-  {# Credit balance card #}
+  {# AI messages this month (6 Dec 2026): replaces the old Credit Balance box. #}
   <div class="card" style="padding:20px;">
     <div style="font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;
-                letter-spacing:0.07em;margin-bottom:8px;">Credit Balance</div>
+                letter-spacing:0.07em;margin-bottom:8px;">AI messages this month</div>
     <div style="font-size:38px;font-weight:900;letter-spacing:-1.5px;color:var(--ink);line-height:1;">
-      {{ "%.1f"|format(balance_credits) }}
+      {{ "{:,}".format(plan_now.messages_used or 0) }}<span style="font-size:16px;color:var(--muted);font-weight:600;letter-spacing:0">
+      / {% if plan_now.ai_messages_limit == -1 %}Unlimited{% else %}{{ "{:,}".format(plan_now.ai_messages_limit or 0) }}{% endif %}</span>
     </div>
-    <div class="muted" style="margin-top:4px;font-size:13px;">
-      credits &nbsp;·&nbsp; ≈ {{ (balance_credits * 6.5)|int }} conversations
-    </div>
-    <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);
-                font-size:12px;color:var(--muted);">
-      1 credit = 5,000 AI tokens ≈ 30–35 chat messages
+    <div class="muted" style="margin-top:4px;font-size:13px;">on your {{ plan_now.plan_name or 'plan' }} plan</div>
+    <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);">
+      Extra AI messages: <b style="color:var(--ink)">{{ "{:,}".format(extra_ai_messages) }}</b>
+      · used only after your plan's monthly AI messages run out. They never expire.
     </div>
   </div>
 
@@ -116,13 +115,144 @@
 
 </div>
 
+{# ══ AI MESSAGE ALERTS (7 Dec 2026): the owner chooses; nothing ticked until then ══ #}
+{% if ai_alerts %}
+<div class="card" id="ai-alerts" style="margin-bottom:18px;padding:20px;border:2px solid #0B1D40">
+  <div style="font-weight:800;font-size:16px;color:var(--ink)">AI message alerts</div>
+  <div class="muted" style="font-size:13px">Choose when you want to know, so your AI Agent never stops answering enquiries.</div>
+  <form method="POST" action="{{ url_for('portal.billing_ai_alerts_save') }}" style="margin-top:14px;display:flex;flex-direction:column;gap:16px">
+    <fieldset style="border:0;margin:0;padding:0">
+      <legend style="font-weight:700;font-size:14px;color:var(--ink);padding:0;margin-bottom:8px">Tell me when this month's AI messages reach</legend>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        {% for l in ai_alerts.all_levels %}
+        <label style="display:flex;align-items:center;gap:7px;border:1px solid {{ '#0B1D40' if l in ai_alerts.levels else 'var(--line)' }};background:{{ '#E8EEF8' if l in ai_alerts.levels else '#fff' }};border-radius:10px;padding:10px 12px;min-height:44px;box-sizing:border-box;cursor:pointer;font-size:14px;margin:0">
+          <input type="checkbox" name="level_{{ l }}" value="1" style="width:auto;margin:0" {% if l in ai_alerts.levels %}checked{% endif %}/>
+          {% if l == 100 %}100%, all used{% else %}{{ l }}%{% endif %}
+        </label>
+        {% endfor %}
+      </div>
+      <div class="muted" style="font-size:12px;margin-top:6px">Tick none to get no alerts.</div>
+    </fieldset>
+
+    <label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;cursor:pointer;margin:0">
+      <input type="checkbox" name="extra_on" value="1" style="width:auto;margin:0" {% if ai_alerts.extra_on %}checked{% endif %}/>
+      Also tell me when my extra AI messages drop below
+      <input type="number" name="extra_below" min="1" max="1000000" value="{{ ai_alerts.extra_below }}" aria-label="Extra AI messages alert level" style="width:100px;padding:8px 10px;font-size:14px"/>
+    </label>
+
+    <fieldset style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px">
+      <legend style="font-weight:700;font-size:14px;color:var(--ink);padding:0;margin-bottom:8px">Send the alert</legend>
+      <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;margin:0">
+        <input type="checkbox" name="send_portal" value="1" style="width:auto;margin:0" {% if ai_alerts.portal %}checked{% endif %}/> In the portal
+      </label>
+      {% if ai_alerts.devices %}
+      <label style="display:flex;align-items:flex-start;gap:8px;font-size:14px;cursor:pointer;margin:0">
+        <input type="checkbox" name="send_push" value="1" style="width:auto;margin:3px 0 0" {% if ai_alerts.push %}checked{% endif %}/>
+        <span>As a push notification on the PhiXtra app<br>
+          <span class="muted" style="font-size:13px">On {{ ai_alerts.devices|length }} device{{ 's' if ai_alerts.devices|length != 1 else '' }}: {{ ai_alerts.devices|join(', ') }}. <a href="{{ url_for('portal.settings') }}#notifications">Manage devices in Settings › Notifications</a></span></span>
+      </label>
+      {% else %}
+      <label style="display:flex;align-items:flex-start;gap:8px;font-size:14px;margin:0;color:var(--muted)">
+        <input type="checkbox" disabled style="width:auto;margin:3px 0 0"/>
+        <span>As a push notification on the PhiXtra app<br>
+          <span style="font-size:13px">No phone has PhiXtra notifications on yet. Install the PhiXtra app and turn them on in <a href="{{ url_for('portal.settings') }}#notifications">Settings › Notifications</a>.</span></span>
+      </label>
+      {% endif %}
+    </fieldset>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <span class="muted" style="font-size:13px">Each alert comes once a month. They start again when your AI messages renew.</span>
+      <button type="submit" class="btn" style="background:#0B1D40;color:#fff;border-color:#0B1D40">Save alerts</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+{# ══ IMAGE TO QUOTATION (14 Dec 2026) ══ #}
+{% if i2q_usage and i2q_usage.on_plan and i2q_usage.allowance %}
+<div class="card" id="i2q" style="margin-bottom:18px">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+    <div>
+      <div style="font-weight:800;font-size:16px;color:var(--ink)">Image to Quotation
+        <span class="tip" tabindex="0" title="Customers send photos of what they need. Your AI Agent identifies each item from your products and services, confirms sizes and options, and drafts the quotation for your approval. One enquiry counts when the quotation is drafted." style="cursor:help;color:var(--muted);font-weight:600">ⓘ</span></div>
+      <div style="font-size:14px;margin-top:4px">Image to Quotation enquiries this month: <b>{{ i2q_usage.used }} of {{ i2q_usage.allowance }}</b>
+        <span title="Your plan's enquiries reset on the 1st of each month. Unused ones don't carry over." style="cursor:help;color:var(--muted)">ⓘ</span></div>
+      <div style="font-size:14px;margin-top:2px">Extra enquiries left: <b>{{ "{:,}".format(i2q_usage.extra) }}</b>
+        <span title="Extras are used only after this month's enquiries are used up. They never expire." style="cursor:help;color:var(--muted)">ⓘ</span></div>
+      {% if i2q_usage.left == 0 %}
+      <div style="font-size:13px;margin-top:8px;color:#9a3412;font-weight:700">Used up: photos from customers now go to your team unread. Top up to switch it back on.</div>
+      {% endif %}
+    </div>
+    <div style="min-width:180px;flex:0 0 220px">
+      {% set _pct = [i2q_usage.pct, 100]|min %}
+      <div style="height:8px;background:#eef0f4;border-radius:6px;overflow:hidden" title="{{ i2q_usage.used }} of {{ i2q_usage.allowance }} used this month">
+        <div style="height:8px;width:{{ _pct }}%;background:#0B1D40"></div>
+      </div>
+    </div>
+  </div>
+  {% if i2q_packs %}
+  <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:14px">
+    {% for pkg in i2q_packs %}
+    <div style="border:1px solid var(--line);border-radius:14px;padding:16px;min-width:220px;flex:1;display:flex;flex-direction:column;gap:8px">
+      <div style="font-size:18px;font-weight:800" title="One-time. Used after your plan's monthly enquiries. Never expires.">{{ "{:,}".format(pkg.credits) }} extra enquiries</div>
+      {% if pkg.price_ngn and fw_ready %}
+      <form method="POST" action="{{ url_for('portal.billing_checkout_ngn') }}">
+        <input type="hidden" name="package_id" value="{{ pkg.id }}"/>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Pay ₦{{ "{:,}".format(pkg.price_ngn) }}</button>
+      </form>
+      {% elif stripe_ready %}
+      <form method="POST" action="{{ url_for('portal.billing_checkout') }}">
+        <input type="hidden" name="package_id" value="{{ pkg.id }}"/>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Pay £{{ "%.0f"|format(pkg.price_pence / 100) }}</button>
+      </form>
+      {% else %}
+      <div class="muted" style="font-size:13px">£{{ "%.0f"|format(pkg.price_pence / 100) }} — contact support to buy</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{# ══ AI MESSAGE PACKS (6 Dec 2026) ══ #}
+{% if ai_packs %}
+<div class="card" id="ai-messages" style="margin-bottom:18px">
+  <div style="font-weight:800;font-size:16px;color:var(--ink)">More AI messages</div>
+  <div class="muted" style="font-size:13px">Keep your AI Agent answering every enquiry when your plan's monthly AI messages run out. One-time, never renews, never expires.</div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:14px">
+    {% set _ai_off = plan_now.ai_messages_limit == 0 %}
+    {% for pkg in ai_packs %}
+    <div style="border:1px solid var(--line);border-radius:14px;padding:16px;min-width:220px;flex:1;display:flex;flex-direction:column;gap:8px">
+      <div style="font-size:18px;font-weight:800">{{ "{:,}".format(pkg.credits) }} AI messages</div>
+      {% if _ai_off %}
+      <div class="muted" style="font-size:13px">{{ '₦' ~ "{:,}".format(pkg.price_ngn) if (pkg.price_ngn and fw_ready) else '£' ~ "%.0f"|format(pkg.price_pence / 100) }} · Your plan has no AI Agent. <a href="{{ url_for('portal.billing_plans') }}">Choose a plan</a> first.</div>
+      {% elif pkg.price_ngn and fw_ready %}
+      <form method="POST" action="{{ url_for('portal.billing_checkout_ngn') }}">
+        <input type="hidden" name="package_id" value="{{ pkg.id }}"/>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Pay ₦{{ "{:,}".format(pkg.price_ngn) }}</button>
+      </form>
+      {% elif stripe_ready %}
+      <form method="POST" action="{{ url_for('portal.billing_checkout') }}">
+        <input type="hidden" name="package_id" value="{{ pkg.id }}"/>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Pay £{{ "%.0f"|format(pkg.price_pence / 100) }}</button>
+      </form>
+      {% else %}
+      <div class="muted" style="font-size:13px">£{{ "%.0f"|format(pkg.price_pence / 100) }} — contact support to buy</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
 {# ══ AI DESIGNS PACKS (AI Post Designer, 2026-09-25) ══ #}
 {% if design_packs %}
 <div class="card" id="ai-designs" style="margin-bottom:18px">
   <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">
     <div>
       <div style="font-weight:800;font-size:16px;color:var(--ink)">Extra AI designs</div>
-      <div class="muted" style="font-size:13px">For Social Media › New Post, used after your plan's monthly AI designs. One-time, never renews. Doesn't change your AI message credits.</div>
+      <div class="muted" style="font-size:13px">For Social Media › New Post, used after your plan's monthly AI designs. One-time, never renews. Doesn't change your AI messages.</div>
     </div>
     <div class="muted" style="font-size:13px">You have <b style="color:var(--ink)">{{ design_balance }}</b> extra designs</div>
   </div>
@@ -190,28 +320,22 @@
           <span style="color:var(--good);font-weight:800;flex-shrink:0;margin-top:1px;">✓</span>
           <span>AI Chat Support</span>
         </li>
-        {% if fp.get('product_recommendation') %}
+        {% if fp.get('product_recommendation') and not b2c_features_hidden %}
         <li style="display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#374151;">
           <span style="color:var(--good);font-weight:800;flex-shrink:0;margin-top:1px;">✓</span>
           <span>🛍️ Product Recommendations</span>
         </li>
         {% endif %}
-        {% if fp.get('related_products') %}
+        {% if fp.get('related_products') and not b2c_features_hidden %}
         <li style="display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#374151;">
           <span style="color:var(--good);font-weight:800;flex-shrink:0;margin-top:1px;">✓</span>
           <span>🔗 Automated Cross-selling</span>
         </li>
         {% endif %}
-        {% if fp.get('cart_recovery') %}
+        {% if fp.get('cart_recovery') and not b2c_features_hidden %}
         <li style="display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#374151;">
           <span style="color:var(--good);font-weight:800;flex-shrink:0;margin-top:1px;">✓</span>
           <span>🛒 Cart Revenue Recovery</span>
-        </li>
-        {% endif %}
-        {% if fp.get('verified_specs_web_lookup') %}
-        <li style="display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#374151;">
-          <span style="color:var(--good);font-weight:800;flex-shrink:0;margin-top:1px;">✓</span>
-          <span>🔎 Verified Specs Lookup</span>
         </li>
         {% endif %}
         {% if fp.get('chat_archive_unlimited') %}
@@ -225,7 +349,7 @@
           <span>📅 Chat Archive — 30 days</span>
         </li>
         {% endif %}
-        {% if fp.get('whatsapp_message_templates') %}
+        {% if fp.get('whatsapp_message_templates') and not b2c_features_hidden %}
         <li style="display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#374151;">
           <span style="color:var(--good);font-weight:800;flex-shrink:0;margin-top:1px;">✓</span>
           <span>📩 WhatsApp Message Templates</span>
@@ -257,21 +381,6 @@
       <form method="POST" action="{{ url_for('portal.billing_checkout') }}">
         <input type="hidden" name="package_id" value="{{ pkg.id }}"/>
 
-        {# VAT toggle #}
-        <div style="margin-bottom:10px;">
-          <label style="display:flex;align-items:center;gap:7px;font-size:13px;
-                        color:var(--muted);cursor:pointer;margin:0;">
-            <input type="checkbox" name="add_vat" style="width:auto;"
-                   onchange="toggleVat(this, '{{ pkg.id }}')"/>
-            Add 20% VAT
-            <span style="font-size:12px;">(+£{{ "%.2f"|format(pkg.price_pence / 100 * 0.20) }})</span>
-          </label>
-          <div id="vat_num_{{ pkg.id }}" style="display:none;margin-top:8px;">
-            <input type="text" name="vat_number" placeholder="VAT number (optional, e.g. GB123456789)"
-                   style="font-size:13px;padding:8px 11px;border-radius:10px;"/>
-          </div>
-        </div>
-
         <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">
           Buy {{ pkg.credits }} credits
         </button>
@@ -287,12 +396,13 @@
   {% endfor %}
 </div>
 
-{% else %}
+{% elif not ai_packs %}
 <div class="card">
   <p class="muted">No credit packages are available right now. Contact <a href="mailto:support@phixtra.com">support@phixtra.com</a>.</p>
 </div>
 {% endif %}
 
+{% if not ai_packs %}
 <div style="margin-top:16px;padding:14px 16px;border-radius:12px;
             background:rgba(3,12,24,0.02);border:1px solid rgba(3,12,24,0.07);">
   <p style="font-size:13px;color:var(--muted);margin:0;">
@@ -301,12 +411,7 @@
     and stack on top of any subscription credits you already have.
   </p>
 </div>
+{% endif %}
 
-<script>
-function toggleVat(checkbox, pkgId) {
-  var el = document.getElementById('vat_num_' + pkgId);
-  if (el) el.style.display = checkbox.checked ? 'block' : 'none';
-}
-</script>
 
 {% endblock %}

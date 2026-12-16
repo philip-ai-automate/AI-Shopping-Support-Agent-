@@ -119,7 +119,12 @@ async def lifespan(app: FastAPI):
     __import__("data_crypto").ready()   # loud error at start if the data key is missing
     _scheduler.start()
     print("✅ [SCHEDULER] Plan resets: 00:05 UTC | Auto-close handoffs: every hour", flush=True)
+    # Photo enquiries (13 Dec 2026): nudge, then carry on, when the customer
+    # doesn't answer "have you sent all the photos?".
+    import photo_intake_client as _pic
+    _photo_followups = asyncio.create_task(_pic.followup_loop())
     yield
+    _photo_followups.cancel()
     _scheduler.shutdown(wait=False)
     print("🛑 [SCHEDULER] Scheduler stopped", flush=True)
 

@@ -56,6 +56,8 @@ def ensure_tables():
         return
     conn, cur = _db()
     try:
+        # Never queue behind a busy table: a waiting ALTER blocks every read of it (26 Nov 2026).
+        cur.execute("SET lock_timeout = '5s'")
         cur.execute("""CREATE TABLE IF NOT EXISTS woo_shops (
                            tenant_id   INTEGER PRIMARY KEY,
                            api_key_id  INTEGER NOT NULL,
@@ -210,7 +212,7 @@ def has_shop(tenant_id: int) -> bool:
 # ── the order for a quotation ───────────────────────────────────────────────
 
 def _latest_sent(cur, tenant_id: int, request_id: int):
-    cur.execute("""SELECT id, number, version, data, currency, total, sent_at, woo_order FROM quotations
+    cur.execute("""SELECT * FROM quotations
                     WHERE tenant_id=%s AND request_id=%s AND status='sent'
                     ORDER BY version DESC, id DESC LIMIT 1""", (tenant_id, request_id))
     return cur.fetchone()
@@ -236,6 +238,8 @@ def for_request(tenant_id: int, request_id: int) -> dict:
         o["word"] = STATUS_WORDS.get(o.get("status"), (o.get("status") or "").capitalize())
         o["paid"] = o.get("status") in PAID
         return {"state": "made", "order": o, "qid": q["id"]}
+    if q.get("xero_invoice"):
+        return {"state": "none"}          # one handover per sale: it already went to Xero
     if (q.get("data") or {}).get("shopify_site"):
         return {"state": "none"}          # Shopify trade customer: Shopify draft order instead
     if _shopify_on(tenant_id):

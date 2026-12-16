@@ -135,7 +135,7 @@
       <li><b>Group by:</b> Day, Week or Month puts the emails under headings by when they were last changed.</li>
       <li><b>Preview</b> opens the email on the right, with a real lead's names filled in.</li>
       <li><b>Edit</b> changes the email. If a sequence uses it, the change reaches everyone who hasn't had it yet.</li>
-      <li><b>Use ▾</b> puts it in a campaign or a sequence, or makes a copy to start a new one.{% if can_share %} Share lets chosen team members use it.{% endif %}</li>
+      <li><b>Use ▾</b> puts it in {% if marketing_tools_on %}a campaign or {% endif %}a sequence, or makes a copy to start a new one.{% if can_share %} Share lets chosen team members use it.{% endif %}</li>
       <li>{% if see_all %}Team members only see the emails they saved and ones you share with them.{% else %}You only see emails you saved and ones your manager shared with you. You can edit and delete only your own.{% endif %}</li>
     </ul>
   </details>
@@ -217,7 +217,7 @@
             <details class="se-more">
               <summary class="se-btn sm">Use ▾</summary>
               <div class="se-menu" role="menu">
-                {% if can_use %}<a href="{{ url_for('portal.email_campaigns') }}?use_template={{ e.id }}">Use in a campaign</a>{% endif %}
+                {% if can_use and marketing_tools_on %}<a href="{{ url_for('portal.email_campaigns') }}?use_template={{ e.id }}">Use in a campaign</a>{% endif %}
                 {% if seq_on and sequences %}<button type="button" onclick="seOpenSeq({{ e.id }})">Add to a sequence</button>{% endif %}
                 {% if can_new %}<form method="POST" action="{{ url_for('portal.email_saved_email_copy', template_id=e.id) }}"><button type="submit">Make a copy</button></form>{% endif %}
                 {% if can_share %}<button type="button" onclick="seOpenShare({{ e.id }})">Share…</button>{% endif %}

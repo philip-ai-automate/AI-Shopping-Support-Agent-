@@ -185,19 +185,28 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
 });
 </script>
 {% endif %}
+{# Set up your AI Agent (11 Dec 2026): businesses from before the page get one banner, never a forced visit. #}
+{% set _sn_dash = setup_needed_count() if setup_needed_count is defined else 0 %}
+{% if _sn_dash and not (setup and setup.steps and setup.steps[0].key == 'about') and staff_can_open('about.page') %}
+<div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#FFF7ED;border:1px solid #FDBA74;border-radius:14px;padding:14px 18px;margin-bottom:16px" role="status">
+  <div><div style="font-size:14.5px;font-weight:800;color:#0B1D40">Everything your AI Agent needs is now on one page</div>
+    <div style="font-size:13px;color:#475467;margin-top:2px">{{ _sn_dash }} {{ 'step still needs' if _sn_dash == 1 else 'steps still need' }} you on Set up your AI Agent.</div></div>
+  <a href="{{ url_for('about.page') }}" class="btn btn-primary" style="white-space:nowrap" title="Open Set up your AI Agent">Set up your AI Agent</a>
+</div>
+{% endif %}
 {% if setup %}{% if setup.kind == "whatsapp" %}{% include "portal/_setup_checklist_wa.html" %}{% else %}{% include "portal/_setup_checklist.html" %}{% endif %}{% endif %}
 {% if setup and plan_info.ai_trial_available %}{# the trial is offered inside the Get set up box #}
 {% elif plan_info.ai_trial_available %}
 {# Free AI-off plan, trial not used yet — offer the one-off 2-week AI trial #}
 <div style="padding:16px 18px;margin-bottom:18px;border-radius:14px;
-            background:rgba(18,183,106,0.08);border:1px solid rgba(18,183,106,0.35);">
+            background:#E8EEF8;border:1px solid #C9D3E6;">
   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
     <div>
       <div style="font-size:15px;font-weight:800;color:#030C18">Let AI answer {{ plan_info.ai_customers_words }} for 2 weeks, free</div>
       <div style="font-size:13px;color:#475467;margin-top:2px">Full {{ plan_info.trial_plan_name }} features for 14 days. No card needed. You can only start this once.</div>
     </div>
     <button type="button" onclick="document.getElementById('aiTrialConfirm').hidden=false;this.hidden=true"
-            style="background:#12B76A;color:#fff;border:0;padding:10px 16px;border-radius:10px;font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap">
+            style="background:#0B1D40;color:#fff;border:0;padding:10px 16px;border-radius:10px;font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap">
       Start my 2-week AI trial
     </button>
   </div>
@@ -209,7 +218,7 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
       <li>After 14 days you go back to {{ plan_info.free_plan_name }} unless you choose a plan. We'll email you before it ends.</li>
     </ul>
     <form method="POST" action="{{ url_for('portal.billing_start_ai_trial') }}" style="display:flex;gap:8px;flex-wrap:wrap">
-      <button type="submit" style="background:#12B76A;color:#fff;border:0;padding:9px 16px;border-radius:10px;font-weight:700;cursor:pointer">Start trial</button>
+      <button type="submit" style="background:#0B1D40;color:#fff;border:0;padding:9px 16px;border-radius:10px;font-weight:700;cursor:pointer">Start trial</button>
       <button type="button" onclick="location.reload()" style="background:#fff;color:#030C18;border:1px solid #E4E7EC;padding:9px 16px;border-radius:10px;font-weight:700;cursor:pointer">Not now</button>
     </form>
   </div>
@@ -226,7 +235,7 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
       <div style="font-size:13px;color:#475467">You're on {{ plan_info.free_plan_name }}. Your staff can still reply from the Inbox. Upgrade to switch the AI back on — your AI settings are saved.</div>
     </div>
   </div>
-  <a href="{{ url_for('portal.billing_plans') }}" style="display:inline-block;background:#12B76A;color:#fff;padding:9px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">Upgrade to unlock →</a>
+  <a href="{{ url_for('portal.billing_plans') }}" style="display:inline-block;background:#0B1D40;color:#fff;padding:9px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">Upgrade to unlock →</a>
 </div>
 {% elif plan_info.is_wa_ai_trial %}
 {# During the 2-week AI trial — countdown always visible #}
@@ -237,11 +246,11 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
   <div style="display:flex;align-items:center;gap:10px">
     <span style="font-size:18px">⏳</span>
     <div>
-      <div style="font-size:14px;font-weight:700;color:#93370D">Your free trial of {{ plan_info.plan_name }} is on: {{ _dl }} day{{ '' if _dl == 1 else 's' }} left (ends {{ plan_info.trial_last_day.strftime('%-d %b %Y') }})</div>
+      <div style="font-size:14px;font-weight:700;color:#93370D">Your free trial of {{ plan_info.trial_plan_name or plan_info.plan_name }} is on: {{ _dl }} day{{ '' if _dl == 1 else 's' }} left (ends {{ plan_info.trial_last_day.strftime('%-d %b %Y') }})</div>
       <div style="font-size:13px;color:#475467">Every enquiry answered and followed up to the sale while you finish setting up. Choose a plan any time to keep going. If you don't, you go back to {{ plan_info.free_plan_name }} when the trial ends.</div>
     </div>
   </div>
-  <a href="{{ url_for('portal.billing_plans') }}" style="display:inline-block;background:#12B76A;color:#fff;padding:9px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">Choose a plan →</a>
+  <a href="{{ url_for('portal.billing_plans') }}" style="display:inline-block;background:#0B1D40;color:#fff;padding:9px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">Choose a plan →</a>
 </div>
 {% else %}
 {% set _pct = plan_info.usage_pct | default(0) %}
@@ -258,10 +267,13 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
     <span style="font-size:18px">🔴</span>
     <span style="font-size:14px;font-weight:700;color:#b91c1c">
       AI quota reached — {{ _used }} of {{ _limit }} messages used this month.
-      Your AI assistant is paused until next month or you upgrade.
+      Your AI Agent is paused until next month. Buy more AI messages or move up a plan.
     </span>
   </div>
-  <a href="{{ url_for('portal.billing_plans') }}" style="display:inline-block;background:#b91c1c;color:#fff;padding:8px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">Upgrade Now →</a>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <a href="{{ url_for('portal.billing') }}#ai-messages" style="display:inline-block;background:#b91c1c;color:#fff;padding:8px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">Buy AI messages →</a>
+    <a href="{{ url_for('portal.billing_plans') }}" style="display:inline-block;background:#fff;color:#b91c1c;border:1px solid #b91c1c;padding:7px 14px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">See plans</a>
+  </div>
 </div>
 {% elif _pct >= 80 %}
 <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
@@ -350,6 +362,23 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
 </div>
 {% endif %}
 
+{# Email stopped working (Custom Dashboards Phase 2, 6 Dec 2026, board 5): the same red banner as WhatsApp. #}
+{% if home_dash and dash_email.state == 'fix' %}
+<div style="background:#fff;border:1px solid #FECDCA;border-radius:14px;padding:16px 18px;margin-bottom:18px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between">
+  <div style="display:flex;flex-direction:column;gap:3px;min-width:0">
+    <div style="font-size:12px;font-weight:700;color:#475467;text-transform:uppercase;letter-spacing:.04em">Your Email{% if dash_email.address %} · {{ dash_email.address }}{% endif %}</div>
+    <div style="font-weight:700;color:#B42318">⚠ Reconnect</div>
+  </div>
+  {% if staff_can_open('email_channel.page') %}<a href="{{ url_for('email_channel.page') }}" style="font-weight:700;white-space:nowrap">Reconnect →</a>{% endif %}
+</div>
+{% endif %}
+
+{# Home dashboard (Custom Dashboards Phase 2, 6 Dec 2026): the person's chosen dashboard replaces the fixed sections
+   below. Switch: report_ready.HOME_ON. #}
+{% if home_dash %}
+{% set hd = home_dash %}
+{% include "portal/_home_dashboard.html" %}
+{% else %}
 {# ═══════════════════════════════════════════════════════════════
    SALES OVERVIEW — Sales / Pipeline Value / New Leads / Conversion Rate,
    Dashboard redesign Phase 1 (2026-09-10, see
@@ -474,7 +503,7 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
 ═══════════════════════════════════════════════════════════════ #}
 <div class="two-col">
   <div>
-    <div class="section-hd"><span class="section-hd-icon">🔀</span><span class="section-hd-title">Sales Pipeline</span><span class="section-hd-line"></span><a href="{{ url_for('portal.sales_pipeline') }}" class="section-hd-action" style="font-size:12.5px;font-weight:650;color:var(--ink)">View Pipeline Board →</a></div>
+    <div class="section-hd"><span class="section-hd-icon">🔀</span><span class="section-hd-title">Pipeline</span><span class="section-hd-line"></span><a href="{{ url_for('portal.sales_pipeline') }}" class="section-hd-action" style="font-size:12.5px;font-weight:650;color:var(--ink)">View Pipeline Board →</a></div>
     <div class="card" id="dashPipelineCard">
       {% if dash_pipeline %}
       <div class="muted" style="font-size:11.5px;margin-bottom:14px">Every open deal, by stage, right now — click a stage to see those leads</div>
@@ -520,8 +549,21 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
    (see project_phixtra_omnichannel_inbox_design memory) — same icons/
    copy, not invented fresh here.
 ═══════════════════════════════════════════════════════════════ #}
-<div class="section-hd"><span class="section-hd-icon">💬</span><span class="section-hd-title">Channel Activity</span><span class="section-hd-line"></span></div>
+<div class="section-hd"><span class="section-hd-icon">💬</span><span class="section-hd-title">Your channels</span><span class="section-hd-line"></span></div>
 <div class="channel-grid" id="dashChannelActivity">
+  <div class="channel-card" style="border-top:3px solid #0B1D40">
+    <div style="display:flex;align-items:center;gap:12px">
+      <div class="channel-icon" style="background:#0B1D40;color:#fff;font-size:17px">🌐</div>
+      <div><div class="card-title">Website chat</div>
+        <div class="muted" style="font-size:11.5px;margin-top:1px">{{ 'Connected' if dash_web_chat_on else 'Not connected' }}</div></div>
+    </div>
+    {% if dash_web_chat_on %}
+    <div style="margin-top:12px"><a href="{{ url_for('portal.my_inbox') }}" style="font-size:12px;font-weight:650">Open inbox →</a></div>
+    {% else %}
+    <p class="muted" style="font-size:12.5px;margin-top:14px">Your AI Sales Agent answers visitors on your website. <a href="{{ url_for('portal.settings_chatbox') }}">Connect →</a></p>
+    {% endif %}
+  </div>
+
   <div class="channel-card" style="border-top:3px solid #25D366">
     <div style="display:flex;align-items:center;gap:12px">
       <div class="channel-icon" style="background:#25D366">
@@ -542,24 +584,24 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
     <div style="margin-top:12px"><a href="{{ url_for('portal.my_inbox') }}" style="font-size:12px;font-weight:650;color:var(--bad)">Open inbox →</a></div>
     {% endif %}
     {% else %}
-    <p class="muted" style="font-size:12.5px;margin-top:14px">Connect WhatsApp to see conversation activity here. <a href="{{ url_for('portal.whatsapp_connect') }}">Connect →</a></p>
+    <p class="muted" style="font-size:12.5px;margin-top:14px">Your AI Sales Agent answers customers on WhatsApp. <a href="{{ url_for('portal.whatsapp_connect') }}">Connect →</a></p>
     {% endif %}
   </div>
 
-  <div class="locked-card">
-    <div>
-      <div class="locked-badge">
-        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-        Coming soon
+  {# Messenger (7 Dec 2026): any plan may connect it. #}
+  <div class="channel-card" style="border-top:3px solid #0866FF">
+    <div style="display:flex;align-items:center;gap:12px">
+      <div class="channel-icon" style="background:linear-gradient(135deg,#00B2FF,#006AFF)">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 0C5.24 0 0 4.952 0 11.64c0 3.499 1.434 6.521 3.769 8.61a.96.96 0 0 1 .323.683l.065 2.135a.96.96 0 0 0 1.347.85l2.381-1.053a.96.96 0 0 1 .641-.046A13 13 0 0 0 12 23.28c6.76 0 12-4.952 12-11.64S18.76 0 12 0m6.806 7.44c.522-.03.971.567.63 1.094l-4.178 6.457a.707.707 0 0 1-.977.208l-3.87-2.504a.44.44 0 0 0-.49.007l-4.363 3.01c-.637.438-1.415-.317-.995-.966l4.179-6.457a.706.706 0 0 1 .977-.21l3.87 2.505c.15.097.344.094.491-.007l4.362-3.008a.7.7 0 0 1 .364-.13"/></svg>
       </div>
-      <div style="display:flex;align-items:center;gap:10px">
-        <div class="channel-icon" style="background:linear-gradient(135deg,#00B2FF,#006AFF)">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="#fff"><path d="M12 0C5.24 0 0 4.952 0 11.64c0 3.499 1.434 6.521 3.769 8.61a.96.96 0 0 1 .323.683l.065 2.135a.96.96 0 0 0 1.347.85l2.381-1.053a.96.96 0 0 1 .641-.046A13 13 0 0 0 12 23.28c6.76 0 12-4.952 12-11.64S18.76 0 12 0m6.806 7.44c.522-.03.971.567.63 1.094l-4.178 6.457a.707.707 0 0 1-.977.208l-3.87-2.504a.44.44 0 0 0-.49.007l-4.363 3.01c-.637.438-1.415-.317-.995-.966l4.179-6.457a.706.706 0 0 1 .977-.21l3.87 2.505c.15.097.344.094.491-.007l4.362-3.008a.7.7 0 0 1 .364-.13"/></svg>
-        </div>
-        <div class="locked-name">Messenger</div>
-      </div>
+      <div><div class="card-title">Messenger</div>
+        <div class="muted" style="font-size:11.5px;margin-top:1px">{% if dash_fb_pages %}{{ dash_fb_pages|join(', ') }}{% else %}Not connected{% endif %}</div></div>
     </div>
-    <div class="locked-meta">Not connected</div>
+    {% if dash_fb_pages %}
+    <div style="margin-top:12px"><a href="{{ url_for('portal.my_inbox', channel='messenger') }}" style="font-size:12px;font-weight:650">Open inbox →</a></div>
+    {% else %}
+    <p class="muted" style="font-size:12.5px;margin-top:14px">New Facebook Messenger enquiries arrive in your Inbox. {% if staff_can_open('facebook.messenger_connect') %}<a href="{{ url_for('facebook.messenger_connect') }}">Connect →</a>{% endif %}</p>
+    {% endif %}
   </div>
 
   <div class="locked-card">
@@ -577,7 +619,39 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
     </div>
     <div class="locked-meta">Not connected</div>
   </div>
+  {% if staff_can_open('email_channel.page') %}
+  {# Email (Channels › Email, 6 Dec 2026) #}
+  <div class="channel-card" style="border-top:3px solid {{ '#FEC84B' if dash_email.state == 'fix' else '#0B1D40' }}">
+    <div style="display:flex;align-items:center;gap:12px">
+      <div class="channel-icon" style="background:#0B1D40;color:#fff;font-size:17px">✉️</div>
+      <div><div class="card-title">Email</div>
+        <div class="muted" style="font-size:11.5px;margin-top:1px">{% if dash_email.state == 'on' %}{{ dash_email.address }}{% elif dash_email.state == 'fix' %}Needs you{% else %}Not connected{% endif %}</div></div>
+    </div>
+    {% if dash_email.state == 'fix' %}
+    <p style="font-size:12.5px;margin-top:14px"><b>Customer emails have stopped arriving.</b> <a href="{{ url_for('email_channel.page') }}">Reconnect Microsoft 365 →</a></p>
+    {% elif dash_email.state == 'on' %}
+    <div style="margin-top:12px"><a href="{{ url_for('portal.my_inbox', em='approve' if dash_email.approve else 'all') }}" style="font-size:12px;font-weight:650">{% if dash_email.approve %}{{ dash_email.approve }} repl{{ 'y' if dash_email.approve == 1 else 'ies' }} to approve →{% else %}Open inbox →{% endif %}</a></div>
+    {% else %}
+    <p class="muted" style="font-size:12.5px;margin-top:14px">Your AI Sales Agent answers customer emails from your own address. <a href="{{ url_for('email_channel.page') }}">Connect →</a></p>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="locked-card">
+    <div>
+      <div class="locked-badge">
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        Coming soon
+      </div>
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="channel-icon" style="background:#475467;color:#fff;font-size:17px">✉️</div>
+        <div class="locked-name">Email</div>
+      </div>
+    </div>
+    <div class="locked-meta">Not connected</div>
+  </div>
+  {% endif %}
 </div>
+
 
 {# ═══════════════════════════════════════════════════════════════
    CAMPAIGN PERFORMANCE — Dashboard redesign Phase 3
@@ -777,9 +851,9 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
     <a href="{{ url_for('portal.leads_page') }}" class="btn btn-sm" style="background:rgba(240,68,56,.08);border-color:rgba(240,68,56,.3);color:#b91c1c">🔥 {{ lead_hot_count + lead_warm_count }} Lead{{ 's' if (lead_hot_count+lead_warm_count)!=1 }}</a>
     {% endif %}
     {% else %}
-    <a href="{{ url_for('portal.whatsapp_connect') }}" class="btn btn-primary btn-sm">Connect WhatsApp →</a>
+    <a href="{{ url_for('portal.whatsapp_connect') if dash_web_chat_on else url_for('portal.settings_chatbox') }}" class="btn btn-primary btn-sm">Connect a channel →</a>
     {% endif %}
-{% if not shopify_billed() %}<a href="{{ url_for('portal.billing') }}" class="btn btn-sm">+ Buy Credits</a>{% endif %}
+{% if not shopify_billed() %}<a href="{{ url_for('portal.billing') }}" class="btn btn-sm">+ Buy AI messages</a>{% endif %}
   </div>
 </div>
 
@@ -1122,6 +1196,8 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
   </div>
 </div>
 {% endif %}
+
+{% endif %}{# end: home dashboard / fixed sections #}
 
 {# ═══════════════════════════════════════════════════════════════
    ONBOARDING WIZARD

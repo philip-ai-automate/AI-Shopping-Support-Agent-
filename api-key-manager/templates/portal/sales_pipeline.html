@@ -2,13 +2,14 @@
 {% from "portal/_phone_box.html" import phone_box, phone_flag with context %}
 {% from "portal/_address_box.html" import emails_cell, other_emails_box, address_box, location_cell, address_filters with context %}
 {% from "portal/_biz_fields.html" import biz_inputs, biz_filters with context %}
-{% block title %}Sales Pipeline — PhiXtra Portal{% endblock %}
+{% block title %}Pipeline — PhiXtra Portal{% endblock %}
 {% block head %}{% include "portal/_filter_ui_css.html" %}{% endblock %}
 {% block content %}
 {# Role-aware buttons — same route labels the save routes enforce. #}
 {% set can_edit_deal = staff_can_open('portal.sales_pipeline_edit') %}
 {% set can_naf = staff_can_open('portal.leads_not_a_fit') %}
-{% set can_bulk_email_seg = staff_can_open('portal.email_csegments_bulk_add_members') and 'campaigns_email.segments_edit' in (granted_features or []) %}
+{% set email_seg_on = marketing_tools_on %}{# 9 Dec 2026: Email segments only where Email Marketing is on (PhiXtra) #}
+{% set can_bulk_email_seg = email_seg_on and staff_can_open('portal.email_csegments_bulk_add_members') and 'campaigns_email.segments_edit' in (granted_features or []) %}
 {% set can_bulk_wa_seg    = staff_can_open('portal.whatsapp_pipeline_segments_bulk_add_members') and 'campaigns_wa.segments_edit' in (granted_features or []) %}
 {% set can_bulk_sms_seg   = staff_can_open('portal.sms_pipeline_segments_bulk_add_members') %}
 {% from "portal/_labels_ui.html" import label_chip %}
@@ -209,7 +210,7 @@
 
   /* ── Row action kebab menu (replaces the loose button row) ──────────── */
   table td[data-col="deal_value"], table th[data-col="deal_value"] { text-align:right }
-  /* One Sales Pipeline (2026-11-10): quote status badge, figures */
+  /* One Pipeline (2026-11-10): quote status badge, figures */
   .dq-badge{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:3px 8px;white-space:nowrap}
   .dq-q{background:#EEF4FF;color:#1D3A7A} .dq-a{background:#FFF6E5;color:#93370D} .dq-s{background:#F4F3FF;color:#3E1C96}
   .dq-w{background:#ECFDF3;color:#067647} .dq-l{background:#FEF3F2;color:#B42318}
@@ -260,7 +261,7 @@
     border:1px solid rgba(3,12,24,.08); border-radius:14px; padding:10px;
     display:flex; flex-direction:column; gap:10px;
   }
-  /* "Hot Leads" smart column — pulls Hot-tier deals from every stage into
+  /* "Hot Leads" smart column — pulls Hot-tier opportunities from every stage into
      one place for daily follow-up, so it's visually set apart from the
      ordinary stage-based columns beside it rather than looking like a stage. */
   .board-col.hot-smart { background:#fef2f2; border:1.5px solid #fecaca }
@@ -349,9 +350,9 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
     </div>
     <div>
-      <div class="sp-eyebrow">Sales</div>
-      <h1>Sales Pipeline</h1>
-      <p>Follow every real sales opportunity from first contact to order won, so no enquiry is forgotten.</p>
+      <div class="sp-eyebrow">CRM</div>
+      <h1>Pipeline</h1>
+      <p>Every opportunity from first enquiry to won. Cards move by themselves when a quote is requested, sent or accepted.</p>
     </div>
   </div>
   <div style="display:flex;align-items:center;gap:8px">
@@ -360,7 +361,7 @@
       Take a Tour
     </button>
     {% if staff_can('leads.create') %}
-    <a class="btn btn-primary" data-sptour="add-deal-btn" href="{{ url_for('portal.leads_page', open_add=1) }}" style="text-decoration:none">
+    <a class="btn btn-primary" data-sptour="add-opportunity-btn" href="{{ url_for('portal.leads_page', open_add=1) }}" style="text-decoration:none">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
       Add Lead
     </a>
@@ -376,7 +377,7 @@
     </div>
     <div>
       <div class="sp-kpi-val">{{ stage_counts.values()|sum }}</div>
-      <div class="sp-kpi-label">Active deals</div>
+      <div class="sp-kpi-label">Active opportunities</div>
     </div>
   </div>
   <div class="sp-kpi value">
@@ -394,19 +395,21 @@
     </div>
     <div>
       <div class="sp-kpi-val" style="color:#15803d">{{ (won_value)|money_total }}</div>
-      <div class="sp-kpi-label">Won ({{ stage_counts.get('won', 0) }} deal{{ 's' if stage_counts.get('won', 0) != 1 else '' }})</div>
+      <div class="sp-kpi-label">Won ({{ stage_counts.get('won', 0) }} opportunit{{ 'ies' if stage_counts.get('won', 0) != 1 else 'y' }})</div>
     </div>
   </div>
 </div>
 
-{% set stage_icons = {'new_lead':'🆕','contacted':'📞','qualified':'✅','proposal_sent':'📄','negotiating':'🤝','won':'🏆'} %}
+{% set stage_icons = {'lead':'🆕','new_lead':'🆕','contacted':'📞','qualified':'✅','proposal_sent':'📄','negotiating':'🤝','won':'🏆','due_again':'🔁'} %}
 {% set stage_colors = {
+  'lead':          {'bg':'#f8fafc','border':'#e2e8f0','fg':'#475569'},
   'new_lead':      {'bg':'#f8fafc','border':'#e2e8f0','fg':'#475569'},
   'contacted':     {'bg':'#eff6ff','border':'#bfdbfe','fg':'#1d4ed8'},
   'qualified':     {'bg':'#eef2ff','border':'#c7d2fe','fg':'#4338ca'},
   'proposal_sent': {'bg':'#fffbeb','border':'#fde68a','fg':'#92400e'},
   'negotiating':   {'bg':'#fff7ed','border':'#fed7aa','fg':'#9a3412'},
   'won':           {'bg':'#f0fdf4','border':'#bbf7d0','fg':'#15803d'},
+  'due_again':     {'bg':'#eff6ff','border':'#bfdbfe','fg':'#1d4ed8'},
 } %}
 {% set filter_args = {'per_page': per_page, 'has_phone': has_phone or none,
                        'has_whatsapp': has_whatsapp or none, 'has_email': has_email or none,
@@ -419,7 +422,7 @@
 {% if sort_by %}{% set _ = filter_args.update({'sort': sort_by}) %}{% endif %}
 
 <!-- Stage funnel summary — click a stage to filter. Counts follow the other
-     filters (2026-10-14), so picking a salesperson shows where their deals sit. -->
+     filters (2026-10-14), so picking a salesperson shows where their opportunities sit. -->
 <div class="stage-funnel" data-sptour="stage-funnel">
   <a href="{{ url_for('portal.sales_pipeline', view='list', stage='all', q=search, **filter_args) }}"
      class="stage-chip {{ 'active' if stage_filter == 'all' and view_mode == 'list' }}"
@@ -430,6 +433,18 @@
       <div class="lbl">All</div>
     </div>
   </a>
+  {% if lead_step_on %}
+  {% set sc = stage_colors['lead'] %}
+  <a href="{{ url_for('portal.leads_page') }}" class="stage-chip"
+     title="New enquiries your AI Agent is answering and qualifying"
+     style="--chip-bg:{{ sc.bg }};--chip-fg:{{ sc.fg }};--chip-bd:{{ sc.border }}">
+    <span class="dot"></span>
+    <div>
+      <div class="n">{{ lead_step_count }}</div>
+      <div class="lbl">{{ stage_labels.get('lead', 'Lead') }}</div>
+    </div>
+  </a>
+  {% endif %}
   {% for s in stage_order %}
   {% set sc = stage_colors[s] %}
   <a href="{{ url_for('portal.sales_pipeline', view='list', stage=s, q=search, **filter_args) }}"
@@ -445,17 +460,17 @@
 </div>
 
 {% if quote_on and dq_tiles %}
-{# One Sales Pipeline (2026-11-10): quote figures, this month #}
+{# One Pipeline (2026-11-10): quote figures, this month #}
 <div class="dq-tiles" data-sptour="quote-tiles">
   <div class="dq-tile dq-t-green"><span>Quotes sent this month</span><b>{{ '{:,}'.format(dq_tiles.sent_month or 0) }}</b></div>
-  <div class="dq-tile dq-t-amber"><span>Waiting for the buyer</span><b>{{ '{:,}'.format(dq_tiles.waiting_n or 0) }}{% if dq_tiles.waiting_v %} · {{ dq_tiles.waiting_v|money_total }}{% endif %}</b></div>
+  <div class="dq-tile dq-t-amber"><span>Waiting for the customer</span><b>{{ '{:,}'.format(dq_tiles.waiting_n or 0) }}{% if dq_tiles.waiting_v %} · {{ dq_tiles.waiting_v|money_total }}{% endif %}</b></div>
   <div class="dq-tile dq-t-blue"><span>Quote win rate this month</span><b>{{ (dq_tiles.win_rate ~ '%') if dq_tiles.win_rate is not none else '—' }}</b></div>
-  <a class="dq-tile dq-t-purple" href="{{ url_for('portal.sales_pipeline', quote_status='sent_opened') }}" style="text-decoration:none;color:inherit"><span>Buyer opened, no reply</span><b>{{ dq_tiles.opened_no_reply }}</b></a>
+  <a class="dq-tile dq-t-purple" href="{{ url_for('portal.sales_pipeline', quote_status='sent_opened') }}" style="text-decoration:none;color:inherit"><span>Customer opened, no reply</span><b>{{ dq_tiles.opened_no_reply }}</b></a>
 </div>
 {% endif %}
 
 <!-- Lead Score summary — click Hot/Warm/Cold to filter. Score = up to 50 points
-     for this deal's value relative to your own other deals, plus up to 50 for
+     for this opportunity's value relative to your own other opportunities, plus up to 50 for
      how actively it's being worked (recently touched, how far along the
      pipeline, real WhatsApp activity) — now shown on the Leads page instead,
      since that's where the Lead record (and its score) lives. -->
@@ -465,7 +480,7 @@
 
 </style>
 
-{# One Sales Pipeline (2026-11-10): the Quotation cell — details, opens the request #}
+{# One Pipeline (2026-11-10): the Quotation cell — details, opens the request #}
 {% macro dq_cell(dq, l) -%}
 {% if dq and dq.key != 'none' %}
 <a href="{{ url_for('portal.quotes_request_detail', request_id=dq.id) }}" style="font-weight:700;color:inherit">{{ dq.asked.number if dq.key == 'approval' and dq.asked else (dq.quote_number or dq.ref) }}</a>
@@ -473,7 +488,7 @@
 {%- if dq.key == 'to_quote' %}{{ dq.n_lines }} product{{ 's' if dq.n_lines != 1 }}{% if dq.due_at %} · due {{ dq.due_at.strftime('%d %b') }}{% endif %}
 {%- elif dq.key == 'approval' %}Asked {{ dq.asked.to or 'a manager' }}
 {%- elif dq.key in ('sent_unopened', 'sent_opened', 'replied', 'expired') %}{{ dq.quote_value|money(dq.quote_currency) if dq.quote_value else '' }}{% if dq.open_count %} · opened {{ dq.open_count }}×{% elif dq.key == 'sent_unopened' %} · not opened{% endif %}{% if dq.quote_valid_until %} · valid to {{ dq.quote_valid_until.strftime('%d %b') }}{% endif %}
-{%- elif dq.key == 'accepted' %}{% if dq.xero %}Invoice {{ dq.xero.number or '(draft)' }} · {{ dq.xero.word|lower }}{% elif dq.woo %}Order #{{ dq.woo.number }} · {{ 'paid' if dq.woo.paid else dq.woo.word|lower }}{% else %}{{ dq.quote_value|money(dq.quote_currency) if dq.quote_value else '' }}{% if dq.closed_at %} · {{ dq.closed_at.strftime('%d %b') }}{% endif %}{% endif %}
+{%- elif dq.key == 'accepted' %}{% if dq.xero %}{{ dq.xero.label or ('Invoice ' ~ (dq.xero.number or '(draft)')) }} · {{ dq.xero.word|lower }}{% elif dq.woo %}Order #{{ dq.woo.number }} · {{ 'paid' if dq.woo.paid else dq.woo.word|lower }}{% else %}{{ dq.quote_value|money(dq.quote_currency) if dq.quote_value else '' }}{% if dq.closed_at %} · {{ dq.closed_at.strftime('%d %b') }}{% endif %}{% endif %}
 {%- elif dq.key == 'declined' %}{{ (dq.close_reason or '')|replace('Lost: ', '')|truncate(40, True) }}
 {%- endif %}</div>
 {% elif staff_can_open('portal.quotes_request_new') %}
@@ -489,13 +504,13 @@
    server does the filtering. #}
 {% set _clear_args = {'view': 'board'} if view_mode == 'board' else {} %}
 {% set clear_url = url_for('portal.sales_pipeline', **_clear_args) %}
-<form method="GET" action="{{ url_for('portal.sales_pipeline') }}" class="spf-bar" id="spFilterForm" data-noun="deals" onsubmit="spfTidySubmit(this)">
+<form method="GET" action="{{ url_for('portal.sales_pipeline') }}" class="spf-bar" id="spFilterForm" data-noun="opportunities" onsubmit="spfTidySubmit(this)">
   <div class="spf-row">
     <div class="spf-search">
       <button type="submit" class="spf-search-go" aria-label="Search">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       </button>
-      <label for="spfQ" class="spf-sr">Search deals</label>
+      <label for="spfQ" class="spf-sr">Search opportunities</label>
       <input type="search" id="spfQ" name="q" value="{{ search }}" placeholder="Search business, contact or email…"/>
     </div>
 
@@ -516,16 +531,16 @@
         {% for o in assignee_options[:3] %}
         <a href="{{ o.url }}" class="spf-asg-opt {{ 'sel' if o.selected }}" data-name="{{ o.label|lower }}">
           <span class="spf-av {{ 'all' if not o.value else ('none' if o.value == 'none' else 'me') }}">{% if not o.value %}ALL{% elif o.value == 'none' %}?{% else %}ME{% endif %}</span>
-          <span class="spf-asg-txt"><b>{{ o.label }}</b><small>{{ "{:,}".format(o.n) }} deal{{ "s" if o.n != 1 }} · {{ (o.open_v)|money_total }} open</small></span>
+          <span class="spf-asg-txt"><b>{{ o.label }}</b><small>{{ "{:,}".format(o.n) }} opportunit{{ 'ies' if o.n != 1 else 'y' }} · {{ (o.open_v)|money_total }} open</small></span>
           {% if o.selected %}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="m5 12 5 5 9-10"/></svg>{% endif %}
         </a>
         {% endfor %}
         {% if assignee_options|length > 3 %}
-        <div class="spf-asg-group spf-asg-team">Sales team</div>
+        <div class="spf-asg-group spf-asg-team">Team</div>
         {% for o in assignee_options[3:] %}
         <a href="{{ o.url }}" class="spf-asg-opt {{ 'sel' if o.selected }}" data-name="{{ o.label|lower }}">
           <span class="spf-av">{{ o.initials }}</span>
-          <span class="spf-asg-txt"><b>{{ o.label }}</b><small>{{ "{:,}".format(o.n) }} deal{{ "s" if o.n != 1 }} · {{ (o.open_v)|money_total }} open</small></span>
+          <span class="spf-asg-txt"><b>{{ o.label }}</b><small>{{ "{:,}".format(o.n) }} opportunit{{ 'ies' if o.n != 1 else 'y' }} · {{ (o.open_v)|money_total }} open</small></span>
           {% if o.selected %}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="m5 12 5 5 9-10"/></svg>{% endif %}
         </a>
         {% endfor %}
@@ -548,7 +563,7 @@
       <div class="spf-asg-menu" id="spfOdMenu" style="min-width:250px">
         <a href="{{ url_for('portal.sales_pipeline', **_odargs) }}" class="spf-asg-opt {{ 'sel' if not ai_drafts }}"><span class="spf-asg-txt"><b>Any</b><small>No AI drafts filter</small></span></a>
         {% for k in ['none', 'running', 'waiting', 'approved', 'replied', 'stopped'] %}
-        <a href="{{ url_for('portal.sales_pipeline', ai_drafts=k, **_odargs) }}" class="spf-asg-opt {{ 'sel' if ai_drafts == k }}"><span class="spf-asg-txt"><b>{{ od_labels[k] }}</b><small>{{ "{:,}".format(od_counts.get(k, 0)) }} open deal{{ 's' if od_counts.get(k, 0) != 1 }}</small></span></a>
+        <a href="{{ url_for('portal.sales_pipeline', ai_drafts=k, **_odargs) }}" class="spf-asg-opt {{ 'sel' if ai_drafts == k }}"><span class="spf-asg-txt"><b>{{ od_labels[k] }}</b><small>{{ "{:,}".format(od_counts.get(k, 0)) }} open opportunit{{ 'ies' if od_counts.get(k, 0) != 1 else 'y' }}</small></span></a>
         {% endfor %}
       </div>
     </div>
@@ -578,7 +593,7 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
         </button>
         <div class="col-picker-menu" id="colPickerMenu">
-          <label class="col-picker-item"><input type="checkbox" data-col-toggle="segment">Email Segment</label>
+          {% if email_seg_on %}<label class="col-picker-item"><input type="checkbox" data-col-toggle="segment">Email Segment</label>{% endif %}
           <label class="col-picker-item"><input type="checkbox" data-col-toggle="wa_segment">WhatsApp Segment</label>
           {% if SMS_ENABLED and customer.tenant_id == 19 %}
           <label class="col-picker-item"><input type="checkbox" data-col-toggle="sms_segment" checked>SMS Segment</label>
@@ -591,7 +606,7 @@
           <label class="col-picker-item"><input type="checkbox" data-col-toggle="phone" checked>Phone Number</label>
           <label class="col-picker-item"><input type="checkbox" data-col-toggle="whatsapp" checked>WhatsApp Number</label>
           <label class="col-picker-item"><input type="checkbox" data-col-toggle="email">Email</label>
-          <label class="col-picker-item"><input type="checkbox" data-col-toggle="deal_value" checked>Deal Value</label>
+          <label class="col-picker-item"><input type="checkbox" data-col-toggle="deal_value" checked>Opportunity Value</label>
           <label class="col-picker-item"><input type="checkbox" data-col-toggle="stage" checked>Stage</label>
           {% if quote_on %}<label class="col-picker-item"><input type="checkbox" data-col-toggle="quote_status" checked>Quote status</label>
           <label class="col-picker-item"><input type="checkbox" data-col-toggle="quotation" checked>Quotation</label>{% endif %}
@@ -614,7 +629,7 @@
   </div>
 
   <div class="spf-chips">
-    <span class="spf-count">{{ '{:,}'.format(filtered_total) }} deal{{ 's' if filtered_total != 1 }}</span>
+    <span class="spf-count">{{ '{:,}'.format(filtered_total) }} opportunit{{ 'ies' if filtered_total != 1 else 'y' }}</span>
     {% for c in filter_chips %}
     <span class="spf-chip"><span class="k">{{ c.label }}:</span> <b>{{ c.value }}</b>
       <a href="{{ c.url }}" aria-label="Remove {{ c.label }} {{ c.value }}" title="Remove">
@@ -626,7 +641,7 @@
     {% if view_mode == 'list' and leads %}
     {# Per page at the top too (2026-10-28); it sets the one at the bottom, which is what's saved. #}
     <label style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);white-space:nowrap">Per page
-      <select aria-label="Deals per page" onchange="spPerPageTop(this.value)"
+      <select aria-label="Opportunities per page" onchange="spPerPageTop(this.value)"
               style="height:34px;padding:0 8px;border:1px solid #DCE3EE;border-radius:8px;font:inherit;font-size:12.5px;color:#111E2D;background:#fff">
         {% for opt in per_page_options %}
         <option value="{{ opt }}" {% if per_page == opt %}selected{% endif %}>{{ 'All' if opt == 'all' else opt }}</option>
@@ -663,7 +678,7 @@
         {{ fs_followup(biz_state, opt_counts) }}
 
         {% if quote_on %}
-        {# One Sales Pipeline (2026-11-10): the deal's quotation #}
+        {# One Pipeline (2026-11-10): the opportunity's quotation #}
         <section>
           <h3>Quote status</h3>
           {%- for v, label in qs_statuses %}
@@ -706,11 +721,11 @@
 
         {{ fs_labels(all_labels, show_label_ids, hide_label_ids, opt_counts) }}
 
-        {% if all_segments or all_wa_segments or (SMS_ENABLED and customer.tenant_id == 19 and all_sms_segments) %}
+        {% if (all_segments and email_seg_on) or all_wa_segments or (SMS_ENABLED and customer.tenant_id == 19 and all_sms_segments) %}
         <section>
           <h3>Hide people already in a segment</h3>
           <p class="spf-hint">Useful before a new campaign, so no one gets two messages.</p>
-          {% for title, key, rows, picked in [('Email segments', 'hide_segment', all_segments, hide_segment_ids),
+          {% for title, key, rows, picked in [('Email segments', 'hide_segment', all_segments if email_seg_on else [], hide_segment_ids),
                                                ('WhatsApp segments', 'hide_wa_segment', all_wa_segments, hide_wa_segment_ids),
                                                ('SMS segments', 'hide_sms_segment', all_sms_segments if (SMS_ENABLED and customer.tenant_id == 19) else [], hide_sms_segment_ids)] %}
           {% if rows %}
@@ -729,7 +744,7 @@
       </div>
       <div class="spf-foot">
         <a href="{{ clear_url }}" class="spf-clearall">Clear all</a>
-        <button type="submit" class="spf-apply">Show {{ '{:,}'.format(filtered_total) }} deals</button>
+        <button type="submit" class="spf-apply">Show {{ '{:,}'.format(filtered_total) }} opportunities</button>
       </div>
     </aside>
   </div>
@@ -742,13 +757,13 @@
     <span class="spf-av big">{{ sn.initials }}</span>
     <div>
       <div class="spf-snap-title">{{ sn.name }}{{ '' if sn.name == 'Your' else '’s' }} pipeline</div>
-      <div class="spf-snap-sub">{% if sn.last_move %}Last deal moved {{ sn.last_move.strftime('%-d %b %Y') }}{% else %}No deal moved yet{% endif %}</div>
+      <div class="spf-snap-sub">{% if sn.last_move %}Last opportunity moved {{ sn.last_move.strftime('%-d %b %Y') }}{% else %}No opportunity moved yet{% endif %}</div>
     </div>
   </div>
   <div class="spf-snap-stats">
-    <div><small>Open deals</small><b>{{ '{:,}'.format(sn.open_n) }}</b></div>
+    <div><small>Open opportunities</small><b>{{ '{:,}'.format(sn.open_n) }}</b></div>
     <div><small>Open value</small><b>{{ (sn.open_v)|money_total }}</b></div>
-    <div><small>Hot deals</small><b>{{ '{:,}'.format(sn.hot_n) }}</b></div>
+    <div><small>Hot opportunities</small><b>{{ '{:,}'.format(sn.hot_n) }}</b></div>
     <div><small>Won</small><b>{{ '{:,}'.format(sn.won_n) }} · {{ (sn.won_v)|money_total }}</b></div>
   </div>
 </div>
@@ -764,7 +779,7 @@
   <span><strong id="bulkSelectedCount">0</strong> selected</span>
   {% if can_edit_deal %}<button type="button" class="btn btn-sm btn-primary" onclick="openBulkAdvanceModal()">➡️ Move Stage</button>{% endif %}
   {% if can_bulk_assign %}<button type="button" class="btn btn-sm btn-primary" onclick="openBpAssign()">👤 Assign to</button>{% endif %}
-  {% if can_edit_deal %}<button type="button" class="btn btn-sm" onclick="bpMoveToLeads()" title="Undo a Qualify: they go back to the Leads list">↩️ Move back to Leads</button>{% endif %}
+  {% if can_edit_deal %}<button type="button" class="btn btn-sm" onclick="bpMoveToLeads()" title="Undo a Qualify: they go back to the Lead step">↩️ Move back to Lead</button>{% endif %}
   {% if can_bulk_email_seg %}<button type="button" class="btn btn-sm btn-primary" onclick="openBulkSegmentModal()">📋 Add to Email Segment</button>{% endif %}
   {% if can_bulk_wa_seg %}<button type="button" class="btn btn-sm btn-primary" onclick="openBulkWaSegmentModal()">📱 Add to WhatsApp Segment</button>{% endif %}
   {% if sms_cols and can_bulk_sms_seg %}
@@ -787,7 +802,7 @@
         <tr>
           <th style="width:34px">{% if can_bulk_any %}<input type="checkbox" id="selectAllLeadsCb" onchange="toggleSelectAllLeads(this)">{% endif %}</th>
           <th>Customer</th>
-          <th data-col="segment" class="col-hidden">Email Segment</th>
+          {% if email_seg_on %}<th data-col="segment" class="col-hidden">Email Segment</th>{% endif %}
           <th data-col="wa_segment" class="col-hidden">WhatsApp Segment</th>
           {% if sms_cols %}
           <th data-col="sms_segment">SMS Segment</th>
@@ -801,7 +816,7 @@
           <th data-col="phone">Phone Number</th>
           <th data-col="whatsapp">WhatsApp Number</th>
           <th data-col="email" class="col-hidden">Email</th>
-          <th data-col="deal_value">Deal Value</th>
+          <th data-col="deal_value">Opportunity Value</th>
           <th data-col="stage">Stage</th>
           {% if quote_on %}<th data-col="quote_status">Quote status</th><th data-col="quotation">Quotation</th>{% endif %}
           {% if od_on %}<th data-col="ai_drafts">AI drafts</th>{% endif %}
@@ -814,9 +829,9 @@
         {% if not leads %}
         <tr><td colspan="{{ empty_colspan }}" style="text-align:center;color:var(--muted);padding:40px">
           {% if filter_chips %}
-          No deals match your search or filters.
+          No opportunities match your search or filters.
           {% else %}
-          No deals yet. Add one above to start your pipeline.
+          No opportunities yet. Add one above to start your pipeline.
           {% endif %}
         </td></tr>
         {% endif %}
@@ -826,10 +841,10 @@
           <td data-mrole="main">
             <div class="cust-cell">
               <span class="cust-avatar" style="background:{{ cust_color(l.customer_name) }}">{{ cust_initials(l.customer_name) }}</span>
-              <div><a href="{{ url_for('portal.opportunity_detail', lead_id=l.id) }}" class="biz-name-cell lead-name-link" title="Open this deal">{{ l.customer_name }}</a>{{ demo_badge(l.demo) }}{{ followup_badge(l.followup) }}</div>
+              <div><a href="{{ url_for('portal.opportunity_detail', lead_id=l.id) }}" class="biz-name-cell lead-name-link" title="Open this opportunity">{{ l.customer_name }}</a>{{ demo_badge(l.demo) }}{{ followup_badge(l.followup) }}</div>
             </div>
           </td>
-          <td data-col="segment" class="col-hidden" style="font-size:11px">
+          {% if email_seg_on %}<td data-col="segment" class="col-hidden" style="font-size:11px">
             {% if l.segment_names %}
               {% for sname in l.segment_names %}
               <span class="stage-pill" style="background:#e0e7ff;color:#4338ca;margin:1px 3px 1px 0">{{ sname }}</span>
@@ -837,7 +852,7 @@
             {% else %}
               <span class="muted">—</span>
             {% endif %}
-          </td>
+          </td>{% endif %}
           <td data-col="wa_segment" class="col-hidden" style="font-size:11px">
             {% if l.wa_segment_names %}
               {% for sname in l.wa_segment_names %}
@@ -893,7 +908,7 @@
 {%- if not l.outcome and not l.dropped_at and staff_can_open('portal.lead_log_contact') %}
                 <button type="button" class="row-action-item primary" data-fx-log="{{ {'leadId': l.id, 'name': l.customer_name, 'hasEmail': (l.email and true) or false}|tojson|forceescape }}" onclick="closeAllRowMenus()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v16H3zM16 3v4M8 3v4M3 10h18M8 15l2.5 2.5L16 13"/></svg>
-                  Log/Follow-up
+                  {{ 'Log a call or meeting' if fu_ui and fu_ui.ai else 'Log/Follow-up' }}
                 </button>
 {%- endif %}
                 {% if target and can_edit_deal %}
@@ -906,7 +921,7 @@
 {% if can_edit_deal %}                <button type="button" class="row-action-item" {% if loop.first %}data-sptour="edit-btn"{% endif %}
                         onclick='closeAllRowMenus(); openEditModal({{ l.id }}, {{ (l.customer_name or "")|tojson }}, {{ (l.contact_person or "")|tojson }}, {{ (l.phone or "")|tojson }}, {{ (l.email or "")|tojson }}, {{ (l.deal_value if l.deal_value is not none else "")|tojson }}, {{ (l.notes or "")|tojson }}, {{ (l.whatsapp_number or "")|tojson }}, {{ (l.product_interest or "")|tojson }}, {{ l.budget_confirmed|tojson }}, {{ l.decision_maker_engaged|tojson }}, {{ (l.deadline_date.strftime('%Y-%m-%d') if l.deadline_date else "")|tojson }}, {{ dict(addr_street=l.addr_street or '', addr_city=l.addr_city or '', addr_state=l.addr_state or '', addr_country=l.addr_country or '', addr_postcode=l.addr_postcode or '')|tojson }}, {{ (l.other_emails or '')|tojson }}, {{ (l.business_category or '')|tojson }}, {{ (l.employees or '')|tojson }})'>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                  Edit Deal
+                  Edit Opportunity
                 </button>{% endif %}
               {% if staff_can('inbox.send_new') %}
               <button type="button" class="row-action-item" onclick="closeAllRowMenus(); SendOne.open({leadId: {{ l.id }}})">
@@ -918,7 +933,7 @@
                   View History
                 </button>
                 {# Two ways to close (2026-10-15): Not a Fit on every row ("we're stopping"),
-                   Mark as Lost only on Qualified deals ("they said no"). Dropped is gone. #}
+                   Mark as Lost only on Qualified opportunities ("they said no"). Dropped is gone. #}
                 {% if can_naf or (can_edit_deal and l.is_opportunity) %}<div class="row-action-divider"></div>{% endif %}
                 {% if can_naf %}
                 <button type="button" class="row-action-item danger" {% if loop.first %}data-sptour="drop-btn"{% endif %} onclick="closeAllRowMenus(); openDropModal({{ l.id }}, '{{ l.customer_name|e }}', 'not_a_fit')">
@@ -1014,7 +1029,7 @@
         <div class="board-card-top">
           <div class="board-card-name">
             <span class="cust-avatar" style="width:22px;height:22px;font-size:9.5px;margin-right:0;background:{{ cust_color(l.customer_name) }}">{{ cust_initials(l.customer_name) }}</span>
-            <a href="{{ url_for('portal.opportunity_detail', lead_id=l.id) }}" class="nm lead-name-link" title="Open this deal">{{ l.customer_name }}</a>
+            <a href="{{ url_for('portal.opportunity_detail', lead_id=l.id) }}" class="nm lead-name-link" title="Open this opportunity">{{ l.customer_name }}</a>
           </div>
           <span class="score-break" aria-hidden="true"></span>
           <button type="button" class="score-dot-btn" onclick="toggleScoreBreakdown('hotsmart-{{ l.id }}')" title="Why this score?">
@@ -1049,14 +1064,14 @@
     </div>
     <div class="board-cards">
       {% if not col.cards %}
-      <div class="board-empty">No deals</div>
+      <div class="board-empty">No opportunities</div>
       {% endif %}
       {% for l in col.cards %}
       <div class="board-card">
         <div class="board-card-top">
           <div class="board-card-name">
             <span class="cust-avatar" style="width:22px;height:22px;font-size:9.5px;margin-right:0;background:{{ cust_color(l.customer_name) }}">{{ cust_initials(l.customer_name) }}</span>
-            <a href="{{ url_for('portal.opportunity_detail', lead_id=l.id) }}" class="nm lead-name-link" title="Open this deal">{{ l.customer_name }}</a>
+            <a href="{{ url_for('portal.lead_detail' if col.key == 'lead' else 'portal.opportunity_detail', lead_id=l.id) }}" class="nm lead-name-link" title="Open this {{ 'lead' if col.key == 'lead' else 'opportunity' }}">{{ l.customer_name }}</a>
           </div>
           <span class="score-break" aria-hidden="true"></span>
           <button type="button" class="score-dot-btn" onclick="toggleScoreBreakdown('{{ col.key }}-{{ l.id }}')" title="Why this score?">
@@ -1075,10 +1090,10 @@
 {%- if not l.outcome and not l.dropped_at and staff_can_open('portal.lead_log_contact') %}
                 <button type="button" class="row-action-item primary" data-fx-log="{{ {'leadId': l.id, 'name': l.customer_name, 'hasEmail': (l.email and true) or false}|tojson|forceescape }}" onclick="closeAllRowMenus()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v16H3zM16 3v4M8 3v4M3 10h18M8 15l2.5 2.5L16 13"/></svg>
-                  Log/Follow-up
+                  {{ 'Log a call or meeting' if fu_ui and fu_ui.ai else 'Log/Follow-up' }}
                 </button>
 {%- endif %}
-              {% set target = next_stage(l.stage) %}
+              {% set target = next_stage(l.stage) if col.key != 'lead' else none %}
               {% if target and can_edit_deal %}
               <button type="button" class="row-action-item primary"
                       onclick='closeAllRowMenus(); openAdvanceModal({{ l.id }}, "{{ l.customer_name|e }}", "{{ target }}", {{ (l.deal_value or "null") }})'>
@@ -1089,7 +1104,7 @@
 {% if can_edit_deal %}              <button type="button" class="row-action-item"
                       onclick='closeAllRowMenus(); openEditModal({{ l.id }}, {{ (l.customer_name or "")|tojson }}, {{ (l.contact_person or "")|tojson }}, {{ (l.phone or "")|tojson }}, {{ (l.email or "")|tojson }}, {{ (l.deal_value if l.deal_value is not none else "")|tojson }}, {{ (l.notes or "")|tojson }}, {{ (l.whatsapp_number or "")|tojson }}, {{ (l.product_interest or "")|tojson }}, {{ l.budget_confirmed|tojson }}, {{ l.decision_maker_engaged|tojson }}, {{ (l.deadline_date.strftime('%Y-%m-%d') if l.deadline_date else "")|tojson }}, {{ dict(addr_street=l.addr_street or '', addr_city=l.addr_city or '', addr_state=l.addr_state or '', addr_country=l.addr_country or '', addr_postcode=l.addr_postcode or '')|tojson }}, {{ (l.other_emails or '')|tojson }}, {{ (l.business_category or '')|tojson }}, {{ (l.employees or '')|tojson }})'>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                Edit Deal
+                Edit Opportunity
               </button>{% endif %}
               {% if staff_can('inbox.send_new') %}
               <button type="button" class="row-action-item" onclick="closeAllRowMenus(); SendOne.open({leadId: {{ l.id }}})">
@@ -1134,14 +1149,14 @@
       {% endfor %}
     </div>
     {% if col.more > 0 %}
-    <a class="board-more" href="{{ url_for('portal.sales_pipeline', view='list', stage=col.key, q=search, **filter_args) }}">+{{ col.more }} more</a>
+    <a class="board-more" href="{{ url_for('portal.leads_page') if col.key == 'lead' else url_for('portal.sales_pipeline', view='list', stage=col.key, q=search, **filter_args) }}">+{{ col.more }} more</a>
     {% endif %}
-    {# New deals start as a Lead (qualified into the pipeline later) — the old
+    {# New opportunities start as a Lead (qualified into the pipeline later) — the old
        inline form here posted to this GET-only page and failed (2026-09-28). #}
     {% if staff_can('leads.create') %}
     <a class="board-add-btn" style="text-decoration:none" href="{{ url_for('portal.leads_page', open_add=1) }}">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-      Add deal
+      Add opportunity
     </a>
     {% endif %}
   </div>
@@ -1201,7 +1216,7 @@
 <div class="modal-over" id="bulkAdvanceModal" onclick="if(event.target===this)closeBulkAdvanceModal()">
   <div class="modal-card">
     <div class="modal-title">Move <span id="bulkAdvCount">0</span> contact(s) to a stage</div>
-    <p class="modal-sub">Everyone selected moves to the same stage with the same details below — handy right after a campaign, e.g. mark everyone you just emailed as Contacted.</p>
+    <p class="modal-sub">Everyone selected moves to the same stage with the same details below — e.g. mark everyone you just sent a quotation as Quote sent.</p>
     <form id="bulkAdvForm" onsubmit="return submitBulkAdvance(event)">
       <label class="flbl">Move to</label>
       <select id="bulkAdvStage" class="finp" required style="margin-bottom:12px" onchange="renderBulkAdvanceFields()">
@@ -1219,6 +1234,7 @@
   </div>
 </div>
 
+{% if email_seg_on %}
 <!-- ── Bulk "Add to Email Segment" modal ── -->
 <div class="modal-over" id="bulkSegModal" onclick="if(event.target===this)closeBulkSegmentModal()">
   <div class="modal-card">
@@ -1240,10 +1256,11 @@
   </div>
 </div>
 
+{% endif %}
 <!-- ── Bulk "Add to WhatsApp Segment" modal ── -->
 <div class="modal-over" id="bulkWaSegModal" onclick="if(event.target===this)closeBulkWaSegmentModal()">
   <div class="modal-card">
-    <div class="modal-title">Add <span id="bulkWaSegCount">0</span> deal(s) to a WhatsApp Segment</div>
+    <div class="modal-title">Add <span id="bulkWaSegCount">0</span> opportunities to a WhatsApp Segment</div>
     <p class="modal-sub">WhatsApp Segments are reusable groups you can target with a WhatsApp Campaign. Pick an existing one, or create a new one below.</p>
 
     <div style="display:flex;gap:8px;margin-bottom:16px">
@@ -1307,8 +1324,8 @@
 <!-- ── Edit modal ── -->
 <div class="modal-over" id="editModal" onclick="if(event.target===this)closeEditModal()">
   <div class="modal-card">
-    <div class="modal-title" id="editTitle">Edit Deal</div>
-    <p class="modal-sub">Correct anything already logged for this deal — this doesn't move its stage.</p>
+    <div class="modal-title" id="editTitle">Edit Opportunity</div>
+    <p class="modal-sub">Correct anything already logged for this opportunity — this doesn't move its stage.</p>
     <form method="POST" id="editForm">
       <div class="frow">
         <div><label class="flbl">Customer / Business Name</label>
@@ -1331,14 +1348,14 @@
       <div style="margin-bottom:14px">{{ biz_inputs(None, id='editBiz') }}</div>
       <label class="flbl" style="font-size:13px">Address</label>
       <div style="margin-bottom:14px">{{ address_box(None, id='editAddr') }}</div>
-      <label class="flbl">Deal Value <span style="font-weight:400;color:#9ca3af">(optional)</span></label>
+      <label class="flbl">Opportunity Value <span style="font-weight:400;color:#9ca3af">(optional)</span></label>
       <input type="number" step="0.01" name="deal_value" id="editDealValue" class="finp" style="margin-bottom:14px"/>
       <label class="flbl">Product / Service Interested In</label>
       <input type="text" name="product_interest" id="editProductInterest" class="finp" style="margin-bottom:14px"/>
       <label class="flbl">Notes</label>
       <textarea name="notes" id="editNotes" class="finp"></textarea>
       <div style="margin-top:14px">
-        <label class="flbl" style="margin-bottom:6px">Sales Signals <span style="font-weight:400;color:#9ca3af">(feed the Lead Score — see "How Lead Scoring Works")</span></label>
+        <label class="flbl" style="margin-bottom:6px">Signals <span style="font-weight:400;color:#9ca3af">(feed the Lead Score — see "How Lead Scoring Works")</span></label>
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:8px;cursor:pointer">
           <input type="checkbox" name="budget_confirmed" style="width:16px;height:16px;flex:0 0 auto;margin:0" id="editBudgetConfirmed" value="1"> Budget confirmed
         </label>
@@ -1532,9 +1549,9 @@ function addSelectedToSegment(segmentId) {
   bulkAddToSegment(segmentId).then(function(data){
     if (data.error) { alert(data.error); return; }
     var msg = 'Added ' + data.added + ' contact(s) to the Email Segment.';
-    if (data.missing > 0) msg += ' ' + data.missing + ' deal(s) skipped: no email address.';
+    if (data.missing > 0) msg += ' ' + data.missing + ' opportunities skipped: no email address.';
     var dup = data.requested - data.missing - data.added;
-    if (dup > 0) msg += ' ' + dup + ' already in the segment (or the same person as another ticked deal).';
+    if (dup > 0) msg += ' ' + dup + ' already in the segment (or the same person as another ticked opportunity).';
     alert(msg);
     closeBulkSegmentModal();
     clearLeadSelection();
@@ -1604,9 +1621,9 @@ function addSelectedToWaSegment(segmentId) {
   bulkAddToWaSegment(segmentId).then(function(data){
     if (data.error) { alert(data.error); return; }
     var msg = 'Added ' + data.added + ' contact(s) to the segment.';
-    if (data.no_contact > 0) msg += ' ' + data.no_contact + ' deal(s) skipped: no WhatsApp number.';
+    if (data.no_contact > 0) msg += ' ' + data.no_contact + ' opportunities skipped: no WhatsApp number.';
     var dup = data.requested - data.no_contact - data.added;
-    if (dup > 0) msg += ' ' + dup + ' already in the segment (or the same person as another ticked deal).';
+    if (dup > 0) msg += ' ' + dup + ' already in the segment (or the same person as another ticked opportunity).';
     alert(msg);
     closeBulkWaSegmentModal();
     clearLeadSelection();
@@ -1849,7 +1866,7 @@ function buildAdvanceFieldsHtml(targetStage, currentValue) {
     return `
       <label class="flbl">Proposal Date</label>
       <input type="date" name="proposal_date" class="finp" required style="margin-bottom:12px"/>
-      <label class="flbl">Deal Value <span style="font-weight:400;color:#9ca3af">(optional — updates the quoted amount)</span></label>
+      <label class="flbl">Opportunity Value <span style="font-weight:400;color:#9ca3af">(optional — updates the quoted amount)</span></label>
       <input type="number" step="0.01" name="deal_value" class="finp" value="${currentValue !== null ? currentValue : ''}" style="margin-bottom:12px"/>
       <label class="flbl">Notes</label>
       <textarea name="proposal_notes" class="finp" placeholder="What was quoted?"></textarea>
@@ -1863,7 +1880,7 @@ function buildAdvanceFieldsHtml(targetStage, currentValue) {
     return `
       <label class="flbl">Won Date</label>
       <input type="date" name="won_date" class="finp" required style="margin-bottom:12px"/>
-      <label class="flbl">Final Deal Value <span style="font-weight:400;color:#9ca3af">(optional — updates the closed amount)</span></label>
+      <label class="flbl">Final Opportunity Value <span style="font-weight:400;color:#9ca3af">(optional — updates the closed amount)</span></label>
       <input type="number" step="0.01" name="deal_value" class="finp" value="${currentValue !== null ? currentValue : ''}"/>
     `;
   }
@@ -1927,7 +1944,7 @@ function openDropModal(id, name, outcome) {
   document.getElementById('dropOtherWrap').style.display = 'none';
   if (outcome === 'lost') {
     document.getElementById('dropTitle').textContent = `Mark ${name} as Lost?`;
-    document.getElementById('dropSub').textContent = "We tried, and the customer said no. This closes the deal.";
+    document.getElementById('dropSub').textContent = "We tried, and the customer said no. This closes the opportunity.";
     document.getElementById('dropConfirmBtn').textContent = 'Confirm — Mark as Lost';
   } else {
     document.getElementById('dropTitle').textContent = `Mark ${name} as Not a Fit?`;
@@ -2015,73 +2032,59 @@ function spTourOpenFirstRowMenu() {
   var STEPS = [
     // Rewritten 18 Nov 2026 (user approved): sales follow-up wording, quote step, no emojis.
     { sel: null, pos: 'center',
-      title: 'Welcome to your Sales Pipeline',
-      body: 'Every real sales opportunity is followed here, from first contact to order won, so no enquiry is forgotten. This tour opens each stage form so you know what to fill in. Press Esc or "Skip tour" at any time.' },
+      title: 'Welcome to your Pipeline',
+      body: 'Every enquiry is followed here, from first message to won, so none is forgotten. Cards move by themselves when a quote is requested, sent or accepted. This tour opens each stage form so you know what to fill in. Press Esc or "Skip tour" at any time.' },
 
     { sel: '[data-sptour="stage-funnel"]', pos: 'bottom',
-      title: 'The 6 Pipeline Stages',
-      body: 'Every deal moves left to right: <b>New Opportunity → Contacted → Qualified → Proposal Sent → Negotiating → Won</b>. Close one at any time with a reason: <b>Not a Fit</b> if the business is not right for you, or <b>Lost</b> if a Qualified deal said no.<br><br>' +
-            '<i>Example: a buyer asks for a price on WhatsApp or your website chat → it becomes a Lead → once you confirm it is a real opportunity, Qualify it on the Leads page → it appears here as a New Opportunity.</i><br><br>' +
-            'Next, let\'s open the real form for each stage.' },
+      title: 'The 5 steps',
+      body: 'Every enquiry moves left to right: <b>Lead → Quote requested → Quote sent → Won</b>, and <b>Due again</b> when a past customer usually orders again. You can rename each step in Pipeline Settings.<br><br>' +
+            '<i>Example: a customer asks for a price on WhatsApp → it starts as a Lead and your AI Agent asks its questions → they ask for a quote → Quote requested → you send the quotation → Quote sent → they accept → Won.</i><br><br>' +
+            'Close one at any time with a reason: <b>Not a Fit</b> or <b>Lost</b>.' },
 
     { sel: '[data-sptour="quote-tiles"]', pos: 'bottom',
       title: 'Quotes at a glance',
-      body: 'Quotes sent this month, quotes waiting for the buyer, your quote win rate, and buyers who opened a quote but have not replied. Click <b>Buyer opened, no reply</b> to see those deals: they are the ones to follow up first.' },
+      body: 'Quotes sent this month, quotes waiting for the customer, your quote win rate, and customers who opened a quote but have not replied. Click <b>Customer opened, no reply</b> to see those opportunities: they are the ones to follow up first.' },
 
-    { sel: '[data-sptour="add-deal-btn"]', pos: 'bottom',
+    { sel: '[data-sptour="add-opportunity-btn"]', pos: 'bottom',
       title: '+ Add Lead',
-      body: 'Click here as soon as a buyer shows interest, even before you have contacted them.<br><br>' +
-            '<i>Example: Northfield Supplies Ltd asks about a bulk order. Add the company, the contact person, their phone number, what they want and an estimated deal value.</i>' },
+      body: 'Click here as soon as a customer shows interest, even before you have contacted them.<br><br>' +
+            '<i>Example: Northfield Supplies Ltd asks about a bulk order. Add the company, the contact person, their phone number, what they want and an estimated opportunity value.</i>' },
 
     { sel: '[data-sptour="pipeline-table"]', pos: 'top',
-      title: 'Your Deals',
-      body: 'Every deal and its current stage. Switch between <b>List</b> and <b>Board</b> at the top right, and add <b>Your columns</b> to keep the details you track. Next, we\'ll open the form for each stage.' },
-
-    { sel: '#advanceModal .modal-card', pos: 'right',
-      before: function(){ openAdvanceModal(0, 'Example Customer', 'contacted', null); },
-      title: '→ Contacted',
-      body: 'Logged the first time you reach out.<br><br>' +
-            '<b>Contact Channel</b> — e.g. Phone Call<br>' +
-            '<b>Contact Date</b> — e.g. today\'s date<br>' +
-            '<b>Notes</b> — e.g. "Called, very interested, wants a quote by Friday."' },
+      title: 'Your Opportunities',
+      body: 'Every opportunity and its current stage. Switch between <b>List</b> and <b>Board</b> at the top right, and add <b>Your columns</b> to keep the details you track. Next, we\'ll open the form for each stage.' },
 
     { sel: '#advanceModal .modal-card', pos: 'right',
       before: function(){ openAdvanceModal(0, 'Example Customer', 'qualified', null); },
-      title: '→ Qualified',
-      body: 'Logged once you have confirmed it is a real opportunity: need and budget confirmed.<br><br>' +
+      title: '→ Quote requested',
+      body: 'Moves here by itself when the customer asks for a quote. You can also move it yourself.<br><br>' +
             '<b>Qualified Date</b> — e.g. today\'s date<br>' +
             '<b>Notes</b> — e.g. "Budget confirmed at £4,500, wants delivery within 3 weeks."' },
 
     { sel: '#advanceModal .modal-card', pos: 'right',
       before: function(){ openAdvanceModal(0, 'Example Customer', 'proposal_sent', 450000); },
-      title: '→ Proposal Sent',
-      body: 'Logged once you have sent a quote or formal proposal. When you send a quote from Quotations, the deal moves to Proposal Sent and its value is filled in for you.<br><br>' +
+      title: '→ Quote sent',
+      body: 'Moves here by itself when you send a quote from Quotations, and its value is filled in for you. A new version of the quotation stays here.<br><br>' +
             '<b>Proposal Date</b> — e.g. today\'s date<br>' +
-            '<b>Deal Value</b> — optionally update the quoted amount<br>' +
+            '<b>Opportunity Value</b> — optionally update the quoted amount<br>' +
             '<b>Notes</b> — e.g. "Quoted £4,500 for the full order including delivery."' },
-
-    { sel: '#advanceModal .modal-card', pos: 'right',
-      before: function(){ openAdvanceModal(0, 'Example Customer', 'negotiating', 450000); },
-      title: '→ Negotiating',
-      body: 'Logged while you are discussing price, terms, or final details.<br><br>' +
-            '<b>Notes</b> — e.g. "Asked for a 10% discount on bulk order, offered free delivery instead."' },
 
     { sel: '#advanceModal .modal-card', pos: 'right',
       before: function(){ openAdvanceModal(0, 'Example Customer', 'won', 450000); },
       title: '→ Won',
-      body: 'The final stage — the deal is closed and the customer has purchased.<br><br>' +
+      body: 'Moves here by itself when the customer accepts the quote, or the order arrives.<br><br>' +
             '<b>Won Date</b> — e.g. today\'s date<br>' +
-            '<b>Final Deal Value</b> — optionally update to the actual closed amount.' },
+            '<b>Final Opportunity Value</b> — optionally update to the actual closed amount.' },
 
     { sel: '[data-sptour="history-btn"]', pos: 'left',
       before: function(){ spTourOpenFirstRowMenu(); },
       title: 'History',
-      body: 'Each row\'s ⋮ menu opens actions for that deal — this opens a full timeline of every stage change: who changed it, when, and any notes. Handy if you forget exactly where you left off with a customer.' },
+      body: 'Each row\'s ⋮ menu opens actions for that opportunity — this opens a full timeline of every stage change: who changed it, when, and any notes. Handy if you forget exactly where you left off with a customer.' },
 
     { sel: '[data-sptour="drop-btn"]', pos: 'left',
       before: function(){ spTourOpenFirstRowMenu(); },
-      title: 'Close a Deal',
-      body: 'Two choices, with a reason:<br><b>Not a Fit</b>: you\'re stopping, the business isn\'t right for you (too small, doesn\'t need the service, wrong contact).<br><b>Mark as Lost</b>: a Qualified deal where the customer said no (price, a competitor).<br><br>' +
+      title: 'Close an Opportunity',
+      body: 'Two choices, with a reason:<br><b>Not a Fit</b>: you\'re stopping, the business isn\'t right for you (too small, doesn\'t need the service, wrong contact).<br><b>Mark as Lost</b>: a Qualified opportunity where the customer said no (price, a competitor).<br><br>' +
             'It moves to the Closed list below. You keep the record and can reopen it.' },
 
     { sel: '[data-sptour="dropped-section"]', pos: 'top',
@@ -2245,7 +2248,7 @@ function spTourOpenFirstRowMenu() {
 {% if view_mode == 'list' and can_bulk_assign %}
 <div class="modal-over" id="bpAssignModal" onclick="if(event.target===this)closeBpAssign()">
   <div class="modal-card">
-    <div class="modal-title">Assign <span id="bpAssignCount">0</span> deal(s)</div>
+    <div class="modal-title">Assign <span id="bpAssignCount">0</span> opportunities</div>
     <div class="modal-sub" style="margin-bottom:12px">Pick one person, or share them evenly between several.</div>
     <select id="bpAssignMode" class="finp" onchange="bpAssignModeChange()" style="margin-bottom:10px">
       <option value="one">One person</option>
@@ -2259,7 +2262,7 @@ function spTourOpenFirstRowMenu() {
       <label style="display:flex;align-items:center;gap:10px;font-size:13px;padding:6px 0;cursor:pointer"><input type="checkbox" class="bp-pk" value="{{ a.key }}"> {{ a.display }}{% if a.key == actor_key %} (me){% endif %}</label>
       {% endfor %}
     </div>
-    <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:6px"><input type="checkbox" id="bpAssignKeep"> Keep deals that already have someone</label>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:6px"><input type="checkbox" id="bpAssignKeep"> Keep opportunities that already have someone</label>
     <div class="modal-actions" style="display:flex;gap:10px;margin-top:12px">
       <button type="button" class="modal-cancel" onclick="closeBpAssign()">Cancel</button>
       <button type="button" class="modal-confirm" id="bpAssignGo" onclick="submitBpAssign()">Assign</button>
@@ -2270,13 +2273,13 @@ function spTourOpenFirstRowMenu() {
 {% if staff_can('crm.pipeline_board_edit') %}
 <div class="modal-over" id="bpCatModal" onclick="if(event.target===this)closeBpCat()">
   <div class="modal-card" role="dialog" aria-labelledby="bpCatTitle">
-    <div class="modal-title" id="bpCatTitle">Set the business category for <span id="bpCatCount">0</span> deal(s)</div>
-    <div class="modal-sub" style="margin-bottom:12px">For deals in the same line of business. It's also saved on each deal's contact.</div>
+    <div class="modal-title" id="bpCatTitle">Set the business category for <span id="bpCatCount">0</span> opportunities</div>
+    <div class="modal-sub" style="margin-bottom:12px">For opportunities in the same line of business. It's also saved on each opportunity's contact.</div>
     <label for="bpCatVal" style="display:block;font-size:13px;font-weight:600;margin-bottom:4px">Business category</label>
     <input type="text" id="bpCatVal" class="finp" list="bpCatList" maxlength="120" placeholder="Pick or type, e.g. Legal" autocomplete="off" style="margin-bottom:10px">
     <datalist id="bpCatList">{% for v in biz_field_options().business_category %}<option value="{{ v }}">{% endfor %}</datalist>
-    <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:6px"><input type="checkbox" id="bpCatReplace" style="width:16px !important;flex:none;margin:0"> Replace the category on deals that already have one</label>
-    <div class="modal-sub">Deals that already have a category are skipped unless you tick the box above.</div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:6px"><input type="checkbox" id="bpCatReplace" style="width:16px !important;flex:none;margin:0"> Replace the category on opportunities that already have one</label>
+    <div class="modal-sub">Opportunities that already have a category are skipped unless you tick the box above.</div>
     <div class="modal-actions" style="display:flex;gap:10px;margin-top:12px">
       <button type="button" class="modal-cancel" onclick="closeBpCat()">Cancel</button>
       <button type="button" class="modal-confirm" id="bpCatGo" onclick="submitBpCat()">Set category</button>
@@ -2307,7 +2310,7 @@ function submitBpCat(){
     .then(function(r){ return r.json(); })
     .then(function(d){
       if (d.error) { alert(d.error); document.getElementById('bpCatGo').disabled = false; return; }
-      var msg = 'Category "' + v + '" saved on ' + d.saved + ' deal(s).';
+      var msg = 'Category "' + v + '" saved on ' + d.saved + ' opportunities.';
       if (d.skipped) msg += ' ' + d.skipped + ' skipped (they already had a category).';
       alert(msg); location.reload();
     })
@@ -2345,19 +2348,19 @@ function submitBpAssign(){
     .then(function(r){ return r.json(); })
     .then(function(d){
       if (d.error) { alert(d.error); document.getElementById('bpAssignGo').disabled = false; return; }
-      alert(d.assigned + ' deal(s) assigned.'); location.reload();
+      alert(d.assigned + ' opportunities assigned.'); location.reload();
     })
     .catch(function(){ alert('Could not reach the server. Nothing was changed.'); document.getElementById('bpAssignGo').disabled = false; });
 }
 function bpMoveToLeads(){
   var ids = getSelectedLeadIds(); if (!ids.length) return;
-  if (!confirm('Move ' + ids.length + ' deal(s) back to the Leads list? They leave the Pipeline Board and start again as Leads. Closed deals (Won/Lost/Dropped) are skipped.')) return;
+  if (!confirm('Move ' + ids.length + ' opportunities back to the Lead step? They go back to the Lead step. Closed opportunities (Won/Lost/Dropped) are skipped.')) return;
   var fd = new FormData(); ids.forEach(function(id){ fd.append('lead_ids', id); });
   fetch('/sales-pipeline/bulk-move-to-leads', { method: 'POST', body: fd, credentials: 'same-origin' })
     .then(function(r){ return r.json(); })
     .then(function(d){
       if (d.error) { alert(d.error); return; }
-      alert(d.moved + ' deal(s) moved back to Leads.'); location.reload();
+      alert(d.moved + ' opportunities moved back to the Lead step.'); location.reload();
     })
     .catch(function(){ alert('Could not reach the server. Nothing was changed.'); });
 }

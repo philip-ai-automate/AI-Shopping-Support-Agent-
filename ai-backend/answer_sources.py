@@ -132,12 +132,13 @@ def find(client, question: str, answer: str, profile: dict, docs: list) -> dict:
             "will pass the question to the team.\n\n"
             f"Customer: {_s(question, 1000)}\nAnswer: {_s(answer, 2000)}\n\nSources:\n{listing}"
         )
-        r = client.chat.completions.create(
-            model=os.getenv("RELEVANCE_CHECK_MODEL", "gpt-5.6-luna"),
+        r = client.chat.completions.create(**__import__("ai_models").cache_args("answer_sources"),
+            model=__import__("ai_models").model("answer_sources", os.getenv("RELEVANCE_CHECK_MODEL", "gpt-5.6-luna")),
             messages=[{"role": "user", "content": prompt}],
             max_completion_tokens=2000,   # room for the model's thinking (300 ran out, 22 Nov)
             response_format={"type": "json_schema", "json_schema": _SCHEMA},
         )
+        __import__("ai_models").log_call("answer_sources", r)
         parsed = json.loads(r.choices[0].message.content)
         items, labels = [], set()
         for i in parsed.get("used") or []:

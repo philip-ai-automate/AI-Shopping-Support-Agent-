@@ -28,6 +28,15 @@ qbo_bp = Blueprint("qbo", __name__)
 qbo_bp.context_processor(_inject_granted_features)
 
 
+def _fill_software(tenant_id, only_if_empty=False, by_label="QuickBooks connection"):
+    """Quotations › Settings › software is the one answer (27 Nov 2026): connecting
+    fills it in; opening this page fills it for older connections if still empty."""
+    try:
+        qr.set_software(tenant_id, "quickbooks", only_if_empty=only_if_empty, by_label=by_label)
+    except Exception as e:
+        print("⚠️ quickbooks quotation settings:", e)
+
+
 def _guard():
     r = _require_login()
     if r:
@@ -76,6 +85,8 @@ def page():
     link = Q.link_for(tenant_id)
     if link and link["status"] == "disconnected":
         link = None
+    if link:
+        _fill_software(tenant_id, only_if_empty=True)
     item_list, items_err = [], None
     if link and link["status"] == "active":
         try:
@@ -129,6 +140,7 @@ def callback():
         flash(str(e), "danger")
         return redirect(url_for("qbo.page"))
     Q.save_link(tenant_id, tok, realm, _current_actor(customer)["label"])
+    _fill_software(tenant_id, by_label=_current_actor(customer)["label"])
     flash("Connected to QuickBooks. Now pick the item for quotation lines that aren't in your QuickBooks.", "success")
     return redirect(url_for("qbo.page"))
 

@@ -67,6 +67,11 @@ class CartRecoveryRequest(BaseModel):
     customer_name: Optional[str]   = None
 
 
+
+# Shop-only (B2C) features SWITCHED OFF for every business (user, 16 Dec 2026).
+# Settings and data are kept; set to False to bring them back.
+B2C_MESSAGES_OFF = True
+
 @router.post("/wa-cart-recovery")
 async def wa_cart_recovery(req: CartRecoveryRequest):
     """
@@ -79,6 +84,8 @@ async def wa_cart_recovery(req: CartRecoveryRequest):
       {{1}} — cart summary (item names + value)
       {{2}} — cart URL
     """
+    if B2C_MESSAGES_OFF:   # shop-only features off (16 Dec 2026)
+        return {"status": "skipped", "reason": "switched_off"}
     parsed = _parse_wa_session(req.session_id)
     if not parsed:
         return {"status": "skipped", "reason": "not_a_whatsapp_session"}
@@ -152,6 +159,8 @@ async def wa_order_update(req: OrderUpdateRequest):
       {{1}} — order ID
       {{2}} — order status
     """
+    if B2C_MESSAGES_OFF:   # shop-only features off (16 Dec 2026)
+        return {"status": "skipped", "reason": "switched_off"}
     tenant = get_tenant_by_api_key(req.api_key)
     if not tenant:
         return {"status": "error", "reason": "invalid_api_key"}

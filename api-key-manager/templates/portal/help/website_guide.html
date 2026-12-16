@@ -33,7 +33,7 @@
 </style>
 
 <div class="webg">
-<p class="g-lede">Connect Website opens your website the same way a visitor does, so your AI can learn from it. Some websites have a firewall or a "bot blocker" that stops automatic visitors, including PhiXtra. This guide shows you, or whoever looks after your website, how to let PhiXtra in. It usually takes about 2 minutes.</p>
+<p class="g-lede">Connect Website opens your website the same way a visitor does, so your AI Agent can learn from it. Some websites have a firewall or a "bot blocker" that stops automatic visitors, including your AI Agent. This guide shows you, or whoever looks after your website, how to let your AI Agent in. It usually takes about 2 minutes.</p>
 
 <nav class="toc" aria-label="In this guide">
   <ol>
@@ -53,23 +53,23 @@
   <h2><span class="num">1</span>Why the connection failed</h2>
   <p>When you click <span class="ui">Connect</span> in <strong>PhiXtra AI Agent › Store Information › Connect Website</strong>, a red box shows the <strong>Reason</strong> and a <strong>Technical detail</strong>. These reasons usually mean a firewall is blocking us:</p>
   <ul>
-    <li>"The website refused our visit (403 Forbidden)"</li>
-    <li>"Cloudflare's bot protection on your website stopped us"</li>
+    <li>"The website refused your AI Agent's visit (403 Forbidden)"</li>
+    <li>"Cloudflare's bot protection on your website stopped your AI Agent"</li>
     <li>"The website's server or firewall cut the connection off"</li>
-    <li>"The website says we've visited too often (429)"</li>
+    <li>"The website says your AI Agent has visited too often (429)"</li>
   </ul>
-  <p>Your website is fine for your customers. It's only automatic visitors that get stopped, and PhiXtra is one of them.</p>
+  <p>Your website is fine for your customers. It's only automatic visitors that get stopped, and your AI Agent is one of them.</p>
 </section>
 
 <section class="part" id="web-allow">
   <h2><span class="num">2</span>The two things to allow</h2>
-  <p>Every visit from PhiXtra comes from the same server address and carries the same name. Allow one or both of these in your firewall:</p>
+  <p>Every visit from your AI Agent comes from the same server address and carries the same name. Allow one or both of these in your firewall:</p>
   <div class="ids">
-    <span>Our server address (IP)</span><code>{{ reader_ip }}</code>
-    <span>Our reader's name (user agent)</span><code>{{ reader_name }}</code>
+    <span>Your AI Agent's server address (IP)</span><code>{{ reader_ip }}</code>
+    <span>Your AI Agent's reader name (user agent)</span><code>{{ reader_name }}</code>
   </div>
-  <div class="box tip"><strong>Tip:</strong> the server address is the safer choice. Only PhiXtra can visit from it, while anyone could copy a name.</div>
-  <p>PhiXtra only reads public pages: up to 100 pages each time you sync, slowly, one page at a time. It never fills in forms, logs in or buys anything.</p>
+  <div class="box tip"><strong>Tip:</strong> the server address is the safer choice. Only your AI Agent can visit from it, while anyone could copy a name.</div>
+  <p>Your AI Agent only reads public pages: up to 100 pages each time you sync, slowly, one page at a time. It never fills in forms, logs in or buys anything.</p>
 </section>
 
 <section class="part" id="web-cloudflare">
@@ -80,19 +80,19 @@
   <ol>
     <li>Go to <span class="ui">Security</span> › <span class="ui">WAF</span> › <span class="ui">Tools</span>.</li>
     <li>Under <strong>IP Access Rules</strong>, type <code>{{ reader_ip }}</code>.</li>
-    <li>Set the action to <span class="ui">Allow</span>, choose <em>This website</em>, and add a note: "PhiXtra website reader".</li>
+    <li>Set the action to <span class="ui">Allow</span>, choose <em>This website</em>, and add a note: "AI Agent website reader".</li>
     <li>Click <span class="ui">Add</span>.</li>
   </ol>
 
   <h3>Option B: Custom rule</h3>
   <ol>
     <li>Go to <span class="ui">Security</span> › <span class="ui">WAF</span> › <span class="ui">Custom rules</span> › <span class="ui">Create rule</span>.</li>
-    <li>Name it "Allow PhiXtra". Set the field to <strong>IP Source Address</strong>, the operator to <strong>equals</strong> and the value to <code>{{ reader_ip }}</code>.</li>
+    <li>Name it "Allow AI Agent reader". Set the field to <strong>IP Source Address</strong>, the operator to <strong>equals</strong> and the value to <code>{{ reader_ip }}</code>.</li>
     <li>Choose the action <span class="ui">Skip</span> and tick every protection it lists (all remaining custom rules, rate limiting, managed rules, Super Bot Fight Mode where shown).</li>
     <li>Click <span class="ui">Deploy</span>.</li>
   </ol>
 
-  <div class="box warn"><strong>"Bot Fight Mode" (free Cloudflare plans):</strong> this setting can't be skipped by a rule. If it's switched on and PhiXtra is still blocked after Option A or B, go to <span class="ui">Security</span> › <span class="ui">Bots</span> and switch <strong>Bot Fight Mode</strong> off. On paid Cloudflare plans, "Super Bot Fight Mode" can be skipped with the rule in Option B.</div>
+  <div class="box warn"><strong>"Bot Fight Mode" (free Cloudflare plans):</strong> this setting can't be skipped by a rule. If it's switched on and your AI Agent is still blocked after Option A or B, go to <span class="ui">Security</span> › <span class="ui">Bots</span> and switch <strong>Bot Fight Mode</strong> off. On paid Cloudflare plans, "Super Bot Fight Mode" can be skipped with the rule in Option B.</div>
   <p>Also check <span class="ui">Security</span> › <span class="ui">Settings</span>. If "I'm Under Attack" mode is on, every visitor has to pass a check first. Switch it off when you no longer need it.</p>
 </section>
 
@@ -109,18 +109,18 @@
   <p>In your Sucuri Firewall dashboard, go to <span class="ui">Access Control</span> › <span class="ui">Allowlist IP</span> (some accounts say "Whitelist IP"), add <code>{{ reader_ip }}</code> and save.</p>
   <h3>Other plugins (Solid Security, All-In-One Security, Shield and others)</h3>
   <p>Look in the plugin's settings for a list called <strong>Allowlist</strong>, <strong>Whitelist</strong>, <strong>Authorized IPs</strong> or <strong>Trusted IPs</strong>, then add <code>{{ reader_ip }}</code>.</p>
-  <div class="box tip"><strong>Tip:</strong> if your website also uses Cloudflare, do the <a href="#web-cloudflare">Cloudflare</a> step as well. Both can block us.</div>
+  <div class="box tip"><strong>Tip:</strong> if your website also uses Cloudflare, do the <a href="#web-cloudflare">Cloudflare</a> step as well. Both can block your AI Agent.</div>
 </section>
 
 <section class="part" id="web-hosting">
   <h2><span class="num">5</span>Your hosting company's firewall</h2>
   <p>Some hosting companies run their own firewall (for example Imunify360, ModSecurity or cPHulk). You can't usually change it yourself, so send them this message:</p>
-<pre>Hello, please allowlist the IP address {{ reader_ip }} (user agent "{{ reader_name }}") for my website in your firewall / bot protection. It is PhiXtra, the AI assistant service my business uses, and it needs to read my public pages. Thank you.</pre>
+<pre>Hello, please allowlist the IP address {{ reader_ip }} (user agent "{{ reader_name }}") for my website in your firewall / bot protection. It is my business's AI Agent, and it needs to read my public pages to answer my customers. Thank you.</pre>
 </section>
 
 <section class="part" id="web-builders">
   <h2><span class="num">6</span>Wix, Shopify, Squarespace</h2>
-  <p>These website builders don't give you a firewall to change, and they usually let PhiXtra in without any setup. If the connection still fails:</p>
+  <p>These website builders don't give you a firewall to change, and they usually let your AI Agent in without any setup. If the connection still fails:</p>
   <ul>
     <li>Check your website is <strong>published</strong> and not password-protected or in "coming soon" mode.</li>
     <li>If you've connected your own domain through Cloudflare, follow the <a href="#web-cloudflare">Cloudflare</a> steps.</li>
@@ -130,7 +130,7 @@
 
 <section class="part" id="web-robots">
   <h2><span class="num">7</span>robots.txt</h2>
-  <p>If the reason says your website's <strong>robots.txt</strong> file asks readers not to read it, your website is telling every automatic reader to stay away. You can let PhiXtra in and still keep the others out. Add these lines at the <strong>top</strong> of the file:</p>
+  <p>If the reason says your website's <strong>robots.txt</strong> file asks readers not to read it, your website is telling every automatic reader to stay away. You can let your AI Agent in and still keep the others out. Add these lines at the <strong>top</strong> of the file:</p>
 <pre>User-agent: {{ reader_name }}
 Allow: /</pre>
   <p>Where to change it: on WordPress, use your SEO plugin (Yoast: <span class="ui">Yoast SEO</span> › <span class="ui">Tools</span> › <span class="ui">File editor</span>; Rank Math: <span class="ui">Rank Math</span> › <span class="ui">General Settings</span> › <span class="ui">Edit robots.txt</span>). On other websites, ask whoever looks after your website. You can see the file at <code>yourwebsite.com/robots.txt</code>.</p>
@@ -141,19 +141,19 @@ Allow: /</pre>
   <ol>
     <li>Go back to <strong>PhiXtra AI Agent › Store Information › Connect Website</strong>.</li>
     <li>Type your website address and click <span class="ui">Connect</span>.</li>
-    <li>A green box saying "Connection successful" means you're done. Go to <strong>Sync Website</strong> and click <span class="ui">Sync now</span> to let your AI read your pages.</li>
+    <li>A green box saying "Connection successful" means you're done. Go to <strong>Sync Website</strong> and click <span class="ui">Sync now</span> to let your AI Agent read your pages.</li>
   </ol>
   <p>If it still fails, look at the new reason. It may be a different problem. Every attempt is listed under <strong>Recent connection attempts</strong>, so you can send that list to whoever looks after your website.</p>
-  <div class="box tip"><strong>After you've connected:</strong> keep the rule in place. PhiXtra visits again each time you click Sync now, and on paid plans also on your daily, weekly or monthly schedule.</div>
+  <div class="box tip"><strong>After you've connected:</strong> keep the rule in place. Your AI Agent reads it again each time you click Sync now, and on paid plans also on your daily, weekly or monthly schedule.</div>
 </section>
 
 <section class="part" id="web-other">
   <h2><span class="num">9</span>If you can't change the firewall</h2>
-  <p>Your AI can still learn about your business without Connect Website:</p>
+  <p>Your AI Agent can still learn about your business without Connect Website:</p>
   <ul>
     <li><strong>Store Information:</strong> add your key information (opening hours, delivery, prices, policies, contact details) as entries.</li>
     <li><strong>AI knowledge documents:</strong> upload documents such as a price list, brochure or FAQ.</li>
-    <li><strong>WordPress / WooCommerce shops:</strong> use the PhiXtra plugin, which sends your pages from inside your website.</li>
+    <li><strong>WordPress / WooCommerce shops:</strong> use the PhiXtra plugin, which sends your products and services from inside your website.</li>
   </ul>
 </section>
 </div>

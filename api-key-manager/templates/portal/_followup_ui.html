@@ -53,6 +53,17 @@
   .fx-busy { font-size:12px; color:#5A6B85 }
   .fx-close { border:1.5px solid #F3C2C2; background:#FDECEC; border-radius:10px; padding:12px 14px; display:grid; gap:8px }
   .fx-close b { color:#B42318 }
+  /* Board 18 (10 Dec 2026): plans with AI follow-ups — your AI Agent plans the next one */
+  .fx-ai { border:1.5px solid #C9D7EE; background:#F3F7FD; border-radius:10px; padding:12px 14px; display:grid; gap:6px; line-height:1.5 }
+  .fx-ai b { color:#0B1D40 }
+  .fx-n.ai { background:#0B1D40; color:#fff }
+  .fx-tip { position:relative; display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50%;
+            border:1px solid #CBD5E1; color:#5A6B85; background:#fff; font:700 9.5px/1 inherit; margin-left:6px; cursor:help; padding:0; vertical-align:middle }
+  .fx-tip > span { display:none; position:absolute; z-index:5; top:20px; left:50%; transform:translateX(-50%); width:250px; background:#0F172A; color:#fff;
+                   font-size:12px; font-weight:500; line-height:1.5; padding:8px 10px; border-radius:8px; text-align:left; white-space:normal }
+  .fx-tip:hover > span, .fx-tip:focus > span { display:block }
+  .fx-tip[hidden] { display:none }
+  .fx-field[hidden] { display:none }
   .fx-foot { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:14px 22px; background:#F8FAFD;
              border-top:1px solid #E3E8F1; border-radius:0 0 16px 16px; position:sticky; bottom:0; z-index:3 }
   .fx-ask-back { z-index:2100; align-items:center }
@@ -118,10 +129,10 @@
     <input type="hidden" name="next_followup" id="fxLogDate">
     <input type="hidden" name="next_channel" id="fxLogChannel" value="">
     <input type="hidden" name="back" class="fxBack">
-    <div class="fx-head"><div><h3 id="fxLogTitle">Log/Follow-up</h3><small id="fxLogName"></small></div>
+    <div class="fx-head"><div><h3 id="fxLogTitle">{{ 'Log a call or meeting' if fu_ui.ai else 'Log/Follow-up' }}{% if fu_ui.ai %}<button type="button" class="fx-tip" aria-label="About this box">i<span role="tooltip">Tell your AI Agent what happened outside PhiXtra. It reads this with the rest of the conversation before it writes the next follow-up.</span></button>{% endif %}</h3><small id="fxLogName"></small></div>
       <button type="button" class="fx-x" data-fx-close aria-label="Close">×</button></div>
 
-    <div class="fx-step"><span class="fx-n">1</span><div class="fx-body"><h4>What did you do?</h4>
+    <div class="fx-step"><span class="fx-n">1</span><div class="fx-body"><h4>What did you do?{% if fu_ui.ai %}<button type="button" class="fx-tip" aria-label="About what to log">i<span role="tooltip">Only what your AI Agent can't see. WhatsApp messages and emails aren't here: your AI Agent already reads them. A WhatsApp call counts as Called.</span></button>{% endif %}</h4>
       <div class="fx-seg" id="fxKinds">
         <button type="button" data-k="call" aria-pressed="false"><svg><use href="#fx-call"/></svg>Called</button>
         <button type="button" data-k="whatsapp" aria-pressed="false"><svg><use href="#fx-whatsapp"/></svg>WhatsApp</button>
@@ -153,6 +164,12 @@
         </div>
       </div></div></div>
 
+    {% if fu_ui.ai %}
+    <div class="fx-step" id="fxStepAi" hidden><span class="fx-n ai">3</span><div class="fx-body">
+      <h4>Next follow-up<button type="button" class="fx-tip" aria-label="About the next follow-up">i<span role="tooltip">Nothing to pick. Your AI Agent sets the date and the channel from this and the conversation. You can still change the date in Follow-ups › Upcoming.</span></button></h4>
+      <div class="fx-ai"><span><b>Your AI Agent plans the next follow-up from this.</b> It sets the date and the channel, writes it, and it waits in Follow-ups › To approve.</span>
+        <span class="fx-busy">You can change the date later in Follow-ups › Upcoming.</span></div></div></div>
+    {% endif %}
     <div class="fx-step" id="fxStepClose" hidden><span class="fx-n">3</span><div class="fx-body"><h4>Close the lead</h4>
       <div class="fx-close"><span>This business doesn't need us. It will be marked <b>Not a Fit</b>, so no follow-up date is needed and nobody calls them again.</span>
         <div class="fx-field"><label for="fxNaf">Reason</label><select class="fx-in" id="fxNaf" name="naf_reason" style="max-width:380px"></select></div></div></div></div>
@@ -187,8 +204,10 @@
         <p class="fx-busy" style="margin:8px 0 0">Dots show follow-ups already booked that day, one each.</p></div>
       <div style="display:grid;gap:14px">
         <div class="fx-picked" id="fxResPicked">Pick a day on the calendar.</div>
-        <div class="fx-field"><span class="fx-lbl">How will you follow up? <span class="fx-req">*</span></span><div class="fx-chips" data-fx-channels="fxResChannel"></div></div>
-        <div class="fx-field"><label for="fxResNote">What to do <span class="fx-req">*</span></label><input class="fx-in" id="fxResNote" name="note" maxlength="300" placeholder="e.g. Call back after their board meeting"></div>
+        {# Board 18 follow-on (10 Dec 2026): with AI follow-ups only the date counts; your AI Agent picks the channel and writes it. #}
+        <div class="fx-field"{% if fu_ui.ai %} hidden{% endif %}><span class="fx-lbl">How will you follow up? <span class="fx-req">*</span></span><div class="fx-chips" data-fx-channels="fxResChannel"></div></div>
+        <div class="fx-field"{% if fu_ui.ai %} hidden{% endif %}><label for="fxResNote">What to do <span class="fx-req">*</span></label><input class="fx-in" id="fxResNote" name="note" maxlength="300" placeholder="e.g. Call back after their board meeting"></div>
+        {% if fu_ui.ai %}<div class="fx-ai"><span><b>Your AI Agent writes the follow-up for this date.</b> It picks the channel, and it waits in Follow-ups › To approve.</span></div>{% endif %}
         <div class="fx-field" id="fxResWhyWrap"><label for="fxResWhy">Why it's moving <span class="fx-req">*</span></label><input class="fx-in" id="fxResWhy" name="why" maxlength="300" placeholder="e.g. They asked us to call next week"></div>
       </div>
     </div>
@@ -292,7 +311,7 @@ var FU = (function () {
     var b = document.body.style; if (b.position !== 'fixed') return;
     b.position = ''; b.top = ''; b.left = ''; b.right = ''; b.overflow = ''; window.scrollTo(0, lockY);
   }
-  function show(id) { $(id).hidden = false; $(id).querySelector('.fx-box').scrollTop = 0; lockPage(); }
+  function show(id) { if (window.apxHide) window.apxHide(); $(id).hidden = false; $(id).querySelector('.fx-box').scrollTop = 0; lockPage(); }
   function hide() { ['fxLog', 'fxRes', 'fxAsk'].forEach(function (i) { $(i).hidden = true; }); unlockPage(); }
   function openBox() { return !$('fxLog').hidden ? L : (!$('fxRes').hidden ? R : null); }
   function tryClose() {
@@ -359,15 +378,17 @@ var FU = (function () {
   logCh.addEventListener('click', function () { L.nextChannelSet = true; });
   function sync() {
     var k = $('fxKind').value, r = $('fxResult').value, c = closing(), hint = $('fxLogHint'), save = $('fxLogSave');
-    $('fxStep3').hidden = !L.open || !r || c;
+    $('fxStep3').hidden = CFG.ai || !L.open || !r || c;
+    if (CFG.ai) $('fxStepAi').hidden = !L.open || !r || c;
     $('fxStepClose').hidden = !c;
     hint.className = 'fx-hint';
     save.className = 'fx-btn ' + (c ? 'danger' : 'primary');
-    save.textContent = c ? 'Save and mark Not a Fit' : (L.open ? 'Save and set next follow-up' : 'Save');
+    save.textContent = c ? 'Save and mark Not a Fit' : (L.open && !CFG.ai ? 'Save and set next follow-up' : 'Save');
     if (!k) hint.textContent = 'Choose what you did.';
     else if (!r) hint.textContent = 'Choose how it went.';
     else if (c) hint.textContent = 'Saves what happened and closes the lead.';
     else if (!L.open) hint.textContent = 'This lead is closed, so no next date is needed.';
+    else if (CFG.ai) hint.textContent = 'Saved on the timeline for your whole team. Your AI Agent plans the next follow-up.';
     else if (!$('fxLogDate').value) hint.textContent = 'Pick the next follow-up date.';
     else if (!$('fxLogChannel').value) hint.textContent = 'Choose how you will follow up.';
     else if (!$('fxNextNote').value.trim()) hint.textContent = 'Write what to do next time.';
@@ -386,9 +407,10 @@ var FU = (function () {
     var noNote = !$('fxNote').value.trim();
     var hint = $('fxLogHint'), miss = !$('fxKind').value ? 'Choose what you did.' : (!$('fxResult').value ? 'Choose how it went.'
                : (noNote ? ($('fxKind').value === 'call' ? 'Write what was said.' : 'Write what happened.')
+               : (CFG.ai ? ''
                : (L.open && !closing() && !$('fxLogDate').value ? 'Pick the next follow-up date on the calendar.'
                : (L.open && !closing() && !$('fxLogChannel').value ? 'Choose how you will follow up.'
-               : (L.open && !closing() && !$('fxNextNote').value.trim() ? 'Write what to do next time.' : '')))));
+               : (L.open && !closing() && !$('fxNextNote').value.trim() ? 'Write what to do next time.' : ''))))));
     if (miss) { e.preventDefault(); hint.textContent = miss; hint.className = 'fx-hint err'; if (noNote && $('fxResult').value) $('fxNote').focus(); return; }
     $('fxLogSave').disabled = true; draftDrop(L.key);
   });
@@ -406,9 +428,13 @@ var FU = (function () {
     var noLi = o.opp === false;
     $('fxKinds').querySelector('[data-k="linkedin"]').hidden = noLi;
     logCh.querySelector('[data-v="linkedin"]').hidden = noLi;
-    setKind(o.kind && !(noLi && o.kind === 'linkedin') ? o.kind : ''); if (o.result) setResult(o.result);
+    // Board 18: with AI follow-ups, WhatsApp and email aren't logged by hand (your AI Agent reads them).
+    function allowed(k) { return k && !(noLi && k === 'linkedin') && !(CFG.ai && (k === 'whatsapp' || k === 'email')); }
+    if (CFG.ai) ['whatsapp', 'email'].forEach(function (k) { $('fxKinds').querySelector('[data-k="' + k + '"]').hidden = true; });
+    setKind(allowed(o.kind) ? o.kind : ''); if (o.result && allowed(o.kind)) setResult(o.result);
     var d = draftGet(L.key);
-    if (d && noLi) { if (d.kind === 'linkedin') { d.kind = ''; d.result = ''; } if (d.channel === 'linkedin') d.channel = ''; }
+    if (d && !allowed(d.kind)) { d.kind = ''; d.result = ''; }
+    if (d && noLi && d.channel === 'linkedin') d.channel = '';
     if (d) {
       if (d.kind) setKind(d.kind);
       if (d.result) setResult(d.result);
@@ -428,8 +454,8 @@ var FU = (function () {
   var resCh = document.querySelector('[data-fx-channels="fxResChannel"]'); channels(resCh);
   $('fxResForm').addEventListener('submit', function (e) {
     var moving = R.due && $('fxResDate').value && $('fxResDate').value !== R.due;
-    var miss = !$('fxResDate').value ? 'Pick a day on the calendar.' : (!$('fxResChannel').value ? 'Choose how you will follow up.'
-               : (!$('fxResNote').value.trim() ? 'Write what to do.' : (moving && !$('fxResWhy').value.trim() ? "Say why it's moving." : '')));
+    var miss = !$('fxResDate').value ? 'Pick a day on the calendar.' : (!CFG.ai && !$('fxResChannel').value ? 'Choose how you will follow up.'
+               : (!CFG.ai && !$('fxResNote').value.trim() ? 'Write what to do.' : (moving && !$('fxResWhy').value.trim() ? "Say why it's moving." : '')));
     if (miss) { e.preventDefault(); $('fxResHint').textContent = miss; $('fxResHint').className = 'fx-hint err'; return; }
     $('fxResSave').disabled = true; draftDrop(R.key);
   });

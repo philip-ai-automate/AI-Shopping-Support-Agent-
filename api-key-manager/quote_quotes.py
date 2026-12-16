@@ -206,21 +206,26 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
         else:
             number, version = _take_number(cur, tenant_id), 1
             products = qr.products_for(tenant_id, [ln.get("product_id") for ln in req["lines"]])
-            lines = []
+            lines, waiting = [], []
             for ln in req["lines"]:
+                if ln.get("fit") == "held":
+                    # phase 5 (C): an item the customer is still checking stays off the quotation
+                    waiting.append(f"Item {ln.get('n')} ({ln.get('what') or 'an item'}): we'll add this once you "
+                                   f"confirm the {ln.get('missing') or 'detail'}.")
+                    continue
                 p = products.get(ln.get("product_id"))
-                lines.append({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
+                lines.append(dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
                               "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "",
                               "list_price": float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None,
                               "price": float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None,
-                              "disc": 0, "note": ln.get("note") or ""})
+                              "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln)))
             cur.execute("""SELECT data->'tax' AS tax FROM quotations WHERE tenant_id=%s AND status='sent'
                             ORDER BY sent_at DESC LIMIT 1""", (tenant_id,))
             last = cur.fetchone()
             data = {"lines": lines, "charges": [], "tax": (last or {}).get("tax") or dict(TAX_DEFAULT),
                     "valid_until": (valid_until or date.today() + timedelta(days=s["valid_days"])).isoformat(),
                     "deliver_place": req.get("deliver_to") or "", "deliver_terms": "",
-                    "note": "", "plan": [], "prepared_by": _person(cur, tenant_id, req.get("assigned_key"),
+                    "note": "\n".join(waiting), "plan": [], "prepared_by": _person(cur, tenant_id, req.get("assigned_key"),
                                                                    req.get("assigned_to") or actor["label"])}
         currency = req.get("currency")
         if not prev:
@@ -236,6 +241,76 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
         qr._event(cur, req["id"], f"Quotation {number}{' v%d' % version if version > 1 else ''} started", actor["label"])
         conn.commit()
         return qid
+    finally:
+        cur.close(); conn.close()
+
+
+def quotation_note(ln: dict) -> str:
+    """What the customer may see under a line (phase 5). A line from the
+    customer's photos shows only its "Based on" words; the team's own notes
+    (team to confirm, not found, on hold) never reach the quotation."""
+    if not ln.get("fit"):
+        return "" if photo_note(ln.get("note")) else (ln.get("note") or "")
+    if ln["fit"] == "confirmed" and ln.get("based_on"):
+        return "Based on: " + ln["based_on"]
+    if ln["fit"] == "option" and ln.get("option") == "B":
+        return "Alternative to Option A, not in the total. Please confirm which one before ordering"
+    if ln["fit"] == "option":
+        return f"Please confirm the {ln.get('missing') or 'option'} before ordering"
+    return ""
+
+
+PHOTO_NOTE_START = ("Based on:", "Team to confirm", "On hold:", "Not found in the range", "None of the options fits",
+                    "Option A:", "Option B:", "Quote both:")
+
+
+def photo_note(note) -> bool:
+    """A note written for the team from the customer's photos (never for the customer)."""
+    return str(note or "").startswith(PHOTO_NOTE_START)
+
+
+def photo_keys(ln: dict) -> dict:
+    """The photo facts a quotation line keeps (Option A / B, which item)."""
+    out = {}
+    if ln.get("fit") in ("confirmed", "option", "team", "not_found"):
+        out["fit"] = ln["fit"]
+        if ln.get("option") in ("A", "B") and ln["fit"] == "option":
+            out["option"] = ln["option"]
+        if str(ln.get("n") or "").isdigit():
+            out["photo_n"] = int(ln["n"])
+    return out
+
+
+def replace_line(tenant_id: int, request_id: int, old_name: str, new: dict) -> bool:
+    """The team checked which product fits (phase 5): the draft quotation's line
+    for that item becomes the chosen product."""
+    conn, cur = _db()
+    try:
+        cur.execute("""SELECT id, request_id, number, version, data, currency, sent_at, created_at FROM quotations
+                        WHERE tenant_id=%s AND request_id=%s AND status='draft'
+                        ORDER BY id DESC LIMIT 1 FOR UPDATE""", (tenant_id, request_id))
+        q = cur.fetchone()
+        if not q:
+            conn.commit()
+            return False
+        d = dict(q["data"])
+        hit = False
+        for i, ln in enumerate(d.get("lines") or []):
+            if not ln.get("product_id") and (ln.get("name") == old_name or (
+                    ln.get("fit") == "team" and new.get("n") is not None and ln.get("photo_n") == new.get("n"))):
+                p = qr.products_for(tenant_id, [new.get("product_id")]).get(new.get("product_id")) if new.get("product_id") else None
+                price = float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None
+                d["lines"][i] = dict({k: v for k, v in ln.items() if k not in ("ai", "ai_suggest", "ai_suggest_why")},
+                                     product_id=new.get("product_id"), name=new["name"], code=(p or {}).get("sku") or "",
+                                     list_price=price, price=price, note=quotation_note(new), **photo_keys(new))
+                hit = True
+                break
+        if hit:
+            total = to_doc(tenant_id, {**q, "data": d}, qd.get(tenant_id), req={})["total"]
+            cur.execute("UPDATE quotations SET data=%s, total=%s, updated_at=NOW() WHERE id=%s",
+                        (psycopg2.extras.Json(d), total, q["id"]))
+        conn.commit()
+        return hit
     finally:
         cur.close(); conn.close()
 
@@ -288,6 +363,11 @@ def clean_form(raw: dict) -> dict:
                              "variant_id": re.sub(r"\D", "", str(ln.get("variant_id") or ""))[:30] or None,
                              "qty_fixed": re.sub(r"\s+", " ", str(ln.get("qty_fixed") or "")).strip()[:200]})
         _keep_ai_line(ln, out["lines"][-1])
+        out["lines"][-1].update(photo_keys(ln))
+        if str(ln.get("photo_n") or "").isdigit() and int(ln["photo_n"]) < 100:
+            out["lines"][-1]["photo_n"] = int(ln["photo_n"])
+        else:
+            out["lines"][-1].pop("photo_n", None)
     for c in (raw.get("charges") or [])[:20]:
         if not isinstance(c, dict):
             continue
@@ -429,6 +509,10 @@ def make_order(tenant_id: int, request_id: int, actor: dict) -> tuple:
         doc = to_doc(tenant_id, q, s, req)
         items = []      # (product_id, name, qty, unit price, amount)
         for src, ln in zip(q["data"]["lines"], doc["lines"]):
+            if src.get("option") == "B":
+                continue    # photo enquiries: Option B was the alternative, not in the total
+            if src.get("option") == "A":
+                ln = dict(ln, name=line_name(src))
             qty = float(ln["qty"] or 0)
             unit = round(float(ln["price"]) * (1 - float(ln.get("disc") or 0) / 100), 2)
             u = (ln.get("unit") or "").strip()
@@ -510,7 +594,8 @@ def to_doc(tenant_id: int, q: dict, s: dict, req: dict = None) -> dict:
                      "email": req.get("buyer_email") or req.get("buyer_phone") or ""},
            "deliver": {"place": d.get("deliver_place") or "", "terms": d.get("deliver_terms") or ""},
            "prepared_by": d.get("prepared_by") or {},
-           "lines": [{"code": ln.get("code") or "", "name": line_name(ln), "pack": "", "qty": ln["qty"],
+           "lines": [{"code": ln.get("code") or "", "name": (f"Option {ln['option']}: " if ln.get("option") in ("A", "B") else "")
+                      + line_name(ln), "pack": "", "qty": ln["qty"], "option": ln.get("option") or "",
                       "unit": ln.get("unit") or "", "price": ln["price"] or 0, "disc": ln.get("disc") or 0,
                       "note": ln.get("note") or ("Discount" if ln.get("disc") else "")} for ln in d["lines"]],
            "charges": [dict(c) for c in d.get("charges") or []],
@@ -567,6 +652,34 @@ def _words(text: str) -> set:
     return out
 
 
+STOCK_BLOCK = "More than you have in stock: "   # prefix of the stock warning
+
+
+def stock_short(tenant_id: int, q: dict) -> list:
+    """Lines asking for more than is free to sell (23 Nov 2026, user: a
+    quotation "shouldn't be sent if the interested quantity exceeds what is
+    in stock"; it warns clearly but never blocks). Uncounted
+    products (services, website products in stock) never count as short."""
+    lines = (q.get("data") or {}).get("lines") or []
+    products = qr.products_for(tenant_id, [ln.get("product_id") for ln in lines])
+    short = []
+    for ln in lines:
+        p = products.get(ln.get("product_id"))
+        stock = qr.stock_of(p)
+        if stock is not None and (ln.get("qty") or 0) > stock:
+            short.append(f"{ln['name']} ({'%g' % (ln.get('qty') or 0)} on the quotation, out of stock on your website)"
+                         if p.get("from_website") else
+                         f"{ln['name']} ({'%g' % (ln.get('qty') or 0)} on the quotation, {max(stock, 0)} in stock)")
+    return short
+
+
+def stock_warning(chk: list) -> str:
+    """The stock line from checks(), shown as a big banner on the quotation
+    screen only. It never blocks sending: restock may come before shipping
+    (user, 23 Nov 2026). Empty when stock is fine."""
+    return next((t for lvl, t in chk if t.startswith(STOCK_BLOCK)), "")
+
+
 def checks(tenant_id: int, q: dict, req: dict) -> list:
     """What to look at before sending: [(level ok|warn|bad, text)]. Rules,
     not the AI's guesses: nothing here ever changes a price."""
@@ -574,6 +687,8 @@ def checks(tenant_id: int, q: dict, req: dict) -> list:
     out = []
     asked = {}
     for ln in req.get("lines") or []:
+        if ln.get("fit") in ("held", "team"):
+            continue        # phase 5: on hold stays off the quotation; team-to-confirm has its own check below
         asked[(ln.get("product_id") or ln["name"].lower())] = (ln["name"], ln.get("qty"), bool(ln.get("product_id")))
     have = {(ln.get("product_id") or ln["name"].lower()): ln for ln in d["lines"]}
     # A requested product (picked from the list) that's missing blocks sending.
@@ -618,16 +733,9 @@ def checks(tenant_id: int, q: dict, req: dict) -> list:
         out.append(("bad", "A line has no quantity"))
     if not d["lines"]:
         out.append(("bad", "The quotation has no products"))
-    products = qr.products_for(tenant_id, [ln.get("product_id") for ln in d["lines"]])
-    short = []
-    for ln in d["lines"]:
-        p = products.get(ln.get("product_id"))
-        stock = qr.stock_of(p)
-        if stock is not None and (ln.get("qty") or 0) > stock:
-            short.append(f"{ln['name']} (out of stock on your website)" if p.get("from_website")
-                         else f"{ln['name']} ({stock} in stock)")
+    short = stock_short(tenant_id, q)
     if short:
-        out.append(("warn", "Not enough stock for: " + "; ".join(short) + ". Say when the rest comes, in the note"))
+        out.append(("warn", STOCK_BLOCK + "; ".join(short)))
     out += shopify_checks(d)
     words = (req.get("buyer_words") or "") + "\n" + (req.get("notes") or "")
     unanswered = [x["q"] for x in d.get("qa") or [] if not (x.get("a") or "").strip()]
@@ -638,6 +746,10 @@ def checks(tenant_id: int, q: dict, req: dict) -> list:
     undated = [st.get("text") or "" for st in d.get("plan") or [] if st.get("ai") and not (st.get("date") or "").strip()]
     if undated:
         out.append(("bad", "Delivery plan: add the date for " + "; ".join(u[:60] for u in undated)))
+    team = qr.team_to_confirm(req.get("lines"))
+    if team:
+        out.append(("bad", "Check which product fits first (on the request): "
+                    + ", ".join(f"item {ln.get('n')} in the photos ({ln.get('what') or 'an item'})" for ln in team)))
     choose = [ln["name"] for ln in d["lines"] if ln.get("ai_suggest") and not ln.get("product_id")]
     if choose:
         out.append(("bad", "Choose a product for " + ", ".join("\u201c" + c + "\u201d" for c in choose)))
@@ -868,8 +980,25 @@ def _release(qid: int):
 
 def _send(tenant_id, q, req, via, to, subject, message, actor) -> tuple:
     qid = q["id"]
+    # M5 (27 Nov 2026): a business whose products are its Xero items sends the
+    # quotation as a Xero quote: Xero's own PDF (its Xero branding), marked Sent
+    # in Xero once the buyer has it, then followed there.
+    xero = None
     try:
-        pdf = make_pdf(tenant_id, q, req)
+        import xero_link as _X
+        if _X.quotes_via_xero(tenant_id):
+            if via == "whatsapp":
+                ok_wa, why_wa = wa_ready(tenant_id, to)
+                if not ok_wa:
+                    return False, why_wa          # before anything is made in Xero
+            ok_x, xero = _X.prepare_quotation(tenant_id, q, req, actor)
+            if not ok_x:
+                return False, xero
+    except Exception as e:
+        print(f"⚠️ quotation via Xero {qid}:", e)
+        return False, "Couldn't make the quotation in Xero just now. Nothing was sent. Please try again."
+    try:
+        pdf = xero["pdf"] if xero else make_pdf(tenant_id, q, req)
     except Exception as e:
         print(f"⚠️ quotation PDF {qid}:", e)
         return False, "The PDF couldn't be made just now. Please try again in a minute."
@@ -917,7 +1046,17 @@ def _send(tenant_id, q, req, via, to, subject, message, actor) -> tuple:
     ok, msg = qr.mark_sent(tenant_id, q["request_id"], {
         "value": doc["total"], "currency": doc["currency"], "valid_until": doc["valid_until"],
         "number": full_number(q), "via": via, "pdf": pdf, "pdf_name": fname}, actor)
-    return True, f"Quotation {full_number(q)} sent by {'email' if via == 'email' else 'WhatsApp'}. " + (msg if ok else "")
+    xnote = ""
+    if xero:
+        try:
+            import xero_link as _X
+            xnote = _X.finish_quotation(tenant_id, q["request_id"], xero["view"], via, actor) or ""
+            xnote = f" It's quote {xero['view'].get('quote_number')} in Xero." + xnote
+        except Exception as e:
+            print(f"⚠️ quotation via Xero finish {qid}:", e)
+            xnote = " The buyer has it, but Xero wasn't updated: mark the quote Sent in Xero."
+    return True, (f"Quotation {full_number(q)} sent by {'email' if via == 'email' else 'WhatsApp'}. "
+                  + (msg if ok else "") + xnote)
 
 
 def _send_wa_document(tenant_id, num, phone, pdf, fname, caption, actor) -> tuple:

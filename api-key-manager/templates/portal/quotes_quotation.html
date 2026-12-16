@@ -14,6 +14,8 @@
 .qe .was{display:block;font-size:11.5px;color:#B54708;font-weight:600;margin-top:2px}
 .qe .fixd{display:block;font-size:11.5px;color:#B54708;font-weight:700;margin-top:2px}
 .qe .meta{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+.qe .short{display:block;font-size:11.5px;color:#B42318;font-weight:700;margin-top:2px}   /* more than in stock: flag only */
+.qe td.qty input.over{border-color:#B42318;box-shadow:inset 0 0 0 1px #B42318}
 .qe .rm,#qePlan .rm{border:0;background:none;color:#B42318;font-size:12px;text-decoration:underline;cursor:pointer;padding:0}
 .qe-tot{display:grid;grid-template-columns:1fr auto;gap:4px 18px;font-size:13.5px;font-variant-numeric:tabular-nums;min-width:260px;justify-self:end}
 .qe-tot .k{color:var(--muted)} .qe-tot .v{text-align:right}
@@ -261,8 +263,9 @@
         <div class="qt-card">
           <div class="qe-tot" id="qeTot"></div>
           {% set bad = checks|selectattr(0, 'equalto', 'bad')|list %}
-          {% set warn = checks|selectattr(0, 'equalto', 'warn')|list %}
+          {% set warn = checks|selectattr(0, 'equalto', 'warn')|rejectattr(1, 'in', [qq.stock_warning(checks)])|list %}
           {% if draft %}
+          {% include "portal/_quote_stock_warning.html" %}
           {% if bad %}
           <b class="qe-todo-h">{{ bad|length }} thing{{ 's' if bad|length != 1 }} to finish before sending</b>
           {% for level, text in bad %}<a href="#{{ 'secProducts' if ('product' in text or 'price' in text or 'quantity' in text.lower() or 'asked for' in text) else ('secDelivery' if 'Delivery plan' in text else ('secNote' if 'question' in text else 'secTerms')) }}" class="qe-todo"><span>{{ text }}</span><span class="go">Go →</span></a>{% endfor %}
@@ -426,7 +429,7 @@
       name.addEventListener('input', openProducts);
       name.addEventListener('keydown', function (e) { pxKey(e); });
     }
-    var meta = el('span', { 'class': 'meta' }), was = el('span', { 'class': 'was' });
+    var meta = el('span', { 'class': 'meta' }), was = el('span', { 'class': 'was' }), short = el('span', { 'class': 'short' });
     var fixd = el('span', { 'class': 'fixd' }); fixd.textContent = ln.qty_fixed || '';
     var qty = input(ln.qty, { type: 'number', min: '0', step: 'any', 'aria-label': 'Quantity' });
     var unit = input(ln.unit, { maxlength: '40', placeholder: 'cases', 'aria-label': 'Unit' });
@@ -435,6 +438,9 @@
     var amt = el('td', { 'class': 'r' });
     tr._pid = ln.product_id || null; tr._list = (ln.list_price === undefined) ? null : ln.list_price; tr._code = ln.code || ''; tr._note = ln.note || '';
     tr._ai = (ln.ai && ln.ai.price) ? ln.ai : null; tr._sug = (ln.ai_suggest && ln.ai_suggest.length && !ln.product_id) ? ln.ai_suggest : null; tr._sugWhy = ln.ai_suggest_why || '';
+    // Image to Quotation phase 5: Option A / B from the customer's photos (Option B is not in the total)
+    tr._fit = ln.fit || null; tr._opt = (ln.option === 'A' || ln.option === 'B') ? ln.option : null; tr._pn = (ln.photo_n === undefined) ? null : ln.photo_n;
+    if (tr._opt) { setTimeout(function () { var b = el('span', { 'class': 'qt-pill p-grey', title: tr._opt === 'B' ? 'From the customer\u2019s photos: the alternative to Option A. Shown on the quotation with its price, not counted in the total.' : 'From the customer\u2019s photos: the customer will confirm which option before ordering. Counted in the total; Option B is the alternative.' }); b.textContent = 'Option ' + tr._opt; b.style.marginLeft = '6px'; if (name.parentNode) name.parentNode.appendChild(b); }, 0); }
     if (tr._ai) { aiMark(price, true); price.title = tr._ai.price.why || 'Filled in by AI Agent'; }
     price.addEventListener('input', function () { if (tr._ai) { aiDrop('price', name.value); tr._ai = null; aiMark(price, false); price.title = ''; } });
     tr._undoPrice = function () { if (!tr._ai) { return; } var w = tr._ai.price.was; price.value = (w === null || w === undefined) ? '' : w; tr._ai = null; aiMark(price, false); describe(); total(); };
@@ -512,6 +518,13 @@
         } else if (SH.variants.length > 1) { bits.push('Choose the variant'); }
       }
       meta.textContent = bits.join(' · ');
+      // More than in stock: flagged as the quantity is typed, never blocked (23 Nov 2026).
+      var q = parseFloat(qty.value), stk = (p && p.stock !== null && p.stock !== undefined) ? p.stock : null;
+      var over = stk !== null && !isNaN(q) && q > stk;
+      qty.classList.toggle('over', over);
+      short.textContent = over ? '⚠ ' + q + ' on the quotation, ' + (stk > 0 ? 'only ' + stk + ' in stock' : (p.web ? 'out of stock on your website' : 'none in stock')) : '';
+      // Same words as the server's check, for the box at the top (stockBox).
+      tr._over = over ? name.value.trim() + ' (' + q + ' on the quotation, ' + (p.web ? 'out of stock on your website' : Math.max(stk, 0) + ' in stock') + ')' : '';
       price.classList.toggle('need', price.value.trim() === '');
       was.textContent = '';
       if (PREV.lines) {     // a new version: what the version the buyer has said
@@ -524,6 +537,7 @@
     }
     name.addEventListener('change', function () {
       var p = byName[name.value.trim().toLowerCase()];
+      if (tr._fit && (!p || p.id !== tr._pid)) { tr._fit = null; tr._opt = null; if (/^(Based on:|Please confirm|Alternative to Option A)/.test(tr._note)) { tr._note = ''; } }
       tr._pid = p ? p.id : null; tr._list = p ? p.price : null; tr._code = p ? (p.sku || '') : '';
       if (p && price.value.trim() === '' && p.price !== null) { price.value = p.price; }
       describe(); total();
@@ -541,7 +555,7 @@
     });
     qty.addEventListener('change', function () { fixd.textContent = ''; fixRule(); describe(); total(); });
     [qty, price, disc].forEach(function (i) { i.addEventListener('input', function () { describe(); total(); }); });
-    var c1 = el('td', { 'class': 'nm' }); c1.appendChild(name); if (vsel) { c1.appendChild(vsel); if (vsel._btn) { c1.appendChild(vsel._btn); } } c1.appendChild(fixd); c1.appendChild(meta); c1.appendChild(was);
+    var c1 = el('td', { 'class': 'nm' }); c1.appendChild(name); if (vsel) { c1.appendChild(vsel); if (vsel._btn) { c1.appendChild(vsel._btn); } } c1.appendChild(fixd); c1.appendChild(meta); c1.appendChild(short); c1.appendChild(was);
     var c2 = el('td', { 'class': 'qty' }); c2.appendChild(qty);
     var c3 = el('td', { 'class': 'un' }); c3.appendChild(unit);
     var c4 = el('td', { 'class': 'num' }); c4.appendChild(price);
@@ -549,7 +563,7 @@
     var c7 = el('td');
     if (DRAFT) { var rm = el('button', { type: 'button', 'class': 'rm' }); rm.textContent = 'Remove'; rm.addEventListener('click', function () { if (tr._sugRow) { tr._sugRow.remove(); } if (tr._ai) { aiDrop('price', name.value); } tr.remove(); total(); dirty = true; }); c7.appendChild(rm); }
     [c1, c2, c3, c4, c5, amt, c7].forEach(function (c) { tr.appendChild(c); });
-    tr._get = function () { return { product_id: tr._pid, name: name.value, code: tr._code, qty: qty.value, unit: unit.value, list_price: tr._list, price: price.value, disc: disc.value, note: tr._note, variant_id: tr._vid, qty_fixed: fixd.textContent, ai: tr._ai, ai_suggest: tr._sug, ai_suggest_why: tr._sugWhy }; };
+    tr._get = function () { return { product_id: tr._pid, name: name.value, code: tr._code, qty: qty.value, unit: unit.value, list_price: tr._list, price: price.value, disc: disc.value, note: tr._note, variant_id: tr._vid, qty_fixed: fixd.textContent, ai: tr._ai, ai_suggest: tr._sug, ai_suggest_why: tr._sugWhy, fit: tr._fit, option: tr._opt, photo_n: tr._pn }; };
     tr._amount = function () { var p = parseFloat(price.value), q = parseFloat(qty.value), d = parseFloat(disc.value) || 0; return (isNaN(p) || isNaN(q)) ? 0 : Math.round(p * (1 - d / 100) * q * 100) / 100; };
     tr._amt = amt;
     describe();
@@ -620,9 +634,18 @@
     row._get = function () { return { date: d.value, text: t.value, ai: row._ai }; };
     plan.appendChild(row);
   }
+  // The stock box follows the quantities as they're typed, not only on save.
+  function stockBox() {
+    var box = document.getElementById('qeStock'); if (!box) { return; }
+    var short = [];
+    Array.prototype.forEach.call(lines.children, function (tr) { if (tr._over) { short.push(tr._over); } });
+    document.getElementById('qeStockList').textContent = short.join('; ') + (short.length ? '.' : '');
+    box.hidden = !short.length;
+  }
   function total() {
     var prod = 0, ch = 0;
-    Array.prototype.forEach.call(lines.children, function (tr) { var a = tr._amount(); prod += a; tr._amt.textContent = money(a); });
+    Array.prototype.forEach.call(lines.children, function (tr) { var a = tr._amount(); if (tr._opt !== 'B') { prod += a; } tr._amt.textContent = tr._opt === 'B' ? '(' + money(a) + ')' : money(a); });
+    stockBox();
     Array.prototype.forEach.call(charges.children, function (tr) { var a = tr._amount(); ch += a; tr._amt.textContent = money(a); });
     var sub = Math.round((prod + ch) * 100) / 100, rate = parseFloat(document.getElementById('taxRate').value) || 0;
     var tax = Math.round(sub * rate) / 100, tot = Math.round((sub + tax) * 100) / 100;

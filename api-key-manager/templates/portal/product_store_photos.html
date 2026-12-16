@@ -74,4 +74,5 @@
   {% endif %}
   <div class="pg-note">To add, remove or reorder these photos, change them in your WooCommerce store; they update here when the store syncs. Store gallery photos (beyond the main one) arrive once your PhiXtra plugin is updated.</div>
 </div>
+{% if fit and can_edit %}{% include "portal/_fit_details_card.html" %}{% endif %}
 {% endblock %}

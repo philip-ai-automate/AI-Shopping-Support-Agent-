@@ -2730,6 +2730,28 @@ def ensure_portal_tables():
         if not _column_exists(cur, "team_members", "messenger_access"):
             cur.execute("ALTER TABLE team_members ADD COLUMN messenger_access BOOLEAN NOT NULL DEFAULT FALSE")
 
+        # ── team_member_fb_pages (10 Dec 2026, mock-up board 19): which
+        # Facebook Page(s) a team member answers, one tick per Page like
+        # team_member_numbers for WhatsApp. Replaces the single
+        # messenger_access switch (kept, unused, as a rollback record).
+        # Deny-by-default. One-off carry-over: anyone who had the old switch
+        # on gets every Page their business has connected.
+        if not _table_exists(cur, "team_member_fb_pages"):
+            cur.execute("""
+                CREATE TABLE team_member_fb_pages (
+                    team_member_id INTEGER NOT NULL REFERENCES team_members(id) ON DELETE CASCADE,
+                    page_id        VARCHAR(64) NOT NULL,
+                    PRIMARY KEY (team_member_id, page_id)
+                )
+            """)
+            cur.execute("""
+                INSERT INTO team_member_fb_pages (team_member_id, page_id)
+                SELECT tm.id, p.page_id FROM team_members tm
+                  JOIN fb_pages p ON p.tenant_id = tm.tenant_id AND p.active
+                 WHERE tm.messenger_access
+                ON CONFLICT DO NOTHING
+            """)
+
         # ══════════════════════════════════════════════════════════════════
         # Web Chat team access (2026-09-18, follow-up requested right after
         # the Web Chat channel shipped). Same reasoning as Messenger's
@@ -3186,7 +3208,7 @@ def ensure_portal_tables():
             for _key in ("dashboard.page", "billing.subscription", "billing.credits",
                          "billing.invoices", "billing.payment_gateways", "settings.account",
                          "help.tutorials", "help.videos", "wa.report",
-                         "ai.api_keys", "ai.agent_profiles", "ecom.catalogue"):
+                         "ai.api_keys", "ai.agent_profiles"):
                 cur.execute(
                     _GRANT_ONCE_SQL,
                     (_pid, _key),
@@ -3513,7 +3535,6 @@ def ensure_portal_tables():
             "ecom.woo_sync_view", "ecom.woo_sync_delete",
             "ecom.data_sources_view", "ecom.data_sources_create", "ecom.data_sources_edit", "ecom.data_sources_delete",
             "ecom.discount_settings_view", "ecom.discount_settings_edit",
-            "ecom.catalogue_view", "ecom.catalogue_edit",
         )
         for _pid in _all_plan_ids_tagging:
             for _key in _ECOM_SPLIT_KEYS:
@@ -3529,7 +3550,6 @@ def ensure_portal_tables():
             "ecom.woo_sync":          ["ecom.woo_sync_view", "ecom.woo_sync_delete"],
             "ecom.data_sources":      ["ecom.data_sources_view", "ecom.data_sources_create", "ecom.data_sources_edit", "ecom.data_sources_delete"],
             "ecom.discount_settings": ["ecom.discount_settings_view", "ecom.discount_settings_edit"],
-            "ecom.catalogue":         ["ecom.catalogue_view", "ecom.catalogue_edit"],
         }
         try:
             cur.execute("SELECT id, permissions FROM tenant_roles")

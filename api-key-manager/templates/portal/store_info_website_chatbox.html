@@ -1,5 +1,5 @@
 {% extends "portal/base.html" %}
-{% block title %}Chat Box — PhiXtra Portal{% endblock %}
+{% block title %}Channels › Website — PhiXtra Portal{% endblock %}
 {% block content %}
 {% include "portal/_website_styles.html" %}
 {% include "portal/_chatbox_guide_styles.html" %}
@@ -14,7 +14,7 @@
 .cb-btn:hover{text-decoration:none;opacity:.92}
 .cb-note{border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;margin-bottom:18px;max-width:860px}
 .cb-note.soon{background:#FFF4D6;color:#5B3D00}
-.cb-note.ok{background:#E7F5EE;color:#0C5A36}
+.cb-note.ok{background:#E8EEF8;color:#0B1D40}
 .cb-steps{margin:0;padding-left:20px;font-size:14px;line-height:1.6;color:#111E2D}
 .cb-steps li{margin-bottom:6px}
 .cb-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 14px}
@@ -23,21 +23,34 @@
 .cb-small{font-size:13px;color:#4A5B78;margin:10px 0 0;line-height:1.5}
 .cb-small a{color:#0B1D40;font-weight:700}
 .cb-part{font-size:19px;font-weight:800;color:#0B1D40;margin:26px 0 12px}
+.ws-h{display:flex;gap:10px;align-items:center;font-size:16px;font-weight:800;color:#0B1D40;margin:0 0 6px}
+.ws-n{width:26px;height:26px;border-radius:50%;background:#0B1D40;color:#fff;font-size:13px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.ws-n.done{background:#E8EEF8;color:#0B1D40}
+.ws-ok{background:#E8EEF8;color:#0B1D40;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:600;margin:6px 0 0}
+.ws-wait{font-size:14px;color:#4A5B78;margin:6px 0 0}
+.ws-input{width:100%;max-width:420px;min-height:40px;border:1px solid #C3CEDF;border-radius:10px;padding:0 12px;font:inherit;font-size:14px;box-sizing:border-box}
+.ws-tick{display:flex;gap:8px;align-items:flex-start;font-size:14px;color:#111E2D;margin:10px 0 0;line-height:1.5}
+.ws-tick input{margin-top:3px}
+.ws-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.ws-tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:#0B1D40;color:#fff;white-space:nowrap}
+.ws-tag.off{background:#E8EEF8;color:#0B1D40}
+.ws-feat{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 14px;align-items:center;font-size:14px;margin-top:6px}
+.ws-feat a{color:#0B1D40;font-weight:700}
+.ws-table{border-collapse:collapse;width:100%;font-size:14px;margin-top:6px}
+.ws-table th,.ws-table td{padding:8px 10px;text-align:left;border-top:1px solid var(--line)}
+.ws-table th{font-size:12px;color:#4A5B78;font-weight:700}
+.ws-muted{font-size:13px;color:#4A5B78}
+.ws-chips{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 0}
+.ws-chips button{min-height:38px;padding:0 14px;border-radius:999px;border:1px solid #C3CEDF;background:#fff;color:#111E2D;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+.ws-chips button[aria-pressed="true"]{background:#0B1D40;border-color:#0B1D40;color:#fff}
 
 </style>
 
 <div class="si-header">
-  <div class="si-title">💬 Chat Box</div>
-  {% if shopify %}
-  <div class="si-sub">Your store is on Shopify, so there's no code to paste: the PhiXtra app adds the chat box to every page of <strong>{{ shopify.shop_name }}</strong>. You switch it on once, in your Shopify theme.</div>
-  {% else %}
-  <div class="si-sub">Copy one line of code into your website, or send the code and the steps by email. The chat box only works on <strong>{{ domain or 'your own website address' }}</strong>, so it is safe to paste anywhere on your site.</div>
-  {% endif %}
+  <div class="si-title">Channels › Website</div>
+  <div class="si-sub">Your AI Sales Agent answers every visitor on your website, day and night, and moves each enquiry towards an order. Choose your website, then follow the steps.</div>
 </div>
 
-{% if seen and not shopify %}
-<div class="cb-note ok" role="status">✅ We found the PhiXtra chat box on your website.</div>
-{% endif %}
 {% if ai_off %}
 <div class="cb-note soon" role="status">
   Your plan has no AI, so your team answers website visitors from the Inbox (Web Chat). Replies show in the visitor's chat box while they're on your site, or go by email if they've left. Turn on Chat alerts for your team on the Team page so no chat is missed.
@@ -49,14 +62,22 @@
 </div>
 {% endif %}
 
-{# 13 Nov 2026: the chat box look moved to Settings › Chat Box. #}
-<h2 class="cb-part" id="install">1. Put it on your website</h2>
+{% if not shopify and not woo.shop %}
+<div class="cb-card">
+  <h2 class="cb-h">Which website do you have?</h2>
+  <form method="POST" action="{{ url_for('portal.settings_chatbox_website_type') }}" class="ws-chips">
+    {% for k, label in platforms %}
+    <button type="submit" name="type" value="{{ k }}" aria-pressed="{{ 'true' if pick == k else 'false' }}">{{ label }}</button>
+    {% endfor %}
+  </form>
+</div>
+{% endif %}
 
 {% if shopify %}
 {# Shopify store connected through the app (2026-11-06): no code. #}
 {% set _seen = shopify.seen_minutes_ago %}
 {% if _seen is not none and _seen < 10080 %}
-<div class="cb-note ok" role="status">✅ Your chat box is on. Last seen on your store {% if _seen < 60 %}{{ _seen }} min{% elif _seen < 1440 %}{{ _seen // 60 }} h{% else %}{{ _seen // 1440 }} day{{ '' if _seen // 1440 == 1 else 's' }}{% endif %} ago.</div>
+<div class="cb-note ok" role="status">✓ Your chat box is on. Last seen on your store {% if _seen < 60 %}{{ _seen }} min{% elif _seen < 1440 %}{{ _seen // 60 }} h{% else %}{{ _seen // 1440 }} day{{ '' if _seen // 1440 == 1 else 's' }}{% endif %} ago.</div>
 {% else %}
 <div class="cb-note soon" role="status">⚠️ We haven't seen the chat box on your store yet. Follow the steps below to switch it on.</div>
 {% endif %}
@@ -73,10 +94,131 @@
   </div>
   <p class="cb-small">If you change themes in Shopify, switch the chat box on in the new theme too.</p>
 </div>
-{% else %}
+
+{% elif pick == 'wordpress' and woo.connected %}
+{# WordPress / WooCommerce, plugin connected (6 Dec 2026). #}
+<div class="cb-card ws-head">
+  <div>
+    <div style="font-size:17px;font-weight:800;color:#0B1D40">{{ business_name }}</div>
+    <div class="ws-muted">{{ (woo.shop.site if woo.shop else '') or woo.domain }}{% if woo.woocommerce %} · WooCommerce {{ woo.woocommerce }}{% endif %}{% if woo.plugin %} · PhiXtra plugin {{ woo.plugin }}{% endif %}</div>
+    <div class="ws-muted">{% if woo.connected_on %}Connected {{ woo.connected_on.strftime('%-d %b %Y') }}{% endif %}{% if woo.heard %} · last heard from {{ woo.heard }}{% endif %}</div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+    <span class="ws-tag">Connected</span>
+    {% if woo.wp_admin_url %}<a class="cb-btn line" href="{{ woo.wp_admin_url }}" target="_blank" rel="noopener">Open my WordPress ↗</a>{% endif %}
+  </div>
+</div>
+
+<div class="cb-card">
+  <div class="ws-h"><span class="ws-n done">1</span>Chat box on your website</div>
+  <div class="ws-ok">✓ Your chat box is on your website.</div>
+  <p class="cb-small">Change the chat box look below, or in WordPress under PhiXtra › Appearance.</p>
+</div>
+
+{% if woo.is_woo %}
+<div class="cb-card">
+  <div class="ws-h"><span class="ws-n {{ 'done' if woo.count else '' }}">2</span>Products and services your AI Sales Agent knows</div>
+  {% if woo.count %}
+  <div class="ws-ok">✓ {{ '{:,}'.format(woo.count) }} products and services{% if woo.count_sent %} · last sent {{ woo.count_sent }}{% endif %}</div>
+  {% else %}
+  <p class="cb-p">None sent yet. In the plugin open <strong>Products</strong> and press <strong>Sync</strong>. Your AI Sales Agent then suggests the right products and services and answers price and availability questions.</p>
+  {% endif %}
+  <div class="cb-row">
+    {% if woo.count and staff_can_open('portal.woo_sync') %}<a class="cb-btn line" href="{{ url_for('portal.woo_sync') }}">See the list</a>{% endif %}
+    {% if woo.wp_products_url %}<a class="cb-btn line" href="{{ woo.wp_products_url }}" target="_blank" rel="noopener">{{ 'Send again in WordPress ↗' if woo.count else 'Open Products in my WordPress ↗' }}</a>{% endif %}
+  </div>
+</div>
+
+<div class="cb-card">
+  <div class="ws-h"><span class="ws-n done">3</span>What your AI Sales Agent does on your website</div>
+  <div class="ws-feat">
+    {% for f in woo.features %}
+    <div>{{ f.text }}{% if f.link %} · <a href="{{ f.link[0] }}">{{ f.link[1] }} →</a>{% elif f.locked %} · <a href="{{ url_for('portal.billing_plans') }}">See plans →</a>{% endif %}</div>
+    <span class="ws-tag {{ 'off' if f.off else '' }}">{{ f.tag }}</span>
+    {% endfor %}
+  </div>
+</div>
+
+{% if woo.orders is not none %}
+<div class="cb-card">
+  <div class="ws-h"><span class="ws-n done">4</span>Orders from your quotations</div>
+  {% if not woo.plugin_ok %}
+  <div class="ws-feat"><div>Turn won quotations into WooCommerce orders</div><span class="ws-tag off">Update the PhiXtra plugin</span></div>
+  {% elif woo.orders %}
+  <table class="ws-table">
+    <thead><tr><th>Buyer</th><th>Quotation</th><th>Order</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for o in woo.orders %}
+      <tr>
+        <td>{{ o.buyer }}</td>
+        <td><a href="{{ url_for('portal.quotes_request_detail', request_id=o.request_id) }}">{{ o.quote_no or 'Open' }}</a></td>
+        <td>#{{ o.number }}</td>
+        <td><span class="ws-tag off">{{ o.word }}</span></td>
+        <td>{% if o.url %}<a href="{{ o.url }}" target="_blank" rel="noopener">Open ↗</a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="cb-p">No orders yet. When a quotation is won, you can turn it into a WooCommerce order from the quotation.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endif %}
+
+{% elif pick == 'wordpress' %}
+{# WordPress / WooCommerce, not connected yet (6 Dec 2026). #}
+<div class="cb-card">
+  <div class="ws-h"><span class="ws-n {{ 'done' if woo.domain else '' }}">1</span>Your website address</div>
+  {% if woo.domain %}
+  <div class="ws-ok">✓ {{ woo.domain }}</div>
+  <p class="cb-small">Your AI Agent reads your website here, so it can answer your customers. The plugin also connects from this address.</p>
+  {% else %}
+  <p class="cb-p">Your AI Agent reads your website here, so it can answer your customers. The plugin also connects from this address.</p>
+  <form method="POST" action="{{ url_for('portal.store_info_website_connect') }}">
+    <input type="hidden" name="back" value="website">
+    <input type="text" name="url" class="ws-input" placeholder="www.yourwebsite.co.uk" required>
+    <label class="ws-tick"><input type="checkbox" name="permission" value="yes" required>This is my business's website, and my AI Agent may read its public pages to answer customers.</label>
+    <div class="cb-row"><button type="submit" class="cb-btn">Save address</button></div>
+  </form>
+  {% endif %}
+</div>
+
+<div class="cb-card">
+  <div class="ws-h"><span class="ws-n">2</span>Install the PhiXtra plugin</div>
+  <p class="cb-p">In WordPress go to <strong>Plugins › Add New</strong>, search <strong>"PhiXtra"</strong>, press <strong>Install Now</strong>, then <strong>Activate</strong>. It's free.</p>
+  <div class="cb-row">
+    {% if woo.wp_plugins_url %}<a class="cb-btn" href="{{ woo.wp_plugins_url }}" target="_blank" rel="noopener">Open Plugins in my WordPress ↗</a>{% endif %}
+    <a class="cb-btn line" href="{{ woo.plugin_page }}" target="_blank" rel="noopener">See it on WordPress.org ↗</a>
+  </div>
+</div>
+
+<div class="cb-card">
+  <div class="ws-h"><span class="ws-n">3</span>Connect it to PhiXtra</div>
+  <p class="cb-p">In WordPress open <strong>PhiXtra</strong> and press <strong>Connect to PhiXtra</strong>. A PhiXtra page opens: press <strong>Approve</strong>. The chat box then shows on every page of your website. No code to paste.</p>
+  <div class="ws-wait">⏳ Waiting for your plugin to connect.</div>
+  <div class="cb-row"><a class="cb-btn line" href="{{ url_for('portal.settings_chatbox') }}">Check again</a></div>
+</div>
+
+<div class="cb-card">
+  <div class="ws-h"><span class="ws-n">4</span>Send your products and services</div>
+  <p class="cb-p">In the plugin open <strong>Products</strong> and press <strong>Sync</strong>. Your AI Sales Agent then suggests the right products and services and answers price and availability questions.</p>
+  {% if woo.wp_products_url %}<div class="cb-row"><a class="cb-btn line" href="{{ woo.wp_products_url }}" target="_blank" rel="noopener">Open Products in my WordPress ↗</a></div>{% endif %}
+  <p class="cb-small">Only if your website uses WooCommerce. Without it, your AI Agent learns from reading your website.</p>
+</div>
+
+{% elif pick %}
+{# Shopify (not through the app), Wix, Squarespace, Other: today's code and steps. #}
+{% if seen %}<div class="cb-note ok" role="status">✓ We found the PhiXtra chat box on your website.</div>{% endif %}
+{% if not domain %}
+<div class="cb-note" role="status" style="background:#FFFAEB;border:1px solid #FEC84B;border-radius:10px;padding:12px 14px;margin-bottom:14px">
+  First tell us your website address, so the chat box works there and your AI Agent can read your website.
+  <a href="{{ url_for('portal.store_info_website_connect') }}" style="font-weight:700;margin-left:4px">Connect your website →</a>
+</div>
+{% endif %}
 <div class="cb-card">
   <h2 class="cb-h">Your chat box code</h2>
-  <p class="cb-p">Paste it just before the closing <code>&lt;/body&gt;</code> tag of your website, or in your website builder's "custom code" setting for all pages.</p>
+  <p class="cb-p">Paste it just before the closing <code>&lt;/body&gt;</code> tag of your website, or in your website builder's "custom code" setting for all pages. The chat box only works on <strong>{{ domain or 'your own website address' }}</strong>, so it is safe to paste anywhere on your site.</p>
   <div class="cb-code" id="cbCode">{{ code }}</div>
   <div class="cb-row">
     <button type="button" class="cb-btn" id="cbCopy">Copy code</button>
@@ -86,28 +228,16 @@
     </form>
   </div>
 </div>
-
+{% set k = pick if pick in guides else 'other' %}{% set g = guides[k] %}
 <div class="cb-card" id="where">
   <h2 class="cb-h">Where to paste it</h2>
-  {% if platform == 'wordpress' %}
-  <p class="cb-p">On WordPress, use the free PhiXtra AI Sales Agent plugin instead of this code. Install it from your WordPress dashboard (Plugins › Add New, search "PhiXtra"), activate it, then click <strong>Connect to PhiXtra</strong> inside it. Your API key and the chat box are set up for you.</p>
-  {% else %}
-  {% set start = platform if platform in ('shopify', 'wix', 'squarespace') else 'other' %}
-  <div class="cb-tabs" role="tablist" aria-label="Website platform">
-    {% for k, g in guides.items() %}
-    <button type="button" role="tab" class="cb-tab" data-tab="{{ k }}" aria-selected="{{ 'true' if start == k else 'false' }}">{{ g.name }}</button>
-    {% endfor %}
-  </div>
-  {% for k, g in guides.items() %}
-  <div class="cb-panel" data-panel="{{ k }}" role="tabpanel" {% if start != k %}hidden{% endif %}>
-    {% include "portal/_chatbox_guide_one.html" %}
-  </div>
-  {% endfor %}
-  {% set send_back = 'chatbox' %}{% set send_platform = start %}
+  {% include "portal/_chatbox_guide_one.html" %}
+  {% set send_back = 'chatbox' %}{% set send_platform = k %}
   {% include "portal/_chatbox_send.html" %}
-  {% endif %}
 </div>
 
+{% else %}
+<p class="cb-p">Choose your website above to see the steps.</p>
 {% endif %}
 
 <script>
@@ -129,6 +259,6 @@
   });
 })();
 </script>
-<h2 class="cb-part" id="look">2. How it looks</h2>
+<h2 class="cb-part" id="look">How it looks</h2>
 {% include "portal/_chatbox_customise.html" %}
 {% endblock %}

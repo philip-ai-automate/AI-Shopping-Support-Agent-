@@ -17,10 +17,11 @@
       <div class="afd-name">{{ P.seq_name }} · message {{ [P.steps_sent + 1, A.steps|length]|min }} of {{ A.steps|length }}</div>
       <div class="afd-steps">
         {% for st in A.steps %}
-        <div class="afd-st">
+        {% set _off = st.state != 'done' and ((st.channel != 'whatsapp' and not A.has_email) or (st.channel == 'whatsapp' and not A.phone)) %}
+        <div class="afd-st{{ ' off' if _off }}">
           <span class="afd-dot {{ st.state }}">{{ '✓' if st.state == 'done' else st.n }}</span>
           <div><b>{{ '● WhatsApp' if st.channel == 'whatsapp' else '✉ Email' }} · {{ st.name }}</b>
-            <p>{% if st.state == 'done' %}Sent{% elif st.state == 'next' %}{{ 'Next' }}{% else %}Only if there's still no reply{% endif %}</p></div>
+            <p>{% if _off %}Skipped: {{ 'no WhatsApp number' if st.channel == 'whatsapp' else 'no email address, they talk to you on WhatsApp' if A.phone else 'no email address' }}{% elif st.state == 'done' %}Sent{% elif st.state == 'next' %}{{ 'Next' }}{% else %}Only if there's still no reply{% endif %}</p></div>
           <span class="afd-when {{ 'next' if st.state == 'next' }}">{% if st.state == 'next' and st.when %}{{ st.when.strftime('%a %-d %b, %-I:%M%p')|replace('AM','am')|replace('PM','pm') }}<br><span>{{ A.tz_label }} time</span>{% elif st.state == 'next' %}Soon{% endif %}</span>
         </div>
         {% endfor %}
@@ -51,8 +52,10 @@
         <select name="sequence_id" id="afdSeq" required>{% for q in A.seqs %}<option value="{{ q.id }}">{{ q.name }}</option>{% endfor %}</select>
         <button type="submit" class="afd-btn pri">Start follow-up</button>
       </form>
-      {% if not A.phone %}<div class="afd-help">No WhatsApp number on this deal, so only emails will go.</div>{% endif %}
-      {% if not A.has_email %}<div class="afd-help">No email address on this deal, so only WhatsApp messages will go.</div>{% endif %}
+      {# 28 Nov 2026: follow up where the buyer already talks to you. #}
+      {% if A.phone and not A.has_email %}<div class="afd-help">They talk to you on <b>WhatsApp</b> and there's no email address, so only a follow-up's WhatsApp messages go out. One with only emails won't start.</div>
+      {% elif A.has_email and not A.phone %}<div class="afd-help">No WhatsApp chat with them yet, so only a follow-up's <b>emails</b> go out. One with only WhatsApp messages won't start.</div>
+      {% elif not A.phone and not A.has_email %}<div class="afd-help">No email address and no WhatsApp chat, so there's no way to follow up yet. Add one with Edit at the top.</div>{% endif %}
     {% else %}
       <div class="afd-help">No follow-up is running yet. Write one in <a href="{{ url_for('portal.email_sequences') }}">Outreach › Email › Sequences</a> and start it, then it can be used here and in your <a href="{{ url_for('portal.sales_pipeline_settings') }}#followups">follow-up rules</a>.</div>
     {% endif %}
@@ -68,6 +71,7 @@
   .afd-name { font-size:18px; font-weight:800; color:#0B1D40; margin:6px 0 10px } .afd-name.muted { color:var(--muted) }
   .afd-st { display:grid; grid-template-columns:24px minmax(0,1fr) auto; gap:10px; align-items:start; padding:9px 0; border-top:1px solid #EEF2F7 }
   .afd-st:first-child { border-top:0 }
+  .afd-st.off b { color:var(--muted); text-decoration:line-through } .afd-st.off p { color:#92400E }
   .afd-dot { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:800 }
   .afd-dot.done { background:#0B1D40; color:#fff } .afd-dot.next { border:2px solid #16A34A; color:#16A34A } .afd-dot.todo { background:#F1F5F9; color:#94A3B8 }
   .afd-st b { font-size:14px; color:var(--ink) } .afd-st p { margin:2px 0 0; font-size:12.5px; color:var(--muted) }

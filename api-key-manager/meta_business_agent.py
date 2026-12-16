@@ -230,6 +230,8 @@ def _extract_skill_fragments(system_prompt: str, wizard_marker: str):
     customisation = system_prompt.split(wizard_marker, 1)[1].strip()
     fragments = []
     for _id, needle, description, key in _WIZARD_BEHAVIOUR_FRAGMENTS:
+        if _id in ("orders", "recommend", "promo"):  # B2C, switched off
+            continue
         # Find the one sentence containing this needle rather than pushing
         # the whole concatenated blob — matches how buildPreview() in
         # ai_instruction.html assembles each behaviour as its own sentence.

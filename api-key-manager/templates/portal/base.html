@@ -161,7 +161,7 @@
     .sb-sub a:hover{background:rgba(3,12,24,0.05); color:var(--ink); text-decoration:none}
     .sb-sub a:hover:before{background:rgba(3,12,24,0.50)}
     .sb-sub a.active{background:rgba(3,12,24,0.12); color:var(--ink); font-weight:650}
-    .sb-sub a.active:before{background:var(--good); box-shadow:0 0 5px rgba(18,183,106,0.4)}
+    .sb-sub a.active:before{background:#0B1D40; box-shadow:0 0 5px rgba(11,29,64,0.35)}
 
     /* Locked-feature badge — shown on any menu item the merchant's current
        plan doesn't grant. Never hides the item (a locked item is still a
@@ -172,6 +172,12 @@
 
     /* Sidebar divider */
     .sb-divider{height:1px; background:var(--line); margin:8px 12px}
+    .sb-soon-item{display:flex; align-items:center; gap:9px; padding:9px 10px; font-size:13px; font-weight:500;
+                  color:rgba(3,12,24,0.40); cursor:default; border-bottom:1px solid rgba(3,12,24,0.05)}
+    .sb-soon-item:before{content:""; width:6px; height:6px; border-radius:50%; background:rgba(3,12,24,0.12); flex-shrink:0}
+    .sb-chan-tag{margin-left:auto; font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; background:#E8EEF8; color:#0B1D40; white-space:nowrap}
+    .sb-chan-on{background:#0B1D40; color:#fff}
+    .sb-chan-fix{background:#FEC84B !important; color:#111E2D !important}
 
     /* Sidebar footer */
     .sb-footer{
@@ -207,7 +213,15 @@
        convention as the Contacts page's column-visibility prefs),
        never touches other viewers.
        ═══════════════════════════════════════════════════════════ */
-    .sb-toggle-row{ padding:0 0 8px; display:flex; justify-content:flex-end; flex-shrink:0 }
+    .sb-toggle-row{ padding:0 0 8px; display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-shrink:0 }
+    /* Ask PhiXtra in the side menu, above the menu search (10 Dec 2026; was a floating button top right) */
+    .sb-ask{ flex:1; min-width:0; height:32px; display:flex; align-items:center; gap:8px; padding:0 10px 0 4px;
+      background:rgba(255,255,255,0.10); color:#fff; border:1px solid rgba(157,184,232,0.55); border-radius:10px; cursor:pointer;
+      font:700 13px/1 inherit; text-align:left; white-space:nowrap; overflow:hidden }
+    .sb-ask:hover{ background:rgba(255,255,255,0.18); border-color:#9DB8E8 }
+    .sb-ask:focus-visible{ outline:2px solid #9DB8E8; outline-offset:2px }
+    .sb-ask img{ width:24px; height:24px; border-radius:999px; background:#fff; object-fit:contain; padding:2px; box-sizing:border-box; flex-shrink:0 }
+    .sb-ask[aria-expanded="true"]{ background:rgba(157,184,232,0.28); border-color:#9DB8E8 }
     .sb-toggle{
       width:28px; height:28px; border-radius:8px; flex-shrink:0;
       background:rgba(3,12,24,0.06); border:1px solid rgba(3,12,24,0.10);
@@ -224,7 +238,9 @@
        apply there, so none of these rules should leak into that layout even
        if a viewer collapsed on desktop and later opened the app narrower. */
     @media(min-width:861px){
-      .sidebar.collapsed .sb-toggle-row{ justify-content:center; padding:0 0 8px }
+      .sidebar.collapsed .sb-toggle-row{ justify-content:center; padding:0 0 8px; flex-direction:column }
+      .sidebar.collapsed .sb-ask{ flex:none; width:32px; padding:0; justify-content:center }
+      .sidebar.collapsed .sb-ask-label{ display:none }
 
       .sidebar.collapsed{width:72px}
       .sidebar.collapsed .sb-brand{padding:22px 10px 18px}
@@ -266,7 +282,7 @@
     }
 
     body.sb-collapsed{--sidebar-w:72px}
-    @media(max-width:860px){ body.sb-collapsed{--sidebar-w:0px} .sb-toggle-row{display:none} }
+    @media(max-width:860px){ body.sb-collapsed{--sidebar-w:0px} .sb-toggle-row .sb-toggle{display:none} }
 
     /* ─── IMPERSONATE BAR ─── */
     .impersonate-bar{
@@ -562,7 +578,7 @@
     /* ═══════════════════════════════════════════════════════════
        BRAND NAVY SIDEBAR (2026-09-25, approved mock-up)
        The side menu uses PhiXtra's brand navy (#030C18, the logo and
-       phixtra.com colour) with WhatsApp green (#25D366) marking the page
+       phixtra.com colour) with light navy (#9DB8E8, 6 Dec 2026) marking the page
        you're on. Written as overrides of the white-menu rules above so
        the layout rules stay untouched. The logo file is dark-on-white,
        so it sits on a white rounded tile rather than being recoloured.
@@ -582,8 +598,8 @@
 
     .sb-link, .sb-group-toggle{color:#fff; border-bottom-color:rgba(255,255,255,0.07)}
     .sb-link:hover, .sb-group-toggle:hover{background:rgba(255,255,255,0.06); color:#fff}
-    .sb-link.active{background:rgba(37,211,102,0.14); color:#fff; box-shadow:inset 3px 0 0 #25D366}
-    .sb-group-toggle.open{background:rgba(255,255,255,0.08); color:#fff; box-shadow:inset 3px 0 0 #25D366}
+    .sb-link.active{background:rgba(157,184,232,0.16); color:#fff; box-shadow:inset 3px 0 0 #9DB8E8}
+    .sb-group-toggle.open{background:rgba(255,255,255,0.08); color:#fff; box-shadow:inset 3px 0 0 #9DB8E8}
 
     .sb-sub{border-left-color:rgba(255,255,255,0.12)}
     .sb-subtoggle{color:#9DB8E8}
@@ -592,11 +608,15 @@
     .sb-subgroup-inner > .sb-subtoggle:before{background:rgba(255,255,255,0.45)}
     .sb-subtoggle:hover{background:rgba(255,255,255,0.06); color:#fff}
     .sb-sub a{color:#fff; border-bottom-color:rgba(255,255,255,0.05)}
+    .sb-soon-item{color:rgba(255,255,255,0.45); border-bottom-color:rgba(255,255,255,0.05)}
+    .sb-soon-item:before{background:rgba(255,255,255,0.20)}
+    .sb-chan-tag{background:rgba(255,255,255,0.10); color:#9DB8E8}
+    .sb-chan-on{background:#E8EEF8; color:#0B1D40}
     .sb-sub a:before{background:rgba(255,255,255,0.45)}
     .sb-sub a:hover{background:rgba(255,255,255,0.06); color:#fff}
     .sb-sub a:hover:before{background:rgba(255,255,255,0.6)}
-    .sb-sub a.active{background:rgba(37,211,102,0.14); color:#fff}
-    .sb-sub a.active:before{background:#25D366; box-shadow:0 0 6px rgba(37,211,102,0.6)}
+    .sb-sub a.active{background:rgba(157,184,232,0.16); color:#fff}
+    .sb-sub a.active:before{background:#9DB8E8; box-shadow:0 0 6px rgba(157,184,232,0.6)}
 
     /* Padlock: the 🔒 emoji renders soft/grey and differently per device,
        so it's hidden (font-size:0 keeps the markup and its tooltip) and a
@@ -622,7 +642,7 @@
       background:rgba(255,255,255,0.06)!important; border-color:rgba(255,255,255,0.10)!important;
     }
     .sb-footer > a:first-of-type:hover{background:rgba(255,255,255,0.10)!important}
-    .sb-footer > a:first-of-type > div:first-child{background:#25D366!important; color:#03240F!important}
+    .sb-footer > a:first-of-type > div:first-child{background:#9DB8E8!important; color:#0B1D40!important}
     .sb-footer > a:first-of-type > div:last-child > div:first-child{color:#fff!important}
     .sb-footer > a:first-of-type > div:last-child > div:last-child{color:#fff!important}
     #tourStartBtn{color:#fff!important}
@@ -640,6 +660,9 @@
     .sb-search-input{color:#fff}
     .sb-search-input::placeholder{color:rgba(255,255,255,0.8)}
   </style>
+  {# Set up your AI Agent (11 Dec 2026): pages opened in a pop-up or panel on that page show without the menu. #}
+  <style>html.in-popup .sidebar,html.in-popup .footer,html.in-popup .wh-bar,html.in-popup #whPop,html.in-popup .impersonate-bar,html.in-popup .demo-bar,html.in-popup #apxBar,html.in-popup .sb-mobile-toggle,html.in-popup .sb-mobile-topbar,html.in-popup .dv-bar{display:none!important}html.in-popup .site-main{margin-left:0!important;padding-top:0!important}html.in-popup .page{padding:14px 18px 24px!important;max-width:none!important}</style>
+  <script>try{if(window.self!==window.top&&window.parent.SETUP_POPUP){document.documentElement.classList.add('in-popup')}}catch(e){}</script>
   {% block head %}{% endblock %}
 </head>
 
@@ -667,6 +690,13 @@
     <!-- Collapse/expand toggle (desktop only) — sits directly above the
          search box now, not floating on the sidebar's outer edge. -->
     <div class="sb-toggle-row">
+      {% if _logged_in %}
+      <button type="button" class="sb-ask" id="apxBtn" aria-controls="apxPanel" aria-expanded="false"
+              title="Not sure how to do something? Ask PhiXtra and it takes you straight there.">
+        <img src="{{ url_for('static', filename='portal/phixtra-icon.png') }}" alt="">
+        <span class="sb-ask-label">Ask PhiXtra</span>
+      </button>
+      {% endif %}
       <button class="sb-toggle" id="sbCollapseToggle" type="button" aria-label="Collapse menu" title="Collapse menu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><line x1="9.5" y1="4" x2="9.5" y2="20"></line></svg>
       </button>
@@ -706,7 +736,7 @@
       <span id="sidebarInboxBadge" class="{% if not _inbox_unread_count %}is-zero{% endif %}"
             role="link" tabindex="0"
             data-href="{{ url_for('portal.my_inbox', show='waiting') }}"
-            data-wa="{{ _iw.get('wa', 0) }}" data-fb="{{ _iw.get('fb', 0) }}" data-web="{{ _iw.get('web', 0) }}"
+            data-wa="{{ _iw.get('wa', 0) }}" data-fb="{{ _iw.get('fb', 0) }}" data-web="{{ _iw.get('web', 0) }}" data-em="{{ _iw.get('em', 0) }}"
             aria-label="{{ _inbox_unread_count }} chat{{ '' if _inbox_unread_count == 1 else 's' }} waiting for your reply. Open them"
             style="background:#F04438;color:#fff;font-size:11px;font-weight:700;cursor:pointer;
                    padding:2px 7px;border-radius:999px;line-height:1.4;flex-shrink:0;
@@ -721,13 +751,14 @@
       var tip = null;
       function n(k){ return parseInt(b.getAttribute('data-' + k) || '0', 10) || 0; }
       function show(){
-        var t = n('wa') + n('fb') + n('web'); if (!t) return;
+        var t = n('wa') + n('fb') + n('web') + n('em'); if (!t) return;
         hide();
         tip = document.createElement('div'); tip.className = 'ibx-tip'; tip.setAttribute('role', 'tooltip');
         tip.innerHTML = '<b>' + t + (t === 1 ? ' chat' : ' chats') + ' waiting for your reply</b>' +
           '<div class="ch"><span><i style="background:#25D366"></i>WhatsApp</span><span>' + n('wa') + '</span></div>' +
           '<div class="ch"><span><i style="background:#7C3AED"></i>Web Chat</span><span>' + n('web') + '</span></div>' +
           '<div class="ch"><span><i style="background:#0866FF"></i>Messenger</span><span>' + n('fb') + '</span></div>' +
+          (n('em') ? '<div class="ch"><span><i style="background:#0B1D40"></i>Email</span><span>' + n('em') + '</span></div>' : '') +
           '<div class="go">Click to see them →</div>';
         document.body.appendChild(tip);
         var r = b.getBoundingClientRect(), w = tip.offsetWidth;
@@ -742,7 +773,7 @@
       b.addEventListener('keydown', function(e){ if (e.key === 'Enter' || e.key === ' ') go(e); });
       window.phxInboxBadge = function(w){            // live update from the Inbox poll
         if (!w) return;
-        b.setAttribute('data-wa', w.wa || 0); b.setAttribute('data-fb', w.fb || 0); b.setAttribute('data-web', w.web || 0);
+        b.setAttribute('data-wa', w.wa || 0); b.setAttribute('data-fb', w.fb || 0); b.setAttribute('data-web', w.web || 0); b.setAttribute('data-em', w.em || 0);
         var t = w.total || 0;
         b.textContent = t < 100 ? String(t) : '99+';
         b.style.display = t > 0 ? '' : 'none'; b.classList.toggle('is-zero', !t);
@@ -751,6 +782,58 @@
     })();
     </script>
     {% endif %}
+
+    <!-- ── Channels (6 Dec 2026): every connection in one place. Instagram
+         is coming soon (not clickable); Facebook Messenger live 7 Dec 2026. -->
+    {% set _chan_group = request.endpoint in ('portal.settings_chatbox', 'portal.whatsapp_connect', 'email_channel.page', 'facebook.messenger_connect') %}
+    {% set _con = chan_on if chan_on is defined else {} %}
+    <div class="sb-group">
+      <div class="sb-group-toggle {% if _chan_group %}open{% endif %}"
+           data-tour="nav-channels" onclick="sbToggle(this)">
+        <span class="sb-gtitle">
+          <span class="sb-icon">🔌</span> Channels
+        </span>
+        <span class="sb-arrow">▾</span>
+      </div>
+      <div class="sb-sub {% if _chan_group %}open{% endif %}">
+        {# Email (7 Dec 2026): on every plan, like WhatsApp, Website and Messenger; staff need the Roles tick. #}
+        {% if staff_can_open('email_channel.page') %}
+        <a href="{{ url_for('email_channel.page') }}"
+           class="{% if request.endpoint == 'email_channel.page' %}active{% endif %}">
+          Email
+          {% if _con.get('em') == 'fix' %}<span class="sb-chan-tag sb-chan-fix">Reconnect</span>
+          {% elif _con.get('em') == 'on' %}<span class="sb-chan-tag sb-chan-on">Connected</span>{% endif %}
+        </a>
+        {% else %}
+        <span class="sb-soon-item">Email <span class="sb-chan-tag">Coming soon</span></span>
+        {% endif %}
+        {# Facebook Messenger (7 Dec 2026): any plan may connect it (channels are never gated). #}
+        {% if staff_can_open('facebook.messenger_connect') %}
+        <a href="{{ url_for('facebook.messenger_connect') }}"
+           class="{% if request.endpoint == 'facebook.messenger_connect' %}active{% endif %}">
+          Facebook Messenger
+          {% if _con.get('fb') %}<span class="sb-chan-tag sb-chan-on">Connected</span>{% endif %}
+        </a>
+        {% endif %}
+        {% if staff_can_open('portal.whatsapp_connect') %}
+        <a href="{{ url_for('portal.whatsapp_connect') }}"
+           class="{% if request.endpoint == 'portal.whatsapp_connect' %}active{% endif %}">
+          WhatsApp
+          {% if 'wa.connect_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>
+          {% elif _con.get('wa') %}<span class="sb-chan-tag sb-chan-on">Connected</span>{% endif %}
+        </a>
+        {% endif %}
+        <span class="sb-soon-item">Instagram <span class="sb-chan-tag">Coming soon</span></span>
+        {% if staff_can_open('portal.settings_chatbox') %}
+        <a href="{{ url_for('portal.settings_chatbox') }}"
+           class="{% if request.endpoint == 'portal.settings_chatbox' %}active{% endif %}">
+          Website
+          {% if 'store.website_connect' not in granted_features %}<span class="sb-lock" title="Website plans">🔒</span>
+          {% elif _con.get('web') %}<span class="sb-chan-tag sb-chan-on">Connected</span>{% endif %}
+        </a>
+        {% endif %}
+      </div>
+    </div>
 
     <!-- ── Outreach group (2026-10-24, was "Campaigns"): WhatsApp and Email
          campaigns, Calls and Social Media under one menu, each its own
@@ -839,6 +922,7 @@
           </div>
           </div>
         </div>
+        {% if marketing_tools_on %}{# Outreach › Email: PhiXtra only (9 Dec 2026) #}
         <div class="sb-subgroup">
           <button type="button" class="sb-subtoggle {% if _email_camp_group %}open{% endif %}"
                   onclick="sbSubToggle(this)" aria-expanded="{{ 'true' if _email_camp_group else 'false' }}">
@@ -846,7 +930,7 @@
             <span class="sb-arrow" aria-hidden="true">▾</span>
           </button>
           <div class="sb-sub2 {% if _email_camp_group %}open{% endif %}">
-          {% if staff_can_open('portal.email_campaigns') %}
+          {% if marketing_tools_on and staff_can_open('portal.email_campaigns') %}
           <a href="{{ url_for('portal.email_campaigns') }}"
              class="{% if request.endpoint == 'portal.email_campaigns' and request.args.get('view') != 'segments' %}active{% endif %}">
             All Campaigns
@@ -867,7 +951,7 @@
             {% if 'campaigns_email.all_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
           </a>
           {% endif %}
-          {% if staff_can_open('portal.email_campaign_segments_page') %}
+          {% if marketing_tools_on and staff_can_open('portal.email_campaign_segments_page') %}
           <a href="{{ url_for('portal.email_campaign_segments_page') }}"
              class="{% if request.endpoint == 'portal.email_campaign_segments_page' %}active{% endif %}">
             Email Segment
@@ -883,8 +967,9 @@
           {% endif %}
           </div>
         </div>
+        {% endif %}
         {# Social Media (2026-10-24): moved here from its own menu. Only once the business has connected Buffer, as before. #}
-        {% if buffer_connected %}
+        {% if buffer_connected and marketing_tools_on %}
         <div class="sb-subgroup">
           <button type="button" class="sb-subtoggle {% if _social_group %}open{% endif %}"
                   onclick="sbSubToggle(this)" aria-expanded="{{ 'true' if _social_group else 'false' }}">
@@ -942,14 +1027,17 @@
     <!-- ── CRM group (2026-09-09 merge) — one menu for the whole contact
          record: people, companies, phone/WhatsApp numbers, notes, tags and
          activity all live on the same profile now instead of being split
-         across a separate "Contacts" menu and "Sales Pipeline" menu. ── -->
+         across a separate "Contacts" menu and "Pipeline" menu. ── -->
     {% set _crm_group = request.endpoint in ('portal.whatsapp_contacts', 'portal.whatsapp_contact_detail',
                                               'portal.crm_companies', 'portal.crm_company_detail',
                                               'portal.crm_merge_review',
                                               'portal.whatsapp_segments', 'portal.whatsapp_segment_detail',
                                               'portal.sales_pipeline', 'portal.opportunity_detail', 'portal.report_pipeline_overview',
                                               'portal.sales_pipeline_settings', 'portal.lead_labels_page',
-                                              'portal.lead_labels_import_bounces', 'bookings.demos', 'portal.follow_ups_page') %}
+                                              'portal.lead_labels_import_bounces', 'bookings.demos', 'portal.follow_ups_page',
+                                              'portal.leads_page', 'portal.lead_detail', 'portal.lead_scoring_explainer',
+                                              'portal.leads_check_these', 'portal.leads_same_customer',
+                                              'leadfinder.page', 'leadfinder.job') %}
     <div class="sb-group">
       <div class="sb-group-toggle {% if _crm_group %}open{% endif %}"
            data-tour="nav-contacts" onclick="sbToggle(this)">
@@ -981,10 +1069,16 @@
         </a>
         {% endif %}
         {% if staff_can_open('portal.sales_pipeline') %}
-        <a href="{{ url_for('portal.sales_pipeline') }}"
-           class="{% if request.endpoint in ('portal.sales_pipeline', 'portal.opportunity_detail') %}active{% endif %}">
-          Pipeline Board
+        <a href="{{ url_for('portal.sales_pipeline') }}" title="Every enquiry from Lead to Won, as a board or a list"
+           class="{% if request.endpoint in ('portal.sales_pipeline', 'portal.opportunity_detail', 'portal.leads_page', 'portal.lead_detail', 'portal.lead_scoring_explainer', 'portal.leads_check_these', 'portal.leads_same_customer') %}active{% endif %}">
+          Pipeline
           {% if 'crm.pipeline_board_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
+        </a>
+        {% endif %}
+        {% if lead_finder_menu %}
+        <a href="{{ url_for('leadfinder.page') }}"
+           class="{% if request.endpoint in ('leadfinder.page', 'leadfinder.job') %}active{% endif %}">
+          Find New Leads
         </a>
         {% endif %}
         {# Follow-ups moved here from Leads (user 2026-10-23) #}
@@ -1009,7 +1103,7 @@
           {% if 'crm.demos_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         </a>
         {% endif %}
-        {% if staff_can_open('portal.daily_targets') %}
+        {% if marketing_tools_on and staff_can_open('portal.daily_targets') %}
         <a href="{{ url_for('portal.daily_targets') }}"
            class="{% if request.endpoint == 'portal.daily_targets' %}active{% endif %}">
           Daily Targets
@@ -1040,66 +1134,8 @@
       </div>
     </div>
 
-    <!-- Leads group — "How Lead Scoring Works" moved here from CRM (2026-09-21),
-         under its own "Leads" group instead of a flat link, since it now has
-         a submenu. "Leads Report" moved out to the Reports menu (2026-09-22)
-         — every report in the portal lives under one Reports menu now, none
-         scattered under the feature they report on. Moved above Voice Calls
-         (2026-09-22, explicit request). -->
-    {% set _leads_group = request.endpoint in ('portal.leads_overview', 'portal.leads_page', 'portal.lead_detail', 'portal.lead_scoring_explainer', 'portal.team_performance', 'portal.team_performance_person', 'leadfinder.page', 'leadfinder.job', 'portal.lead_qual_dashboard') %}
-    <div class="sb-group">
-      <div class="sb-group-toggle {% if _leads_group %}open{% endif %}"
-           data-tour="nav-leads" onclick="sbToggle(this)">
-        <span class="sb-gtitle">
-          <span class="sb-icon">🔥</span> Leads
-        </span>
-        <span class="sb-arrow">▾</span>
-      </div>
-      <div class="sb-sub {% if _leads_group %}open{% endif %}">
-        {% if staff_can_open('portal.leads_overview') %}
-        <a href="{{ url_for('portal.leads_overview') }}"
-           class="{% if request.endpoint == 'portal.leads_overview' %}active{% endif %}">
-          Leads Overview
-          {% if 'leads.page' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
-        </a>
-        {% endif %}
-        {% if staff_can_open('portal.leads_page') %}
-        <a href="{{ url_for('portal.leads_page') }}"
-           class="{% if request.endpoint in ('portal.leads_page', 'portal.lead_detail') %}active{% endif %}">
-          All Leads
-          {% if 'leads.page' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
-        </a>
-        {% endif %}
-        {# Lead Qualification dashboard (2026-10-30; moved CRM → Leads 2026-11-06): B2B plan + PhiXtra only, like AI Lead Qualification #}
-        {% if aiq_dashboard_on() and staff_can_open('portal.lead_qual_dashboard') %}
-        <a href="{{ url_for('portal.lead_qual_dashboard') }}"
-           class="{% if request.endpoint == 'portal.lead_qual_dashboard' %}active{% endif %}">
-          Lead Qualification
-        </a>
-        {% endif %}
-        {% if lead_finder_menu %}
-        <a href="{{ url_for('leadfinder.page') }}"
-           class="{% if request.endpoint in ('leadfinder.page', 'leadfinder.job') %}active{% endif %}">
-          Find New Leads
-        </a>
-        {% endif %}
-        {% if staff_can_open('portal.team_performance') %}
-        <a href="{{ url_for('portal.team_performance') }}"
-           class="{% if request.endpoint in ('portal.team_performance', 'portal.team_performance_person') %}active{% endif %}">
-          Team performance
-          {% if 'leads.page' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
-        </a>
-        {% endif %}
-        {% if staff_can_open('portal.lead_scoring_explainer') %}
-        <a href="{{ url_for('portal.lead_scoring_explainer') }}"
-           class="{% if request.endpoint == 'portal.lead_scoring_explainer' %}active{% endif %}">
-          How Lead Scoring Works
-          {% if 'leads.page' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
-        </a>
-        {% endif %}
-      </div>
-    </div>
-
+    <!-- Leads menu removed (Enquiry to order, 9 Dec 2026): Lead is the first step of CRM › Pipeline;
+         Leads Overview, Lead Qualification and Team performance moved to Reports; Find New Leads to CRM. -->
     <!-- Quotations (2026-10-30, Intelligent RFQ): its own menu after Leads —
          where a sale goes next. B2B plan + PhiXtra only, like AI Lead Qualification. -->
     {% if quotes_on() and staff_can_open('portal.quotes_requests') %}
@@ -1117,8 +1153,8 @@
         <span class="sb-arrow">▾</span>
       </div>
       <div class="sb-sub {% if _quotes_group %}open{% endif %}">
-        <!-- One Sales Pipeline (2026-11-10): Quotations is where a quote is made and approved;
-             sent, won and lost quotations are followed on the deal in CRM › Sales Pipeline. -->
+        <!-- One Pipeline (2026-11-10): Quotations is where a quote is made and approved;
+             sent, won and lost quotations are followed on the opportunity in CRM › Pipeline. -->
         <a href="{{ url_for('portal.quotes_requests') }}"
            class="{% if request.endpoint in ('portal.quotes_requests', 'portal.quotes_request_new') or _qreq %}active{% endif %}">
           Requests to quote
@@ -1189,7 +1225,6 @@
         'portal.products', 'portal.product_add', 'portal.product_edit',
         'portal.product_delete', 'portal.orders', 'portal.order_detail',
         'portal.customers', 'portal.customer_detail', 'portal.shopify_store',
-        'portal.catalogue_browse', 'portal.catalogue_category', 'portal.catalogue_selections',
         'portal.woo_sync',
         'portal.data_sources', 'portal.data_source_upload', 'portal.data_source_map',
         'portal.data_source_sync', 'portal.data_source_delete', 'portal.data_source_google_connect',
@@ -1208,11 +1243,25 @@
         <span class="sb-arrow">▾</span>
       </div>
       <div class="sb-sub sb-sub-tall {% if _commerce_group %}open{% endif %}">
-        {% if staff_can_open('portal.products') %}
+        {# 11 Dec 2026: these moved into Set up your AI Agent; kept here only for people who can't open that page. #}
+        {% set _no_setup = setup_page_open is defined and not setup_page_open() %}
+        {% if _no_setup and staff_can_open('portal.products') %}
         <a href="{{ url_for('portal.products') }}"
            class="{% if request.endpoint in ('portal.products','portal.product_add','portal.product_edit') %}active{% endif %}">
           My Products &amp; Services
           {% if 'ecom.products_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
+        </a>
+        {% endif %}
+        {% if _no_setup and _has_woocommerce and staff_can_open('portal.woo_sync') %}
+        <a href="{{ url_for('portal.woo_sync') }}" class="{% if request.endpoint == 'portal.woo_sync' %}active{% endif %}">
+          WooCommerce Sync
+          {% if 'ecom.woo_sync_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
+        </a>
+        {% endif %}
+        {% if _no_setup and _excel_products_ok and staff_can_open('portal.data_sources') %}
+        <a href="{{ url_for('portal.data_sources') }}" class="{% if request.endpoint and request.endpoint.startswith('portal.data_source') %}active{% endif %}">
+          Add products from Excel
+          {% if 'ecom.data_sources_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         </a>
         {% endif %}
         {% if staff_can_open('portal.orders') %}
@@ -1230,28 +1279,12 @@
           {% if 'ecom.customers_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         </a>
         {% endif %}
-        {% if _has_woocommerce %}
-        {% if staff_can_open('portal.woo_sync') %}
-        <a href="{{ url_for('portal.woo_sync') }}"
-           class="{% if request.endpoint == 'portal.woo_sync' %}active{% endif %}">
-          WooCommerce Sync
-          {% if 'ecom.woo_sync_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
-        </a>
-        {% endif %}
-        {% endif %}
-        {# Shopify Store (2026-11-06): Shopify businesses only, where WooCommerce Sync sits for WooCommerce shops #}
+        {# Shopify Store (2026-11-06; kept 11 Dec 2026: it's the Shopify connection — products, buyers, chat box): Shopify businesses only, where WooCommerce Sync sits for WooCommerce shops #}
         {% if _store_platform == 'shopify' and staff_can_open('portal.shopify_store') %}
         <a href="{{ url_for('portal.shopify_store') }}"
            class="{% if request.endpoint == 'portal.shopify_store' %}active{% endif %}">
           Shopify Store
           {% if 'ecom.shopify_store_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
-        </a>
-        {% endif %}
-        {% if _excel_products_ok and staff_can_open('portal.data_sources') %}
-        <a href="{{ url_for('portal.data_sources') }}"
-           class="{% if request.endpoint in ('portal.data_sources','portal.data_source_upload','portal.data_source_map','portal.data_source_sync','portal.data_source_delete','portal.data_source_google_connect','portal.data_source_google_callback','portal.data_source_google_setup') %}active{% endif %}">
-          Add products from Excel
-          {% if 'ecom.data_sources_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         </a>
         {% endif %}
         {% if staff_can_open('portal.wa_discount_settings') %}
@@ -1273,7 +1306,7 @@
         {% endif %}
         {# Cart Recovery (2026-10-24): moved here from its own menu, as a sub-menu
            with its own arrow like Campaigns › WhatsApp / Email. WooCommerce stores only. #}
-        {% if _has_woocommerce %}
+        {% if _has_woocommerce and staff_can_open('portal.cart_recovery_dashboard') %}
         <div class="sb-subgroup">
           <button type="button" class="sb-subtoggle {% if _cr_group %}open{% endif %}"
                   onclick="sbSubToggle(this)" aria-expanded="{{ 'true' if _cr_group else 'false' }}">
@@ -1304,7 +1337,7 @@
     <!-- ── AI Agent group — not part of PhiXtra Connect. Store Information
          moved in as a sub-menu 2026-10-24 (it's what the AI reads). ── -->
     {% set _si_group = request.endpoint and (request.endpoint == 'portal.store_info' or request.endpoint.startswith('portal.store_info_')) %}
-    {% set _ai_group = _si_group or request.endpoint == 'about.page' or request.endpoint in ('portal.chat_archive', 'portal.chat_archive_session') or request.endpoint in ('portal.api_keys', 'portal.ai_instruction', 'portal.ai_instruction_whatsapp', 'portal.ai_instruction_website', 'portal.handoff_rules', 'portal.ai_agents', 'portal.ai_agents_new', 'portal.ai_agents_edit') or (request.endpoint == 'portal.verified_specs_settings' and customer is defined and customer and customer.tenant_source_type != 'whatsapp') %}
+    {% set _ai_group = _si_group or request.endpoint == 'about.page' or request.endpoint in ('portal.chat_archive', 'portal.chat_archive_session') or request.endpoint in ('portal.api_keys', 'portal.ai_instruction', 'portal.ai_instruction_whatsapp', 'portal.ai_instruction_website', 'portal.handoff_rules', 'portal.ai_agents', 'portal.ai_agents_new', 'portal.ai_agents_edit') %}
     <div class="sb-group">
       <div class="sb-group-toggle {% if _ai_group %}open{% endif %}"
            data-tour="nav-ai" onclick="sbToggle(this)">
@@ -1317,17 +1350,22 @@
         {# About your business (22 Nov 2026): one page for everything the AI Agent knows;
            replaces Store Information and the WhatsApp / Website AI Instruction pages. #}
         {% if staff_can_open('about.page') %}
-        <a href="{{ url_for('about.page') }}" class="{% if request.endpoint == 'about.page' %}active{% endif %}">About your business</a>
+        {% set _sn = setup_needed_count() if setup_needed_count is defined else 0 %}
+        <a href="{{ url_for('about.page') }}" class="{% if request.endpoint == 'about.page' %}active{% endif %}" title="Everything your AI Agent needs, on one page">Set up your AI Agent{% if _sn %} <span style="background:#F79009;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px;margin-left:4px" title="{{ _sn }} {{ 'step still needs' if _sn == 1 else 'steps still need' }} you">{{ _sn }}</span>{% endif %}</a>
         {% endif %}
-        {# Website links back in the menu (22 Nov 2026): they were in Store Information, removed with it by mistake. #}
-        {% if staff_can_open('portal.store_info_website_connect') %}
+        {# 11 Dec 2026: Connect / Sync / Delete Website are steps of Set up your AI Agent now (pop-ups there). #}
+        {% set _no_setup2 = setup_page_open is defined and not setup_page_open() %}
+        {% if _no_setup2 and staff_can_open('portal.store_info_website_connect') %}
         <a href="{{ url_for('portal.store_info_website_connect') }}" class="{% if request.endpoint == 'portal.store_info_website_connect' %}active{% endif %}">Connect Website{% if 'store.website_connect' not in granted_features %}<span class="sb-lock" title="Website + WhatsApp plans">🔒</span>{% endif %}</a>
         {% endif %}
-        {% if staff_can_open('portal.store_info_website_sync') %}
+        {% if _no_setup2 and staff_can_open('portal.store_info_website_sync') %}
         <a href="{{ url_for('portal.store_info_website_sync') }}" class="{% if request.endpoint == 'portal.store_info_website_sync' %}active{% endif %}">Sync Website{% if 'store.website_connect' not in granted_features %}<span class="sb-lock" title="Website + WhatsApp plans">🔒</span>{% endif %}</a>
         {% endif %}
-        {% if staff_can_open('portal.store_info_website_delete') %}
-        <a href="{{ url_for('portal.store_info_website_delete') }}" class="{% if request.endpoint == 'portal.store_info_website_delete' %}active{% endif %}">Delete Website{% if 'store.website_connect' not in granted_features %}<span class="sb-lock" title="Website + WhatsApp plans">🔒</span>{% endif %}</a>
+        {% if _no_setup2 and staff_can_open('portal.handoff_rules') %}
+        <a href="{{ url_for('portal.handoff_rules') }}" class="{% if request.endpoint == 'portal.handoff_rules' %}active{% endif %}">
+          Handoff Rules
+          {% if 'ai.handoff_rules_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
+        </a>
         {% endif %}
         {% if _store_platform != 'shopify' and staff_can_open('portal.api_keys') %}
         <a href="{{ url_for('portal.api_keys') }}"
@@ -1336,37 +1374,16 @@
           {% if 'ai.api_keys_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         </a>
         {% endif %}
-        {% if staff_can_open('portal.ai_agents') %}
-        <a href="{{ url_for('portal.ai_agents') }}"
-           class="{% if request.endpoint in ('portal.ai_agents','portal.ai_agents_new','portal.ai_agents_edit') %}active{% endif %}">
-          AI Agent Profiles
-          {% if 'ai.agent_profiles_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
-        </a>
-        {% endif %}
-        {% if staff_can_open('portal.handoff_rules') %}
-        <a href="{{ url_for('portal.handoff_rules') }}"
-           class="{% if request.endpoint == 'portal.handoff_rules' %}active{% endif %}">
-          Handoff Rules
-          {% if 'ai.handoff_rules_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
-        </a>
-        {% endif %}
-        {# Discounts in Chat (11 Nov 2026): Shopify businesses only for now (WooCommerce later); hidden for B2B businesses; padlock on Free. #}
-        {% if _store_platform in ('shopify', 'woocommerce') and not _is_b2b and staff_can_open('portal.ai_discounts') %}
+        {# 11 Dec 2026: AI Agent Profiles (one AI Agent per business for now) and Handoff Rules moved into Set up your AI Agent. #}
+        {# Discounts in Chat: only when the PhiXtra Shopify app is installed or the WooCommerce plugin is connected (9 Dec 2026); hidden for B2B businesses; padlock on Free. #}
+        {% if _discounts_menu and not _is_b2b and staff_can_open('portal.ai_discounts') %}
         <a href="{{ url_for('portal.ai_discounts') }}"
            class="{% if request.endpoint in ('portal.ai_discounts', 'portal.ai_discounts_save') %}active{% endif %}">
           Discounts in Chat
           {% if 'ai.discounts_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         </a>
         {% endif %}
-        {% if customer is defined and customer and customer.tenant_source_type != 'whatsapp' %}
-        {% if staff_can_open('portal.verified_specs_settings') %}
-        <a href="{{ url_for('portal.verified_specs_settings') }}"
-           class="{% if request.endpoint == 'portal.verified_specs_settings' %}active{% endif %}">
-          Verified Specs
-          {% if 'woo.verified_specs_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
-        </a>
-        {% endif %}
-        {% endif %}
+        {# Verified Specs removed 11 Dec 2026 (no one used it). #}
         {# Chat Archive (2026-10-24): the AI's past conversations (website and WhatsApp); moved here from Ecommerce. Any business with a website (2026-11-06: _has_site, was _has_woocommerce). #}
         {% if _has_site and staff_can_open('portal.chat_archive') %}
         <a href="{{ url_for('portal.chat_archive') }}"
@@ -1385,7 +1402,7 @@
          other report — including Leads Report, moved here from the Leads
          menu — is consolidated here so there's exactly one place to look
          for any report. ── -->
-    {% set _rep_group = request.endpoint in ('portal.reports', 'portal.report_usage', 'portal.report_cart', 'portal.report_billing', 'portal.report_ai_performance', 'portal.report_custom_picker', 'portal.report_custom_entity', 'portal.report_leads_sources', 'portal.report_not_a_fit', 'portal.email_campaigns_reports', 'portal.email_campaign_report', 'calls.calls_report', 'portal.analytics', 'portal.reports_page', 'portal.whatsapp_reports') or (request.endpoint or '').startswith('reports.') %}
+    {% set _rep_group = request.endpoint in ('portal.leads_overview', 'portal.lead_qual_dashboard', 'portal.team_performance', 'portal.team_performance_person', 'portal.reports', 'portal.report_usage', 'portal.report_cart', 'portal.report_billing', 'portal.report_ai_performance', 'portal.report_custom_picker', 'portal.report_custom_entity', 'portal.report_leads_sources', 'portal.report_not_a_fit', 'portal.email_campaigns_reports', 'portal.email_campaign_report', 'calls.calls_report', 'portal.analytics', 'portal.reports_page', 'portal.whatsapp_reports') or ((request.endpoint or '').startswith('reports.') and not (request.endpoint or '').startswith('reports.dash')) %}
     <div class="sb-group">
       <div class="sb-group-toggle {% if _rep_group %}open{% endif %}"
            data-tour="nav-reports" onclick="sbToggle(this)">
@@ -1396,13 +1413,31 @@
       </div>
       <div class="sb-sub {% if _rep_group %}open{% endif %}">
         {# Reports & Dashboards (2026-11-19): every plan. Old report pages retired 19 Nov (step 2): their links open the matching new report. #}
-        {% if staff_can_open('reports.dashboards') %}
-        <a href="{{ url_for('reports.dashboards') }}"
-           class="{% if (request.endpoint or '').startswith('reports.dashboard') %}active{% endif %}">Dashboards</a>
-        {% endif %}
+        {# Dashboards moved to Settings › Dashboard (7 Dec 2026): Reports keeps reports only. #}
         {% if staff_can_open('reports.library') %}
         <a href="{{ url_for('reports.library') }}"
            class="{% if request.endpoint in ('reports.library', 'reports.view', 'reports.ask') %}active{% endif %}">All reports</a>
+        {% endif %}
+        {# Moved from the Leads menu (Enquiry to order, 9 Dec 2026) #}
+        {% if staff_can_open('portal.leads_overview') %}
+        <a href="{{ url_for('portal.leads_overview') }}"
+           class="{% if request.endpoint == 'portal.leads_overview' %}active{% endif %}">
+          Leads Overview
+          {% if 'leads.page' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
+        </a>
+        {% endif %}
+        {% if aiq_dashboard_on() and staff_can_open('portal.lead_qual_dashboard') %}
+        <a href="{{ url_for('portal.lead_qual_dashboard') }}"
+           class="{% if request.endpoint == 'portal.lead_qual_dashboard' %}active{% endif %}">
+          Lead Qualification
+        </a>
+        {% endif %}
+        {% if staff_can_open('portal.team_performance') %}
+        <a href="{{ url_for('portal.team_performance') }}"
+           class="{% if request.endpoint in ('portal.team_performance', 'portal.team_performance_person') %}active{% endif %}">
+          Team performance
+          {% if 'leads.page' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
+        </a>
         {% endif %}
         {# Custom reports (2026-11-21): Growth + Scale only — Starter doesn't see it (approved mock-up screen 6). #}
         {% if reports_custom_ok is defined and staff_can_open('reports.custom_mine') and reports_custom_ok() %}
@@ -1449,7 +1484,8 @@
          sub-menu too. Same pages, ticks and padlocks. -->
     {% set _team_group = request.endpoint and (request.endpoint == 'portal.team_page' or request.endpoint.startswith('portal.team_create') or request.endpoint.startswith('portal.team_role') or request.endpoint.startswith('portal.team_department') or request.endpoint.startswith('portal.team_position') or request.endpoint == 'portal.record_access') %}
     {% set _bill_group = request.endpoint in ('portal.billing', 'portal.billing_plans', 'portal.invoices', 'portal.billing_subscribe', 'portal.billing_subscribe_checkout', 'portal.payment_settings') %}
-    {% set _set_group = _team_group or _bill_group or request.endpoint in ('portal.settings', 'portal.settings_chatbox', 'portal.whatsapp_connect', 'portal.channels_page', 'buffer.connect', 'mailbox.page') %}
+    {% set _dash_group = (request.endpoint or '').startswith('reports.dash') %}
+    {% set _set_group = _dash_group or _team_group or _bill_group or request.endpoint in ('portal.settings', 'portal.channels_page', 'buffer.connect', 'mailbox.page') %}
     <div class="sb-group">
       <div class="sb-group-toggle {% if _set_group %}open{% endif %}"
            data-tour="nav-settings" onclick="sbToggle(this)">
@@ -1466,13 +1502,6 @@
           {% if 'settings.account' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         </a>
         {% endif %}
-        {% if staff_can_open('portal.settings_chatbox') %}
-        <a href="{{ url_for('portal.settings_chatbox') }}"
-           class="{% if request.endpoint == 'portal.settings_chatbox' %}active{% endif %}">
-          Chat Box
-          {% if 'store.website_connect' not in granted_features %}<span class="sb-lock" title="Website plans">🔒</span>{% endif %}
-        </a>
-        {% endif %}
         {% if staff_can_open('portal.channels_page') %}
         <a href="{{ url_for('portal.channels_page') }}"
            class="{% if request.endpoint in ('portal.channels_page', 'buffer.connect', 'mailbox.page') %}active{% endif %}">
@@ -1480,12 +1509,19 @@
           {% if 'channels.page' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         </a>
         {% endif %}
-        {% if staff_can_open('portal.whatsapp_connect') %}
-        <a href="{{ url_for('portal.whatsapp_connect') }}"
-           class="{% if request.endpoint == 'portal.whatsapp_connect' %}active{% endif %}">
-          WhatsApp Connect
-          {% if 'wa.connect_view' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
-        </a>
+        {# Dashboard (7 Dec 2026, mock-up JEXZYxEerWHAiFojrk4s1M): each person's dashboard, and custom ones. #}
+        {% if staff_can_open('reports.dash_settings_ready') %}
+        <div class="sb-subgroup">
+          <button type="button" class="sb-subtoggle {% if _dash_group %}open{% endif %}"
+                  onclick="sbSubToggle(this)" aria-expanded="{{ 'true' if _dash_group else 'false' }}">
+            <span>Dashboard</span>
+            <span class="sb-arrow" aria-hidden="true">▾</span>
+          </button>
+          <div class="sb-sub2 {% if _dash_group %}open{% endif %}">
+            <a href="{{ url_for('reports.dash_settings_ready') }}" class="{% if request.endpoint == 'reports.dash_settings_ready' %}active{% endif %}">Ready-made</a>
+            <a href="{{ url_for('reports.dash_settings_custom') }}" class="{% if request.endpoint == 'reports.dash_settings_custom' %}active{% endif %}">Custom</a>
+          </div>
+        </div>
         {% endif %}
         <div class="sb-subgroup">
           <button type="button" class="sb-subtoggle {% if _team_group %}open{% endif %}"
@@ -1658,22 +1694,22 @@
 <!-- ══════════════ DEMO MODE BANNER ══════════════ -->
 {% if _demo_visitor %}
   <div class="demo-bar dv-bar">
-    <span><span class="dv-long">PhiXtra demo · You are the {{ 'shop' if _demo_visitor.shop else 'seller' }}</span><strong class="dv-short">{{ 'Shop' if _demo_visitor.shop else 'Seller' }} demo</strong></span>
-    <a href="{{ _demo_visitor.buyer_url }}" target="_blank" rel="noopener"><span class="dv-long">Open the </span>{{ 'Shopper' if _demo_visitor.shop else 'Buyer' }} chat</a>
-    <a href="#" onclick="var p=document.getElementById('dvPhone');p.hidden=!p.hidden;return false"><span class="dv-long">Be the {{ 'shopper' if _demo_visitor.shop else 'buyer' }} on </span>your phone<span class="dv-long"> / WhatsApp</span></a>
+    <span><span class="dv-long">PhiXtra demo · You are the {{ 'online store' if _demo_visitor.shop else 'supplier' }}</span><strong class="dv-short">{{ 'Store' if _demo_visitor.shop else 'Supplier' }} demo</strong></span>
+    <a href="{{ _demo_visitor.buyer_url }}" target="_blank" rel="noopener"><span class="dv-long">Open the </span>Customer chat</a>
+    <a href="#" onclick="var p=document.getElementById('dvPhone');p.hidden=!p.hidden;return false"><span class="dv-long">Be the customer on </span>your phone<span class="dv-long"> / WhatsApp</span></a>
     <a href="{{ _demo_visitor.trial_url }}" style="background:#fff;color:#1d4ed8;text-decoration:none;padding:1px 10px;border-radius:999px;line-height:18px"><span class="dv-long">Start my free {{ '' if _demo_visitor.shop else 'B2B ' }}trial</span><span class="dv-short">Free {{ '' if _demo_visitor.shop else 'B2B ' }}trial</span></a>
   </div>
   <div id="dvPhone" hidden style="position:fixed;z-index:10050;top:96px;right:12px;width:min(560px,calc(100vw - 24px));background:#fff;color:#111E2D;border-radius:14px;box-shadow:0 12px 40px rgba(11,29,64,.25);padding:16px 18px;font-size:14px;line-height:1.45">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <strong style="font-size:15px">Be the {{ 'shopper' if _demo_visitor.shop else 'buyer' }} on your phone</strong>
+      <strong style="font-size:15px">Be the customer on your phone</strong>
       <a href="#" onclick="document.getElementById('dvPhone').hidden=true;return false" style="color:#64748b;text-decoration:none;font-size:20px;line-height:1">×</a>
     </div>
     <p style="margin:0 0 12px;color:#475569">Scan with your phone camera. Your messages show here in your own Inbox, and only you can see them.</p>
     <div style="display:flex;gap:18px;flex-wrap:wrap">
       <div style="flex:1;min-width:200px;text-align:center">
-        <img src="{{ _demo_visitor.buyer_qr }}" alt="QR code for the Buyer chat" style="width:150px;height:150px">
+        <img src="{{ _demo_visitor.buyer_qr }}" alt="QR code for the Customer chat" style="width:150px;height:150px">
         <div style="font-weight:700;margin-top:4px">Website chat</div>
-        <a href="{{ _demo_visitor.buyer_url }}" target="_blank" rel="noopener" style="color:#1d4ed8">Open the Buyer chat</a>
+        <a href="{{ _demo_visitor.buyer_url }}" target="_blank" rel="noopener" style="color:#1d4ed8">Open the Customer chat</a>
       </div>
       {% if _demo_visitor.wa_url %}
       <div style="flex:1;min-width:200px;text-align:center">
@@ -1754,6 +1790,19 @@
         </div>
       </div>
       {% endif %}
+    {% endif %}
+    {# AI message alerts (7 Dec 2026): the levels the owner chose on Buy Credits. #}
+    {% set _aib = ai_alert_bar_data() %}
+    {% if _aib %}
+    <div role="status" style="background:#0B1D40;color:#fff;border-radius:12px;padding:12px 16px;margin:0 0 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:14px;line-height:1.45">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9DB8E8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+      <span style="flex:1;min-width:220px"><b>{{ _aib.title }}</b>: {{ _aib.body }}{% if _aib.in_app %} Buy AI messages on the PhiXtra website.{% endif %}</span>
+      {% if not _aib.in_app %}<a href="{{ url_for('portal.billing') }}#ai-messages" style="background:#fff;color:#0B1D40;text-decoration:none;font-weight:700;border-radius:8px;padding:10px 14px">Buy AI messages</a>{% endif %}
+      <form method="POST" action="{{ url_for('portal.billing_ai_alerts_dismiss') }}" style="margin:0">
+        <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}"/>
+        <button type="submit" aria-label="Dismiss alert" style="font:inherit;background:transparent;border:1px solid #9DB8E8;color:#fff;border-radius:8px;padding:9px 12px;min-height:44px;cursor:pointer">Dismiss</button>
+      </form>
+    </div>
     {% endif %}
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
@@ -1906,47 +1955,48 @@
 
 <script>
 (function(){
-  // Rewritten 18 Nov 2026 (user approved wording): sales system, all channels, AI Agent.
+  // Rewritten 15 Dec 2026 (user approved wording): channels, AI Agent writes
+  // follow-ups + team approves, photo enquiries only on plans that have them.
   var STEPS = [
     { sel: null, pos: 'center',
       title: 'Welcome to PhiXtra',
-      body:  'PhiXtra makes sure no enquiry is missed. Your AI Agent answers every buyer, turns enquiries into quotes and follows up until the sale. This tour shows you where everything is.' },
+      body:  'Your AI Agent answers every enquiry on every channel, turns it into a request to quote and writes the follow-ups until the order is confirmed. This tour shows you where everything is.' },
     { sel: '[data-tour="nav-dashboard"]', pos: 'right',
       title: 'Dashboard',
-      body:  'Start here each day: what to set up next, new enquiries, quotes waiting and sales won.' },
+      body:  'Start here each day: what still needs setting up, new enquiries, quotations waiting and orders won. Choose a ready-made or custom dashboard in Settings.' },
     { sel: '[data-tour="nav-conversations"]', pos: 'right',
       title: 'Inbox',
-      body:  'Every enquiry from your website chat, WhatsApp and Messenger in one place. Your AI Agent replies day and night in the buyer\'s language, and your team can take over any chat.' },
-    { sel: '[data-tour="nav-leads"]', pos: 'right',
-      title: 'Leads',
-      body:  'Your AI Agent qualifies each enquiry and scores it, so your team calls the buyers most likely to buy first.' },
+      body:  'Every enquiry from your website chat, WhatsApp, Messenger and email in one place. Your AI Agent replies day and night in the customer\'s language, and your team can take over any conversation.' },
+    { sel: '[data-tour="nav-channels"]', pos: 'right',
+      title: 'Channels',
+      body:  'Connect where your customers reach you: your website chat box, WhatsApp, Facebook Messenger and email. Your AI Agent replies on every channel you connect.' },
     { sel: '[data-tour="nav-quotes"]', pos: 'right',
       title: 'Quotations',
-      body:  'Requests to quote arrive from your AI Agent. Make the quotation, send it, and PhiXtra follows it up until the buyer answers.' },
+      body:  'Your AI Agent sends you a request to quote when a customer is ready. Make the quotation, approve it and send it.{% if tour_photos_on() %} Customers can also send a photo, and your AI Agent finds the matching products and services and shows why they fit.{% endif %}' },
     { sel: '[data-tour="nav-contacts"]', pos: 'right',
       title: 'CRM',
-      body:  'Your contacts and Sales Pipeline: every deal from first message to won, with its full history.' },
+      body:  'Every contact and company, with the full history. The Pipeline shows each enquiry move from Lead to Quote requested, Quote sent and Won. In Follow-ups your AI Agent writes each follow-up and your team approves it before it is sent.' },
     { sel: '[data-tour="nav-campaigns"]', pos: 'right',
       title: 'Outreach',
-      body:  'Bring buyers back with WhatsApp and email campaigns, follow-ups, calls and social posts.' },
+      body:  'Bring customers back with WhatsApp campaigns and WhatsApp calls.' },
     { sel: '[data-tour="nav-ecommerce"]', pos: 'right',
       title: 'Products & Orders',
-      body:  'Your products and prices, from your website, Shopify, WooCommerce or a list, so your AI Agent always gives the right price.' },
+      body:  'Your orders, customers and discount settings, so your AI Agent always gives the right price and availability for your products and services.' },
     { sel: '[data-tour="nav-ai"]', pos: 'right',
       title: 'PhiXtra AI Agent',
-      body:  'Set how your AI Agent sells: what it knows, how it talks, when it hands over to your team, and your chat box.' },
+      body:  'Set up your AI Agent on one page: what it knows about your business, your website, how it replies and when your team takes over. Chat Archive keeps every website chat.' },
     { sel: '[data-tour="nav-reports"]', pos: 'right',
       title: 'Reports',
-      body:  'See your enquiries, leads, quotes and sales, by person and by period.' },
+      body:  'See enquiries, leads, quotations and orders, by person and by period. Growth and Scale plans can also build custom reports.' },
     { sel: '[data-tour="nav-settings"]', pos: 'right',
       title: 'Settings',
-      body:  'Your business details, team and roles, integrations like Shopify and Xero, and your plan.' },
-    { sel: '#apxBtn', pos: 'bottom',
+      body:  'Your business details, team and roles, integrations like Shopify and Xero, your dashboard, and Credits & Billing for your plan and AI messages.' },
+    { sel: '#apxBtn', pos: 'right',
       title: 'Ask PhiXtra',
       body:  'Not sure how to do something? Ask PhiXtra and it takes you straight there.' },
     { sel: null, pos: 'center', last: true,
       title: 'You\'re all set',
-      body:  'Run this tour again any time from "Take a Tour" in the menu.' },
+      body:  'Start with "Set up your AI Agent" so it knows your business. Run this tour again any time from "Take a Tour" in the menu.' },
   ];
 
   var cur = 0;
@@ -2113,42 +2163,42 @@
     { icon:'📊', title:'Dashboard',             desc:'Overview, stats and WhatsApp status',           url:'{{ url_for("portal.dashboard") }}',                  tags:'home overview live stats kpi' },
     { icon:'💬', title:'Inbox',                  desc:'WhatsApp chats and customer messages',          url:'{{ url_for("portal.my_inbox") }}',                   tags:'conversations inbox messages chat unread replies handoff human agent live takeover' },
     { icon:'📣', title:'WhatsApp Campaigns',      desc:'Send WhatsApp broadcast messages',              url:'{{ url_for("portal.whatsapp_campaigns") }}',         tags:'broadcast blast promotions bulk send' },
-    { icon:'📋', title:'WhatsApp Segment',        desc:'Saved groups of Sales Pipeline contacts for WhatsApp Campaign', url:'{{ url_for("portal.whatsapp_campaign_segments_page") }}', tags:'segment audience group whatsapp campaign' },
+    { icon:'📋', title:'WhatsApp Segment',        desc:'Saved groups of Pipeline contacts for WhatsApp Campaign', url:'{{ url_for("portal.whatsapp_campaign_segments_page") }}', tags:'segment audience group whatsapp campaign' },
     { icon:'📝', title:'Message Templates',      desc:'Create WhatsApp message templates for Meta to approve', url:'{{ url_for("portal.whatsapp_message_templates") }}', tags:'template meta approval new message create' },
     { icon:'📊', title:'Campaign Reports',       desc:'See how your campaigns performed',              url:'{{ url_for("portal.whatsapp_campaigns_reports") }}', tags:'campaign analytics results' },
     { icon:'✅', title:'Needs Review',           desc:'Interested campaign replies awaiting approval', url:'{{ url_for("portal.whatsapp_campaign_reviews") }}', tags:'campaign intelligence interested opportunity approve reject automation' },
     { icon:'👥', title:'Contacts',               desc:'View and manage all your customers',            url:'{{ url_for("portal.whatsapp_contacts") }}',          tags:'customers phone numbers contacts list' },
-    { icon:'🔥', title:'Leads',                  desc:'Customers with strong buying intent',           url:'{{ url_for("portal.leads_page") }}',                 tags:'hot warm cold intent prospects' },
-    { icon:'🧭', title:'Sales Pipeline',         desc:'Follow every sales opportunity to order won', url:'{{ url_for("portal.sales_pipeline") }}',             tags:'crm pipeline deals stages sales customers negotiate' },
+    {% if staff_can_open('portal.leads_page') %}{ keep:1, icon:'🔥', title:'Pipeline: Lead',         desc:'New enquiries your AI Agent is qualifying',     url:'{{ url_for("portal.leads_page") }}',                 tags:'leads hot warm cold intent prospects' },{% endif %}
+    { icon:'🧭', title:'Pipeline',               desc:'Every enquiry from Lead to Won',                url:'{{ url_for("portal.sales_pipeline") }}',             tags:'crm pipeline opportunities stages quote won customers' },
     { icon:'🏷️', title:'Labels',                 desc:'Label Contacts and deals (Bounced, VIP…)',  url:'{{ url_for("portal.lead_labels_page") }}',           tags:'tags labels status bounced vip' },
     { icon:'⚙️', title:'Pipeline Settings',       desc:'Rename your pipeline stages and Lead Score labels', url:'{{ url_for("portal.sales_pipeline_settings") }}', tags:'settings stage names score hot warm cold rename' },
-    { icon:'🎯', title:'How Lead Scoring Works',  desc:'What makes a Lead Hot, Warm, or Cold, explained',  url:'{{ url_for("portal.lead_scoring_explainer") }}', tags:'hot warm cold score points explainer signals' },
+    {% if staff_can_open('portal.lead_scoring_explainer') %}{ keep:1, icon:'🎯', title:'How Lead Scoring Works',  desc:'What makes a Lead Hot, Warm, or Cold, explained',  url:'{{ url_for("portal.lead_scoring_explainer") }}', tags:'hot warm cold score points explainer signals' },{% endif %}
     {% if SMS_ENABLED and _portal_customer and _portal_customer.tenant_id == 19 %}
     { icon:'📟', title:'Sent SMS',                desc:'History of every SMS batch sent',               url:'{{ url_for("portal.sms_campaigns") }}',              tags:'sms text message history resend delete extract numbers' },
     { icon:'✏️', title:'Compose and Send SMS',    desc:'Write and send a new bulk SMS',                 url:'{{ url_for("portal.sms_campaigns", view="compose") }}', tags:'sms text message compose send bulk campaign' },
-    { icon:'📋', title:'SMS Segments',            desc:'Saved groups of Sales Pipeline contacts for SMS', url:'{{ url_for("portal.sms_campaigns", view="segments") }}', tags:'sms segment audience group campaign' },
+    { icon:'📋', title:'SMS Segments',            desc:'Saved groups of Pipeline contacts for SMS', url:'{{ url_for("portal.sms_campaigns", view="segments") }}', tags:'sms segment audience group campaign' },
     {% endif %}
     { icon:'✉️', title:'Email Campaigns',        desc:'Compose and send bulk email to your contacts', url:'{{ url_for("portal.email_campaigns") }}',            tags:'email campaign newsletter bulk send marketing zeptomail' },
     { icon:'🧾', title:'Orders',                 desc:'View all orders and purchase history',          url:'{{ url_for("portal.orders") }}',                     tags:'sales purchases transactions history' },
-    { icon:'📱', title:'WhatsApp Connect',       desc:'Connect or manage your WhatsApp number',       url:'{{ url_for("portal.whatsapp_connect") }}',           tags:'connect phone qr code number link setup' },
-    { icon:'📊', title:'Dashboards',             desc:'Your saved reports side by side, with one set of filters', url:'{{ url_for("reports.dashboards") }}', tags:'dashboard reports kpi overview charts sales numbers' },
+    { icon:'📱', title:'Channels › WhatsApp',     desc:'Connect or manage your WhatsApp number',       url:'{{ url_for("portal.whatsapp_connect") }}',           tags:'connect phone qr code number link setup' },
+    { icon:'📊', title:'Dashboard settings',     desc:'Choose your dashboard, or make your own', url:'{{ url_for("reports.dash_settings_ready") }}', tags:'dashboard ready-made custom kpi overview charts sales numbers' },
     { icon:'📈', title:'All reports',            desc:'Build, save and share reports — ready-made or your own',  url:'{{ url_for("reports.library") }}',    tags:'report builder custom reports charts pie export excel pdf quotes deals leads' },
     { icon:'📋', title:'Plan',                   desc:'View or upgrade your plan',                    url:'{{ url_for("portal.billing_plans") }}',              tags:'plan upgrade subscription quota limit whatsapp' },
-    { icon:'🏪', title:'My Products & Services', desc:'Add, edit and manage your products and services',           url:'{{ url_for("portal.products") }}',                   tags:'products inventory catalogue stock add edit' },
+    { icon:'🏪', title:'Set up your AI Agent › Products and services', desc:'Add, edit and manage your products and services',           url:'{{ url_for("about.page") }}#sec-products',                   tags:'products inventory catalogue stock add edit' },
     { icon:'👤', title:'My Customers',           desc:'View your customer list and profiles',         url:'{{ url_for("portal.customers") }}',                  tags:'customers buyers profiles crm list' },
-    { icon:'💰', title:'Discount Settings',      desc:'Set WhatsApp discount offers',                 url:'{{ url_for("portal.wa_discount_settings") }}',       tags:'discount promo offer coupon price sale' },
-    {% if _excel_products_ok %}{ icon:'🗂️', title:'Add products from Excel', desc:'Import your product list from an Excel or CSV file',    url:'{{ url_for("portal.data_sources") }}',               tags:'upload files csv excel spreadsheet product import catalogue' },{% endif %}
-    { icon:'🏬', title:'About your business', desc:'Tell your AI Agent what you sell, your prices, hours and more', url:'{{ url_for("about.page") }}', tags:'about business store information knowledge ai agent instruction prices hours delivery returns payment faq documents corrections turn on' },
-    { icon:'🌐', title:'Connect Website', desc:'Let your AI learn from your website',               url:'{{ url_for("portal.store_info_website_connect") }}', tags:'website connect read crawl site pages wix shopify ai knowledge' },
-    { icon:'🎨', title:'Chat Box',        desc:'Put the chat box on your website and set its colour, font, logo, button position and hours', url:'{{ url_for("portal.settings_chatbox") }}', tags:'add chat box install code embed shopify wix squarespace wordpress look customise customize colour color font logo avatar position button welcome message business hours style widget settings' },
-    { icon:'🔄', title:'Sync Website',    desc:'See and refresh the pages your AI uses',             url:'{{ url_for("portal.store_info_website_sync") }}',    tags:'website sync refresh pages read again schedule' },
-    { icon:'🗑️', title:'Delete Website',  desc:'Disconnect your website from your AI',              url:'{{ url_for("portal.store_info_website_delete") }}',  tags:'website delete disconnect remove pages' },
-    { icon:'💳', title:'Payment Gateways',       desc:'Connect Stripe or Paystack',                   url:'{{ url_for("portal.payment_settings") }}',           tags:'payment gateway stripe paystack checkout' },
+    {% if staff_can_open('portal.wa_discount_settings') %}{ icon:'💰', title:'Discount Settings',      desc:'Set WhatsApp discount offers',                 url:'{{ url_for("portal.wa_discount_settings") }}',       tags:'discount promo offer coupon price sale' },{% endif %}
+    { icon:'🏬', title:'Set up your AI Agent', desc:'Everything your AI Agent needs: what you do, products and services, hours, terms, hand-over rules', url:'{{ url_for("about.page") }}', tags:'about business store information knowledge ai agent instruction prices hours delivery returns payment faq documents corrections turn on' },
+    { icon:'🕘', title:'Set up your AI Agent › Your team\'s hours', desc:'When your team replies; used by your AI Agent, chat box and email', url:'{{ url_for("about.page") }}#sec-hours', tags:'hours opening times business hours team available away out of hours time zone' },
+    { icon:'💬', title:'Set up your AI Agent › Languages', desc:'Translate chats for your team in the Inbox', url:'{{ url_for("about.page") }}#sec-languages', tags:'translation translate language chat translation' },
+    { icon:'🌐', title:'Set up your AI Agent › Your website', desc:'Let your AI Agent read your website',               url:'{{ url_for("about.page") }}#sec-website', tags:'website connect read crawl site pages wix shopify ai knowledge' },
+    { icon:'🎨', title:'Channels › Website', desc:'Put the chat box on your website and set its colour, font, logo and button position', url:'{{ url_for("portal.settings_chatbox") }}', tags:'add chat box install code embed shopify wix squarespace wordpress look customise customize colour color font logo avatar position button welcome message business hours style widget settings' },
+    {% if staff_can_open('portal.payment_settings') %}{ icon:'💳', title:'Payment Gateways',       desc:'Connect Stripe or Paystack',                   url:'{{ url_for("portal.payment_settings") }}',           tags:'payment gateway stripe paystack checkout' },{% endif %}
     { icon:'🔑', title:'API Keys',               desc:'Manage your AI integration keys',              url:'{{ url_for("portal.api_keys") }}',                   tags:'api keys developer integration access token' },
-    { icon:'🔀', title:'Handoff Rules',          desc:'When the AI should pass to a human agent',    url:'{{ url_for("portal.handoff_rules") }}',              tags:'handoff rules human agent escalate transfer live' },
-    {% if _store_platform in ('shopify', 'woocommerce') and not _is_b2b %}{ icon:'🏷️', title:'Discounts in Chat',      desc:'Let your AI Agent give a one-time discount code, inside your limits', url:'{{ url_for("portal.ai_discounts") }}', tags:'discount code coupon offer price shopify woocommerce ai agent' },{% endif %}
+    { icon:'🔀', title:'Set up your AI Agent › Hand-over rules', desc:'When your AI Agent hands a customer to your team',    url:'{{ url_for("about.page") }}#sec-handover',              tags:'handoff rules human agent escalate transfer live' },
+    {% if _discounts_menu and not _is_b2b and staff_can_open('portal.ai_discounts') %}{ icon:'🏷️', title:'Discounts in Chat',      desc:'Let your AI Agent give a one-time discount code, inside your limits', url:'{{ url_for("portal.ai_discounts") }}', tags:'discount code coupon offer price shopify woocommerce ai agent' },{% endif %}
     {% if customer is defined and customer and customer.tenant_source_type != 'whatsapp' %}
-    { icon:'✅', title:'Verified Specs',         desc:'Product specs the AI can confirm accurately',  url:'{{ url_for("portal.verified_specs_settings") }}',    tags:'verified specs product guarantee confirm accuracy' },
+    {% if marketing_tools_on %}
+    {% endif %}
     {% endif %}
     { icon:'📋', title:'Subscription Plans',     desc:'View and manage your subscription',            url:'{{ url_for("portal.billing_plans") }}',          tags:'subscription plan monthly upgrade downgrade' },
     {% if not shopify_billed() %}{ icon:'💳', title:'Buy AI Credit',          desc:'Top up your AI credit balance',               url:'{{ url_for("portal.billing") }}',                    tags:'credits buy top up balance tokens recharge ai designs' },{% endif %}
@@ -2160,19 +2210,38 @@
     { icon:'🛍️', title:'Shopify Store',          desc:'Your Shopify store: products, chat box, buyers, quote orders', url:'{{ url_for("portal.shopify_store") }}', tags:'shopify store products sync chat box theme buyers b2b companies draft order' },
     {% endif %}
     {% if _has_woocommerce %}
-    { icon:'🔄', title:'WooCommerce Sync',       desc:'Sync products from your WordPress store',     url:'{{ url_for("portal.woo_sync") }}',                   tags:'woocommerce sync wordpress products import plugin' },
-    { icon:'🛒', title:'Cart Recovery',          desc:'Recover abandoned shopping carts',             url:'{{ url_for("portal.cart_recovery_dashboard") }}',    tags:'abandoned cart recovery settings whatsapp' },
-    { icon:'✉️', title:'Cart Email Templates',   desc:'Email messages sent for cart recovery',       url:'{{ url_for("portal.cart_recovery_email_template") }}',tags:'email template cart recovery message' },
-    { icon:'📈', title:'Analytics',              desc:'Sales and performance analytics',              url:'{{ url_for("portal.analytics") }}',                  tags:'analytics performance charts graphs data sales' },
+    { icon:'🔄', title:'Set up your AI Agent › Products and services', desc:'Products from your WooCommerce store',     url:'{{ url_for("about.page") }}#sec-products',                   tags:'woocommerce sync wordpress products import plugin' },
+    {% if staff_can_open('portal.cart_recovery_dashboard') %}{ icon:'🛒', title:'Cart Recovery',          desc:'Recover abandoned shopping carts',             url:'{{ url_for("portal.cart_recovery_dashboard") }}',    tags:'abandoned cart recovery settings whatsapp' },{% endif %}
+    {% if staff_can_open('portal.cart_recovery_email_template') %}{ icon:'✉️', title:'Cart Email Templates',   desc:'Email messages sent for cart recovery',       url:'{{ url_for("portal.cart_recovery_email_template") }}',tags:'email template cart recovery message' },{% endif %}
+    {% if staff_can_open('portal.analytics') %}{ icon:'📈', title:'Analytics',              desc:'Sales and performance analytics',              url:'{{ url_for("portal.analytics") }}',                  tags:'analytics performance charts graphs data sales' },{% endif %}
     {% endif %}
     {% if _has_site %}
     { icon:'💰', title:'Billing Summary',        desc:'Revenue and billing history report',           url:'{{ url_for("portal.report_billing") }}',             tags:'billing summary revenue report' },
     { icon:'💬', title:'Chat Archive',           desc:'Browse all past AI conversations',             url:'{{ url_for("portal.chat_archive") }}',               tags:'chat archive history past conversations log' },
     {% endif %}
     {% if _has_woocommerce and _tenant_features and _tenant_features.get('whatsapp_message_templates') %}
-    { icon:'📝', title:'Order Messages',         desc:'WhatsApp messages for WooCommerce order updates',     url:'{{ url_for("portal.whatsapp_templates") }}',         tags:'templates whatsapp message pre-approved broadcast' },
+    {% if staff_can_open('portal.whatsapp_templates') %}{ icon:'📝', title:'Order Messages',         desc:'WhatsApp messages for WooCommerce order updates',     url:'{{ url_for("portal.whatsapp_templates") }}',         tags:'templates whatsapp message pre-approved broadcast' },{% endif %}
     {% endif %}
   ];
+
+  // 14 Dec 2026: search shows only pages this person's side menu shows.
+  // The menu already applies every plan, role and business rule, so a page
+  // hidden from the menu (plan, owner-only, not for this business) is never
+  // offered here either. Same address = same page (the #step part ignored).
+  (function(){
+    var nav = document.getElementById('phixtraSidebar');
+    if (!nav) return;
+    var open = {};
+    nav.querySelectorAll('a[href]').forEach(function(a){
+      try { open[new URL(a.getAttribute('href'), location.href).pathname] = 1; } catch (e) {}
+    });
+    INDEX = INDEX.filter(function(it){
+      // keep:1 = a page opened from inside another page (no menu link of its own),
+      // already checked against this person's role above.
+      if (it.keep) return true;
+      try { return !!open[new URL(it.url, location.href).pathname]; } catch (e) { return false; }
+    });
+  })();
 
   var input   = document.getElementById('sbSearchInput');
   var results = document.getElementById('sbSearchResults');
@@ -2280,7 +2349,7 @@
     <div style="font-size:11px;color:rgba(255,255,255,0.55)">Open like an app — no browser bar</div>
   </div>
   <button id="pwaInstallBtn"
-          style="background:#25D366;color:#fff;border:none;border-radius:10px;
+          style="background:#9DB8E8;color:#0B1D40;border:none;border-radius:10px;
                  padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;
                  font-family:inherit;flex-shrink:0;white-space:nowrap">
     Install
@@ -2341,6 +2410,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 <script src="{{ url_for('static', filename='portal/crm-dedupe.js') }}"></script>
 <script src="{{ url_for('static', filename='portal/label-picker.js') }}"></script>
+<script src="{{ url_for('static', filename='portal/table-scroll.js') }}?v=2" defer></script>
 
 <script>
 /* Phone boxes (2026-10-02): a full number typed with + (or 00) carries its

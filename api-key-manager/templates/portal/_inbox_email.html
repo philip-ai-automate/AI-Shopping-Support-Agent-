@@ -1,0 +1,183 @@
+{# ── Email view (Channels › Email, 6 Dec 2026, mock-up board 10 row 3).
+   Server-rendered like Web Chat: ?em=approve (To approve) or ?em=all, and
+   ?phone=em:<thread>. Replies go from the business's mailbox in the same
+   email thread (email_channel_routes.py). #}
+<style>
+.em-tabs{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.em-tab{font-size:12.5px;font-weight:700;padding:5px 11px;border-radius:999px;border:1px solid #C3CEDF;color:var(--ink);text-decoration:none;background:#fff}
+.em-tab.on{background:#0B1D40;border-color:#0B1D40;color:#fff}
+.em-tab:hover{text-decoration:none}
+.em-st{display:inline-block;font-size:11px;font-weight:700;color:#4A5B78;margin-top:2px}
+.em-st.approve{color:#0B1D40}
+.em-st.team{color:#B42318}
+.em-wait{font-size:11px;color:var(--muted);white-space:nowrap}
+.em-subj{font-size:12.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.em-mail{border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.6;background:#fff;margin:0 0 12px;white-space:pre-wrap;word-wrap:break-word}
+.em-mail.out{background:#F5F8FD;border-color:#C9D3E6}
+.em-meta{font-size:11.5px;color:var(--muted);margin-bottom:6px;white-space:normal}
+.em-files{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;white-space:normal}
+.em-file{font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:#E8EEF8;color:#0B1D40;text-decoration:none}
+.em-draft{border:1.5px solid #0B1D40;border-radius:12px;padding:12px 14px;background:#fff;margin:0 0 6px}
+.em-draft-h{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11.5px;margin-bottom:6px}
+.em-draft-h b{color:#0B1D40}
+.em-draft textarea,.em-own textarea{width:100%;min-height:150px;border:0;outline:0;resize:vertical;font:inherit;font-size:13.5px;line-height:1.6;color:var(--ink);background:transparent;box-sizing:border-box}
+.em-own textarea{border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:110px;background:#fff}
+.em-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.em-send{background:#0B1D40;color:#fff;border:0;border-radius:10px;min-height:44px;padding:0 22px;font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.em-line{background:#fff;color:#0B1D40;border:1px solid #9DB8E8;border-radius:10px;min-height:40px;padding:0 14px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+.em-note{font-size:12.5px;color:var(--muted)}
+.em-info{background:#F5F8FD;border:1px solid #C9D3E6;border-radius:10px;padding:10px 12px;font-size:13px;color:#0B1D40;margin-bottom:10px}
+.em-crm{font-size:12px;margin-top:2px}
+.em-crm a{color:#0B1D40;font-weight:700}
+</style>
+<div class="channel-view" id="emailView" {% if not is_email_active %}hidden{% endif %}>
+  <div class="inbox-grid{% if is_email_active and active_phone %} mobile-chat{% endif %}" id="emailGrid">
+  <div class="inbox-list">
+    <div class="inbox-list-header">
+      <div class="list-header-title">
+        <svg class="list-header-icon" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0B1D40"/><g transform="translate(4,5)" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="0.5" y="0.5" width="15" height="13" rx="2"/><path d="M1 2l7 5.5L15 2"/></g></svg>
+        Email
+      </div>
+      <div class="list-header-sub">{% if email_ch and email_ch.status != 'disconnected' %}{{ email_ch.email }}{% else %}Not connected{% endif %}</div>
+    </div>
+    {% set _ap = email_conversations|selectattr('state','equalto','approve')|list %}
+    <div class="em-tabs">
+      <a class="em-tab {% if email_filter == 'approve' %}on{% endif %}" href="{{ url_for('portal.my_inbox', em='approve') }}">To approve · {{ _ap|length }}</a>
+      <a class="em-tab {% if email_filter != 'approve' %}on{% endif %}" href="{{ url_for('portal.my_inbox', em='all') }}">All emails · {{ email_conversations|length }}</a>
+    </div>
+    {% if email_ch and email_ch.status == 'reconnect' %}
+    <div class="em-info" style="margin:10px 12px;background:#FFFAEB;border-color:#FEC84B;color:#111E2D">
+      <b>Customer emails have stopped arriving.</b> <a href="{{ url_for('email_channel.page') }}" style="color:#0B1D40;font-weight:700">Reconnect Microsoft 365 →</a>
+    </div>
+    {% endif %}
+    {% set _shown = _ap if email_filter == 'approve' else email_conversations %}
+    {% if not _shown %}
+    <div class="empty-pane">
+      <div class="empty-icon" style="font-size:36px">✉️</div>
+      {% if not email_ch or email_ch.status == 'disconnected' %}
+      <div>Email isn't connected yet</div>
+      <p style="font-size:12.5px;color:var(--muted);margin-top:6px"><a href="{{ url_for('email_channel.page') }}" style="color:#0B1D40;font-weight:700">Connect it on Channels › Email →</a></p>
+      {% elif email_filter == 'approve' %}
+      <div>No replies are waiting for you</div>
+      {% else %}
+      <div>No customer emails yet</div>
+      <p style="font-size:12.5px;color:var(--muted);margin-top:6px">Emails customers send to {{ email_ch.email }} show up here within a minute.</p>
+      {% endif %}
+    </div>
+    {% else %}
+    {% for c in _shown %}
+    <a class="inbox-item {% if c.key == active_phone %}active{% endif %}" href="{{ url_for('portal.my_inbox', phone=c.key, em=email_filter) }}"
+       {% if c.state != 'done' and c.waiting_since %}data-wait-since="{{ c.waiting_since.timestamp()|int }}"{% endif %}>
+      <div class="conv-avatar" style="background:#0B1D40;color:#fff;font-weight:700">{{ ((c.customer_name or c.customer_email)[:1])|upper }}</div>
+      <div class="conv-body">
+        <div class="conv-row1">
+          <span class="conv-name">{{ c.customer_name or c.customer_email }}</span>
+          <span class="em-wait">{% if c.state != 'done' %}{{ c.wait_words }}{% elif c.last_at %}{{ c.last_at.strftime('%d %b %H:%M') }}{% endif %}</span>
+        </div>
+        <div class="em-subj">{{ c.subject or '(no subject)' }}</div>
+        <span class="em-st {{ c.state }}">{{ {'approve':'Reply ready to send','team':'Needs your reply','done':'Answered'}[c.state] }}</span>
+      </div>
+    </a>
+    {% endfor %}
+    {% endif %}
+  </div>
+
+  <div class="inbox-chat">
+    {% if not email_thread %}
+    <div class="empty-pane">
+      <div class="empty-icon">✉️</div>
+      <div style="font-weight:700;font-size:17px">Select an email</div>
+      <div style="font-size:14px">Choose a customer from the list to see their emails.</div>
+    </div>
+    {% else %}
+    {% set t = email_thread %}
+    <div class="chat-header">
+      <div class="chat-header-left">
+        <button class="chat-back-btn" onclick="mobileBack('emailGrid')" title="Back">‹</button>
+        <div class="chat-avatar" style="background:#0B1D40;color:#fff;font-weight:700">{{ ((t.customer_name or t.customer_email)[:1])|upper }}</div>
+        <div class="chat-name-wrap">
+          <div class="chat-name">{{ t.customer_name or t.customer_email }}</div>
+          <div class="chat-sub"><span class="ch-chip" style="margin-right:4px">Email</span>{{ t.customer_email }}</div>
+          <div class="em-crm">
+            {% if t.lead_id and staff_can_open('portal.lead_detail') %}<a href="{{ url_for('portal.lead_detail', lead_id=t.lead_id) }}">Lead</a>{% endif %}
+            {% if t.contact_id and staff_can_open('portal.whatsapp_contact_detail') %}{% if t.lead_id %} · {% endif %}<a href="{{ url_for('portal.whatsapp_contact_detail', contact_id=t.contact_id) }}">Contact</a>{% endif %}
+          </div>
+        </div>
+      </div>
+      {% if not t.ai_stopped and ai_enabled and staff_can('inbox.takeover') %}
+      <div class="chat-actions" style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+        <form method="POST" action="{{ url_for('email_channel.inbox_takeover', thread_id=t.id) }}"
+              onsubmit="return confirm('Take over this email? Your AI Agent will stop replying in this thread.')">
+          <input type="hidden" name="filter" value="{{ email_filter }}">
+          <button type="submit" class="em-line">Take over</button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="chat-messages" style="padding:16px 20px">
+      {% set _nc = name_check_for_thread(t.tenant_id, t.id) if staff_can_open('portal.whatsapp_contacts_edit') else None %}
+{% if _nc %}
+<div role="region" aria-label="A different name signed this email" style="background:#FFF7ED;border:1px solid #FDBA74;border-radius:10px;padding:12px 14px;font-size:13px;margin:0 0 12px;display:flex;flex-direction:column;gap:10px">
+  <div><b>A different name signed this email.</b><br>An email from {{ _nc.email }} is signed <b>{{ _nc.new_name }}</b>. The contact for this address is <b>{{ _nc.old_name }}</b>.</div>
+  <form method="POST" action="/contacts/name-check/{{ _nc.id }}" style="display:flex;gap:8px;flex-wrap:wrap;margin:0">
+    <input type="hidden" name="back" value="/inbox?phone=em:{{ t.id }}">
+    <button type="submit" name="action" value="change" title="The contact, its Sales Pipeline cards and its emails change to {{ _nc.new_name }}. Earlier messages stay on the contact." style="border:1px solid #0f172a;background:#0f172a;color:#fff;border-radius:9px;padding:9px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;min-height:40px">Change the name to {{ _nc.new_name }}</button>
+    <button type="submit" name="action" value="keep" title="Nothing changes: the contact stays {{ _nc.old_name }}. You won't be asked again about this name." style="border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:9px;padding:9px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;min-height:40px">Keep {{ _nc.old_name }}</button>
+  </form>
+  <div style="font-size:11.5px;color:#7a4f00">Until someone chooses, nothing changes. Your AI Agent greets the person who signed.</div>
+</div>
+{% endif %}
+      {% set ns = namespace(pending=None) %}
+      {% for m in email_messages %}
+        {% if m.status == 'pending' %}{% set ns.pending = m %}{% else %}
+        <div class="em-mail {{ 'out' if m.direction == 'out' else '' }}">
+          <div class="em-meta">
+            {% if m.direction == 'in' %}{{ t.customer_name or t.customer_email }}
+            {% elif m.author == 'ai' %}{{ m.sent_by or 'AI Agent' }}
+            {% elif m.author == 'outlook' %}{{ m.sent_by or 'Your team' }} · from Outlook
+            {% else %}{{ (m.sent_by|who) or 'Your team' }}{% endif %}
+            · {{ (m.sent_at or m.created_at).strftime('%d %b %H:%M') }}{% if m.subject %} · {{ m.subject }}{% endif %}
+            {% if m.status == 'failed' %} · <b style="color:#B42318">Not sent: {{ m.error }}</b>{% elif m.status == 'sending' %} · <b>Sending…</b>{% endif %}
+          </div>{{ m.body or '(no text)' }}{% if m.files %}<div class="em-files">{% for f in m.files %}<a class="em-file" href="{{ f.url }}" target="_blank" rel="noopener">📎 {{ f.name }} · {{ f.size }}</a>{% endfor %}</div>{% endif %}</div>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    <div class="chat-reply" style="padding:12px 20px 16px">
+      {% if not email_ch or email_ch.status == 'disconnected' %}
+      <div class="em-info">Email isn't connected, so replies can't be sent. <a href="{{ url_for('email_channel.page') }}" style="color:#0B1D40;font-weight:700">Channels › Email →</a></div>
+      {% elif not staff_can('inbox.reply') %}
+      <div class="em-note">You can read this email. Ask the account owner if you need to reply.</div>
+      {% else %}
+        {% if ns.pending %}
+        <form method="POST" action="{{ url_for('email_channel.inbox_send', thread_id=t.id) }}" id="emDraft">
+          <input type="hidden" name="reply_id" value="{{ ns.pending.id }}">
+          <input type="hidden" name="filter" value="{{ email_filter }}">
+          <div class="em-draft">
+            <div class="em-draft-h"><b>Your AI Agent's reply · click to change any word</b><span class="em-note">To: {{ t.customer_email }}</span></div>
+            <textarea name="body" aria-label="Your AI Agent's reply">{{ ns.pending.body }}</textarea>
+          </div>
+          <div class="em-actions">
+            <button type="submit" class="em-send" onclick="this.disabled=true;this.form.submit()">Send</button>
+            <button type="button" class="em-line" onclick="document.getElementById('emDraft').hidden=true;document.getElementById('emOwn').hidden=false;document.querySelector('#emOwn textarea').focus()">Write my own instead</button>
+            <span class="em-note">Sends from {{ email_ch.email }} in the same email thread{% if email_filter == 'approve' %}, then opens the next reply to approve{% endif %}.</span>
+          </div>
+        </form>
+        {% endif %}
+        <form method="POST" action="{{ url_for('email_channel.inbox_reply', thread_id=t.id) }}" id="emOwn" class="em-own" {% if ns.pending %}hidden{% endif %}>
+          <input type="hidden" name="filter" value="{{ email_filter }}">
+          {% if t.ai_stopped %}<div class="em-note" style="margin-bottom:6px">Your team is answering this email{% if t.stopped_by %} ({{ t.stopped_by|who }}){% endif %}: your AI Agent won't reply in this thread.</div>
+          {% elif ai_enabled %}<div class="em-note" style="margin-bottom:6px">When you reply yourself, your AI Agent stops on this thread.</div>{% endif %}
+          <textarea name="body" placeholder="Write your reply…" aria-label="Your reply"></textarea>
+          <div class="em-actions">
+            <button type="submit" class="em-send" onclick="if(!this.form.body.value.trim()){return false;}this.disabled=true;this.form.submit()">Send</button>
+            <span class="em-note">Sends from {{ email_ch.email }} in the same email thread.</span>
+          </div>
+        </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+  </div>{# end #emailGrid #}
+</div>

@@ -1,5 +1,5 @@
 {% import "portal/_report_chart.html" as rc %}
-<div class="db-boxhead">
+<div class="db-boxhead{{ ' wg-band' if color }}"{% if color %} style="--band:{{ color }}"{% endif %}>
   <div style="min-width:0">
     <h2 class="db-boxtitle">{% if open_url %}<a href="{{ open_url }}">{{ box.report_name }}</a>{% else %}{{ box.report_name }}{% endif %}</h2>
     <div class="db-boxsub">{{ subj.label }} · {{ cfg.period_label }}{% if headline and chart.kind != 'number' %} · {{ headline }}{% endif %}</div>

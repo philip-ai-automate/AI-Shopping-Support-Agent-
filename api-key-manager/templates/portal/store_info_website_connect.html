@@ -5,13 +5,13 @@
 
 <div class="si-header">
   <div class="si-title">🌐 Connect Website</div>
-  <div class="si-sub">Connect your website so your AI can learn from it. PhiXtra only contacts your website after you give permission below. Connecting checks that we can reach it — nothing is read until you click <strong>Read my website now</strong>.</div>
+  <div class="si-sub">Your AI Agent reads your website so it can answer your customers. It only reads it after you tick the box below. Connecting checks that your AI Agent can reach it. Nothing is read until you click <strong>Read my website now</strong>.</div>
 </div>
 
 {% if result and result.ok %}
 <div class="ws-ok" role="status">
   <div class="ws-res-h">✅ Connection successful</div>
-  <div>We reached <strong>{{ source.url if source else result.url }}</strong>{% if result.title %} — “{{ result.title }}”{% endif %}.
+  <div>Your AI Agent reached <strong>{{ source.url if source else result.url }}</strong>{% if result.title %} — “{{ result.title }}”{% endif %}.
     {% if result.pages_found %}We found about <strong>{{ result.pages_found }}{% if result.pages_found >= 100 %}+{% endif %} page{{ 's' if result.pages_found != 1 }}</strong> we can read.{% endif %}</div>
   <div style="margin-top:6px">Nothing has been read yet. Next, let your AI read your website.</div>
   <form method="POST" action="{{ url_for('portal.store_info_website_sync') }}" style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -27,14 +27,14 @@
   {% if result.detail %}<div class="ws-tech"><strong>Technical detail:</strong> {{ result.detail }}</div>{% endif %}
   {% if result.kind in ('firewall', 'cloudflare') %}
   <div class="ws-allow">
-    <div style="font-weight:800;margin-bottom:4px">Ask whoever looks after your website to allow PhiXtra</div>
-    <div>Your website's {% if result.kind == 'cloudflare' %}Cloudflare protection{% else %}firewall or security settings{% endif %} may be blocking us. Allow these two in it, then click Connect again:</div>
-    <div class="ws-allow-row"><span class="ws-allow-k">Our server address (IP)</span><code id="ws_ip">{{ reader_ip }}</code><button type="button" class="btn btn-sm ws-copy" data-copy="{{ reader_ip }}">Copy</button></div>
-    <div class="ws-allow-row"><span class="ws-allow-k">Our reader's name</span><code id="ws_name">{{ reader_name }}</code><button type="button" class="btn btn-sm ws-copy" data-copy="{{ reader_name }}">Copy</button></div>
+    <div style="font-weight:800;margin-bottom:4px">Ask whoever looks after your website to let your AI Agent in</div>
+    <div>Your website's {% if result.kind == 'cloudflare' %}Cloudflare protection{% else %}firewall or security settings{% endif %} may be blocking your AI Agent. Allow these two in it, then click Connect again:</div>
+    <div class="ws-allow-row"><span class="ws-allow-k">Your AI Agent's server address (IP)</span><code id="ws_ip">{{ reader_ip }}</code><button type="button" class="btn btn-sm ws-copy" data-copy="{{ reader_ip }}">Copy</button></div>
+    <div class="ws-allow-row"><span class="ws-allow-k">Your AI Agent's reader name</span><code id="ws_name">{{ reader_name }}</code><button type="button" class="btn btn-sm ws-copy" data-copy="{{ reader_name }}">Copy</button></div>
   </div>
   {% elif result.kind == 'robots' %}
   <div class="ws-allow">
-    <div>Your website's robots.txt file can allow just PhiXtra and keep other readers out.</div>
+    <div>Your website's robots.txt file can let your AI Agent in and keep other readers out.</div>
   </div>
   {% endif %}
   <div style="margin-top:6px">Nothing was saved. Fix the problem, then try again.</div>
@@ -61,16 +61,16 @@
 <form method="POST" class="ws-card" id="ws_form">
   <label class="ws-lbl" for="ws_url">Your website address</label>
   <input class="ws-input" type="text" id="ws_url" name="url" value="{{ form_url }}" placeholder="example.com" required/>
-  <div class="ws-help">Works with any website: Wix, Shopify, Squarespace, WordPress or a custom site. Website has a firewall or Cloudflare? Let PhiXtra in first.</div>
+  <div class="ws-help">Works with any website: Wix, Shopify, Squarespace, WordPress or a custom site. Website has a firewall or Cloudflare? Let your AI Agent in first.</div>
 
   <div class="ws-info" style="margin-top:18px">
-    <div><strong style="display:block;margin-bottom:2px">What we read (after Sync now)</strong>Public pages on your website: about, services, delivery, prices, policies, FAQs, contact. Up to 100 pages.</div>
-    <div><strong style="display:block;margin-bottom:2px">What we skip</strong>Menus, headers, footers, cookie notices, pages behind a login. Product pages too, unless you choose <strong>Read products from my website</strong> later.</div>
+    <div><strong style="display:block;margin-bottom:2px">What your AI Agent reads (after Sync now)</strong>Public pages on your website: about, services, delivery, prices, policies, FAQs, contact. Up to 100 pages.</div>
+    <div><strong style="display:block;margin-bottom:2px">What your AI Agent skips</strong>Menus, headers, footers, cookie notices, pages behind a login. Product pages too, unless you choose <strong>Read products from my website</strong> later.</div>
   </div>
 
   <label class="ws-perm" style="display:flex;gap:10px;align-items:flex-start;margin-top:18px;font-size:13.5px;line-height:1.5;cursor:pointer">
     <input type="checkbox" name="permission" value="yes" required style="margin-top:3px;width:16px;height:16px;flex:none"/>
-    <span>This is my business's website (or I look after it), and I give PhiXtra permission to read its public pages so the AI can answer customers.</span>
+    <span>This is my business's website, and my AI Agent may read its public pages to answer customers.</span>
   </label>
 
   <div style="margin-top:18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
@@ -90,6 +90,9 @@
   })();
 </script>
 {% endif %}
+
+{# 27 Nov 2026: after Delete Website the business lands here; offer the other product sources. #}
+{% if not source %}{% with place = 'connect' %}{% include "portal/_product_source_box.html" %}{% endwith %}{% endif %}
 
 {% if attempts %}
 <section class="ws-card" style="padding:0;overflow:hidden">

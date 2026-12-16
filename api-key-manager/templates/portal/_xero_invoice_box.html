@@ -1,23 +1,39 @@
-{# Accepted quotation → Xero draft invoice (2026-11-10). xr = xero_link.for_request(); back = 'deal' | 'request' #}
+{# Accepted quotation → Xero (2026-11-10 draft invoice; since 2026-11-25 Milestone 2: an ACCEPTED Xero quote,
+   which the business turns into an invoice in Xero). xr = xero_link.for_request(); back = 'deal' | 'request' #}
 {% macro xero_invoice_box(xr, request_id, back, po_field=false) -%}
 {% if xr and xr.state == 'made' %}{% set o = xr.invoice %}
 <div class="xr-inv">
-  <div class="xr-top"><b>Xero invoice {{ o.number or '(draft)' }}</b>
-    <span class="xr-pill {{ 'paid' if o.paid else ('bad' if o.key in ('OVERDUE','VOIDED','DELETED') else 'pend') }}">{{ o.word }}</span>
+  <div class="xr-top"><b>{{ o.label }}</b>
+    <span class="xr-pill {{ 'paid' if o.paid or o.key in ('Q_ACCEPTED','Q_INVOICED') else ('bad' if o.key in ('OVERDUE','VOIDED','DELETED','Q_DELETED','Q_DECLINED','Q_PROBLEM') else 'pend') }}">{{ o.word }}</span>
     {% if o.url %}<a class="xr-btn" href="{{ o.url }}" target="_blank" rel="noopener">Open in Xero</a>{% endif %}</div>
-  <div class="xr-small">{% if o.total is not none %}{{ '%.2f'|format(o.total|float) }} {{ o.currency or '' }}{% endif %}{% if o.due %} · due {{ o.due }}{% endif %}{% if o.amount_due is not none and not o.paid and o.key != 'DRAFT' %} · {{ '%.2f'|format(o.amount_due|float) }} still to pay{% endif %}{% if o.created_at %} · created {{ o.created_at[:10] }}{% endif %}{% if o.by %} by {{ o.by }}{% endif %}{% if o.contact == 'created' %} · new Xero contact made{% endif %}</div>
-  {% if o.key == 'DRAFT' %}<div class="xr-small">Check and approve it in Xero; Xero sends it and chases payment.</div>{% endif %}
+  <div class="xr-small">{% if o.total is not none %}{{ '%.2f'|format(o.total|float) }} {{ o.currency or '' }}{% endif %}{% if o.due %} · due {{ o.due }}{% endif %}{% if o.amount_due is not none and not o.paid and o.key not in ('DRAFT',) and o.invoice_id %} · {{ '%.2f'|format(o.amount_due|float) }} still to pay{% endif %}{% if o.key == 'Q_DRAFT' and o.source == 'own' %}{% if o.created_at %} · dated {{ o.created_at[:10] }}{% endif %}{% if o.by %} · linked by {{ o.by }}{% endif %}{% else %}{% if o.created_at %} · {{ 'made' if o.key == 'Q_DRAFT' else 'sent' }} {{ o.created_at[:10] }}{% endif %}{% if o.by %} by {{ o.by }}{% endif %}{% endif %}{% if o.contact == 'created' %} · new Xero contact made{% endif %}{% if o.kind == 'quote' and o.invoice_id and o.quote_number %} · from quote {{ o.quote_number }}{% endif %}</div>
+  {% if o.total_differs and o.source in ('own', 'ai_draft') %}<div class="xr-warn">Xero's total differs from the total recorded at Quote sent{% if o.recorded_total is not none %} ({{ '%.2f'|format(o.recorded_total|float) }}){% endif %}. Check which one is right.</div>
+  {% elif o.total_differs %}<div class="xr-warn">Xero's total differs from the PhiXtra quotation ({{ '%.2f'|format(o.phixtra_total|float) }}). Check the tax rate on the quote in Xero.</div>{% endif %}
+  {% if o.source in ('own', 'ai_draft', 'phixtra') %}
+  {% if o.key == 'Q_DRAFT' and o.source == 'ai_draft' %}<div class="xr-small">Made by the AI Agent from this request{% if o.lines and o.priced_lines is not none and o.priced_lines < o.lines %}: {{ o.lines - o.priced_lines }} line{{ 's' if o.lines - o.priced_lines != 1 }} aren't your Xero items, so add their price in Xero{% endif %}. Finish it in Xero, then send it from Xero or with Send on WhatsApp.</div>
+  {% elif o.key == 'Q_PROBLEM' %}<div class="xr-warn">PhiXtra couldn't find quote {{ o.quote_number }} for this buyer in Xero, so it isn't followed. Record Quote sent again with the right Xero quote number.</div>
+  {% elif o.key == 'Q_UNLINKED' %}<div class="xr-warn">PhiXtra can't read your Xero right now. <a href="{{ url_for('xero.page') }}" style="color:inherit;font-weight:700">Check Integration › Xero</a>; quote {{ o.quote_number }} is followed once it's connected.</div>
+  {% elif o.key in ('Q_DRAFT','Q_SENT') %}<div class="xr-small">PhiXtra checks this quote in Xero every few minutes. When it's marked <b>Accepted</b> there, this deal becomes Won; <b>Declined</b> makes it Lost. Pressing <b>Won</b> here marks it Accepted in Xero. Follow-ups stop either way.</div>
+  {% elif o.key == 'Q_ACCEPTED' %}<div class="xr-small">Next step in Xero: open the quote and choose <b>Create invoice</b>. PhiXtra will show the invoice and its payment here.</div>{% endif %}
+  {% elif o.key == 'Q_ACCEPTED' %}<div class="xr-small">Next step in Xero: open the quote and choose <b>Create invoice</b>. PhiXtra will show the invoice and its payment here.</div>
+  {% elif o.key == 'Q_SENT' %}<div class="xr-small">Mark it <b>Accepted</b> in Xero, then create the invoice from it.</div>
+  {% elif o.key == 'Q_PENDING' %}<div class="xr-small">Refresh this page in a moment.</div>
+  {% elif o.key == 'DRAFT' %}<div class="xr-small">Check and approve it in Xero; Xero sends it and chases payment.</div>{% endif %}
 </div>
 {% elif xr and xr.state == 'ready' and staff_can_open('xero.create_invoice') %}
-<form method="post" action="{{ url_for('xero.create_invoice', request_id=request_id) }}" class="xr-form2">
+<form method="post" action="{{ url_for('xero.create_invoice', request_id=request_id) }}" class="xr-form2" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Sending to Xero…'">
   <input type="hidden" name="back" value="{{ back }}">
   {% if po_field %}<label class="xr-small" for="xrPo" style="margin:0">Buyer's PO number (optional, if not already given)</label>
   <input id="xrPo" name="po_number" maxlength="60" placeholder="e.g. PO-4471">{% endif %}
-  <button class="xr-btn dark" type="submit">Create Xero invoice</button>
-  <div class="xr-small">Makes a draft invoice in your Xero with the quoted lines and prices. Your accountant approves it in Xero. One invoice per quotation.</div>
+  <button class="xr-btn dark" type="submit">Send to Xero</button>
+  <div class="xr-small">Puts this quotation in your Xero as an accepted quote, with the same items, prices and tax. You then turn it into an invoice in Xero. Sent once only.</div>
 </form>
+{% elif xr and xr.state == 'no_quote' %}
+{% if xr.why == 'own_software' %}<div class="xr-small">Your quotes are made in {{ xr.software or 'your own software' }} (Quotations › Settings), so PhiXtra only has the quote's value, not its items. {% if xr.software == 'Xero' %}The quote is already in Xero: mark it Accepted there and create the invoice from it.{% else %}Create the invoice in your accounting software as usual.{% endif %}</div>
+{% elif xr.why == 'draft' %}<div class="xr-warn">The quotation is still a draft in PhiXtra. Send it to the buyer first (Open quotation › Send); then you can send it to Xero.</div>
+{% else %}<div class="xr-warn">This deal is Won, but no quotation was made in PhiXtra, so there is nothing to send to Xero. Make and send the quotation in PhiXtra (Open quotation), or create the invoice directly in Xero.</div>{% endif %}
 {% elif xr and xr.state == 'reconnect' %}
-<div class="xr-warn">PhiXtra no longer has access to your Xero. <a href="{{ url_for('xero.page') }}" style="color:inherit;font-weight:700">Connect Xero again</a> to create the invoice.</div>
+<div class="xr-warn">PhiXtra no longer has access to your Xero. <a href="{{ url_for('xero.page') }}" style="color:inherit;font-weight:700">Connect Xero again</a> to send the quote.</div>
 {% endif %}
 <style>
   .xr-inv{border:2px solid #13B5EA;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}

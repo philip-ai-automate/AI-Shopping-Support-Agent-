@@ -10,7 +10,7 @@ import uuid
 
 import psycopg2.extras
 import requests
-from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, flash, jsonify, redirect, render_template, request, session, url_for
 
 import about_business as AB
 from about_business_prompt import DAYS, IF_NOT, TASKS, pay_options, task_group
@@ -69,9 +69,13 @@ def _payment_terms(tenant_id: int) -> str:
         return ""
 
 
-def _has_active_agent(cur, tenant_id: int) -> bool:
-    cur.execute("SELECT 1 FROM tenant_agents WHERE tenant_id=%s AND is_active LIMIT 1", (tenant_id,))
-    return cur.fetchone() is not None
+def _has_active_agent(cur, tenant_id: int):
+    """The business's one active AI Agent profile (dict), or None (11 Dec 2026)."""
+    cur.execute("SELECT id, system_prompt FROM tenant_agents WHERE tenant_id=%s AND is_active ORDER BY id LIMIT 1", (tenant_id,))
+    r = cur.fetchone()
+    if not r:
+        return None
+    return dict(r) if isinstance(r, dict) else {"id": r[0], "system_prompt": r[1]}
 
 
 def _ai_off_by_plan(info: dict) -> bool:
@@ -104,6 +108,30 @@ def page():
             sq_errs = SQ.from_form(request.form, newp)
             if sq_errs:
                 flash("Starter questions not saved: " + " ".join(sq_errs), "warning")
+            # 11 Dec 2026 (Set up your AI Agent): settings moved here from other pages.
+            import setup_extras as SX
+            owner_only_ok = not session.get("team_member_id")
+            for e in SX.hold_from_form(request.form, newp, p):
+                flash(e, "warning")
+            if "business_country" in request.form and owner_only_ok:
+                for w in SX.save_details(tenant_id, request.form, actor["audit_username"]):
+                    flash(w, "warning")
+            # Team hours are required (11 Dec 2026); saved once set or changed here.
+            if request.form.get("hours_shown") == "1" and request.form.get("hours_on") == "1":
+                h_on, h_days, h_errs = SX.hours_from_form(request.form)
+                if h_errs:
+                    flash("Team hours not saved: " + " ".join(h_errs), "warning")
+                else:
+                    SX.save_hours(tenant_id, h_on, h_days, actor["audit_username"])
+                    info["cb_hours"] = AB.cb_hours(tenant_id)
+            if info["model"] == "b2b" and "payment_terms" in request.form:
+                SX.save_payment_terms(tenant_id, request.form.get("payment_terms"), actor["audit_username"])
+            if request.form.get("tr_shown") == "1" and owner_only_ok:
+                import chat_translate as _ct
+                if _ct.allowed(tenant_id):
+                    _ct.save_settings(tenant_id, request.form.get("tr_enabled") == "on",
+                                      (request.form.get("team_lang") or "en").strip().lower(),
+                                      (request.form.get("reply_mode") or "translate").strip().lower(), by_label="owner")
             if info["model"] == "b2b":
                 newp["payment_terms"] = _payment_terms(tenant_id)
             AB.save(conn, tenant_id, newp, actor["audit_username"], first, keep_old=bool(first and p.get("_old_too_long")))
@@ -115,6 +143,7 @@ def page():
                     if bad:
                         flash("WhatsApp didn't take the starter questions for " + "; ".join(bad)
                               + ". The website chat box and the buttons still work.", "warning")
+            forget_count(tenant_id)
             prompt_changed = None
             for o in owns:
                 if o["field"] not in request.form:
@@ -126,6 +155,12 @@ def page():
                 if text == o["text"]:
                     continue
                 c2 = conn.cursor()
+                if o["column"] == "agent":
+                    if text:   # never left empty: the profile keeps its words if the box is cleared
+                        c2.execute("UPDATE tenant_agents SET system_prompt=%s WHERE id=%s AND tenant_id=%s",
+                                   (text, o["agent_id"], tenant_id))
+                    conn.commit(); c2.close()
+                    continue
                 # An empty website instruction means the standard one is used.
                 c2.execute(f"UPDATE tenants SET {o['column']}=%s WHERE id=%s", (text or None, tenant_id))
                 conn.commit(); c2.close()
@@ -164,9 +199,52 @@ def page():
             starter=__import__("starter_questions").current(cur, tenant_id, p, info),
             complete=AB.complete(secs), ready=bool(info["ai_agent_ready"] or info["is_demo"]),
             ai_off=_ai_off_by_plan(info), can_edit=_can(EDIT_KEYS),
+            faq_pending=(__import__("guardrail_inbox_routes").pending_suggestions(tenant_id) if _can(EDIT_KEYS) else []),
+            **_setup_context(tenant_id, info, p),
         )
     finally:
         cur.close(); conn.close()
+
+
+def _setup_context(tenant_id: int, info: dict, p: dict) -> dict:
+    """What the steps moved here from other pages need (11 Dec 2026)."""
+    import setup_extras as SX
+    out = {"det": SX.details(tenant_id), "hrs": SX.hours(tenant_id), "hold": SX.hold_messages(p),
+           "rules": SX.handoff_rules(tenant_id), "owner": not session.get("team_member_id"),
+           # Hand-over rules keep their own permission (as on the old Handoff Rules page).
+           "can_rules": _can(("ai.handoff_rules_edit",)), "can_rules_add": _can(("ai.handoff_rules_create",)),
+           "can_rules_del": _can(("ai.handoff_rules_delete",)),
+           "hours_days": SX.DAYS, "hold_token": SX.HOLD_TOKEN, "chat_tr": None, "tr_allowed": False}
+    out["hrs_line"] = SX.hours_line(out["hrs"])
+    try:
+        import chat_translate as _ct
+        out["tr_allowed"] = bool(_ct.allowed(tenant_id))
+        if out["tr_allowed"]:
+            out["chat_tr"] = {"s": _ct.settings(tenant_id), "langs": sorted(_ct.LANG_NAMES.items(), key=lambda x: x[1])}
+    except Exception as e:
+        print("⚠️ setup page translation:", e)
+    try:
+        import selling_currency as _sc
+        out["currencies"] = _sc.currencies()
+    except Exception:
+        out["currencies"] = []
+    # Onboarding: once the must-haves are done, the page points to Channels next.
+    out["channels_on"] = True
+    conn, cur = _db()
+    try:
+        cur.execute("""SELECT (t.chatbox_seen_at IS NOT NULL)
+                              OR EXISTS (SELECT 1 FROM wa_tenants w WHERE w.tenant_id=t.id AND w.active)
+                              OR EXISTS (SELECT 1 FROM fb_pages f WHERE f.tenant_id=t.id AND f.active)
+                              OR EXISTS (SELECT 1 FROM email_channels e WHERE e.tenant_id=t.id) AS on_
+                         FROM tenants t WHERE t.id=%s""", (tenant_id,))
+        r = cur.fetchone()
+        out["channels_on"] = bool((r["on_"] if isinstance(r, dict) else r[0]) if r else True)
+    except Exception as e:
+        conn.rollback()
+        print("⚠️ setup page channels:", e)
+    finally:
+        cur.close(); conn.close()
+    return out
 
 
 def _turn_on(conn, cur, tenant_id, info, secs, actor):
@@ -337,3 +415,79 @@ def correction():
     except Exception as e:
         print("⚠️ about correction meta sync:", e)
     return redirect(url_for("about.page") + "#sec-faq")
+
+
+# ── Set up your AI Agent (11 Dec 2026): menu count + moved pages ─────────────
+import time as _time
+
+_COUNT_CACHE: dict = {}
+_MOVED = {   # old pages whose settings now live on Set up your AI Agent → the step
+    "portal.products": "products", "portal.products_store": "products", "portal.data_sources": "products",
+    "portal.woo_sync": "products",
+    "portal.store_info_website_connect": "website", "portal.store_info_website_sync": "website",
+    "portal.store_info_website_delete": "website",
+    "portal.handoff_rules": "handover",
+    "portal.ai_agents": "else", "portal.ai_agents_new": "else", "portal.ai_agents_edit": "else",
+}
+
+
+def forget_count(tenant_id: int) -> None:
+    _COUNT_CACHE.pop(int(tenant_id), None)
+
+
+def setup_page_open() -> bool:
+    """Can the person logged in open Set up your AI Agent? (plan + their role).
+    When not, the moved pages stay where they were, so nobody loses access."""
+    try:
+        from portal_routes import _customer_id, _get_customer
+        if not session.get("portal_logged_in"):
+            return False
+        if not _can(VIEW_KEYS):
+            return False
+        c = _get_customer(_customer_id())
+        return bool(c) and _plan_has(int(c["tenant_id"]), "store.info")
+    except Exception as e:
+        print("⚠️ setup_page_open:", e)
+        return False
+
+
+@about_bp.app_context_processor
+def _setup_count_ctx():
+    def setup_needed_count() -> int:
+        """Steps still needing the business (orange number in the menu)."""
+        try:
+            from portal_routes import _customer_id, _get_customer
+            if not session.get("portal_logged_in"):
+                return 0
+            c = _get_customer(_customer_id())
+            if not c:
+                return 0
+            tid = int(c["tenant_id"])
+            hit = _COUNT_CACHE.get(tid)
+            if hit and _time.time() - hit[1] < 120:
+                return hit[0]
+            conn, cur = _db()
+            try:
+                st = AB.setup_status(cur, tid)
+            finally:
+                cur.close(); conn.close()
+            n = len(st.get("needs") or [])
+            _COUNT_CACHE[tid] = (n, _time.time())
+            return n
+        except Exception as e:
+            print("⚠️ setup_needed_count:", e)
+            return 0
+    return {"setup_needed_count": setup_needed_count, "setup_page_open": setup_page_open}
+
+
+@about_bp.before_app_request
+def _moved_pages_to_setup():
+    """A moved page opened as a whole page goes to its step on Set up your AI
+    Agent; inside the page's pop-ups and panels (an iframe) it still opens."""
+    if request.method != "GET" or request.endpoint not in _MOVED:
+        return None
+    if request.headers.get("Sec-Fetch-Dest") != "document":
+        return None
+    if not setup_page_open():
+        return None   # e.g. a team member allowed products but not this page: the old page still opens
+    return redirect(url_for("about.page") + "#sec-" + _MOVED[request.endpoint])

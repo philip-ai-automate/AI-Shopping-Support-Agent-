@@ -111,5 +111,5 @@ f('addr_street',a.addr_street);f('addr_city',a.addr_city);f('addr_postcode',a.ad
 {# Other emails box for forms. #}
 {% macro other_emails_box(value='', id='otherEmails', cls='finp', label_cls='flbl') -%}
 <label class="{{ label_cls }}" for="{{ id }}" style="display:block;margin-bottom:4px">Other emails <span style="font-weight:400;color:#94a3b8">(optional — one per line or separated by commas)</span></label>
-<textarea name="other_emails" id="{{ id }}" class="{{ cls }}" rows="2" placeholder="e.g. sales@company.com, accounts@company.com" style="min-height:52px">{{ (value or '')|replace(', ', '\n') }}</textarea>
+<textarea name="other_emails" id="{{ id }}" class="{{ cls }}" rows="2" placeholder="e.g. orders@company.com, accounts@company.com" style="min-height:52px">{{ (value or '')|replace(', ', '\n') }}</textarea>
 {%- endmacro %}

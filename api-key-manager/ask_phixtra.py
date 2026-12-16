@@ -463,10 +463,11 @@ def _llm(prompt: str) -> dict:
     if not key:
         raise RuntimeError("no AI key")
     client = OpenAI(api_key=key, timeout=TIMEOUT, max_retries=0)
-    resp = client.chat.completions.create(
-        model=os.getenv("ASK_PHIXTRA_MODEL", D.TEXT_MODEL),
+    resp = client.chat.completions.create(**__import__("ai_models").cache_args("ask_phixtra"),
+        model=__import__("ai_models").model("ask_phixtra", os.getenv("ASK_PHIXTRA_MODEL", D.TEXT_MODEL)),
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"})
+    __import__("ai_models").log_call("ask_phixtra", resp)
     return json.loads(resp.choices[0].message.content or "{}")
 
 

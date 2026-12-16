@@ -1,7 +1,16 @@
 {% extends "portal/base.html" %}
+{% from "portal/_phone_box.html" import phone_box with context %}
 {% block title %}{{ 'Edit R-%s'|format(editing.ref_no) if editing else 'New quote request' }} — PhiXtra Portal{% endblock %}
 {% block wrap_class %}page-wide{% endblock %}
-{% block head %}{% include "portal/_quotes_css.html" %}{% endblock %}
+{% block head %}{% include "portal/_quotes_css.html" %}
+<style>
+/* More than in stock (23 Nov 2026): flagged, never blocked (restock may come before shipping) */
+.qt td .s.short{color:#B42318;font-weight:700}
+.qt-lines input.over{border-color:#B42318;box-shadow:inset 0 0 0 1px #B42318}
+#stockWarn{border:2px solid #B42318;background:#FEF3F2;border-radius:12px;padding:10px 14px;display:grid;gap:3px;font-size:13px;color:#7A271A}
+#stockWarn b{color:#B42318;font-size:14px}
+#stockWarn[hidden]{display:none}   /* the display:grid above would otherwise beat "hidden" */
+</style>{% endblock %}
 {% block content %}
 <div class="qt">
   <div class="qt-top">
@@ -17,6 +26,8 @@
     <input type="hidden" name="lines_json" id="linesJson">
     <div class="qt-card">
       <h2>What the buyer asked for</h2>
+      <div id="stockWarn" role="alert" hidden><b>⚠ Not enough stock</b><span id="stockWarnList"></span>
+        <span>You can still save it: restock may arrive before shipping.</span></div>
       <div class="qt-scroll"><table class="qt-lines">
         <thead><tr><th style="min-width:260px">Product</th><th style="width:110px">Quantity</th><th style="width:120px">Unit</th>
           <th class="r" style="width:110px">List price</th><th style="min-width:160px">Note</th><th></th></tr></thead>
@@ -41,11 +52,25 @@
         <label class="wide">Company <input name="buyer_company" maxlength="300" value="{{ form.buyer_company or '' }}"></label>
         <label class="wide">Contact name <input name="buyer_name" maxlength="200" value="{{ form.buyer_name or '' }}"></label>
         <label class="wide">Email <input type="email" name="buyer_email" maxlength="255" value="{{ form.buyer_email or '' }}"></label>
-        <label class="wide">Phone or WhatsApp <input name="buyer_phone" maxlength="40" value="{{ form.buyer_phone or '' }}" placeholder="+44 161 000 0000"></label>
+        <div class="wide"><label for="buyerPhone" style="display:block">Phone or WhatsApp</label>
+          {{ phone_box('buyer_phone', value=form.buyer_phone or '', cls='', id='buyerPhone') }}</div>
         <label class="wide">Country
-          <select name="buyer_country"><option value="">—</option>
+          <select name="buyer_country" id="buyerCountry"><option value="">—</option>
             {% for iso, name in countries %}<option value="{{ iso }}" {% if form.buyer_country == iso %}selected{% endif %}>{{ name }}</option>{% endfor %}
           </select></label>
+        {# 25 Nov 2026: the phone's country and Country fill each other, so it's chosen once.
+           A Country chosen by hand is never changed; one filled in here (data-auto) follows the phone. #}
+        <script>(function(){var c=document.getElementById('buyerCountry'),n=document.getElementById('buyerPhone'),
+          p=document.querySelector('select[name=buyer_phone_country]');if(!c||!n||!p)return;
+          function has(sel,v){return v&&sel.querySelector('option[value="'+v+'"]');}
+          function fillCountry(iso){if(!has(c,iso))return;if(c.value&&c.dataset.auto!=='1')return;if(c.value!==iso){c.value=iso;c.dataset.auto='1';}}
+          function fromNumber(){var v=(n.value||'').trim(),d=v.replace(/\D/g,'');if(v.slice(0,2)==='00')d=d.slice(2);else if(v.charAt(0)!=='+')return;
+            var t=window.PH_MAIN||{};for(var k=3;k>=1;k--){if(d.length>=k&&t[d.slice(0,k)]){fillCountry(t[d.slice(0,k)]);return;}}}
+          p.addEventListener('change',function(){if(p.value)fillCountry(p.value);});
+          n.addEventListener('input',fromNumber);
+          c.addEventListener('change',function(){c.dataset.auto='';
+            if(c.value&&!p.value&&!p.disabled&&has(p,c.value)){p.value=c.value;p.dispatchEvent(new Event('change',{bubbles:true}));}});
+          if(p.value)fillCountry(p.value);else fromNumber();})();</script>
         <label class="wide">Deliver to <input name="deliver_to" maxlength="300" value="{{ form.deliver_to or '' }}" placeholder="City, country or address"></label>
         <label class="wide">Needed by <input type="date" name="needed_by" value="{{ form.needed_by or '' }}"></label>
         {% if not editing %}
@@ -92,9 +117,22 @@
       if (p && p.price !== null) { price.textContent = fmt(p.price); }
       else if (p) { price.textContent = 'On request'; }
       else if (name.value.trim()) { var s = el('span', {'class':'s'}); s.textContent = 'Not on your list'; price.appendChild(s); }
-      if (p && p.stock !== null) { var st = el('span', {'class':'s'}); st.textContent = p.stock + ' in stock'; price.appendChild(st); }
+      tr._stock = (p && p.stock !== null && p.stock !== undefined) ? p.stock : null;
+      tr._stockEl = null;
+      if (tr._stock !== null) { var st = el('span', {'class':'s'}); price.appendChild(st); tr._stockEl = st; }
       tr._price = p ? p.price : null; total();
     }
+    // Quantity above stock: flag the line and the banner (23 Nov 2026).
+    tr._flag = function(){
+      var q = parseFloat(qty.value), over = tr._stock !== null && !isNaN(q) && q > tr._stock;
+      qty.classList.toggle('over', over);
+      if (tr._stockEl) {
+        tr._stockEl.classList.toggle('short', over);
+        tr._stockEl.textContent = over ? (tr._stock > 0 ? 'Only ' + tr._stock + ' in stock' : 'Out of stock')
+                                       : tr._stock + ' in stock';
+      }
+      return over ? name.value.trim() + ' (' + q + ' asked, ' + Math.max(tr._stock, 0) + ' in stock)' : '';
+    };
     name.addEventListener('input', sync); qty.addEventListener('input', total);
     del.addEventListener('click', function(){ tr.remove(); if (!rows.children.length) addRow(); total(); });
     tr._get = function(){ return {product_id: tr._pid, name: name.value, qty: qty.value, unit: unit.value, note: note.value}; };
@@ -107,10 +145,23 @@
       if (tr._price !== null && tr._price !== undefined && !isNaN(q)) { t += tr._price * q; any = true; }
     });
     document.getElementById('estimate').textContent = any ? fmt(t) : '—';
+    var short = [];
+    Array.prototype.forEach.call(rows.children, function(tr){ var f = tr._flag && tr._flag(); if (f) short.push(f); });
+    document.getElementById('stockWarnList').textContent = short.join('; ');
+    document.getElementById('stockWarn').hidden = !short.length;
   }
+  // Back button: the browser may restore the page as it was, button still locked.
+  window.addEventListener('pageshow', function(ev){ if (!ev.persisted) return;
+    var f = document.getElementById('qtForm'), b = f.querySelector('button[type=submit]');
+    delete f.dataset.sent; if (b) { b.disabled = false; if (b.dataset.word) b.textContent = b.dataset.word; } });
   if (START.length) START.forEach(addRow); else addRow();
   document.getElementById('addLine').addEventListener('click', function(){ addRow().querySelector('input').focus(); });
-  document.getElementById('qtForm').addEventListener('submit', function(){
+  document.getElementById('qtForm').addEventListener('submit', function(e){
+    // Sent once (26 Nov 2026): a slow save pressed again made a second request and a second deal.
+    if (this.dataset.sent) { e.preventDefault(); return; }
+    this.dataset.sent = '1';
+    var btn = this.querySelector('button[type=submit]');
+    if (btn) { btn.dataset.word = btn.dataset.word || btn.textContent; btn.disabled = true; btn.textContent = 'Saving…'; }
     var out = [];
     Array.prototype.forEach.call(rows.children, function(tr){ var l = tr._get(); if (l.name.trim()) out.push(l); });
     document.getElementById('linesJson').value = JSON.stringify(out);

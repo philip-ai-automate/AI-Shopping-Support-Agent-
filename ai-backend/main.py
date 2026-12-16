@@ -31,7 +31,7 @@ import re as _re
 import psycopg2.extras
 
 from auth import verify_api_key
-from search import search_documents, search_documents_with_meta, search_related_products, upsert_verified_spec, _fmt_currency_val, search_two_engines
+from search import search_documents, search_documents_with_meta, search_related_products, _fmt_currency_val, search_two_engines
 
 # Test runs set this to True/False to try the two-engine search without
 # switching it on for visitors (None = follow TWO_ENGINE_SEARCH in .env).
@@ -59,11 +59,13 @@ from cart_db import (
 )
 from cart_scorer import compute_intent_score, RECOVERY_THRESHOLD
 from cart_recovery import start_recovery_sequence
-from web_spec_lookup import is_spec_question, lookup_spec_verified
 import image_search
 
 
 app = FastAPI(title="ProfitBuyz AI Support API", docs_url=None, redoc_url=None, openapi_url=None)
+# Guardrail fact check for follow-ups (10 Dec 2026).
+from guardrail_api import router as _guardrail_router
+app.include_router(_guardrail_router)
 
 from chatwoot_webhook import router as _chatwoot_router
 app.include_router(_chatwoot_router)
@@ -162,6 +164,14 @@ def _ab_block(tenant_id: int) -> str:
                     data["payment_terms"] = (settings.get("payment_terms") or "").strip()
             except Exception:
                 conn.rollback()
+        try:   # 10 Dec 2026: hours are set once, in Customise chat box
+            _cbh = _cb_settings(int(tenant_id))
+            if _cbh.get("hours_on") and isinstance(_cbh.get("hours"), list) and len(_cbh["hours"]) == 7:
+                _f = lambda t: (t or "").lstrip("0") if not (t or "").startswith("00") else t
+                data["cb_hours"] = [f"{_f(d.get('from'))} – {_f(d.get('to'))}" if d.get("on") else "Closed"
+                                    for d in _cbh["hours"]]
+        except Exception as e:
+            print(f"⚠️ _ab_block hours tenant={tenant_id}: {e}")
         import about_business_prompt as _abp
         return _abp.build_block(data)
     except Exception as e:
@@ -182,6 +192,13 @@ class ChatRequest(BaseModel):
     channel: str | None = None                 # "whatsapp" from the WA gateway → faster answer setting
     visitor: dict | None = None                # logged-in website customer {name, email, phone, company} (plugin 3.9.16)
     quiet_ok: bool | None = None               # chat box can show no reply (taken-over chats, 2026-11-12)
+    photo_enquiry_id: int | None = None        # WordPress plugin chat box photos (Image to Quotation, 13 Dec 2026)
+    photo_check: bool = False                  # this chat sent photos: check for an answer to "sent them all?"
+    photo_followup: bool = False               # the chat box asks for the nudge / carry-on
+    photo_cards: list | None = None            # phase 3: product cards from the photo reading (B2C)
+    photo_text_only: bool = False              # phase 3: B2B business: no product cards
+    photo_unmatched: list | None = None        # phase 3: items in the photos not found in the products
+    photo_confirmed: list | None = None        # phase 4: products confirmed from the photos (the rest are options)
 
 
 def record_usage_event(
@@ -212,6 +229,24 @@ def record_usage_event(
         conn.commit()
     except Exception as e:
         print("⚠️ record_usage_event failed:", e)
+    # Extra AI messages (6 Dec 2026): a message past the plan's monthly limit
+    # uses one bought extra message. Own statement, so a missing column on an
+    # older database can never stop the usage row above.
+    try:
+        cur.execute("""
+            UPDATE tenants t SET extra_ai_messages = t.extra_ai_messages - 1
+              FROM plans p
+             WHERE t.id = %s AND p.id = t.plan_id AND t.extra_ai_messages > 0
+               AND COALESCE(p.ai_messages_limit, 100) > 0
+               AND (SELECT COUNT(*) FROM usage_events u
+                     WHERE u.tenant_id = t.id
+                       AND u.created_at >= COALESCE(t.plan_period_start, date_trunc('month', NOW())))
+                   > COALESCE(p.ai_messages_limit, 100)
+        """, (tenant_id,))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print("⚠️ extra AI message use failed:", e)
     finally:
         try:
             cur.close()
@@ -502,11 +537,18 @@ _PLUGIN_FEATURE_PLAN_KEYS = {
     "product_recommendation":     "woo.product_recommendation",
     "related_products":           "woo.cross_selling",
     "cart_recovery":              "woo.cart_recovery",
-    "verified_specs_web_lookup":  "woo.verified_specs_view",
     "chat_archive_30days":        "woo.chat_archive_30days",
     "chat_archive_unlimited":     "woo.chat_archive_unlimited",
     "whatsapp_message_templates": "woo.message_templates_view",
 }
+
+
+# Shop-only (B2C) features SWITCHED OFF for every business (user, 16 Dec 2026).
+# Settings and data are kept; set to False to bring them back.
+B2C_FLAGS_OFF = frozenset({"product_recommendation", "related_products",
+                           "cart_recovery", "whatsapp_message_templates"})
+B2C_KEYS_OFF = frozenset({"woo.product_recommendation", "woo.cross_selling", "woo.cart_recovery",
+                          "woo.message_templates_view"})
 
 
 def _plugin_feature_on(tenant_id: int, flag: str, stored_features: dict) -> bool:
@@ -514,6 +556,8 @@ def _plugin_feature_on(tenant_id: int, flag: str, stored_features: dict) -> bool
     grandfathered flag on the same plan. On a DB error falls back to the
     stored flag (the pre-2026-09-23 behaviour) so an outage never silently
     switches a live merchant's feature off or on."""
+    if flag in B2C_FLAGS_OFF:
+        return False
     conn = get_db_connection()
     if not conn:
         return bool(stored_features.get(flag))
@@ -541,6 +585,8 @@ def _plugin_feature_on(tenant_id: int, flag: str, stored_features: dict) -> bool
 
 
 def _plan_feature_enabled(tenant_id: int, feature_key: str) -> bool:
+    if feature_key in B2C_KEYS_OFF:   # shop-only features off (16 Dec 2026)
+        return False
     """Plan-level gate for a granular WooCommerce Plugin feature — mirrors
     portal_routes.py's _plan_grants_feature/plan_feature_grants table (same
     Postgres DB, ai_support). Used alongside the tenant's own opt-in
@@ -604,6 +650,17 @@ def _check_quota(tenant_id: int) -> dict:
 
         allowed   = limit == -1 or used < limit
         is_over   = limit != -1 and used >= limit
+        extra     = 0
+        if not allowed and limit > 0:
+            # Bought extra AI messages keep the AI Agent answering (6 Dec 2026).
+            # Never on a plan with no AI (PhiXtra Connect, limit 0).
+            try:
+                cur.execute("SELECT COALESCE(extra_ai_messages, 0) AS extra FROM tenants WHERE id=%s", (tenant_id,))
+                extra = int((cur.fetchone() or {}).get("extra") or 0)
+            except Exception:
+                conn.rollback()
+            if extra > 0:
+                allowed = True
 
         return {
             "allowed":          allowed,
@@ -612,6 +669,7 @@ def _check_quota(tenant_id: int) -> dict:
             "is_overage":       is_over,
             "plan_slug":        row["plan_slug"],
             "overage_rate_ngn": float(row["overage_rate_ngn"]),
+            "extra_ai_messages": extra,
         }
     except Exception as e:
         print("⚠️ _check_quota error:", e)
@@ -738,7 +796,7 @@ def _chat(req: ChatRequest):
     # instead of an empty reply the plugin shows as an error. WhatsApp
     # (channel / 'wa-' sessions) and Chatwoot ('cw-') never come here.
     _sid0 = (req.session_id or "")
-    if (req.channel or "") != "whatsapp" and not _sid0.startswith(("wa-", "cw-")):
+    if (req.channel or "") != "whatsapp" and not _sid0.startswith(("wa-", "cw-", "em-", "fb-")):
         from web_team_chat import ai_is_off as _tc_ai_off, plugin_reply as _tc_plugin_reply
         if _tc_ai_off(int(tenant_id)) or (not _sid0.startswith("playground-") and _ab_not_ready(int(tenant_id))):
             # 22 Nov 2026: also while the business hasn't turned its AI Agent on
@@ -749,7 +807,9 @@ def _chat(req: ChatRequest):
             return _tc_plugin_reply(int(tenant_id), (_sid0 or "w-" + uuid.uuid4().hex[:24])[:64], _tc_msg[:2000])
         # Staff took this chat over in the Inbox (2026-11-12): no AI answer.
         from web_team_chat import taken_over as _tc_taken, taken_over_reply as _tc_taken_reply
-        if _sid0 and _tc_taken(int(tenant_id), _sid0):
+        if _sid0 and (_tc_taken(int(tenant_id), _sid0) or (
+                __import__("guardrail").mode() == "on" and not _sid0.startswith("playground-")
+                and __import__("guardrail").web_handover_open(int(tenant_id), _sid0))):
             _tc_msg = (req.message or "").strip()
             if not _tc_msg:
                 raise HTTPException(status_code=400, detail="Please type a message")
@@ -764,7 +824,7 @@ def _chat(req: ChatRequest):
         # message goes to the team with a polite reply, instead of an empty
         # reply the chat box shows as "Sorry, something went wrong."
         # WhatsApp keeps the quota_exceeded answer the gateway handles.
-        if (req.channel or "") != "whatsapp" and not _sid0.startswith(("wa-", "cw-")):
+        if (req.channel or "") != "whatsapp" and not _sid0.startswith(("wa-", "cw-", "em-", "fb-")):
             from web_team_chat import plugin_reply as _tc_plugin_reply
             _tc_msg = (req.message or "").strip()
             if _tc_msg:
@@ -784,6 +844,12 @@ def _chat(req: ChatRequest):
     # Per-number agent prompt overrides the tenant default (set by WA gateway)
     if req.override_system_prompt:
         system_prompt = req.override_system_prompt
+    elif _sid0.startswith(("fb-", "em-")):
+        # Facebook Messenger (7 Dec 2026), and email (10 Dec 2026, guardrail:
+        # email used to get only the website one): the website instruction, else the
+        # WhatsApp one the business wrote, else the standard PhiXtra one.
+        system_prompt = ((tenant.get("web_system_prompt") or "").strip() or (tenant.get("system_prompt") or "").strip()
+                         or default_instruction(tenant.get("name"), tenant.get("selling_currency")))
     elif (req.channel or "") != "whatsapp" and not _sid0.startswith(("wa-", "cw-")):
         # Website chat has its own instruction (System Instruction › Website
         # chat, 2026-10-12); none written yet = the standard PhiXtra one.
@@ -791,11 +857,28 @@ def _chat(req: ChatRequest):
             tenant.get("name"), tenant.get("selling_currency"))
     else:
         system_prompt = tenant["system_prompt"] or ""
+    # Ordering in chat switched off (16 Dec 2026): saved copies of the old
+    # standard instruction must not tell customers to "reply ORDER".
+    system_prompt = _re.sub(r"ORDERING:\n(?:[^\n]*\n)*?(?:\n|$)", "", system_prompt)
+    # Cross-selling switched off too: the old standard line goes.
+    system_prompt = system_prompt.replace(
+        "- When a customer shows interest in a product, suggest one or two related items.\n", "")
+    for _b2c_line in (
+        "When a customer is ready to buy, collect their full name, delivery address, and phone number. Confirm all order details before ending the conversation.",
+        "When a customer shows interest in a product, suggest one or two related or complementary items they might also like.",
+        "Whenever relevant, let customers know about current promotions, discounts, or special deals available in the store.",
+    ):
+        system_prompt = system_prompt.replace(_b2c_line, "")
 
     # Businesses not on naira: their selling currency overrides any naira
     # wording in their instruction (2026-10-11). Empty for naira businesses.
+    # Guardrail (10 Dec 2026): the business's own instruction is evidence about
+    # what it does; PhiXtra's standard instruction is not.
+    _gr_biz_instruction = "" if system_prompt.strip() == default_instruction(
+        tenant.get("name"), tenant.get("selling_currency")).strip() else system_prompt
     system_prompt += _sc.pricing_override(int(tenant_id))
-    system_prompt += _ab_block(int(tenant_id))   # AI Agent › About your business (22 Nov 2026)
+    _gr_about = _ab_block(int(tenant_id))
+    system_prompt += _gr_about   # AI Agent › About your business (22 Nov 2026)
 
     # Pending-order context from WA gateway — appended to whichever prompt is active
     if req.system_addon:
@@ -817,19 +900,29 @@ def _chat(req: ChatRequest):
     # AI Lead Qualification (30 Oct 2026): on WhatsApp and website chat the
     # agent finds out the buying details the business asks for that are still
     # missing — one question at a time. Businesses that have it only.
+    _gr_lq = ""
     if not str(session_id).startswith("cw-"):
         from lead_qualify_ai import addon as _lq_addon
-        system_prompt += _lq_addon(int(tenant_id), str(session_id))
+        _gr_lq = _lq_addon(int(tenant_id), str(session_id))
+        system_prompt += _gr_lq
         if req.visitor:
             # The website knows who this is (31 Oct 2026): keep it for the lead, and tell the AI.
             import chat_visitor as _cv
             system_prompt += _cv.prompt(_cv.save(int(tenant_id), str(session_id), req.visitor), int(tenant_id))
 
+    # Your AI Agent asks for the customer's email (9 Dec 2026, board 11): on
+    # every chat channel, "In case we lose connection…", at most twice.
+    try:
+        import ask_email as _ae
+        system_prompt += _ae.addon(int(tenant_id), str(session_id), req.message or "", req.visitor)
+    except Exception as _ae_err:
+        print("⚠️ ask_email addon:", _ae_err)
+
     # Discounts in Chat (11 Nov 2026): Shopify Retail businesses that switched
     # it on — the AI Agent may give one single-use code inside their rules.
     # Website chat only for now (not WhatsApp / Chatwoot).
     _disc_on = False
-    if (req.channel or "") != "whatsapp" and not str(session_id).startswith(("wa-", "cw-")):
+    if (req.channel or "") != "whatsapp" and not str(session_id).startswith(("wa-", "cw-", "em-", "fb-")):
         try:
             import chat_discount as _cd
             _disc_line = _cd.brief(int(tenant_id), str(session_id), req.visitor)
@@ -863,6 +956,29 @@ def _chat(req: ChatRequest):
         system_prompt = system_prompt + _PRODUCT_REC_INSTRUCTION + _SCOPE_INSTRUCTION
     system_prompt = system_prompt + _PAGE_LINK_INSTRUCTION + _CORRECTION_INSTRUCTION
 
+    # Photo enquiries, phase 3 (13 Dec 2026): the reply about the customer's
+    # photos uses product cards (B2C, when the business shows product cards)
+    # or text only (B2B, or product cards off).
+    _photo_mode, _photo_ids, _gr_photo = None, [], None
+    if getattr(req, "photo_cards", None) or getattr(req, "photo_text_only", False):
+        # cards only when they can really be shown on this channel (WhatsApp cards need a product page)
+        _pc_show = _validate_products([dict(c) for c in (req.photo_cards or []) if isinstance(c, dict)],
+                                      photo_cards=(getattr(req, "channel", None) != "whatsapp")) if req.photo_cards else []
+        _photo_mode = "cards" if (_pc_show and not req.photo_text_only and rec_enabled) else "text"
+        _photo_ids = [{"id": c.get("id")} for c in (req.photo_cards or []) if isinstance(c, dict) and c.get("id")]
+        if _photo_mode == "cards":
+            system_prompt += (
+                "\n\n[PHOTO REPLY] Product cards (picture, name and price) for the products in the photo note are "
+                "shown under your message automatically. Don't write those products' names or prices in your text "
+                "and don't add a product tag: refer to each item by its number and what it is in plain words, and "
+                "ask the questions in the photo note. This overrides the photo note's wording about writing "
+                "names and prices.")
+        else:
+            system_prompt += (
+                "\n\n[PHOTO REPLY] No product cards with this reply: write each product's name and price in your "
+                "text exactly as the photo note gives them, and don't add a product tag. For this reply this "
+                "overrides the product display rule.")
+
     # ── Handoff rules injection ───────────────────────────────────────────────
     # Read the tenant's active handoff rules from the DB and append them to the
     # system prompt. This means toggling a rule in the portal takes effect on
@@ -880,6 +996,19 @@ def _chat(req: ChatRequest):
         system_prompt += _no_products_instruction(int(tenant_id))
     except Exception as _np_err:
         print("⚠️ no-products check error:", _np_err)
+    # ── Guardrail (10 Dec 2026): every reply checked against the business's
+    # own facts. GUARDRAIL_MODE off | shadow | on (see guardrail.py). ─────────
+    import guardrail as _gr
+    _gr_mode = _gr.mode()
+    _gr_on = _gr_mode == "on" and not str(session_id).startswith("cw-")
+    _gr_held = False
+    _gr_facts, _gr_statuses = None, []
+    if _gr_on:
+        system_prompt = _gr.strip_clashing(system_prompt, (_NO_PRODUCTS_INSTRUCTION,))
+        # Decision 1: the reply is checked before anyone sees it, so the
+        # website chat shows "Typing…" and then the whole reply.
+        import llm as _gr_llm
+        _gr_llm.STREAM_CTX.sink = None
     # ─────────────────────────────────────────────────────────────────────────
 
     print(f"   product_recommendation={'ON' if rec_enabled else 'OFF'}  related_products={'ON' if related_enabled else 'OFF'}")
@@ -980,7 +1109,58 @@ def _chat(req: ChatRequest):
     # answers reappear, this is the mechanism to revisit.
     gen_chunks = context_chunks
     classify_usage = {}
-    if _engines is not None:
+    if _gr_on:
+        _gr_facts = _gr.Facts(_gr_about, _gr_biz_instruction + (("\n\n" + _gr_lq) if _gr_lq else ""),
+                              raw_docs, tenant.get("selling_currency") or "")
+        _gr_req, _gr_rel, _gr_items, classify_usage = _gr.understand(req.message, history, raw_docs, _gr_facts)
+        _gr_statuses = _gr.verify(_gr_items, _gr_facts, int(tenant_id), _gr_rel)
+        if _photo_mode:
+            # Image to Quotation (13 Dec 2026): what the photo reading found is checked
+            # against the business's own products too, and is what the reply may say.
+            try:
+                _gp_conn = get_db_connection(); _gp_cur = _gp_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+                _gp_cur.execute("""SELECT id, type, title, content, price_min, price_max, currency, in_stock, url
+                                     FROM documents WHERE tenant_id=%s AND id = ANY(%s)""",
+                                (int(tenant_id), [d["id"] for d in _photo_ids]))
+                _gp_docs = [dict(r) for r in _gp_cur.fetchall()]
+                _gp_cur.close(); _gp_conn.close()
+            except Exception as _gp_err:
+                print("⚠️ photo facts:", _gp_err); _gp_docs = []
+            _gr_facts.add_products(_gp_docs)
+            for _d in _gp_docs:
+                _gr_statuses.append({"name": (_d.get("title") or "")[:120], "kind": "item", "of": "", "status": "offered",
+                                     "source": "list", "quote": (_d.get("title") or "")[:300], "proposed": "offered",
+                                     "note": "photo reading"})
+            # phase 4 guardrail (13 Dec 2026): which photo products are confirmed, which are only options
+            _conf = set(getattr(req, "photo_confirmed", None) or [])
+            _gr_photo = {"confirmed": [(_d.get("title") or "")[:120] for _d in _gp_docs if _d["id"] in _conf],
+                         "options": [(_d.get("title") or "")[:120] for _d in _gp_docs if _d["id"] not in _conf]}
+            for _w in (getattr(req, "photo_unmatched", None) or [])[:10]:
+                _gr_statuses.append({"name": ("the item in the customer's photo: " + str(_w))[:120], "kind": "item",
+                                     "of": "", "status": "photo_unmatched", "source": "none", "quote": "",
+                                     "proposed": "photo_unmatched", "note": "photo reading"})
+        if _engines is not None:
+            _gr_kept = _engines["product_chunks"]
+            if rec_enabled and _engines["product_docs"]:
+                _gr_kept = [c for c, d in zip(_engines["product_chunks"], _engines["product_docs"])
+                            if d.get("id") in _gr_rel]
+            gen_chunks = _engines["info_chunks"] + _gr_kept
+        elif rec_enabled:
+            if not _gr_req:
+                gen_chunks = []
+            elif not context_chunks:
+                if raw_docs:
+                    system_prompt += (
+                        "\n\nNOTE: The store catalog found matching products for this query. "
+                        "Write ONE brief intro sentence (e.g. 'Here are some options for you!'). "
+                        "Do NOT name any specific product, price, or model in your text — "
+                        "the product cards are sent automatically."
+                    )
+            else:
+                gen_chunks = [c for c, d in zip(context_chunks, raw_docs) if d.get("id") in _gr_rel]
+        system_prompt += _gr.status_block(_gr_statuses)
+        print(f"   🛡️ guardrail statuses: {[(x['name'], x['status']) for x in _gr_statuses]}")
+    elif _engines is not None:
         # Website information goes straight to the AI. Only products go
         # through the relevance check, so wrong product cards stay out.
         _kept_products = _engines["product_chunks"]
@@ -1038,91 +1218,8 @@ def _chat(req: ChatRequest):
                 )
     # ─────────────────────────────────────────────────────────────────────────
 
-    # ── Verified Specs Web Lookup (No Hallucination) ───────────────────────
-    # If the user asks for a numeric spec (e.g., weight) and it is NOT present
-    # in the RAG context, we DO NOT guess. If enabled, we attempt a verified
-    # web lookup (trusted domains) and cache the verified fact back into Azure Search.
-    verified_specs_enabled = _plugin_feature_on(int(tenant_id), "verified_specs_web_lookup", _features)
 
-    # Per-tenant customisation: extra trusted domains and custom spec definitions.
-    # Both default to empty list if not configured.
-    _extra_domains = _features.get("verified_specs_trusted_domains") or []
-    if not isinstance(_extra_domains, list):
-        _extra_domains = []
-
-    _custom_specs = _features.get("verified_specs_custom_specs") or []
-    if not isinstance(_custom_specs, list):
-        _custom_specs = []
-
-    if is_spec_question(req.message):
-        # Determine if RAG context contains any explicit numeric token.
-        _ctx_blob = " ".join([c or "" for c in (context_chunks or [])])[:4000]
-        _has_number_in_ctx = any(ch.isdigit() for ch in _ctx_blob)
-
-        # Prefer semantic reranker score if available (semantic search only)
-        _reranker = None
-        try:
-            if raw_docs and isinstance(raw_docs[0], dict):
-                _reranker = raw_docs[0].get("@search.rerankerScore")
-        except Exception:
-            _reranker = None
-
-        _min_reranker = float(os.getenv("SPEC_RAG_MIN_RERANKER_SCORE", "2.2"))
-        _rag_confident = bool(_has_number_in_ctx and (_reranker is None or float(_reranker or 0) >= _min_reranker))
-
-        if not _rag_confident:
-            if verified_specs_enabled:
-                verified = lookup_spec_verified(req.message, extra_trusted_domains=_extra_domains, custom_specs=_custom_specs)
-                if verified.get("found"):
-                    # Cache into Azure Search as a tiny verified-spec doc (mergeOrUpload)
-                    try:
-                        model_hint = req.message
-                        upsert_verified_spec(
-                            tenant_id=tenant_id,
-                            model_hint=model_hint,
-                            spec_key=verified.get("spec_key") or "spec",
-                            spec_value=verified.get("spec_value") or "",
-                            qualifier=verified.get("qualifier") or "",
-                            sources=verified.get("sources") or [],
-                        )
-                    except Exception:
-                        pass
-
-                    # Deterministic, non-LLM answer to avoid hallucination
-                    srcs = verified.get("sources") or []
-                    src_lines = []
-                    for s in srcs[:2]:
-                        u = (s.get("url") or "").strip()
-                        t = (s.get("title") or "").strip()
-                        if u:
-                            src_lines.append(f"- {t or u}: {u}")
-                    cite = "\n".join(src_lines) if src_lines else ""
-                    answer = f"{verified.get('spec_key','Spec').title()}: {verified.get('spec_value','')}\n{verified.get('qualifier','')}".strip()
-                    if cite:
-                        answer = answer + "\n\nSource(s):\n" + cite
-                    usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-                    add_message(session_id, tenant_id, "assistant", answer)
-                    return {"reply": answer, "session_id": session_id, "product_recommendations": []}
-
-                # If web lookup fails, refuse safely (no guessing)
-                answer = (
-                    "I can’t verify that specification from the store data I have, and I don’t want to guess. "
-                    "If you share the exact configuration/model code (or a product link), I can confirm it from an official source."
-                )
-                usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-                add_message(session_id, tenant_id, "assistant", answer)
-                return {"reply": answer, "session_id": session_id, "product_recommendations": []}
-            else:
-                # Feature not enabled: refuse rather than hallucinate
-                answer = (
-                    "I don’t have a verified answer for that specification in the store data, and I don’t want to guess. "
-                    "Please share the exact model/config (or a product link) and I can confirm it."
-                )
-                usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-                add_message(session_id, tenant_id, "assistant", answer)
-                return {"reply": answer, "session_id": session_id, "product_recommendations": []}
-    # ───────────────────────────────────────────────────────────────────────
-
+    # Verified Specs removed 11 Dec 2026 (no one used it): spec questions go through the normal reply + guardrail.
 
     # Answers that use website information (pages, Store Information) are
     # longer than product answers, whose cards carry the detail. The limit
@@ -1135,7 +1232,12 @@ def _chat(req: ChatRequest):
         try:
             import chat_visitor as _cv5
             _pool = raw_docs or []
+            if _photo_mode:          # photo enquiry (13 Dec 2026): the products read from the photos first
+                _pool = _photo_ids + list(_pool)
             system_prompt += _cv5.account_prices_line(int(tenant_id), req.visitor, _pool, out=_acct5)
+            if _photo_mode and _acct5.get("prices"):
+                system_prompt += ("\n\nFor products in the photo note, where this customer's own account price "
+                                  "is given above, use that price instead of the photo note's price.")
         except Exception as _ap_err:
             print(f"⚠️ account prices: {_ap_err}")
     _max_out = None
@@ -1170,6 +1272,57 @@ def _chat(req: ChatRequest):
             print("⚠️ discounts make:", _cd_err)
             answer = _re.sub(r"<<<PHIXTRA_DISCOUNT[^>]*>>>", "", answer).strip()
 
+    # The AI marked the reply that asks for the email: take the mark out, count the ask.
+    if "PHIXTRA_ASKED_EMAIL" in (answer or ""):
+        try:
+            import ask_email as _ae
+            answer = _ae.after_reply(int(tenant_id), str(session_id), answer)
+        except Exception as _ae_err:
+            print("⚠️ ask_email after:", _ae_err)
+            answer = _re.sub(r"<<<\s*PHIXTRA_ASKED_EMAIL\s*>>>", "", answer).rstrip()
+
+    # ── Guardrail check (10 Dec 2026) ────────────────────────────────────────
+    if _gr_on and _gr_facts is not None and (answer or "").strip():
+        try:
+            import time as _gr_time
+            _gr_t0 = _gr_time.time()
+            _gr_tags = lambda t: _re.sub(r"<<<[^>]*>>>", "", t or "").strip()
+            _gr_raw = {}
+
+            def _gr_rewrite(_probs):
+                _a, _h, _u = ask_llm(
+                    system_prompt + "\n\n[YOUR PREVIOUS DRAFT FAILED THE FACT CHECK]\nThese parts had no evidence "
+                    "in the business's information:\n" + _probs + "\nWrite the whole reply again from the "
+                    "business's information only, without these problems. Keep everything that was right.",
+                    req.message, gen_chunks, history=history, structured_handoff=True, max_output_tokens=_max_out)
+                _gr_raw["r"] = _re.sub(r"<<<\s*PHIXTRA_ASKED_EMAIL\s*>>>|<<<PHIXTRA_DISCOUNT[^>]*>>>", "", _a or "")
+                return _gr_tags(_a), bool(_h), _u
+            _gr_first = _gr_tags(answer)
+            _gr_res = _gr.check_and_fix(reply=_gr_first, needs_handoff=bool(needs_handoff), message=req.message,
+                                        facts=_gr_facts, statuses=_gr_statuses, rewrite=_gr_rewrite,
+                                        discount_made=bool(_disc), photo=_gr_photo)
+            classify_usage = _gr.add_usage(classify_usage, _gr_res["usage"])
+            if _gr_res["outcome"] == "rewritten":
+                answer, needs_handoff = (_gr_raw.get("r") or _gr_res["reply"]).strip(), _gr_res["needs_handoff"]
+            elif _gr_res["held"]:
+                _gr_held, needs_handoff = True, True
+                # Email: the customer gets nothing yet; the team answers (Inbox).
+                answer = "" if str(session_id).startswith("em-") else _gr.holding_message(
+                    req.message, _cb_settings(int(tenant_id)), tenant_id=int(tenant_id))
+            _gr_ms = int((_gr_time.time() - _gr_t0) * 1000)
+            print(f"   🛡️ guardrail {_gr_res['outcome']} in {_gr_ms} ms, {_gr_res['calls']} call(s)"
+                  + (f", problems: {[p.get('why') for p in _gr_res['problems']]}" if _gr_res["problems"] else ""))
+            _gr.log(int(tenant_id), str(session_id), _gr.channel_of(str(session_id), req.channel or ""), "on",
+                    _gr_res["outcome"], _gr_statuses, _gr_first, _gr_res["problems"], _gr_res["retry"],
+                    _gr_res["retry_problems"], answer, bool(needs_handoff), _gr_ms, _gr_res["calls"] + 1,
+                    _gr_res["error"])
+            if needs_handoff:
+                _gr.record_handover(int(tenant_id), str(session_id), "held" if _gr_held else "handover",
+                                    req.message, history, _gr_facts, _gr_statuses, _gr_res["problems"]
+                                    if _gr_held else [])
+        except Exception as _gr_err:
+            print("⚠️ guardrail check error (reply unchanged):", _gr_err)
+
     # Fold the relevance-classification call's token cost (if any) into the
     # usage this turn bills/meters — it's a real API call even on turns that
     # skip the main generation call.
@@ -1194,7 +1347,7 @@ def _chat(req: ChatRequest):
         )
     except Exception as _hf_err:
         print("⚠️ handoff detection error:", _hf_err)
-    if handoff_triggered and (req.channel or "") != "whatsapp" and not str(session_id).startswith(("wa-", "cw-")):
+    if handoff_triggered and (req.channel or "") != "whatsapp" and not str(session_id).startswith(("wa-", "cw-", "em-", "fb-")):
         try:
             from web_team_chat import queue_alert as _tc_queue
             _tc_conn = get_db_connection()
@@ -1458,6 +1611,7 @@ def _chat(req: ChatRequest):
         "key_type": tenant.get("key_type"),
         "website": tenant.get("website"),
         "handoff_triggered": handoff_triggered,
+        "guardrail_held": _gr_held,
     }
     # Test chat on About your business only: where the answer came from.
     if str(session_id).startswith("playground-ab"):
@@ -1486,6 +1640,12 @@ def _chat(req: ChatRequest):
         pass
     if _disc:
         response["discount_code"] = _disc
+    # Photo enquiries, phase 3 (13 Dec 2026): the cards are the products read
+    # from the customer's photos (B2C); B2B businesses get text only.
+    if _photo_mode == "text":
+        product_recommendations = []
+    elif _photo_mode == "cards":
+        product_recommendations = [dict(c) for c in req.photo_cards if isinstance(c, dict)][:10]
     _all_recs = list(product_recommendations)
     product_recommendations = _validate_products(product_recommendations,
                                                  photo_cards=(getattr(req, "channel", None) != "whatsapp"))
@@ -1539,6 +1699,17 @@ def _chat(req: ChatRequest):
             print("⚠️ product gallery:", _pg_err)
         response["product_recommendations"] = product_recommendations
 
+    if _gr_mode == "shadow" and not str(session_id).startswith(("cw-", "playground-")):
+        try:
+            _gr.shadow_run(tenant_id=int(tenant_id), session_id=str(session_id),
+                           channel=_gr.channel_of(str(session_id), req.channel or ""), prompt=system_prompt,
+                           message=req.message, history=history, gen_chunks=gen_chunks, raw_docs=raw_docs,
+                           about=_gr_about, instruction=_gr_biz_instruction + (("\n\n" + _gr_lq) if _gr_lq else ""),
+                           currency=tenant.get("selling_currency") or "", no_products_text=_NO_PRODUCTS_INSTRUCTION,
+                           real_reply=answer, max_out=_max_out)
+        except Exception as _gr_sh_err:
+            print("⚠️ guardrail shadow:", _gr_sh_err)
+
     return response
 
 
@@ -1558,6 +1729,31 @@ from fastapi.responses import StreamingResponse as _StreamingResponse
 
 @app.post("/chat/stream")
 def chat_stream(req: ChatRequest):
+    if req.photo_enquiry_id or req.photo_check or req.photo_followup:
+        # WordPress plugin (13 Dec 2026): photos sent from its chat box, the
+        # customer's answer to "have you sent them all?", or the nudge /
+        # carry-on. Only this chat's own enquiry counts (checked by session).
+        try:
+            _pr = _plugin_row(req.api_key)
+        except RuntimeError:
+            _pr = None
+        if _pr and not _pr.get("ai_on"):
+            _pr = None                         # AI Agent off for this business: no photo notes
+        _pctx = (_w_photo_ctx(int(_pr["tenant_id"]), (req.session_id or "").strip()[:64], (req.message or "").strip(),
+                              req.photo_enquiry_id, req.photo_check, req.photo_followup) if _pr else None) or {}
+        note = _pctx.get("note")
+        followup = req.photo_followup
+        req.photo_enquiry_id, req.photo_check, req.photo_followup = None, False, False
+        req.photo_cards, req.photo_text_only = (_pctx.get("cards") or None), bool(_pctx.get("text_only"))
+        req.photo_unmatched = _pctx.get("unmatched") or None
+        req.photo_confirmed = _pctx.get("confirmed") or None
+        if note:
+            req.system_addon = ((req.system_addon or "") + "\n\n" + note).strip()
+            if not (req.message or "").strip():
+                req.message = ("(The customer hasn't replied yet.)" if followup
+                               else "(The customer sent photos, with no words.)")
+        elif followup and not (req.message or "").strip():
+            raise HTTPException(status_code=409, detail="nothing to send")
     events = _stream_queue.Queue()
 
     def _work():
@@ -2653,8 +2849,8 @@ def chat_link_page(request: _WRequest, slug: str, v: str = ""):
         session_attr = f' data-session="{e(_demo_codes.buyer_session(dv["code"], dv["secret"]))}"'
         top = 40
         seller = e((r["seller_url"] + "?v=" + tok) if r["seller_url"] else "")
-        strip = (f'<div class="strip"><span>PhiXtra demo · You are the buyer</span>'
-                 + (f'<a href="{seller}" target="_blank" rel="noopener">Open the Seller side<span class="lg"> →</span></a>' if seller else "")
+        strip = (f'<div class="strip"><span>PhiXtra demo · You are the customer</span>'
+                 + (f'<a href="{seller}" target="_blank" rel="noopener">Open the business side<span class="lg"> →</span></a>' if seller else "")
                  + '</div>')
     sugg = e(_w_json.dumps(r["suggestions"] or [], ensure_ascii=False))
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -2844,8 +3040,8 @@ def _cb_translate(tenant_id: int, texts: dict, lang: str) -> dict:
             except Exception:
                 pass
         try:
-            resp = _llm_module._get_client().chat.completions.create(
-                model=os.getenv("OPENAI_CHAT_MODEL", "gpt-5.6-luna"), timeout=15,
+            resp = _llm_module._get_client().chat.completions.create(**__import__("ai_models").cache_args("welcome_translate"),
+                model=__import__("ai_models").model("welcome_translate", os.getenv("OPENAI_CHAT_MODEL", "gpt-5.6-luna")), timeout=15,
                 response_format={"type": "json_object"},
                 messages=[{"role": "system", "content":
                            "You translate the words of a shop or wholesaler's website chat box: a welcome message, "
@@ -2856,6 +3052,7 @@ def _cb_translate(tenant_id: int, texts: dict, lang: str) -> dict:
                            "language has one. Keep names, brands and emojis. Keep each value about as short as the original. "
                            "Reply with the same JSON keys."},
                           {"role": "user", "content": src}])
+            __import__("ai_models").log_call("welcome_translate", resp)
             out = _json.loads(resp.choices[0].message.content or "{}")
         except Exception as e:
             print("⚠️ chat box words translate:", e)
@@ -2925,9 +3122,67 @@ def widget_plugin_config(key: str, request: _WRequest, lang: str = ""):
     k = (key or "").strip()
     if not k or len(k) > 128:
         return _WJSON({"enabled": False, "detail": "Missing key"}, status_code=400)
+    try:
+        row = _plugin_row(k)
+    except RuntimeError:
+        return _WJSON({"enabled": False, "detail": "Please try again in a moment"}, status_code=503)
+    if not row:
+        return _WJSON({"enabled": False, "detail": "Unknown key"}, status_code=403)
+    out = _widget_look(row, lang)
+    out["popup"] = _w_popup(row, out, lang)
+    return out
+
+
+def _w_popup(row: dict, look: dict, lang: str):
+    """The plugin's welcome pop-up words (15 Dec 2026), from About your
+    business: "Welcome to {business name}", what the business does, an
+    invitation (with "send a photo" only when photo enquiries are on) and the
+    two buttons, in the visitor's language ("**send a photo**" marked for bold). Questions are the chat box's own
+    (look["questions"], already translated). None when the AI Agent is off."""
+    if not row.get("ai_on"):
+        return None
+    tid = int(row["tenant_id"])
+    d = {}
+    conn = get_db_connection()
+    if conn:
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT data FROM ai_business_profile WHERE tenant_id=%s", (tid,))
+            r = cur.fetchone()
+            d = r[0] if r and isinstance(r[0], dict) else {}
+            cur.close()
+        except Exception:
+            conn.rollback()
+        finally:
+            conn.close()
+    name = str(d.get("business_name") or "").strip() or (row.get("name") or "").strip()
+    what = str(d.get("what") or "").strip()[:1500]
+    if look.get("photos_max"):
+        invite = ("Ask me about our products and services, price and availability, or **send a photo** "
+                  "of what you need, and I'll help you straight away.")
+    else:
+        invite = "Ask me about our products and services, price and availability, and I'll help you straight away."
+    src = {"title": f"Welcome to {name}" if name else "Welcome", "invite": invite,
+           "cta": "Start Chatting Now", "later": "Maybe later"}
+    if what:
+        src["what"] = what
+    # Own cache row (tenant id negative) so it never replaces the chat box's.
+    tr = _cb_translate(-tid, src, lang) if tid > 0 else src
+    out = {k: (tr.get(k) or v) for k, v in src.items()}
+    out["what"] = out.get("what") or ""
+    out["photo"] = bool(look.get("photos_max"))
+    return out
+
+
+def _plugin_row(key):
+    """The business behind a WordPress plugin key, with ai_on; None if unknown.
+    Raises RuntimeError when the database can't be reached."""
+    k = (key or "").strip()
+    if not k or len(k) > 128:
+        return None
     conn = get_db_connection()
     if not conn:
-        return _WJSON({"enabled": False, "detail": "Please try again in a moment"}, status_code=503)
+        raise RuntimeError("no database")
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
         cur.execute("""SELECT t.id AS tenant_id, t.name, t.ai_enabled, COALESCE(p.slug, 'free') AS plan_slug,
@@ -2938,11 +3193,11 @@ def widget_plugin_config(key: str, request: _WRequest, lang: str = ""):
     finally:
         cur.close(); conn.close()
     if not r:
-        return _WJSON({"enabled": False, "detail": "Unknown key"}, status_code=403)
+        return None
     row = dict(r)
     row["api_key"] = k
     row["ai_on"] = row["plan_slug"] not in _W_AI_OFF_PLANS and row["ai_enabled"] is not False and row["ai_ready"] is not False
-    return _widget_look(row, lang)
+    return row
 
 
 def _widget_look(row: dict, lang: str) -> dict:
@@ -3000,6 +3255,9 @@ def _widget_look(row: dict, lang: str) -> dict:
            "questions": [tr.get(f"q{i + 1}") or q for i, q in enumerate(qs)],
            "hours": bool(cb.get("hours_on")), "open": is_open,
            "closed": None if is_open else {k: tr.get(k) or src[k] for k in ("closed_sub", "closed_msg", "closed_form")}}
+    # Image to Quotation phase 2 (13 Dec 2026): a photo button when photo
+    # enquiries are on for the business; 0 = no button.
+    out["photos_max"] = _w_photos_max(tid) if ai else 0
     return out
 
 
@@ -3007,6 +3265,9 @@ class WidgetChatRequest(BaseModel):
     site: str
     message: str
     session_id: str | None = None
+    photo_enquiry_id: int | None = None   # Image to Quotation phase 2: photos sent from the chat box (13 Dec 2026)
+    photo_check: bool = False             # this chat sent photos: check for an answer to "sent them all?"
+    photo_followup: bool = False          # the chat box asks for the nudge / carry-on
     visitor: dict | None = None        # logged-in Shopify customer (Part 3), signed
     visitor_sig: str | None = None
 
@@ -3019,18 +3280,34 @@ def widget_chat_stream(req: WidgetChatRequest, request: _WRequest):
     if not row["ai_on"]:
         raise HTTPException(status_code=403, detail="Chat is not available on this website right now")
     msg = (req.message or "").strip()
-    if not msg or len(msg) > 1000:
+    sid = (req.session_id or "").strip()[:80] or None
+    if len(msg) > 1000 or (not msg and not req.photo_enquiry_id and not req.photo_followup):
         raise HTTPException(status_code=400, detail="Please send a message of up to 1,000 characters")
     if not _w_rate_ok(request, req.site):
         raise HTTPException(status_code=429, detail="Too many messages. Please wait a few minutes.")
-    sid = (req.session_id or "").strip()[:80] or None
+    # Photos (13 Dec 2026): taken only after the checks above, so a refused
+    # message never uses up the photos' one reply. Same 64-character session
+    # as /widget/photos.
+    _pctx = _w_photo_ctx(int(row["tenant_id"]), (sid or "")[:64], msg, req.photo_enquiry_id,
+                         req.photo_check, req.photo_followup) or {}
+    photo_note = _pctx.get("note")
+    if photo_note and not msg:
+        msg = ("(The customer hasn't replied yet.)" if req.photo_followup
+               else "(The customer sent photos, with no words.)")
+    if not msg:
+        raise HTTPException(status_code=400, detail="Please send a message of up to 1,000 characters")
     if row.get("via_link") and sid:
         _w_list_demo_chat(int(row["tenant_id"]), sid, msg)
     # Customise chat box (9 Nov 2026): the business lets the AI Agent use emojis.
     addon = ("\n\nSTYLE: You may use an occasional friendly emoji in replies, at most one per message."
              if _cb_settings(int(row["tenant_id"])).get("ai_emojis") else None)
+    if photo_note:
+        addon = (addon or "") + "\n\n" + photo_note
     return chat_stream(ChatRequest(api_key=row["api_key"], message=msg, session_id=sid, channel="website",
-                                   visitor=_w_visitor(row, req), system_addon=addon, quiet_ok=True))
+                                   visitor=_w_visitor(row, req), system_addon=addon, quiet_ok=True,
+                                   photo_cards=_pctx.get("cards") or None, photo_text_only=bool(_pctx.get("text_only")),
+                                   photo_unmatched=_pctx.get("unmatched") or None,
+                                   photo_confirmed=_pctx.get("confirmed") or None))
 
 
 def _w_list_demo_chat(tenant_id: int, sid: str, msg: str) -> None:
@@ -3119,3 +3396,256 @@ def widget_handoff_contact(req: WidgetHandoffRequest, request: _WRequest):
         api_key=row["api_key"], session_id=(req.session_id or "")[:64],
         visitor_name=(req.visitor_name or "")[:120], visitor_phone=(req.visitor_phone or "")[:40],
         visitor_email=(req.visitor_email or "")[:160]))
+
+
+
+# ── Website chat photos (Image to Quotation phase 2, 13 Dec 2026) ─────────────
+# The chat box sends up to 10 photos in one message; they go to the portal's
+# one photo intake (api-key-manager/photo_intake.py) as ONE enquiry, then the
+# chat message carries the enquiry id so the AI Agent gets the intake's note.
+import requests
+_PI_BASE = os.getenv("PORTAL_INTERNAL_URL", "http://127.0.0.1:5055").rstrip("/")
+_PI_MAX_BYTES = 15 * 1024 * 1024
+
+
+def _pi_headers():
+    return {"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")}
+
+
+_PI_CACHE: dict = {}
+
+
+def _w_photos_max(tenant_id: int) -> int:
+    """Up to how many photos the chat box takes (0 = no photo button). Asked
+    of the portal at most once a minute per business."""
+    hit = _PI_CACHE.get(int(tenant_id))
+    if hit and _w_time.time() - hit[0] < 60:
+        return hit[1]
+    n = _w_photos_max_fresh(tenant_id)
+    _PI_CACHE[int(tenant_id)] = (_w_time.time(), n)
+    return n
+
+
+def _w_photos_max_fresh(tenant_id: int) -> int:
+    try:
+        r = requests.post(_PI_BASE + "/internal/photo-intake/on", json={"tenant_id": int(tenant_id)},
+                          headers=_pi_headers(), timeout=5)
+        if r.status_code == 200 and (r.json() or {}).get("on"):
+            return int(r.json().get("max_photos") or 10)
+    except Exception as e:
+        print(f"⚠️ widget photos check tenant={tenant_id}: {str(e)[:120]}")
+    return 0
+
+
+def _w_photo_note(tenant_id: int, sid, enquiry_id):
+    """The intake's answer for this chat's own photo enquiry ({note, cards,
+    text_only}), or None."""
+    if not sid:
+        return None
+    try:
+        r = requests.post(_PI_BASE + "/internal/photo-intake/close", headers=_pi_headers(), timeout=150,
+                          json={"tenant_id": int(tenant_id), "enquiry_id": int(enquiry_id), "conv_key": f"wc:{sid}"})
+        if r.status_code == 200 and (r.json() or {}).get("closed") and r.json().get("note"):
+            return r.json()
+    except Exception as e:
+        print(f"⚠️ widget photo note tenant={tenant_id}: {str(e)[:120]}")
+    return None
+
+
+def _w_photo_ctx(tenant_id: int, sid, text, enquiry_id=None, check=False, followup=False):
+    """The photo intake's note for this chat's AI Agent reply (13 Dec 2026):
+    photos just sent (asks whether all are sent), the customer's answer to
+    that, or the nudge / carry-on: {note, cards, text_only}, or None."""
+    if not sid:
+        return None
+    if enquiry_id:
+        return _w_photo_note(tenant_id, sid, enquiry_id)
+    try:
+        if followup:
+            r = requests.post(_PI_BASE + "/internal/photo-intake/chat-due", headers=_pi_headers(), timeout=150,
+                              json={"tenant_id": int(tenant_id), "conv_key": f"wc:{sid}"})
+            return r.json() if r.status_code == 200 and (r.json() or {}).get("note") else None
+        if check and text:
+            r = requests.post(_PI_BASE + "/internal/photo-intake/answer", headers=_pi_headers(), timeout=150,
+                              json={"tenant_id": int(tenant_id), "channel": "webchat", "conv_key": f"wc:{sid}",
+                                    "text": text[:1000]})
+            if r.status_code == 200 and (r.json() or {}).get("awaiting"):
+                return r.json()
+    except Exception as e:
+        print(f"⚠️ widget photo context tenant={tenant_id}: {str(e)[:120]}")
+    return None
+
+
+def _w_photo_state(tenant_id: int, sid) -> str:
+    try:
+        r = requests.post(_PI_BASE + "/internal/photo-intake/chat-state", headers=_pi_headers(), timeout=6,
+                          json={"tenant_id": int(tenant_id), "conv_key": f"wc:{(sid or '')[:64]}"})
+        return (r.json() or {}).get("state", "none") if r.status_code == 200 else "waiting"
+    except Exception:
+        return "waiting"
+
+
+class PhotoStateRequest(BaseModel):
+    site: str | None = None
+    api_key: str | None = None
+    session_id: str
+
+
+class PhotoReadRequest(BaseModel):
+    tenant_id: int
+    enquiry_id: int
+
+
+@app.post("/internal/photo-read")
+def internal_photo_read(req: PhotoReadRequest, authorization: str | None = Header(None)):
+    """Phase 3 (13 Dec 2026): your AI Agent reads one set of customer photos.
+    Server to server only (the portal's photo intake): Bearer PHIXTRA_INTERNAL_TOKEN."""
+    import hmac
+    expected = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if not expected or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="unauthorised")
+    import photo_read
+    try:
+        return photo_read.read_set(req.tenant_id, req.enquiry_id)
+    except Exception as e:
+        print(f"⚠️ photo read tenant={req.tenant_id} enquiry={req.enquiry_id}: {e}")
+        raise HTTPException(status_code=500, detail="could not read the photos")
+
+
+class PhotoFitRequest(BaseModel):
+    tenant_id: int
+    op: str                                  # start | answer | nudge | give_up | wait_followup | lines
+    fit: dict | None = None
+    reading: dict | None = None
+    text: str | None = None
+
+
+@app.post("/internal/photo-fit")
+def internal_photo_fit(req: PhotoFitRequest, authorization: str | None = Header(None)):
+    """Phase 4 (13 Dec 2026): the customer's answers about the items read from
+    their photos (photo_fit.py). Server to server only: Bearer PHIXTRA_INTERNAL_TOKEN.
+    Returns {fit, note, settled, touched, cards, text_only, unmatched, confirmed, lines}."""
+    import hmac
+    expected = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if not expected or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="unauthorised")
+    import photo_fit as PF
+    import photo_read as PR
+    try:
+        if req.op == "start":
+            fit, note, touched = PF.start(req.reading or {}), "", False
+        elif req.op == "answer":
+            r = PF.answer(req.tenant_id, req.fit or {}, (req.text or "")[:2000])
+            fit, note, touched = r["fit"], r["note"], r["touched"]
+        elif req.op == "nudge":
+            fit, note, touched = req.fit or {}, PF.nudge(req.fit or {"items": []}), False
+        elif req.op == "give_up":
+            (fit, note), touched = PF.give_up(req.fit or {"items": []}), False
+        elif req.op == "wait_followup":
+            (fit, note), touched = PF.wait_followup(req.fit or {"items": []}), False
+        elif req.op == "lines":
+            fit, note, touched = req.fit or {"items": []}, "", False
+        else:
+            raise HTTPException(status_code=400, detail="unknown op")
+        conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        try:
+            cards = PR._cards(PF.card_items(fit), cur, req.tenant_id) if note else []
+            b2b = PR._is_b2b(cur, req.tenant_id)
+        finally:
+            cur.close(); conn.close()
+        return {"fit": fit, "note": note, "settled": PF.settled(fit), "touched": touched,
+                "cards": cards, "text_only": bool(b2b or not cards), "unmatched": PF.unmatched(fit),
+                "confirmed": PF.confirmed_ids(fit), "lines": PF.quote_lines(fit)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"⚠️ photo fit tenant={req.tenant_id} op={req.op}: {e}")
+        raise HTTPException(status_code=500, detail="could not read the answer")
+
+
+@app.post("/widget/photo-state")
+def widget_photo_state(req: PhotoStateRequest, request: _WRequest):
+    """Chat box, while open after photos: is a nudge / carry-on ready? (13 Dec 2026)"""
+    row, err = _w_site(req.site or "", request)
+    if err or not row:
+        return {"state": "none"}
+    return {"state": _w_photo_state(int(row["tenant_id"]), (req.session_id or "").strip())}
+
+
+@app.post("/plugin/photo-state")
+def plugin_photo_state(req: PhotoStateRequest):
+    try:
+        pr = _plugin_row(req.api_key or "")
+    except RuntimeError:
+        pr = None
+    if not pr:
+        return {"state": "none"}
+    return {"state": _w_photo_state(int(pr["tenant_id"]), (req.session_id or "").strip())}
+
+
+@app.post("/widget/photos")
+def widget_photos(request: _WRequest, site: str = Form(...), session_id: str = Form(...),
+                        caption: str = Form(""), files: list[UploadFile] = File(...)):
+    row, err = _w_site(site, request)
+    if err:
+        raise HTTPException(status_code=err[0], detail=err[1])
+    if not row["ai_on"]:
+        raise HTTPException(status_code=403, detail="Photos can't be sent here right now")
+    sid = (session_id or "").strip()[:64]
+    if not sid:
+        raise HTTPException(status_code=400, detail="Missing chat session")
+    if not _w_rate_ok(request, site):
+        raise HTTPException(status_code=429, detail="Too many messages. Please wait a few minutes.")
+    return _photo_upload(int(row["tenant_id"]), sid, caption, files)
+
+
+@app.post("/plugin/photos")
+def plugin_photos(request: _WRequest, api_key: str = Form(...), session_id: str = Form(...),
+                  caption: str = Form(""), files: list[UploadFile] = File(...)):
+    """WordPress plugin chat box photos (13 Dec 2026), found by the plugin's key."""
+    try:
+        row = _plugin_row(api_key)
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="Please try again in a moment")
+    if not row:
+        raise HTTPException(status_code=403, detail="Unknown key")
+    if not row["ai_on"]:
+        raise HTTPException(status_code=403, detail="Photos can't be sent here right now")
+    sid = (session_id or "").strip()[:64]
+    if not sid:
+        raise HTTPException(status_code=400, detail="Missing chat session")
+    if not _w_rate_ok(request, "plugin:" + api_key[:16]):
+        raise HTTPException(status_code=429, detail="Too many messages. Please wait a few minutes.")
+    return _photo_upload(int(row["tenant_id"]), sid, caption, files)
+
+
+def _photo_upload(tid: int, sid: str, caption: str, files) -> dict:
+    """Photos of one chat-box message → ONE enquiry in the portal's intake."""
+    limit = _w_photos_max(tid)
+    if not limit:
+        raise HTTPException(status_code=403, detail="Photos can't be sent here right now")
+    eid, out, problems = None, None, 0
+    for f in (files or [])[:limit + 5]:
+        data = f.file.read(_PI_MAX_BYTES + 1)
+        if not data or len(data) > _PI_MAX_BYTES:
+            problems += 1
+            continue
+        form = {"tenant_id": str(tid), "channel": "webchat", "conv_key": f"wc:{sid}", "customer_ref": sid,
+                "caption": (caption or "")[:1000]}
+        try:
+            r = requests.post(_PI_BASE + "/internal/photo-intake/add", headers=_pi_headers(), timeout=30, data=form,
+                              files={"file": (f.filename or "photo.jpg", data, "application/octet-stream")})
+            res = r.json() if r.status_code == 200 else {}
+        except Exception as e:
+            print(f"⚠️ widget photo add tenant={tid}: {str(e)[:120]}")
+            res = {}
+        if res.get("ok"):
+            eid, out = res["enquiry_id"], res
+        else:
+            problems += 1
+    if not eid:
+        raise HTTPException(status_code=400, detail="These photos couldn't be sent. Send JPG, PNG or iPhone photos.")
+    return {"ok": True, "enquiry_id": eid, "count": out["count"], "over_limit": out.get("over_limit", 0),
+            "not_sent": problems}

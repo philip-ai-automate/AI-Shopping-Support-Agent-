@@ -39,7 +39,6 @@ ROUTES = [
     ("payment-settings", "/settings/payments"),
     ("ai-instruction", "/system-instruction"),
     ("handoff-rules", "/handoff-rules"),
-    ("verified-specs", "/verified-specs-settings"),
     ("billing-subscribe", "/billing/subscribe"),
     ("billing", "/billing"),
     ("invoices", "/invoices"),

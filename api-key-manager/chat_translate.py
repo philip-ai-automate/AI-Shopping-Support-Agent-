@@ -1,7 +1,7 @@
 """Chat Translation for the AI Sales Agent for B2B (2026-10-29).
 
 The team reads every Inbox chat in its own language (English by default)
-and writes in it; PhiXtra translates what goes to the buyer.
+and writes in it; the AI Agent translates what goes to the buyer.
 
   - Messages are translated once and saved (message_translations), so a
     chat opens instantly the next time. Messages already in the team's
@@ -125,10 +125,11 @@ def active_for(tenant_id):
 def _ask(prompt):
     import ai_designer as D
     client = D._client("chat_translate", "platform")
-    resp = client.chat.completions.create(
-        model=os.getenv("CHAT_TRANSLATE_MODEL", D.TEXT_MODEL),
+    resp = client.chat.completions.create(**__import__("ai_models").cache_args("chat_translate"),
+        model=__import__("ai_models").model("chat_translate", os.getenv("CHAT_TRANSLATE_MODEL", D.TEXT_MODEL)),
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"})
+    __import__("ai_models").log_call("chat_translate", resp)
     return json.loads(resp.choices[0].message.content or "{}")
 
 

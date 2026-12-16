@@ -226,12 +226,13 @@ def classify_relevant_products(user_message: str, raw_docs: list) -> tuple:
             f"Candidates (JSON): {json.dumps(candidates)}"
         )
 
-        response = _get_client().chat.completions.create(
-            model=os.getenv("RELEVANCE_CHECK_MODEL", "gpt-5.6-luna"),
+        response = _get_client().chat.completions.create(**__import__("ai_models").cache_args("relevance"),
+            model=__import__("ai_models").model("relevance", os.getenv("RELEVANCE_CHECK_MODEL", "gpt-5.6-luna")),
             messages=[{"role": "user", "content": prompt}],
             max_completion_tokens=400,
             response_format={"type": "json_schema", "json_schema": _RELEVANCE_RESPONSE_SCHEMA},
         )
+        __import__("ai_models").log_call("relevance", response)
         parsed = json.loads(response.choices[0].message.content)
         requires_store_data = bool(parsed.get("requires_store_data", True))
         relevant_ids = set(parsed.get("relevant_ids") or [])
@@ -301,12 +302,13 @@ def classify_campaign_reply(reply_text: str) -> tuple:
             "Classify their reply.\n\n"
             f"Customer's reply: {reply_text!r}"
         )
-        response = _get_client().chat.completions.create(
-            model=os.getenv("RELEVANCE_CHECK_MODEL", "gpt-5.6-luna"),
+        response = _get_client().chat.completions.create(**__import__("ai_models").cache_args("campaign_reply"),
+            model=__import__("ai_models").model("campaign_reply", os.getenv("RELEVANCE_CHECK_MODEL", "gpt-5.6-luna")),
             messages=[{"role": "user", "content": prompt}],
             max_completion_tokens=150,
             response_format={"type": "json_schema", "json_schema": _CAMPAIGN_REPLY_SCHEMA},
         )
+        __import__("ai_models").log_call("campaign_reply", response)
         parsed = json.loads(response.choices[0].message.content)
         sentiment = parsed.get("sentiment") or "neutral"
         if sentiment not in ("interested", "not_interested", "neutral"):
@@ -392,7 +394,7 @@ def ask_llm(system_prompt, user_message, context_chunks, history=None, structure
     max_out = int(max_output_tokens or os.getenv("LLM_MAX_OUTPUT_TOKENS", "1200"))
 
     create_kwargs = dict(
-        model=os.getenv("OPENAI_CHAT_MODEL", "gpt-5.6-luna"),
+        model=__import__("ai_models").model("reply", os.getenv("OPENAI_CHAT_MODEL", "gpt-5.6-luna")),
         messages=messages,
         max_completion_tokens=max_out,
     )
@@ -410,6 +412,8 @@ def ask_llm(system_prompt, user_message, context_chunks, history=None, structure
     _effort = getattr(STREAM_CTX, "reasoning_effort", None)
     if _effort:
         create_kwargs["reasoning_effort"] = _effort
+    # Prompt cache key per business (12 Dec 2026, dev; off unless AI_PROMPT_CACHE_KEY=on).
+    create_kwargs.update(__import__("ai_models").cache_args("reply"))
 
     def _generate(kwargs):
         """One call to the model → (answer, needs_handoff, response, streamed)."""
@@ -431,6 +435,7 @@ def ask_llm(system_prompt, user_message, context_chunks, history=None, structure
                 if getattr(_chunk, "usage", None):
                     response = _chunk
             raw_content = "".join(_parts)
+        __import__("ai_models").log_call("reply", response)
         needs_handoff = None
         if structured_handoff:
             try:

@@ -60,6 +60,21 @@
 .feat-no  { color:#d1d5db; font-size:14px; flex-shrink:0; margin-top:1px }
 .feat-lbl { color:var(--txt) }
 .feat-lbl.muted { color:var(--muted) }
+/* tooltips (14 Dec 2026): the explanation of each line shows on hover / tap */
+[data-tip] { cursor:help }
+[data-tip]::after { content:"i"; display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; margin-left:6px; border-radius:50%; border:1.5px solid currentColor; font:italic 700 10px/1 Georgia,serif; opacity:.6; vertical-align:1px }
+[data-tip]:hover::after, [data-tip]:focus::after { opacity:1 }
+.plan-tip { position:fixed; z-index:10000; max-width:280px; background:#fff; color:#030C18; border-radius:10px;
+            padding:10px 12px; font-size:12.5px; line-height:1.45; box-shadow:0 10px 28px rgba(3,12,24,.28);
+            pointer-events:none }
+.plan-amounts { border-top:1px solid var(--line); padding-top:10px; margin:-6px 0 16px; font-size:13px;
+                display:flex; flex-direction:column; gap:4px }
+.plan-amounts b { color:var(--ink) }
+.cmp-wrap { margin-top:16px; border:1.5px solid var(--line); border-radius:16px; background:#fff; overflow-x:auto }
+.cmp { width:100%; border-collapse:collapse; font-size:13px }
+.cmp th, .cmp td { padding:10px 12px; border-bottom:1px solid var(--line); text-align:center }
+.cmp th:first-child, .cmp td:first-child { text-align:left }
+.cmp .cmp-head td { background:#f9fafb; font-weight:800; font-size:12px; text-transform:uppercase; letter-spacing:.4px; color:var(--muted) }
 
 .plan-cta { margin-top:auto }
 .btn-upgrade {
@@ -246,7 +261,7 @@
 {% else %}
 
 {# ── Channel toggle ────────────────────────────────────────────────────────── #}
-{% if dual_plans %}
+{% if dual_plans and single_plans %}
 <div class="channel-toggle-wrap">
   <div class="channel-toggle">
     <button type="button" id="toggleSingleBtn" onclick="setChannelMode('single')">{% if merchant_mode == 'woocommerce' %}Website{% else %}WhatsApp{% endif %}</button>
@@ -301,7 +316,26 @@
   <div class="plan-divider"></div>
 
   <ul class="plan-features">
-    {% if (plan.slug or '').startswith('b2b') %}
+    {% if plan_lines.get(plan.slug) %}
+    {# One plan set (14 Dec 2026): the six headlines, each explained in a tooltip #}
+    {% for ln in plan_lines[plan.slug] if ln.on_card %}
+    {% if ln.value != '—' %}<li><span class="feat-yes">✓</span><span class="feat-lbl"><span data-tip="{{ ln.tip }}" tabindex="0">{{ ln.text }}</span></span></li>
+    {% else %}<li><span class="feat-no">✗</span><span class="feat-lbl muted"><span data-tip="{{ ln.tip }}" tabindex="0">{{ ln.text }}</span></span></li>{% endif %}
+    {% endfor %}
+  </ul>
+  <div class="plan-amounts">
+    {% for ln in plan_lines[plan.slug] if ln.text in ('Image to Quotation', '24/7 Enquiry Desk', 'Team members included') %}
+    {% if ln.value != '—' %}
+    <div>{% if ln.text == 'Image to Quotation' %}<b>{{ ln.value|replace(' a month', '') }}</b> Image to Quotation enquiries a month
+      {% elif ln.text == '24/7 Enquiry Desk' %}<b>{{ ln.value|replace(' replies a month', '') }}</b> AI Agent replies a month
+      {% else %}<b>{{ ln.value }}</b> team member{{ '' if ln.value == '1' else 's' }}{% endif %}</div>
+    {% endif %}
+    {% endfor %}
+    {% if plan.price_ngn == 0 %}<div class="muted">Your team answers enquiries from the Unified Inbox.</div>{% endif %}
+    <a href="#all-features" onclick="document.getElementById('allFeatures').style.display='block'" style="font-size:13px;font-weight:700">See all features</a>
+  </div>
+  <ul class="plan-features" style="display:none">
+    {% elif (plan.slug or '').startswith('b2b') %}
     {# B2B cards (2026-11-06): what really differs between Starter / Growth /
        Scale (team size, Sell in their language, cart recovery for WooCommerce
        shops) plus the B2B features. Was a generic list showing "10 agents"
@@ -311,26 +345,28 @@
         (plan.staff_limit, '<strong>' ~ (plan.staff_limit if plan.staff_limit != -1 else 'Unlimited') ~ '</strong> team members and WhatsApp numbers'),
         (True, 'Quotes in minutes'),
         ('crm.ai_qualification' in f, 'AI lead qualification'),
-        (True, 'Automatic follow-up until they buy'),
+        (True, 'Follow-Up Engine'),
     ] %}
     {% for on, label in _yes %}{% if on %}<li><span class="feat-yes">✓</span><span class="feat-lbl">{{ label|safe }}</span></li>{% endif %}{% endfor %}
-    {% if 'inbox.translate' in f %}<li><span class="feat-yes">✓</span><span class="feat-lbl">Sell in their language</span></li>
-    {% else %}<li><span class="feat-no">✗</span><span class="feat-lbl muted">Sell in their language</span></li>{% endif %}
-    {% if _has_woocommerce %}
-    {% if 'woo.cart_recovery' in f %}<li><span class="feat-yes">✓</span><span class="feat-lbl">Win back abandoned carts</span></li>
-    {% else %}<li><span class="feat-no">✗</span><span class="feat-lbl muted">Win back abandoned carts</span></li>{% endif %}
+    {% if 'inbox.translate' in f %}<li><span class="feat-yes">✓</span><span class="feat-lbl">Multilingual Enquiries</span></li>
+    {% else %}<li><span class="feat-no">✗</span><span class="feat-lbl muted">Multilingual Enquiries</span></li>{% endif %}
+    {% if _has_woocommerce and not b2c_features_hidden %}
+    {% if 'woo.cart_recovery' in f %}<li><span class="feat-yes">✓</span><span class="feat-lbl">Order Recovery</span></li>
+    {% else %}<li><span class="feat-no">✗</span><span class="feat-lbl muted">Order Recovery</span></li>{% endif %}
     {% endif %}
     {% for on, label in [
-        (plan.channel_mode == 'dual', '<strong>WhatsApp + Website</strong> AI Sales Agent'),
+        (plan.channel_mode == 'dual', '<strong>WhatsApp + Website</strong> AI Agent'),
         ('voice.calls' in f, 'WhatsApp calls'),
-        ('campaigns_email.all_view' in f, 'Full CRM, email campaigns and sequences'),
+        ('campaigns_email.all_view' in f, 'Full CRM and sequences' if marketing_tools_on else 'Full CRM'),
         (plan.feat_broadcasts, (('Unlimited' if plan.broadcasts_limit == -1 else "{:,}".format(plan.broadcasts_limit or 0)) ~ ' WhatsApp broadcasts/mo')),
-        ('social.posts_view' in f, 'Social media posts'),
-        (plan.feat_visual_match, 'Shop by sending a photo'),
+        (plan.feat_visual_match, 'Image to Quotation'),
         (plan.support_line, plan.support_line),
     ] %}{% if on %}<li><span class="feat-yes">✓</span><span class="feat-lbl">{{ label|safe }}</span></li>{% endif %}{% endfor %}
     {% else %}
     {% set _no_ai = plan.ai_messages_limit == 0 %}
+    {% if (plan.slug or '').startswith('one_') %}
+    <li><span class="feat-yes">✓</span><span class="feat-lbl"><strong>Every channel you connect</strong>: website chat and WhatsApp</span></li>
+    {% endif %}
     {% if 'wa.connect_manage' in f %}
     <li>
       <span class="feat-yes">✓</span>
@@ -357,7 +393,7 @@
     </li>
     {% endif %}
 
-    {% if 'ecom.discount_settings_view' in f %}
+    {% if 'ecom.discount_settings_view' in f and not b2c_features_hidden %}
     <li>
       <span class="feat-yes">✓</span>
       <span class="feat-lbl">Automated discount negotiation</span>
@@ -367,7 +403,7 @@
     {% if plan.channel_mode == 'dual' %}
     <li>
       <span class="feat-yes">✓</span>
-      <span class="feat-lbl"><strong>WhatsApp + Website</strong> AI Sales Agent, both included</span>
+      <span class="feat-lbl"><strong>WhatsApp + Website</strong> AI Agent, both included</span>
     </li>
     {% endif %}
 
@@ -385,12 +421,10 @@
     {% for on, label in [
         (_crm_on and _crm_on|length < crm_keys|length, 'CRM'),
         (crm_keys and _crm_on|length == crm_keys|length, 'Full CRM'),
-        ('campaigns_email.all_view' in f, 'Email Marketing'),
-        ('social.posts_view' in f,        'Social Media'),
         ('voice.calls' in f,              'WhatsApp calls'),
         (plan.feat_advanced_ai,           'Custom AI personality'),
         (plan.feat_integrations,          'Integrations'),
-        (plan.feat_visual_match,          'Shop by sending a photo'),
+        (plan.feat_visual_match,          'Image to Quotation'),
         (plan.support_line,               plan.support_line),
     ] %}
     {% if on %}
@@ -412,20 +446,24 @@
     {% if is_current %}
     <span class="btn-upgrade btn-current">Current plan</span>
     {% elif plan.is_custom %}
-    <a href="https://outlook.office.com/book/TalktoUs1@phixtra.com/?ismsaljsauthenabled" target="_blank" rel="noopener" class="btn-upgrade btn-upgrade-outline">Talk to Sales</a>
+    <a href="https://outlook.office.com/book/TalktoUs1@phixtra.com/?ismsaljsauthenabled" target="_blank" rel="noopener" class="btn-upgrade btn-upgrade-outline">Talk to us</a>
     {% elif plan.slug in ('free', 'connect') %}
     <span class="btn-upgrade btn-upgrade-outline" style="cursor:default">Downgrade</span>
     {% elif not plan.my_price %}
-    <a href="https://outlook.office.com/book/TalktoUs1@phixtra.com/?ismsaljsauthenabled" target="_blank" rel="noopener" class="btn-upgrade btn-upgrade-outline">Talk to Sales</a>
+    <a href="https://outlook.office.com/book/TalktoUs1@phixtra.com/?ismsaljsauthenabled" target="_blank" rel="noopener" class="btn-upgrade btn-upgrade-outline">Talk to us</a>
     {% elif shop_bill %}
     <a href="{{ shop_bill.plan_page }}" target="_blank" rel="noopener" class="btn-upgrade btn-upgrade-outline">Choose in Shopify</a>
     {% else %}
-    <button type="button" onclick="openUpgradeModal('{{ plan.slug }}',{{ plan.name|tojson|forceescape }},{{ plan.my_price }},{{ plan.my_annual_month }},{{ plan.annual_discount_pct }})"
+    <button type="button" onclick="openUpgradeModal('{{ plan.slug }}',{{ plan.name|tojson|forceescape }},{{ plan.my_price }},{{ plan.my_annual_month }},{{ plan.annual_discount_pct }},{{ plan.addon_price or 0 }})"
             class="btn-upgrade {{ 'btn-upgrade-purple' if is_popular else 'btn-upgrade-primary' }}">
       Upgrade to {{ plan.name }}
     </button>
     {% endif %}
-    {% if plan.my_price and not plan.is_custom and plan_ccy in ('NGN', 'GBP') and not (plan.slug or '').startswith('b2b') %}
+    {% if plan_lines.get(plan.slug) %}
+    {% if plan.my_price %}
+    <div class="overage-note">{% if i2q_extra_price %}Extra Image to Quotation enquiries {{ ccy_sign }}{{ '{:,.2f}'.format(i2q_extra_price) if i2q_extra_price != i2q_extra_price|int else '{:,.0f}'.format(i2q_extra_price) }} each{% endif %}{% if seat_price %}<br>Extra team members {{ ccy_sign }}{{ '{:,.0f}'.format(seat_price) }} a month each{% endif %}</div>
+    {% endif %}
+    {% elif plan.my_price and not plan.is_custom and plan_ccy in ('NGN', 'GBP') and not (plan.slug or '').startswith('b2b') %}
     <div class="overage-note">Overage charged at {{ overage(plan) }}</div>
     {% endif %}
   </div>
@@ -447,6 +485,49 @@
 {% for plan in dual_plans %}{{ plan_card(plan, current) }}{% endfor %}
 {% for plan in custom_plans %}{{ plan_card(plan, current) }}{% endfor %}
 </div>
+
+{# One plan set: every feature, each explained in a tooltip (14 Dec 2026) #}
+{% if plan_lines %}
+{% set _cols = [('Free', 'connect'), ('Starter', 'one_starter'), ('Growth', 'one_growth'), ('Scale', 'one_scale')] %}
+<div id="all-features"></div>
+<div class="cmp-wrap" id="allFeatures" style="display:none">
+  <table class="cmp">
+    <thead><tr><th style="font-size:15px">All features</th>{% for n, s in _cols %}<th>{{ n }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% set _last = namespace(h='') %}
+    {% for ln in plan_lines['one_scale'] %}
+      {% if ln.heading != _last.h %}<tr class="cmp-head"><td colspan="5">{{ ln.heading }}</td></tr>{% set _last.h = ln.heading %}{% endif %}
+      {% set _i = loop.index0 %}
+      <tr><td><span data-tip="{{ ln.tip }}" tabindex="0">{{ ln.text }}</span></td>
+        {% for n, s in _cols %}<td>{{ plan_lines[s][_i].value if plan_lines.get(s) else '—' }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div style="padding:12px 14px;font-size:13px;color:var(--muted)">
+    {% if i2q_extra_price %}Extra Image to Quotation enquiries are {{ ccy_sign }}{{ '{:,.2f}'.format(i2q_extra_price) if i2q_extra_price != i2q_extra_price|int else '{:,.0f}'.format(i2q_extra_price) }} each. {% endif %}
+    {% if seat_price %}Extra team members are {{ ccy_sign }}{{ '{:,.0f}'.format(seat_price) }} a month each. {% endif %}
+    Connecting another system on Starter or Growth is priced on request.
+  </div>
+</div>
+{% endif %}
+
+{% if not shop_bill %}
+<div style="margin-top:16px;border:1.5px solid var(--line);border-radius:16px;padding:20px 22px;background:#fff">
+  <div style="font-size:17px;font-weight:800;margin-bottom:8px">Need more without changing plan?</div>
+  <div style="display:flex;gap:24px;flex-wrap:wrap;font-size:14px">
+    {% if seat_price %}
+    <div style="flex:1;min-width:220px"><strong>Extra team seat</strong> · {{ ccy_sign }}{{ '{:,.0f}'.format(seat_price) }} a month<br>
+      <a href="/team" style="font-size:13px">Add a seat on the Team page →</a></div>
+    {% endif %}
+    <div style="flex:1;min-width:220px"><strong>More AI messages</strong>{% if ai_pack_from %} · from {{ ('₦' ~ "{:,}".format(ai_pack_from.price_ngn)) if (plan_ccy == 'NGN' and ai_pack_from.price_ngn) else ('£' ~ "%.0f"|format(ai_pack_from.price_pence / 100)) }} for {{ "{:,}".format(ai_pack_from.credits) }}{% endif %}<br>
+      <a href="/billing" style="font-size:13px">Buy on Buy Credits →</a></div>
+  </div>
+</div>
+{% endif %}
+
+<p style="font-size:13px;color:var(--muted);margin-top:16px;text-align:center">
+  WhatsApp charges are paid by your business to Meta directly; PhiXtra does not charge for them.
+</p>
 
 {% if shop_bill %}
 <p style="font-size:12px;color:var(--muted);margin-top:20px;text-align:center">Prices in US dollars ($), billed through Shopify.</p>
@@ -509,6 +590,13 @@
         </div>
       </div>
 
+      <label id="modalAddonRow" style="display:none;align-items:flex-start;gap:10px;border:1.5px solid var(--line);
+             border-radius:10px;padding:12px;margin-bottom:16px;cursor:pointer">
+        <input type="checkbox" name="addon" value="quotes" id="modalAddon" onchange="updatePrices()" style="margin-top:3px">
+        <span style="font-size:14px"><b>{{ addon_offer.name if addon_offer else '' }}</b>
+          <span id="modalAddonPrice" style="color:var(--muted)"></span></span>
+      </label>
+
       <div style="font-size:13px;color:var(--muted);margin-bottom:16px">
         You'll pay in <b style="color:var(--ink)">{{ ccy_name }}</b> with {{ 'Flutterwave' if plan_ccy == 'NGN' else 'Stripe (card)' }}.
       </div>
@@ -533,7 +621,7 @@
 </div>
 
 <script>
-var _modalPrice = 0, _modalAnnualMonth = 0, _modalDiscPct = 5;
+var _modalPrice = 0, _modalAnnualMonth = 0, _modalDiscPct = 5, _modalAddon = 0;
 var _ccySign = {{ ccy_sign|tojson }};
 var _payWith = {{ ('Flutterwave' if plan_ccy == 'NGN' else 'Stripe')|tojson }};
 
@@ -544,8 +632,28 @@ function _money(v) {
 // Prices come from the server in the business's one plan currency
 // (2026-10-17); yearly per month is already rounded to whole ₦/£/$ (same as
 // the website) and the yearly charge is that × 12.
-function openUpgradeModal(slug, name, price, annualMonth, discPct) {
+(function(){            // tooltips on the plan lines (14 Dec 2026)
+  var tip = null;
+  function show(e){
+    var el = e.target.closest && e.target.closest('[data-tip]'); if (!el || !el.getAttribute('data-tip')) return;
+    hide(); tip = document.createElement('div'); tip.className = 'plan-tip'; tip.setAttribute('role', 'tooltip');
+    tip.textContent = el.getAttribute('data-tip'); document.body.appendChild(tip);
+    var r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left)) + 'px';
+    tip.style.top = (r.top - h - 8 > 8 ? r.top - h - 8 : r.bottom + 8) + 'px';
+  }
+  function hide(){ if (tip) { tip.remove(); tip = null; } }
+  document.addEventListener('mouseover', show); document.addEventListener('focusin', show);
+  document.addEventListener('mouseout', function(e){ if (e.target.closest && e.target.closest('[data-tip]')) hide(); });
+  document.addEventListener('focusout', hide); window.addEventListener('scroll', hide, true);
+})();
+function openUpgradeModal(slug, name, price, annualMonth, discPct, addonPrice) {
   _modalPrice = price;
+  _modalAddon = addonPrice || 0;
+  var addonRow = document.getElementById('modalAddonRow');
+  addonRow.style.display = _modalAddon ? 'flex' : 'none';
+  // Already paying for the add-on: keep it ticked so a plan change doesn't drop it.
+  document.getElementById('modalAddon').checked = {{ 'true' if (addon_state and addon_state.status == 'active') else 'false' }};
   _modalAnnualMonth = annualMonth;
   _modalDiscPct = discPct || 5;
   document.getElementById('annualDiscLabel').textContent = _modalDiscPct + '% off';
@@ -568,12 +676,16 @@ function updatePrices() {
   document.getElementById('btnMonthly').style.borderColor = cycle === 'monthly' ? 'var(--ink)' : 'var(--line)';
   document.getElementById('btnAnnual').style.borderColor  = cycle === 'annual'  ? 'var(--ink)' : 'var(--line)';
 
+  var addOn = (_modalAddon && document.getElementById('modalAddon').checked) ? _modalAddon : 0;
+  var addonYearMonth = Math.round(_modalAddon * (100 - _modalDiscPct) / 100);
+  document.getElementById('modalAddonPrice').textContent = _modalAddon
+    ? ('+' + _money(cycle === 'monthly' ? _modalAddon : addonYearMonth) + '/mo') : '';
   var summary, note;
   if (cycle === 'monthly') {
-    summary = _money(_modalPrice) + '/month';
+    summary = _money(_modalPrice + addOn) + '/month';
     note    = 'Charged monthly via ' + _payWith + '. Cancel anytime.';
   } else {
-    summary = _money(_modalAnnualMonth * 12) + '/year';
+    summary = _money((_modalAnnualMonth + (addOn ? addonYearMonth : 0)) * 12) + '/year';
     note    = _modalDiscPct + '% off, billed yearly via ' + _payWith + '.';
   }
   document.getElementById('summaryPrice').textContent = summary;

@@ -17,7 +17,7 @@ import report_builder as RB
 SIZES = [("s", "Small"), ("m", "Medium"), ("l", "Large"), ("w", "Full width")]
 SIZE_KEYS = {k for k, _ in SIZES}
 MAX_BOXES = 40
-DASH_FILTERS = [("period", "Time"), ("member", "Team member")]
+DASH_FILTERS = [("period", "Time")]   # no dashboard-wide Team member filter ("Show numbers for") since 7 Dec 2026 (user: a dashboard is not a report)
 
 _tables_ok = False
 
@@ -127,13 +127,17 @@ def get_dashboard(tenant_id: int, dash_id: int):
         conn.close()
 
 
-def create_dashboard(tenant_id: int, name: str, actor: dict) -> int:
+def create_dashboard(tenant_id: int, name: str, actor: dict, ready_made: bool = False) -> int:
+    """ready_made: a dashboard PhiXtra fills in (it never counts towards the plan's
+    own-dashboards limit, report_plan.py)."""
     conn, cur = _db()
     try:
         cur.execute("""INSERT INTO report_dashboards (tenant_id, name, position, created_by_key, created_by)
                        VALUES (%s,%s,(SELECT COALESCE(MAX(position),0)+1 FROM report_dashboards WHERE tenant_id=%s),%s,%s)
                        RETURNING id""", (tenant_id, name[:80], tenant_id, actor["key"], actor["label"]))
         did = cur.fetchone()["id"]
+        if ready_made:
+            cur.execute("UPDATE report_dashboards SET ready_made = TRUE WHERE id = %s", (did,))
         conn.commit()
         return did
     finally:

@@ -68,6 +68,7 @@ table{width:100%;border-collapse:collapse}
 .bank{white-space:pre-line;font-size:11.5px;font-variant-numeric:tabular-nums}
 .terms{margin:0;font-size:11px;color:var(--qm)}
 .ft{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:10px;color:var(--qm);border-top:1px solid var(--qh);padding-top:9px}
+small.based{display:block;font-size:11px;font-style:italic;color:#475467;margin-top:2px}
 .note{font-size:12px;background:#F7F9FB;border-radius:8px;padding:10px 12px;white-space:pre-line}
 /* Traditional */
 .tmeta{display:grid;justify-items:end;gap:8px}
@@ -139,7 +140,8 @@ table{width:100%;border-collapse:collapse}
     <thead><tr>{% if show_code %}<th>Code</th>{% endif %}<th>Description</th><th class="r">Qty</th>{% if s.columns.unit %}<th>Unit</th>{% endif %}<th class="r">Unit price</th>{% if s.columns.discount %}<th class="r">Disc.</th>{% endif %}<th class="r">Amount</th></tr></thead>
     <tbody>
     {% for ln in q.lines %}
-      <tr>{% if show_code %}<td>{{ ln.code or '—' }}</td>{% endif %}<td>{{ ln.name }}{% if ln.note and not s.columns.discount %} <small>({{ ln.note }})</small>{% endif %}</td><td class="r">{{ '%g'|format(ln.qty) }}</td>{% if s.columns.unit %}<td>{{ ln.unit or ln.pack or '' }}</td>{% endif %}<td class="r">{{ plain(ln.price) }}</td>{% if s.columns.discount %}<td class="r">{{ ('%g%%'|format(ln.disc)) if ln.disc else '' }}</td>{% endif %}<td class="r">{{ plain(ln.amount) }}</td></tr>
+{% set pn = ln.note and (ln.option or ln.note.startswith('Based on:')) %}
+      <tr>{% if show_code %}<td>{{ ln.code or '—' }}</td>{% endif %}<td>{{ ln.name }}{% if pn %}<small class="based">{{ ln.note }}</small>{% elif ln.note and not s.columns.discount %} <small>({{ ln.note }})</small>{% endif %}</td><td class="r">{{ '%g'|format(ln.qty) }}</td>{% if s.columns.unit %}<td>{{ ln.unit or ln.pack or '' }}</td>{% endif %}<td class="r">{{ plain(ln.price) }}</td>{% if s.columns.discount %}<td class="r">{{ ('%g%%'|format(ln.disc)) if ln.disc else '' }}</td>{% endif %}<td class="r">{% if ln.option == 'B' %}({{ plain(ln.amount) }}){% else %}{{ plain(ln.amount) }}{% endif %}</td></tr>
     {% endfor %}
     {% for c in q.charges %}
       <tr>{% if show_code %}<td>—</td>{% endif %}<td>{{ c.name }}</td><td class="r">{{ '%g'|format(c.qty) }}</td>{% if s.columns.unit %}<td></td>{% endif %}<td class="r">{{ plain(c.price) }}</td>{% if s.columns.discount %}<td></td>{% endif %}<td class="r">{{ plain(c.amount) }}</td></tr>
@@ -189,11 +191,12 @@ table{width:100%;border-collapse:collapse}
     <thead><tr><th class="n">#</th><th>Item</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead>
     <tbody>
     {% for ln in q.lines %}
+{% set pn = ln.note and (ln.option or ln.note.startswith('Based on:')) %}
       <tr><td class="n">{{ loop.index }}</td>
-        <td><b>{{ ln.name }}</b>{% set sub = [ln.code if show_code else '', ln.pack] | select | join(' · ') %}{% if sub %}<small>{{ sub }}</small>{% endif %}</td>
+        <td><b>{{ ln.name }}</b>{% set sub = [ln.code if show_code else '', ln.pack] | select | join(' · ') %}{% if sub %}<small>{{ sub }}</small>{% endif %}{% if pn %}<small class="based">{{ ln.note }}</small>{% endif %}</td>
         <td class="r">{{ '%g'|format(ln.qty) }}{% if s.columns.unit and ln.unit %} {{ ln.unit }}{% endif %}</td>
-        <td class="r">{{ money(ln.price) }}{% if ln.disc and s.columns.discount %}<small class="off">{{ '%g'|format(ln.disc) }}% {{ (ln.note or 'discount')|lower }}</small>{% endif %}</td>
-        <td class="r">{{ money(ln.amount) }}</td></tr>
+        <td class="r">{{ money(ln.price) }}{% if ln.disc and s.columns.discount %}<small class="off">{{ '%g'|format(ln.disc) }}% {{ 'discount' if pn else (ln.note or 'discount')|lower }}</small>{% endif %}</td>
+        <td class="r">{% if ln.option == 'B' %}({{ money(ln.amount) }}){% else %}{{ money(ln.amount) }}{% endif %}</td></tr>
     {% endfor %}
     </tbody></table>
   <div class="mid">

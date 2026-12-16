@@ -120,7 +120,9 @@
           <div class="qt-f">
             <label class="wide">Title <input name="title" value="{{ s.title }}" maxlength="30"></label>
             <label class="wide">Opening line <input name="opening" value="{{ s.opening }}" maxlength="300"></label>
-            <label class="wide">Payment terms <input name="payment_terms" value="{{ s.payment_terms }}" maxlength="300" placeholder="30% with order, balance before dispatch"></label>
+            {# 11 Dec 2026: payment terms are set on Set up your AI Agent (your AI Agent gives them too); kept unchanged here. #}
+            <input type="hidden" name="payment_terms" value="{{ s.payment_terms }}">
+            <div class="wide" style="font-size:13px;color:#5d6b82">Payment terms: <b style="color:#0B1D40">{{ s.payment_terms or 'not set yet' }}</b>. Change them on <a href="{{ url_for('about.page') }}#sec-trade" title="Your AI Agent gives the same payment terms to customers">Set up your AI Agent</a>.</div>
             <label class="wide">Deposit asked with the order (%) <input type="number" name="deposit_pct" value="{{ s.deposit_pct }}" min="0" max="100"></label>
             <label class="wide">Bank details <textarea name="bank_details" rows="4" maxlength="600" placeholder="Bank, sort code, account number, IBAN, BIC">{{ s.bank_details }}</textarea></label>
             <label class="wide">Terms of sale (printed on page 2) <textarea name="terms" rows="5" maxlength="12000">{{ s.terms }}</textarea></label>

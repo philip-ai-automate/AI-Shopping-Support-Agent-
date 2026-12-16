@@ -188,6 +188,9 @@ def build(tenant_id: int, request_id: int, po_number: str = ""):
     q = latest_sent(tenant_id, request_id)
     if not q:
         return {"blocks": ["There's no quotation made in PhiXtra on this request."], "warns": []}
+    if q.get("xero_invoice"):
+        # One handover per sale (25 Nov 2026): it already went to Xero.
+        return {"blocks": ["This quotation was already sent to Xero, so it isn't made into a Shopify order too."], "warns": []}
     d = q["data"]
     doc = qq.to_doc(tenant_id, q, qq.qd.get(tenant_id), req)
     cur_code = (q.get("currency") or doc.get("currency") or "").upper() or None

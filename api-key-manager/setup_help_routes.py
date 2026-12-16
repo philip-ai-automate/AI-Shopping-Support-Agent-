@@ -91,6 +91,11 @@ def register(bp, phone_check, customer_id):
              "tenant_name", "domain", "signup_channel")
         return dict(zip(k, r))
 
+    # "Where your products come from" box (27 Nov 2026), registered here because
+    # this module is already plugged into the portal blueprint.
+    import product_source_ui as _psu
+    _psu.register(bp, customer_id)
+
     @bp.app_template_global("setup_help")
     def _setup_help(place, route="portal", choice="", store_url="", email="", name="", company=""):
         """Everything the shared box needs on one page. Never raises."""

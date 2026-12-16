@@ -61,7 +61,7 @@
         <li>R-{{ req.ref_no }} moves to <b>Quote sent</b> and the deal to Proposal sent, with {{ qr.money(doc.total, doc.currency) }}.</li>
         <li>Your follow-ups for Proposal sent start, and the AI reads the buyer's answer.</li>
       </ul>
-      {% set warns = checks|selectattr(0, 'equalto', 'warn')|list %}
+      {% set warns = checks|selectattr(0, 'equalto', 'warn')|rejectattr(1, 'in', [qq.stock_warning(checks)])|list %}   {# stock: quotation screen only #}
       {% if warns %}<b style="font-size:13px">Still worth a look</b>
       <div class="chk">{% for level, text in warns %}<div><span class="warn">!</span><span>{{ text }}</span></div>{% endfor %}</div>{% endif %}
     </div>

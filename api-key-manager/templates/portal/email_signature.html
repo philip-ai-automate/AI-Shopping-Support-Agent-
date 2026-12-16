@@ -1,0 +1,146 @@
+{% extends "portal/base.html" %}
+{% block title %}Email signature — PhiXtra Portal{% endblock %}
+{# Settings › Channels › Email › Signature (8 Dec 2026, mock-up WaucrJbDvUV47FJm8tGnr4 screen 6). #}
+{% block head %}
+<style>
+.es .crumb{font-size:12px;color:var(--muted);margin-bottom:14px}.es .crumb a{color:var(--muted);text-decoration:none;font-weight:600}
+.es h1{font-size:22px;margin:0 0 6px}.es .lead{font-size:14px;color:#475569;line-height:1.55;max-width:760px;margin:0 0 16px}
+.es .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.es .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.es .blk{padding:14px 0;border-top:1px solid #E4E7EC}.es .blk:first-child{border-top:0;padding-top:0}
+.es .lbl{font-weight:700;font-size:14px;display:flex;align-items:center;margin-bottom:8px}
+.es .opt{display:flex;gap:10px;align-items:flex-start;border-radius:10px;padding:10px 12px;cursor:pointer;border:1px solid rgba(3,12,24,.12);background:#fff;margin-bottom:8px}
+.es .opt:has(input:checked){border:2px solid #1D4ED8;background:#EFF6FF}
+.es .opt b{display:block;font-size:14px}.es .opt span{font-size:13px;color:#475569}
+.es select,.es input[type=text],.es textarea{width:100%;padding:8px 10px;border:1px solid #CBD5E1;border-radius:8px;font:inherit;font-size:14px;box-sizing:border-box;background:#fff}
+.es textarea{min-height:200px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.es .seg{display:flex;gap:4px;background:#F1F5F9;border-radius:10px;padding:4px;flex-wrap:wrap}
+.es .seg label{flex:1 1 90px;text-align:center;border-radius:8px;padding:8px 12px;min-height:40px;box-sizing:border-box;cursor:pointer;font-size:14px;font-weight:600;border:1px solid transparent}
+.es .seg label:has(input:checked){background:#fff;border-color:rgba(3,12,24,.15);font-weight:700;box-shadow:0 1px 2px rgba(3,12,24,.08)}
+.es .seg input{position:absolute;opacity:0;pointer-events:none}
+.es .drop{border:2px dashed #CBD5E1;border-radius:12px;padding:18px;text-align:center;font-size:13.5px;color:#475569}
+.es .drop b{display:block;color:var(--ink);font-size:14px;margin-bottom:4px}
+.es .small{font-size:12.5px;color:#64748B;line-height:1.5}
+.es .btn{font:inherit;font-size:14px;font-weight:700;border-radius:10px;padding:9px 14px;min-height:42px;cursor:pointer;background:#fff;color:#030C18;border:1px solid #CBD5E1}
+.es .btn.pri{background:#030C18;color:#fff;border-color:#030C18}
+.es .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.es .check{font-weight:600;font-size:13.5px;margin-top:6px}
+.es .mail{border:1px solid #D0D5DD;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.55}
+.es .mail .meta{font-size:12.5px;color:#64748B;margin-bottom:6px}.es .mail .subj{font-weight:700;margin-bottom:8px}
+.es iframe{width:100%;border:0;min-height:80px}
+.es .foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid #E4E7EC;padding-top:14px;margin-top:4px}
+.es .tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #94A3B8;color:#475569;background:#fff;font-size:10.5px;font-weight:700;margin-left:5px;cursor:help}
+.es .tip .tipbox{display:none;position:absolute;z-index:20;top:22px;left:50%;transform:translateX(-50%);width:240px;background:#030C18;color:#fff;font-size:12.5px;font-weight:500;line-height:1.45;padding:8px 10px;border-radius:8px;text-align:left}
+.es .tip:hover .tipbox,.es .tip:focus .tipbox{display:block}
+@media(max-width:900px){.es .cols,.es .row2{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block content %}
+{% macro tip(text) %}<span class="tip" tabindex="0" aria-label="{{ text }}">i<span class="tipbox" role="tooltip">{{ text }}</span></span>{% endmacro %}
+<div class="es">
+  <div class="crumb"><a href="{{ url_for('email_channel.page') }}" title="Back to your email channel">Channels › Email</a> › <b>Signature</b></div>
+  <h1>Email signature</h1>
+  <p class="lead">Added under every follow-up email your AI Agent writes, once staff approve it.</p>
+  <div class="cols">
+    <form class="card" method="POST" enctype="multipart/form-data" id="sigForm">
+      {% if boss %}
+      <div class="blk">
+        <div class="lbl">Whose signature goes on follow-ups{{ tip("Each salesperson's own: the follow-up carries the signature of the person on the deal (the business's if they have none). One: every follow-up carries the business's signature.") }}</div>
+        {% for k, l in sig_modes %}
+        <label class="opt" title="{{ l }}"><input type="radio" name="sig_mode" value="{{ k }}" {{ 'checked' if sig_mode == k }}>
+          <span><b>{{ l }}{{ ' (recommended)' if k == 'each' }}</b><span>{{ "The customer replies to someone they know." if k == 'each' else "The same signature, whoever approves it." }}</span></span></label>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <div class="blk">
+        <label class="lbl" for="who">Signature for{{ tip("Each person sets their own. The owner can set anyone's.") }}</label>
+        <select id="who" name="who" title="Whose signature to change" onchange="location='{{ url_for('sfu.signature_page') }}?who='+encodeURIComponent(this.value)">
+          {% for p in people %}<option value="{{ p.key }}" {{ 'selected' if p.key == who }}>{{ p.label }}{% if p.email %} · {{ p.email }}{% endif %}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="blk">
+        <div class="lbl">Type of signature{{ tip("An image is a picture of your signature. HTML is code from a signature maker or your email program, with real text and links.") }}</div>
+        <div class="seg" role="radiogroup" aria-label="Type of signature">
+          {% for k, l, h in [('image', 'Image', 'Upload a PNG or JPG picture of your signature'), ('html', 'HTML', 'Paste HTML code, with real text and links'), ('none', 'None', 'No signature under follow-ups')] %}
+          <label title="{{ h }}"><input type="radio" name="kind" value="{{ k }}" {{ 'checked' if sig.kind == k }}>{{ l }}</label>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="blk" data-for="image">
+        <div class="drop"><b>Choose your signature picture</b>PNG or JPG, up to 1 MB. Best under 600 pixels wide.<br><br>
+          <input type="file" name="image" id="img" accept="image/png,image/jpeg" title="Choose a PNG or JPG picture"></div>
+        {% if sig.image %}<p class="small">Current picture: {{ sig.img_w }} × {{ sig.img_h }} pixels ·
+          <label title="Remove the saved picture"><input type="checkbox" name="remove_image" value="1"> Remove it</label></p>{% endif %}
+        <div class="row2">
+          <div><label class="lbl" for="link">Link when someone clicks it <span class="small">&nbsp;(optional)</span>{{ tip("Usually your website. Leave empty for no link.") }}</label>
+            <input type="text" id="link" name="link" value="{{ sig.link or '' }}" placeholder="https://yourwebsite.com" title="The web address the picture opens"></div>
+          <div><label class="lbl" for="width">Width{{ tip("How wide the image shows in the email. Phones shrink it to fit.") }}</label>
+            <select id="width" name="width" title="How wide the picture shows">{% for w in widths %}<option value="{{ w }}" {{ 'selected' if (sig.width or 400) == w }}>{{ w }} pixels{{ ' (full size)' if w == 480 }}</option>{% endfor %}</select></div>
+        </div>
+        <p class="small">The picture goes inside the email itself, so customers see it without pressing "download pictures".</p>
+      </div>
+      <div class="blk" data-for="html">
+        <label class="lbl" for="html">Paste your signature HTML{{ tip("Copy it from a signature maker, or from Outlook or Gmail. The preview changes as you type.") }}</label>
+        <textarea id="html" name="html" maxlength="{{ max_html }}" title="Your signature's HTML code">{{ sig.html or '' }}</textarea>
+        <div class="check" id="check" aria-live="polite"></div>
+        <button type="button" class="btn" id="example" style="margin-top:8px" title="Start from an example signature">Use the example</button>
+        <p class="small">For safety and so it looks right in every inbox: scripts, forms and videos are removed. Pictures inside your HTML must be on a web address starting with https. Keep it under {{ '{:,}'.format(max_html) }} characters.</p>
+      </div>
+      <div class="foot">
+        <button type="submit" class="btn pri" title="Save this signature">Save signature</button>
+        <button type="button" class="btn" id="test" title="Email an example follow-up with this saved signature to yourself">Send me a test</button>
+        <span class="small" id="testNote" role="status"></span>
+      </div>
+    </form>
+    <div class="card">
+      <div class="lbl">How a follow-up looks with it{{ tip("An example follow-up your AI Agent wrote, with this signature added under it.") }}</div>
+      <div class="mail">
+        <div class="meta">From <b>{{ (sender.split(' ')[0] ~ ', ' ~ business) if sig_mode == 'each' and who != 'business' else business }}</b> · To Daniel</div>
+        <div class="subj">Your enquiry about 50 ergonomic office chairs</div>
+        <p>Hi Daniel,</p>
+        <p>Thanks for your enquiry about 50 ergonomic office chairs. You mentioned delivery to Manchester by the end of March, and we can do that.</p>
+        <p>Would you like the price and availability, or is there anything I can answer?</p>
+        <div id="pvImage" data-for="image">{% if sig.image %}<img id="pvImg" src="{{ url_for('sfu.signature_image', who=who) }}" alt="Your signature" style="display:block;max-width:100%;width:{{ sig.width or 400 }}px">{% else %}<img id="pvImg" alt="" style="display:none;max-width:100%">{% endif %}</div>
+        <iframe id="pvHtml" data-for="html" sandbox="" title="Signature preview"></iframe>
+        <p class="small" data-for="none">No signature: the email ends with the name your AI Agent signs off with.</p>
+      </div>
+      <p class="small" style="margin-top:8px">Daniel is an example customer.</p>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id) }
+  var NM = {{ (sender.split(' (')[0] if who != 'business' else business)|tojson }}, BZ = {{ business|tojson }}
+  function e(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML }
+  var EX = '<table cellpadding="0" cellspacing="0" style="font-family:Arial,sans-serif;font-size:13px;color:#334155">\n  <tr>\n    <td style="padding-right:12px;border-right:3px solid #1F3A6B">\n      <b style="font-size:15px;color:#1F3A6B">' + e(NM) + '</b><br>\n      Your job title<br>\n      ' + e(BZ) + '\n    </td>\n    <td style="padding-left:12px">\n      Your phone number<br>\n      <a href="https://yourwebsite.com">yourwebsite.com</a>\n    </td>\n  </tr>\n</table>'
+  function kind() { var k = document.querySelector('input[name=kind]:checked'); return k ? k.value : 'none' }
+  function show() { var k = kind(); document.querySelectorAll('[data-for]').forEach(function (el) { el.style.display = el.dataset.for === k ? '' : 'none' }); if (k === 'html') html() }
+  function html() {
+    var raw = $('html').value, c = $('check'), bad = /<\s*(script|iframe|object|embed|form|video|audio)\b/i.test(raw) || /\son\w+\s*=/i.test(raw)
+    if (raw.length > {{ max_html }}) { c.textContent = 'Too long: keep it under {{ "{:,}".format(max_html) }} characters'; c.style.color = '#B45309' }
+    else if (/<img[^>]+src\s*=\s*["']\s*http:/i.test(raw)) { c.textContent = 'A picture uses http, not https: it may not show'; c.style.color = '#B45309' }
+    else if (bad) { c.textContent = 'Some code will be removed for safety (scripts or forms)'; c.style.color = '#B45309' }
+    else { c.textContent = raw.trim() ? 'Looks fine' : ''; c.style.color = '#15803D' }
+    var f = $('pvHtml'); f.srcdoc = '<base target="_blank"><div style="font-family:Arial,sans-serif">' + raw + '</div>'
+    f.onload = function () { try { f.style.height = (f.contentDocument.body.scrollHeight + 10) + 'px' } catch (e) { f.style.height = '160px' } }
+  }
+  document.querySelectorAll('input[name=kind]').forEach(function (r) { r.addEventListener('change', show) })
+  $('html').addEventListener('input', html)
+  $('example').onclick = function () { $('html').value = EX; html() }
+  $('img').addEventListener('change', function () {
+    var f = this.files[0], im = $('pvImg'); if (!f) return
+    var rd = new FileReader(); rd.onload = function () { im.src = rd.result; im.style.display = 'block' }; rd.readAsDataURL(f)
+  })
+  $('width').addEventListener('change', function () { $('pvImg').style.width = this.value + 'px' })
+  $('test').onclick = function () {
+    var n = $('testNote'), b = this; b.disabled = true; n.textContent = 'Sending…'
+    fetch({{ url_for('sfu.signature_test')|tojson }}, {method: 'POST', headers: {'Content-Type': 'application/json',
+      'X-CSRF-Token': (document.querySelector('meta[name="csrf-token"]') || {}).content || ''}, body: JSON.stringify({who: {{ who|tojson }}})})
+      .then(function (r) { return r.json() }).then(function (j) { n.textContent = j.ok ? j.message : j.error })
+      .catch(function () { n.textContent = 'Could not send the test.' }).then(function () { b.disabled = false })
+  }
+  show()
+})()
+</script>
+{% endblock %}

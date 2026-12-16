@@ -288,6 +288,12 @@ def detect_and_process_handoff(
     # 1. Try to extract a phone number already mentioned in the conversation
     whatsapp_number = _extract_phone(user_message) or _extract_phone(answer)
 
+    # Channels › Email (6 Dec 2026): the Inbox already shows the email as
+    # "Needs your reply"; no website-chat hand-over row. Messenger ('fb-',
+    # 7 Dec 2026): the gateway records the hand-over and alerts the team.
+    if str(session_id).startswith(("em-", "fb-")):
+        return answer, True
+
     # 2. Log to DB — email will be sent when the contact form is submitted or skipped
     _log_handoff_db(
         tenant_id=tenant_id,
@@ -564,13 +570,14 @@ def _with_team_translation(tenant_id: int, message: str) -> str:
             cur.close(); conn.close()
         import json as _json
         from llm import _get_client
-        resp = _get_client().chat.completions.create(
-            model=os.getenv("OPENAI_CHAT_MODEL", "gpt-5.6-luna"),
+        resp = _get_client().chat.completions.create(**__import__("ai_models").cache_args("handoff_translate"),
+            model=__import__("ai_models").model("handoff_translate", os.getenv("OPENAI_CHAT_MODEL", "gpt-5.6-luna")),
             messages=[{"role": "user", "content":
                        f"Detect the language of this customer message (ISO 639-1). If it is not '{team}', translate it "
                        f"into that language, keeping numbers, prices and names exactly. Reply as JSON "
                        f'{{"lang": "..", "translation": "..." or null}}.\n\nMessage:\n{msg[:1000]}'}],
             response_format={"type": "json_object"})
+        __import__("ai_models").log_call("handoff_translate", resp)
         d = _json.loads(resp.choices[0].message.content or "{}")
         tr = (d.get("translation") or "").strip()
         if tr and (d.get("lang") or "").lower() != team and tr != msg:

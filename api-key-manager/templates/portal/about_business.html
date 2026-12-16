@@ -1,9 +1,12 @@
 {% extends "portal/base.html" %}
-{% block title %}About your business — PhiXtra Portal{% endblock %}
+{% block title %}Set up your AI Agent — PhiXtra Portal{% endblock %}
 {# Tell your AI Agent about your business (22 Nov 2026, approved mock-up
    https://claude.ai/artifact/Ezcv1MKrGfRY5Wc3KU7c51). Sections change with
    the sign-up type (info.kind: wa / custom / woo / shopify) and B2B / B2C.
-   Logic: about_business.py, routes: about_business_routes.py. #}
+   Logic: about_business.py, routes: about_business_routes.py.
+   11 Dec 2026: became "Set up your AI Agent" (mock-up SCQPk3iYZJNF71rVHLkWW4): the ONE place for
+   everything the AI Agent needs, in 5 groups. Nothing on it sends the business to another page:
+   existing tools open in a pop-up or a panel on this page (setup_extras.py, base.html in-popup). #}
 {% block content %}
 {% set svc = (p.sells == 'services') %}
 {% set b2b = (info.model == 'b2b') %}
@@ -40,6 +43,31 @@
 .ab-in.bad,.ab-ta.bad{border-color:#DC2626;background:#FEF2F2}
 .ab-err{font-size:12px;color:#B91C1C;margin-top:4px;font-weight:600}
 .ab-err[hidden]{display:none}
+/* 11 Dec 2026: Set up your AI Agent */
+.ab-hrs{display:flex;flex-direction:column;gap:6px}
+.ab-hrs[hidden]{display:none}
+.ab-hr{display:grid;grid-template-columns:140px 120px auto 120px;gap:8px;align-items:center;font-size:13px}
+.ab-hr-day{display:flex;gap:8px;align-items:center;font-weight:700;color:#0B1D40}
+.ab-hr-day input{width:16px;height:16px;margin:0;accent-color:#0B1D40}
+.ab-rule-row{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.ab-rule-on{display:flex;gap:9px;align-items:flex-start;font-size:13px;cursor:pointer;color:#1d2939}
+.ab-rule-on input{width:16px;height:16px;margin:2px 0 0;accent-color:#0B1D40;flex:none}
+.ab-rule-acts{white-space:nowrap;font-size:12px}
+.ab-del{color:#B91C1C!important}
+.ab-rule-ed{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.ab-rule-ed[hidden]{display:none}
+.ab-panel{border:1px solid #D5DCE6;border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.ab-panel[hidden]{display:none}
+.ab-panel-h{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#F4F7FB;font-size:13px;color:#0B1D40}
+.ab-panel iframe{border:0;width:100%;height:640px;background:#fff}
+.ab-pop{position:fixed;inset:0;background:rgba(3,12,24,.5);z-index:10050;display:flex;align-items:center;justify-content:center;padding:20px}
+.ab-pop[hidden]{display:none}
+.ab-pop-box{background:#fff;border-radius:16px;width:100%;max-width:980px;height:min(86vh,820px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px rgba(11,29,64,.3)}
+.ab-pop-h{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #E3E8EF}
+.ab-pop-h b{color:#0B1D40;font-size:16px}
+.ab-pop-x{font:inherit;font-size:13px;font-weight:700;border:1px solid #D5DCE6;background:#fff;color:#0B1D40;border-radius:10px;min-height:36px;padding:0 14px;cursor:pointer}
+.ab-pop iframe{border:0;flex:1;width:100%}
+@media (max-width:640px){.ab-hr{grid-template-columns:1fr 1fr;}.ab-hr-day{grid-column:1/-1}.ab-hr span{display:none}}
 .ab-hint{font-size:12px;color:#8a96a8;margin-top:4px}
 .ab-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .ab-chk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -119,9 +147,8 @@
 <form class="ab-main" method="POST" action="{{ url_for('about.page') }}" id="abForm" novalidate>
   <div class="ab-h">
     <span class="ab-pill">AI Agent</span>
-    <h1>Tell your AI Agent about your business</h1>
-    <p>{% if k == 'wa' %}Your AI Agent answers your customers on WhatsApp day and night. It only knows what you add here.
-       {% else %}Your AI Agent answers your website visitors day and night. Some of what it needs comes from {{ 'your website' if k == 'custom' else ('WooCommerce and your website' if k == 'woo' else 'your Shopify store') }}. Check it, and add what's missing.{% endif %}</p>
+    <h1>Set up your AI Agent</h1>
+    <p>Everything your AI Agent needs to answer your customers correctly is on this page, and only here. {% if info.site_read or k in ('woo', 'shopify') %}Your AI Agent reads {{ 'your website' if k in ('custom', 'wa') else ('WooCommerce and your website' if k == 'woo' else 'your Shopify store') }} and fills in what it can. Check it, and add what's missing.{% else %}It only knows what you add here.{% endif %} Later changes are made here too.</p>
     {% if p._from_store_info %}<div class="ab-note">We filled in what you wrote before in Store Information. Check it and press Save.</div>{% endif %}
     {% if ai_off %}<div class="ab-warn">Your plan doesn't include the AI Agent yet. You can fill this in now; your AI Agent uses it once you start your free trial or choose a plan.</div>{% endif %}
   </div>
@@ -131,13 +158,21 @@
     <div class="ab-bar"><span id="abReadyBar"></span></div>
     <small id="abReadySmall"></small>
   </div>
+  {% if complete and not channels_on %}
+  <div class="ab-ok" id="abNextCh" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+    <span><b>Your AI Agent is ready.</b> Next: connect your channels, so customers can reach it on your website chat, email, WhatsApp or Messenger.</span>
+    <a class="ab-btn sm" href="{{ url_for('portal.channels_page') }}" title="Connect website chat, email, WhatsApp or Messenger">Connect your channels</a>
+  </div>
+  {% endif %}
 
 
-  {% set autos = secs|selectattr('status', 'equalto', 'auto')|list %}
-  {% if autos %}<div class="ab-gl">Already known · check if you like</div>{% endif %}
-  {% for s in secs %}{% if s.status == 'auto' %}{% set _open = false %}{% include "portal/_about_business_section.html" %}{% endif %}{% endfor %}
-  {% if autos %}<div class="ab-gl">From you</div>{% endif %}
-  {% for s in secs %}{% if s.status != 'auto' %}{% set _open = s.status == 'need' or s.key == 'about' or (k == 'wa' and s.key == 'products' and not info.site_read) %}{% include "portal/_about_business_section.html" %}{% endif %}{% endfor %}
+  {# 11 Dec 2026: fixed order in 5 groups (Set up your AI Agent). #}
+  {% set _groups = [('business', '1 · Your business'), ('offer', '2 · What you offer'), ('answers', '3 · How it answers'), ('handover', '4 · When a person takes over'), ('else', '5 · Anything else')] %}
+  {% for gkey, glabel in _groups %}
+    {% set gsecs = secs|selectattr('group', 'equalto', gkey)|list %}
+    {% if gsecs %}<div class="ab-gl">{{ glabel }}</div>{% endif %}
+    {% for s in gsecs %}{% set _open = s.status == 'need' or (s.key == 'about' and s.status != 'auto') or (k == 'wa' and s.key == 'products' and not info.site_read) %}{% include "portal/_about_business_section.html" %}{% endfor %}
+  {% endfor %}
 
   <div class="ab-key"><b style="color:#DC2626">*</b> Must be filled before your AI Agent answers customers</div>
 
@@ -164,8 +199,15 @@
 </div>
 
 {# Documents and corrections have their own small forms, outside the main form. #}
+{% for g in faq_pending or [] %}<form id="faqSug{{ g.id }}" method="POST" action="/ai-agent/about-your-business/faq-suggestion/{{ g.id }}" hidden></form>{% endfor %}
 <form id="docDel" method="POST" action="{{ url_for('about.document') }}" hidden><input type="hidden" name="action" value="delete"><input type="hidden" name="doc_id" id="docDelId"></form>
 <form id="fixDel" method="POST" action="{{ url_for('about.correction') }}" hidden><input type="hidden" name="action" value="delete"><input type="hidden" name="doc_id" id="fixDelId"></form>
+{# Hand-over rules (11 Dec 2026, moved from AI Agent › Handoff Rules) #}
+<form id="ruleAdd" method="POST" action="{{ url_for('portal.handoff_rules_add') }}" hidden></form>
+<form id="ruleTog" method="POST" hidden></form>
+<form id="ruleDel" method="POST" hidden></form>
+{% for r in rules %}<form id="ruleEdit{{ r.id }}" method="POST" action="{{ url_for('portal.handoff_rules_edit', rule_id=r.id) }}" hidden></form>{% endfor %}
+<div class="ab-pop" id="abPop" hidden role="dialog" aria-modal="true" aria-labelledby="abPopT"><div class="ab-pop-box"><div class="ab-pop-h"><b id="abPopT"></b><button type="button" class="ab-pop-x" id="abPopX" title="Close and go back to Set up your AI Agent">Close</button></div><iframe id="abPopF" title="Pop-up"></iframe></div></div>
 <form id="docUp" method="POST" action="{{ url_for('about.document') }}" enctype="multipart/form-data" hidden><input type="hidden" name="action" value="upload"></form>
 {% for f in fixes %}<form id="fixForm{{ loop.index }}" method="POST" action="{{ url_for('about.correction') }}" hidden><input type="hidden" name="action" value="edit"><input type="hidden" name="doc_id" value="{{ f.id }}"></form>{% endfor %}
 
@@ -179,16 +221,18 @@
   var IFNOT={{ if_not|tojson }};
   function ticked(key){var c=form.querySelector('[name="do"][value="'+key+'"]');return !!(c&&c.checked)}
   function reqFor(k){
-    if(k==='about'){var r=[['business_name','text','Add your business name.']];if(!SITE_READ)r.push(['what','text','Add one or two lines about what you do.']);r.push(['do','ticks','Tick at least one thing for your AI Agent to do.']);if(B2B)r.push(['bp','radio','Choose what your AI Agent does when a buyer asks for a price.']);return r}
+    if(k==='about'){var r=[['business_name','text','Add your business name.']];if(!SITE_READ)r.push(['what','text','Add one or two lines about what you do.']);r.push(['do','ticks','Tick at least one thing for your AI Agent to do.']);if(B2B)r.push(['bp','radio','Choose what your AI Agent does when a customer asks for a price.']);return r}
     if(k==='products')return (KIND==='wa'&&!SITE_READ)?[['products','fixed','']]:[];
-    if(k==='hours'){if(SITE_READ)return [];var h=[['hours','hours','']];if(SELLS==='services')h.push(['addr','text',''])
-      ;return h}
+    if(k==='hours')return [['hours','cbhours','']];
+    if(k==='details')return (SELLS==='services'&&!SITE_READ)?[['addr','text','']]:[];
+    if(k==='handover')return [['handover','fixed2','']];
     if(k==='trade')return (ticked('terms')&&!SITE_READ)?[['moq','moq',''],['lead','text',''],['del','text','']]:[];
     if(k==='delivery')return (KIND==='wa'&&!SITE_READ&&ticked('delivery'))?[['dl','text',''],['rt','text','']]:[];
     if(k==='bookings'){if(SITE_READ)return [];var b=[];if(ticked('bookings'))b.push(['book','text','']);if(SELLS==='services'&&ticked('cancellations'))b.push(['canc','text','']);return b}
     return [];
   }
   var PRODUCTS_OK = {{ (prod.count > 0)|tojson }};
+  var HANDOVER_ON = {{ (info.handover_on or false)|tojson }};
   var READY = {{ ready|tojson }};
   var TITLES = {{ secs|map(attribute='title')|list|tojson }};
   var KEYS = {{ secs|map(attribute='key')|list|tojson }};
@@ -203,6 +247,8 @@
     if(kind==='hours'){for(var i=0;i<7;i++){if(val('h'+i))return true}return false}
     if(kind==='moq'){var n=form.querySelector('[name="moq_none"]');return (n&&n.checked)||val('moq')!==''}
     if(kind==='fixed')return PRODUCTS_OK;
+    if(kind==='cbhours'){var on=form.querySelector('[name="hours_on"]');if(!on||on.value!=='1')return false;for(var i=0;i<7;i++){var d=form.querySelector('[name="hr_on'+i+'"]');if(d&&d.checked)return true}return false}
+    if(kind==='fixed2')return HANDOVER_ON;
     return true;
   }
   function shown(k){var el=document.getElementById('sec-'+k);return !(el&&el.hidden)}
@@ -241,7 +287,7 @@
       });
     });
     form.querySelectorAll('.ab-err').forEach(function(e){var id=e.id.slice(2);var still=KEYS.some(function(k){return shown(k)&&reqFor(k).some(function(r){return r[0]===id})});if(!still){e.hidden=true;var x=form.querySelector('[name="'+id+'"]');if(x&&x.classList)x.classList.remove('bad')}});
-    document.getElementById('abReadyTxt').textContent=doneN+' of '+req+' sections ready';
+    document.getElementById('abReadyTxt').textContent='Your AI Agent is '+doneN+' of '+req+' steps ready';
     document.getElementById('abReadyBar').style.width=(req?Math.round(doneN/req*100):100)+'%';
     document.getElementById('abReadyPill').innerHTML=needs.length?'<span class="ab-pl need">'+missing+' required '+(missing===1?'field':'fields')+' empty</span>':'<span class="ab-pl done">'+(READY?'On · answering customers':'Ready to turn on')+'</span>';
     document.getElementById('abReadySmall').innerHTML=needs.length?'Before your AI Agent can answer: '+needs.map(function(t){return t.replace(/&/g,'&amp;').replace(/</g,'&lt;')}).join(', ')+'. <button type="button" class="ab-link" id="abMiss">Show me what\'s missing</button>':(READY?'Your AI Agent is on.':'Everything needed is in. Try the test chat, then turn it on.');
@@ -262,13 +308,14 @@
     var n=e.target.name||'';
     if(n==='do'||n==='bp'||n==='moq_none'){touched[n==='moq_none'?'moq':n]=true}
     if(n==='moq_none'){var m=form.querySelector('[name="moq"]');if(m)m.disabled=e.target.checked}
+    if(/^hr_(on|from|to)/.test(n)){touched.hours=true;var ho=document.getElementById('hrOn');if(ho)ho.value='1'}
     if(n==='sells'&&CAN_EDIT){
       // The sections below depend on this answer: save quietly and show the page for the new choice.
       var sw=document.getElementById('abSwitch'); if(sw){sw.value='1'; var m=form.querySelector('[name="moq"]'); if(m)m.disabled=false; form.submit(); return;}
     }
     refresh();
   });
-  form.addEventListener('focusout',function(e){var n=e.target.name||'';if(!n)return;touched[/^h\d$/.test(n)?'hours':n]=true;refresh()});
+  form.addEventListener('focusout',function(e){var n=e.target.name||'';if(!n)return;touched[/^(hr_|hours_on)/.test(n)?'hours':n]=true;refresh()});
   document.addEventListener('click',function(e){
     var b=e.target.closest('[data-tog]');
     if(b){var el=document.getElementById(b.dataset.tog);el.hidden=!el.hidden;b.setAttribute('aria-expanded',String(!el.hidden));return}
@@ -285,6 +332,40 @@
     if(e.submitter&&e.submitter.id==='abTurnOn'&&e.submitter.getAttribute('aria-disabled')==='true'){e.preventDefault();showMissing();return}
     var m=form.querySelector('[name="moq"]');if(m)m.disabled=false;
   });
+  // ── 11 Dec 2026: pop-ups and panels, so nothing leaves this page ──
+  window.SETUP_POPUP = true;
+  // Hand-over rule changes save at once and reload the page: never lose other unsaved changes silently.
+  function leaveUnsaved(){return !dirty||confirm('You have changes on this page that are not saved yet. Press Cancel, then Save at the bottom first. Or press OK to change the rule and lose those changes.')}
+  // Only this page's own fields count (the rule boxes belong to their own forms).
+  var dirty=false; function markDirty(e){if(e.target&&e.target.form===form)dirty=true}
+  form.addEventListener('input',markDirty); form.addEventListener('change',markDirty);
+  form.addEventListener('submit',function(){dirty=false});
+  window.addEventListener('beforeunload',function(e){if(dirty){e.preventDefault();e.returnValue=''}});
+  var pop=document.getElementById('abPop'),popF=document.getElementById('abPopF');
+  function openPop(url,title){document.getElementById('abPopT').textContent=title||'';popF.src=url;pop.hidden=false;document.body.style.overflow='hidden'}
+  function closePop(){pop.hidden=true;popF.src='about:blank';document.body.style.overflow='';
+    if(!dirty){location.reload()}}
+  document.getElementById('abPopX').addEventListener('click',closePop);
+  pop.addEventListener('click',function(e){if(e.target===pop)closePop()});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!pop.hidden)closePop()});
+  // A page that finished its job sends us back to this page: close the pop-up then.
+  popF.addEventListener('load',function(){try{var path=popF.contentWindow.location.pathname;
+    if(path==='{{ url_for("about.page") }}'){closePop()}}catch(e){}});
+  document.addEventListener('click',function(e){
+    var pb=e.target.closest('[data-pop]');if(pb){openPop(pb.dataset.pop,pb.dataset.popTitle);return}
+    var pn=e.target.closest('[data-panel]');if(pn){var p=document.getElementById(pn.dataset.panel);var f=p.querySelector('iframe');if(!f.src||f.src==='about:blank')f.src=pn.dataset.src;p.hidden=false;p.scrollIntoView({behavior:'smooth',block:'nearest'});return}
+    var pc=e.target.closest('[data-panel-close]');if(pc){document.getElementById(pc.dataset.panelClose).hidden=true;return}
+    var re=e.target.closest('[data-rule-edit]');if(re){var x=document.getElementById(re.dataset.ruleEdit);x.hidden=!x.hidden;return}
+    var rd=e.target.closest('[data-rule-del]');if(rd){if(!confirm('Delete this hand-over rule?'))return;if(!leaveUnsaved())return;var f2=document.getElementById('ruleDel');f2.action='/handoff-rules/'+rd.dataset.ruleDel+'/delete';dirty=false;f2.submit();return}
+    if(e.target.id==='holdStd'){var b=e.target;document.getElementById('f-ho').value=b.dataset.o;document.getElementById('f-hc').value=b.dataset.c;dirty=true;return}
+  });
+  document.addEventListener('change',function(e){
+    var t=e.target.closest('[data-rule-toggle]');if(t){if(!leaveUnsaved()){t.checked=!t.checked;return}var f3=document.getElementById('ruleTog');f3.action='/handoff-rules/'+t.dataset.ruleToggle+'/toggle';dirty=false;f3.submit()}
+  });
+  ['ruleAdd'].concat(Array.prototype.map.call(document.querySelectorAll('form[id^="ruleEdit"]'),function(f){return f.id})).forEach(function(id){var f=document.getElementById(id);if(f)f.addEventListener('submit',function(ev){if(!leaveUnsaved()){ev.preventDefault();return}dirty=false})});
+  // Open the step named in the address (#sec-handover etc.) after a save.
+  if(location.hash&&/^#sec-/.test(location.hash)){var key=location.hash.slice(5),b5=document.getElementById('b-'+key);if(b5&&b5.hidden){b5.hidden=false;var h5=document.querySelector('[data-tog="b-'+key+'"]');if(h5)h5.setAttribute('aria-expanded','true')}}
+
   refresh();
 
   // Starter questions: letter counts + "Use the suggested questions again" (22 Nov 2026)
@@ -360,4 +441,5 @@
   });
 })();
 </script>
+{% include "portal/_about_drafts.html" %}
 {% endblock %}

@@ -6,8 +6,12 @@
             <div>No messages yet in this conversation</div>
           </div>
           {% else %}
-          {% set ns2 = namespace(last_date=None) %}
+          {% set ns2 = namespace(last_date=None, ho_shown=False) %}
           {% for msg in messenger_messages %}
+            {% if fb_handover and not ns2.ho_shown and msg.created_at and fb_handover.created_at and msg.created_at >= fb_handover.created_at %}
+              {% set ns2.ho_shown = True %}
+              <div class="fb-ho-note">{% if fb_handover.reason == 'staff' %}{{ (fb_handover.taken_by_label|who(fb_handover.taken_by_key)) if fb_handover.taken_by_label else 'Your team' }} took over from the AI Agent{% else %}Handed to your staff by your AI Agent{% endif %}</div>
+            {% endif %}
             {% set msg_date = msg.created_at.strftime('%d %b %Y') if msg.created_at else None %}
             {% if msg_date and msg_date != ns2.last_date %}
               <div class="date-sep"><span>{{ msg_date }}</span></div>
@@ -27,14 +31,18 @@
             {% else %}
             <div class="msg-wrap outbound">
               <div class="bubble-col">
-                <div class="bubble-sender">{{ (msg.sent_by_label|who) if (has_team and (msg.sent_by_label|who)) else 'You' }}</div>
+                {% if msg.sent_by_label == 'AI Agent' %}<div class="bubble-sender" style="color:#0866FF;font-weight:700">AI Agent</div>
+                {% elif msg.sent_by_label == 'AI Agent follow-up' %}{% set _fc = sfu_caption('fb', msg.id) %}<div class="bubble-sender" style="color:#0866FF;font-weight:700" title="Written by your AI Agent and approved by your staff before it was sent">AI Agent follow-up</div>
+                {% else %}<div class="bubble-sender">{{ (msg.sent_by_label|who) if (has_team and (msg.sent_by_label|who)) else 'You' }}</div>{% endif %}
                 <div class="chat-bubble bubble-agent">
                   {% if msg.media_url %}{{ att.media(msg) }}{% else %}
                   {{ (msg.content or '(message)')|chat_fmt }}{% endif %}
                   <span class="bubble-time">{{ msg.created_at.strftime('%H:%M') if msg.created_at }}</span>
                 </div>
+                {% if msg.sent_by_label == 'AI Agent follow-up' and _fc %}<div class="fu-cap">{{ _fc.step }} follow-up · by your AI Agent, approved by {{ (_fc.by|who(_fc.key)) or 'your team' }}</div>{% endif %}
               </div>
             </div>
             {% endif %}
           {% endfor %}
+          {% if fb_handover and not ns2.ho_shown %}<div class="fb-ho-note">{% if fb_handover.reason == 'staff' %}{{ (fb_handover.taken_by_label|who(fb_handover.taken_by_key)) if fb_handover.taken_by_label else 'Your team' }} took over from the AI Agent{% else %}Handed to your staff by your AI Agent{% endif %}</div>{% endif %}
           {% endif %}

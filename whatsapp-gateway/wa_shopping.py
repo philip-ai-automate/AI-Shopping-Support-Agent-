@@ -51,6 +51,12 @@ _PORTAL_INTERNAL_URL = os.getenv("PORTAL_INTERNAL_URL", "http://127.0.0.1:5055")
 _INTERNAL_TOKEN      = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
 
 
+# Shop-only (B2C) feature SWITCHED OFF for every business (user, 16 Dec 2026):
+# ordering in WhatsApp chat (ORDER, cart, bank transfer, payment photo).
+# Sessions and orders stay stored; set to False to bring it back.
+WA_SHOPPING_OFF = True
+
+
 def _resolve_discount(tenant_id: int, product_id: str, def_type: str, def_value: float) -> tuple[str, float]:
     """
     Return (discount_type, discount_value) for a product.

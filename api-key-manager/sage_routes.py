@@ -44,6 +44,15 @@ def other_accounts(tenant_id: int, besides: str) -> str:
     return ""
 
 
+def _fill_software(tenant_id, only_if_empty=False, by_label="Sage connection"):
+    """Quotations › Settings › software is the one answer (27 Nov 2026): connecting
+    fills it in; opening this page fills it for older connections if still empty."""
+    try:
+        qr.set_software(tenant_id, "sage", only_if_empty=only_if_empty, by_label=by_label)
+    except Exception as e:
+        print("⚠️ sage quotation settings:", e)
+
+
 def _guard():
     r = _require_login()
     if r:
@@ -82,6 +91,8 @@ def page():
     link = S.link_for(tenant_id)
     if link and link["status"] == "disconnected":
         link = None
+    if link:
+        _fill_software(tenant_id, only_if_empty=True)
     accounts, rates, opts_err = [], [], None
     if link and link["status"] == "active" and link.get("business_id"):
         try:
@@ -128,6 +139,7 @@ def callback():
     try:
         tok = S.exchange_code(request.args.get("code", ""))
         n = S.save_link(tenant_id, tok, _current_actor(customer)["label"])
+        _fill_software(tenant_id, by_label=_current_actor(customer)["label"])
     except S.SageError as e:
         flash(str(e), "danger")
         return redirect(url_for("sage.page"))

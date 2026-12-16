@@ -146,4 +146,10 @@ def verify_api_key(api_key: str):
 
     cursor.close()
     conn.close()
+    # The business this request works for: AI calls use it for the prompt
+    # cache key and the usage log (12 Dec 2026).
+    try:
+        __import__("ai_models").set_tenant(matched_row.get("tenant_id"))
+    except Exception:
+        pass
     return matched_row, None

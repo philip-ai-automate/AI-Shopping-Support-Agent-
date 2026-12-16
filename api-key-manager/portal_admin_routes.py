@@ -1295,7 +1295,6 @@ def customer_detail(customer_id: int):
         ("product_recommendation",     "🛍️ Product Recommendation"),
         ("related_products",           "🔗 Automated Cross-selling"),
         ("cart_recovery",              "🛒 Intelligent Cart Revenue Recovery"),
-        ("verified_specs_web_lookup",  "🔎 Verified Specs Lookup (Web)"),
         ("chat_archive_30days",        "📅 Chat Archive — 30 days"),
         ("chat_archive_unlimited",     "♾️ Chat Archive — Unlimited"),
         ("whatsapp_message_templates", "📩 WhatsApp Message Templates"),
@@ -2075,12 +2074,8 @@ def customer_set_features(customer_id: int):
 
     # Visual Product Match — Pro plan only, ignore the checkbox otherwise even
     # if somehow submitted (e.g. stale form from before a downgrade)
-    if feat_visual_match and row["plan_slug"] == "pro":
-        features["visual_product_match"] = True
-        features["visual_match_on_uncertain"] = visual_match_on_uncertain
-    else:
-        features.pop("visual_product_match", None)
-        features.pop("visual_match_on_uncertain", None)
+    # Photo enquiries are decided by the plan only now (14 Dec 2026); this form
+    # no longer has a per-business photo tick, so those keys are left alone.
 
     features_json = _json.dumps(features) if features else None
     cur2 = conn.cursor()
@@ -2495,7 +2490,7 @@ def credit_packages():
         # Credit Packages sell extra AI-message credits, or (2026-09-25) extra
         # AI Post Designer designs, bought once — no subscriptions, no
         # features (those come from Plans).
-        package_type = "design_topup" if request.form.get("kind") == "designs" else "topup"
+        package_type = {"designs": "design_topup", "ai_messages": "ai_messages"}.get(request.form.get("kind"), "topup")
         billing_period, features_json = None, None
 
 
@@ -2589,7 +2584,7 @@ def credit_packages_edit(pkg_id: int):
     sort_order  = int(request.form.get("sort_order")   or 0)
 
     # One-time top-ups only (2026-09-23) — see credit_packages().
-    package_type_e = "design_topup" if request.form.get("kind") == "designs" else "topup"
+    package_type_e = {"designs": "design_topup", "ai_messages": "ai_messages"}.get(request.form.get("kind"), "topup")
     billing_period_e, features_json = None, None
 
 
@@ -3253,8 +3248,8 @@ def onboard_wa():
             flash(
                 f"✅ <strong>{business_name}</strong> provisioned. "
                 f"Tenant #{result['tenant_id']} · Customer #{result['customer_id']}. "
-                f"They can log in at <a href='https://portal.phixtra.com/wa-login' target='_blank'>"
-                f"portal.phixtra.com/wa-login</a> using <strong>{phone}</strong>.",
+                f"They log in at <a href='https://portal.phixtra.com/login' target='_blank'>"
+                f"portal.phixtra.com/login</a> with their email and password.",
                 "success"
             )
         except Exception as e:
@@ -5417,17 +5412,68 @@ def admin_plans():
     try:
         pc_pending = plan_catalog.pending_rows(current_app, PLAN_EDITOR_CATALOG, pcur, PLAN_LOCK_CODE_PATHS)
         pc_removed = plan_catalog.removed_rows(pcur)
+        # Plans that already have a waiting tick (seeded so businesses keep what they had):
+        # the box shows them ticked (6 Dec 2026).
+        pc_granted = {}
+        if pc_pending:
+            pcur.execute("SELECT feature_key, plan_id FROM plan_feature_grants WHERE feature_key = ANY(%s)",
+                         ([x["key"] for x in pc_pending],))
+            for k, pid in pcur.fetchall():
+                pc_granted.setdefault(k, set()).add(pid)
         conn.commit()
     finally:
         pcur.close(); conn.close()
 
+    # One plan set (6 Dec 2026): add-on prices per plan and the extra seat.
+    import plan_set as _ps
+    addon = _ps.addon_offer()
+    seat_extra = _ps.extra("extra_seat")
+    i2q_extra = _ps.extra("i2q_extra")      # Image to Quotation extra enquiry (14 Dec 2026)
+
     return render_template("portal/admin_plans.html",
                            plans=plans, tenants=tenants,
-                           pc_pending=pc_pending, pc_removed=pc_removed,
+                           addon=addon, seat_extra=seat_extra, i2q_extra=i2q_extra,
+                           pc_pending=pc_pending, pc_removed=pc_removed, pc_granted=pc_granted,
                            pc_can_modify=_is_owner() or bool(
                                session.get("portal_admin_permissions", {}).get("plans", {}).get("modify")),
                            can_delete_plans=_is_owner() or bool(
                                session.get("portal_admin_permissions", {}).get("plans", {}).get("delete")))
+
+
+@portal_admin_bp.route("/plans/addon-prices", methods=["POST"])
+def admin_plans_addon_prices():
+    """Save the Quotes & RFQ add-on price per plan and the extra seat price (6 Dec 2026)."""
+    r = _require_admin("plans", "modify")
+    if r: return r
+    import plan_set as _ps
+
+    def _num(name, whole=False):
+        try:
+            v = float((request.form.get(name) or "0").replace(",", ""))
+            return max(0, int(round(v)) if whole else round(v, 2))
+        except ValueError:
+            return 0
+
+    conn = get_db_connection(); cur = conn.cursor()
+    changed = []
+    cur.execute("SELECT plan_id FROM plan_addon_prices WHERE addon_slug=%s", (_ps.ADDON_QUOTES,))
+    for (plan_id,) in cur.fetchall() or []:
+        g, u, n = _num(f"addon_gbp_{plan_id}"), _num(f"addon_usd_{plan_id}"), _num(f"addon_ngn_{plan_id}", True)
+        cur.execute("""UPDATE plan_addon_prices SET price_gbp=%s, price_usd=%s, price_ngn=%s
+                        WHERE addon_slug=%s AND plan_id=%s""", (g, u, n, _ps.ADDON_QUOTES, plan_id))
+        changed.append({"plan_id": plan_id, "gbp": g, "usd": u, "ngn": n})
+    cur.execute("""UPDATE billing_extras SET price_gbp=%s, price_usd=%s, price_ngn=%s WHERE key='extra_seat'""",
+                (_num("seat_gbp"), _num("seat_usd"), _num("seat_ngn", True)))
+    if request.form.get("i2q_gbp") is not None:      # Image to Quotation extra enquiry (14 Dec 2026)
+        cur.execute("""UPDATE billing_extras SET price_gbp=%s, price_usd=%s, price_ngn=%s WHERE key='i2q_extra'""",
+                    (_num("i2q_gbp"), _num("i2q_usd"), _num("i2q_ngn", True)))
+        changed.append({"i2q_extra": [_num("i2q_gbp"), _num("i2q_usd"), _num("i2q_ngn", True)]})
+    conn.commit(); cur.close(); conn.close()
+    insert_audit_log(admin_username=session.get("portal_admin_username") or "admin",
+                     action="admin_addon_prices_saved",
+                     details={"addon": changed, "seat": [_num("seat_gbp"), _num("seat_usd"), _num("seat_ngn", True)]})
+    flash("Extras prices saved. They apply to new purchases.", "success")
+    return redirect(url_for("portal_admin.admin_plans") + "#addon-prices")
 
 
 @portal_admin_bp.route("/plans/new-features", methods=["POST"])
@@ -5443,10 +5489,21 @@ def admin_plans_new_features():
     try:
         rows = plan_catalog.pending_rows(current_app, PLAN_EDITOR_CATALOG, cur, PLAN_LOCK_CODE_PATHS)
         keys = [x["key"] for x in rows]
-        cur.execute("SELECT id FROM plans")
-        plan_ids = [x[0] for x in cur.fetchall()]
+        # The box shows current plans only (not Custom, not old plans). Old plans follow
+        # the new plan of their level (plans.follows_plan_id, 6 Dec 2026).
+        legacy = "COALESCE(is_legacy, FALSE)" if _plans_has_col(cur, "is_legacy") else "FALSE"
+        follows = "follows_plan_id" if _plans_has_col(cur, "follows_plan_id") else "NULL::int"
+        cur.execute(f"SELECT id, COALESCE(is_custom, FALSE), {legacy}, {follows} FROM plans")
+        plan_rows = cur.fetchall()
+        plan_ids = [x[0] for x in plan_rows if not x[1] and not x[2]]
+        followers = [(x[0], x[3]) for x in plan_rows if x[2] and x[3]]
         given = []
         for k in keys:
+            if not k.startswith("legacy:"):
+                # Some waiting ticks were given ahead to the plans that already had them: the box
+                # showed those ticked, so what is unticked now comes off.
+                cur.execute("DELETE FROM plan_feature_grants WHERE feature_key=%s AND plan_id = ANY(%s)",
+                            (k, plan_ids))
             for pid in plan_ids:
                 if request.form.get(f"g::{k}::{pid}") == "on":
                     if k.startswith("legacy:"):
@@ -5455,6 +5512,13 @@ def admin_plans_new_features():
                         cur.execute("INSERT INTO plan_feature_grants (plan_id, feature_key) VALUES (%s,%s) "
                                     "ON CONFLICT DO NOTHING", (pid, k))
                     given.append((k, pid))
+            if not k.startswith("legacy:"):
+                for old_id, new_id in followers:
+                    cur.execute("DELETE FROM plan_feature_grants WHERE feature_key=%s AND plan_id=%s", (k, old_id))
+                    if (k, new_id) in given:
+                        cur.execute("INSERT INTO plan_feature_grants (plan_id, feature_key) VALUES (%s,%s) "
+                                    "ON CONFLICT DO NOTHING", (old_id, k))
+                        given.append((k, old_id))
         plan_catalog.mark_decided(cur, keys, _admin_user())
         conn.commit()
     finally:
@@ -5464,6 +5528,11 @@ def admin_plans_new_features():
     flash(f"Saved. {len(keys)} new feature{'s' if len(keys) != 1 else ''} now show to businesses "
           f"(with a padlock where the plan doesn't include them).", "success")
     return redirect(url_for("portal_admin.admin_plans"))
+
+
+def _plans_has_col(cur, col):
+    cur.execute("SELECT 1 FROM information_schema.columns WHERE table_name='plans' AND column_name=%s", (col,))
+    return cur.fetchone() is not None
 
 
 @portal_admin_bp.route("/plans/removed/clean-up", methods=["POST"])
@@ -5511,6 +5580,19 @@ def admin_plans_check():
                                         "item": f"{k} (on {n} plan{'s' if n != 1 else ''})",
                                         "fix": "Some code checks this plan key, but Plan management doesn't show it. "
                                                "Add it to PLAN_FEATURE_CATALOG + KEY_HOME, or remove the check"})
+        # Ticks and limits that disagree (Custom Dashboards Phase 1, 6 Dec 2026).
+        if _plans_has_col(cur, "dashboards_limit"):
+            cur.execute("""SELECT p.name, g.feature_key FROM plans p JOIN plan_feature_grants g ON g.plan_id = p.id
+                            WHERE p.is_active AND (
+                                  (g.feature_key = 'dashboard.build' AND (p.dashboards_limit = 0 OR p.dashboard_widgets_limit = 0))
+                               OR (g.feature_key = 'reports.custom' AND p.custom_reports_limit = 0))
+                            ORDER BY p.sort_order""")
+            for name, k in cur.fetchall():
+                what = ("Build own dashboards is ticked but Own dashboards or Widgets per dashboard is 0"
+                        if k == "dashboard.build" else
+                        "Custom Report Builder is ticked but Custom reports is 0")
+                res["warnings"].append({"area": "Ticks and limits", "item": f"{name}: {what}",
+                                        "fix": "Edit the plan: untick it, or raise the limit (-1 = unlimited)"})
         conn.commit()
     finally:
         cur.close(); conn.close()
@@ -5550,6 +5632,13 @@ def _plan_form_to_dict(form) -> dict:
         "products_limit":      _int("products_limit", 50),
         "data_sources_limit":  _int("data_sources_limit", 1),
         "staff_limit":         _int("staff_limit", 0),
+        # Image to Quotation enquiries a month and Custom App Connection (14 Dec 2026)
+        "i2q_allowance":       max(0, _int("i2q_allowance", 0)),
+        "custom_connections":  max(0, _int("custom_connections", 0)),
+        # Reports and dashboards (Custom Dashboards Phase 1, 6 Dec 2026); -1 = unlimited.
+        "dashboards_limit":        _int("dashboards_limit", 0),
+        "dashboard_widgets_limit": _int("dashboard_widgets_limit", 25),
+        "custom_reports_limit":    _int("custom_reports_limit", 0),
         "overage_per_msg_ngn": _num("overage_per_msg_ngn", 10),
         "overage_per_msg_usd": _num("overage_per_msg_usd", 0.006),
         "annual_discount_pct": _int("annual_discount_pct", 5),
@@ -5687,6 +5776,7 @@ def admin_plans_new():
              "ai_messages_limit": 100, "ai_designs_limit": 0,
              "ai_agents_limit": 1, "broadcasts_limit": 0,
              "products_limit": 50, "data_sources_limit": 1, "staff_limit": 0,
+             "dashboards_limit": 0, "dashboard_widgets_limit": 25, "custom_reports_limit": 0,
              "overage_per_msg_ngn": 10, "overage_per_msg_usd": 0.006,
              "annual_discount_pct": 5, "sort_order": 0, "is_active": True,
              "is_custom": False, "channel_mode": "whatsapp", "parent_plan_id": None,
@@ -6870,6 +6960,8 @@ def inactive_accounts_delay(tenant_id: int):
 # Admin › Accounts — Account Manager workspace (2026-11-06)
 import admin_accounts as _admin_accounts
 _admin_accounts.register(portal_admin_bp, _require_admin, _admin_user)
+import report_ready as _report_ready   # Admin › Configuration › Ready-made dashboards (6 Dec 2026)
+_report_ready.register(portal_admin_bp)
 _admin_accounts.register_calls(portal_admin_bp, _require_admin, _admin_user)
 _admin_accounts.register_inbox(portal_admin_bp, _require_admin, _admin_user)
 _admin_accounts.register_support(portal_admin_bp, _require_admin, _admin_user)
@@ -6986,6 +7078,10 @@ def admin_plans_pricing_line(line_id):
             req = (request.form.get("requires_key") or "").strip() or None
             new_heading = (request.form.get("heading_new") or "").strip()[:80] or (request.form.get("heading") or heading)
             link = (request.form.get("link") or "").strip().strip("/")[:120]
+            cur.execute("UPDATE pricing_lines SET tip=%s, suffix=%s, on_card=%s WHERE id=%s",
+                        ((request.form.get("tip") or "").strip()[:400],
+                         (request.form.get("suffix") or "")[:40] if kind == "limit" else "",
+                         request.form.get("on_card") == "1", line_id))
             cur.execute("""UPDATE pricing_lines SET text=%s, link=%s, heading=%s, kind=%s, ticks=%s, limit_field=%s,
                            requires_key=%s, review_note=CASE WHEN text<>%s OR ticks<>%s THEN NULL ELSE review_note END,
                            updated_at=NOW(), updated_by=%s WHERE id=%s""",

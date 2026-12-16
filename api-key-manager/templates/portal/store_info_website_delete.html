@@ -18,7 +18,7 @@
 
   <div class="ws-warn">
     <strong style="display:block;margin-bottom:4px">What happens when you delete</strong>
-    Your AI stops using all {{ pages }} page{{ 's' if pages != 1 }} straight away, and we stop re-reading your website. Your website itself is not changed. Store Information you typed yourself, uploaded documents, corrections and products are not affected.
+    Your AI stops using all {{ pages }} page{{ 's' if pages != 1 }} straight away, and we stop re-reading your website. Your website itself is not changed. Store Information you typed yourself, uploaded documents, corrections and products you added by hand or from a list are not affected. If your AI Agent reads your products from your website, those products go too; afterwards you can choose another place for your products (an Excel or CSV list, or adding them by hand). To keep the website and only stop reading products, use <a href="{{ url_for('portal.store_info_website_sync') }}#product-source">Stop reading products</a> on Sync Website instead.
   </div>
 
   <label style="display:flex;align-items:flex-start;gap:10px;font-size:14px;margin:16px 0">

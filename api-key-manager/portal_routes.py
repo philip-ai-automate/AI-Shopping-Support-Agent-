@@ -191,6 +191,7 @@ def _inject_granted_features():
             if row.get(col):
                 granted.add(f"legacy:{col}")
         cur.close(); conn.close()
+        granted |= _plan_set.addon_feature_keys(tenant_id)   # Quotes & RFQ add-on (6 Dec 2026)
         for _flag, _on in _plugin_features_for_tenant(tenant_id).items():
             if _on:
                 granted.add(PLUGIN_FEATURE_PLAN_KEYS[_flag])
@@ -206,9 +207,38 @@ def _inject_granted_features():
     except Exception as e:
         print("⚠️ _inject_granted_features error:", e)
 
+    # Side menu Channels (6 Dec 2026): "Connected" next to Website / WhatsApp.
+    chan_on = {"web": False, "wa": False}
+    try:
+        conn = get_db_connection(); cur = conn.cursor()
+        cur.execute("SELECT chatbox_seen_at IS NOT NULL, "
+                    "EXISTS(SELECT 1 FROM wa_tenants w WHERE w.tenant_id=t.id AND w.active), "
+                    "EXISTS(SELECT 1 FROM fb_pages f WHERE f.tenant_id=t.id AND f.active) "
+                    "FROM tenants t WHERE t.id=%s", (tenant_id,))
+        r = cur.fetchone()
+        if r:   # fb = a Facebook Page connected (Messenger, 7 Dec 2026)
+            chan_on = {"web": bool(r[0]), "wa": bool(r[1]), "fb": bool(r[2])}
+        cur.close(); conn.close()
+    except Exception as e:
+        print("⚠️ _inject_granted_features channels:", e)
+    try:   # Channels › Email (6 Dec 2026): 'on' = Connected, 'fix' = Reconnect
+        import email_channel as _ech
+        chan_on["em"] = _ech.menu_state(tenant_id)
+    except Exception as e:
+        print("⚠️ _inject_granted_features email:", e)
+
+    # Email Marketing + Social Media hidden for businesses (user, Dec 2026, decision D):
+    # only PhiXtra's own account keeps them. Sequences + Saved Emails stay (follow-ups).
+    marketing_on = marketing_tools_on(tenant_id)
+    if not marketing_on:
+        granted = {k for k in granted if not _is_marketing_key(k)}
+    granted -= B2C_HIDDEN_KEYS   # shop-only features hidden for everyone (16 Dec 2026)
+
     return {"granted_features": granted,
+            "marketing_tools_on": marketing_on,
             "platform_only_modules": PLATFORM_ONLY_MODULES,
-            "ai_instruction_channels": _ai_instruction_channels(tenant_id)}
+            "ai_instruction_channels": _ai_instruction_channels(tenant_id),
+            "chan_on": chan_on}
 
 
 BRAND = "#030C18"
@@ -218,6 +248,7 @@ FOUNDER_DISPLAY_OFFSET = 27  # pre-claimed spots shown for urgency; real sign-up
 
 from ai_default_instruction import DEFAULT_SYSTEM_PROMPT, default_instruction  # shared with ai-backend
 import labels_core as _lbl  # private / group / business labels
+import plan_set as _plan_set  # one plan set, add-ons, extra seats + AI messages (6 Dec 2026)
 import columns_core as _cols  # people's own columns on Leads + Pipeline
 
 _WIZARD_MARKER = "\n\n[Wizard customisation]\n"
@@ -268,7 +299,31 @@ def _safe_next(value):
         return None
     return value
 
+def _customer_exists(customer_id) -> bool:
+    """True if this customer row is still there (9 Dec 2026). Asked once per
+    request. A database hiccup answers True, so nobody is logged out by it."""
+    from flask import g
+    key = f"_cust_exists_{customer_id}"
+    if key in g:
+        return g.get(key)
+    try:
+        conn = get_db_connection(); cur = conn.cursor()
+        cur.execute("SELECT 1 FROM customers WHERE id=%s", (customer_id,))
+        found = cur.fetchone() is not None
+        cur.close(); conn.close()
+    except Exception as e:
+        print("⚠️ _customer_exists error:", e)
+        found = True
+    setattr(g, key, found)
+    return found
+
+
 def _require_login():
+    # The account behind this login was deleted (or an old impersonation id
+    # is left): go to the login screen instead of a server error (9 Dec 2026).
+    if _logged_in() and _customer_id() and not _customer_exists(_customer_id()):
+        session.pop("impersonate_customer_id", None)
+        session.pop("customer_id", None)
     if not _logged_in() or not _customer_id():
         # A session can have portal_logged_in=True with no resolvable
         # customer (e.g. an admin stopped impersonating a customer, which
@@ -369,7 +424,7 @@ def _require_plan_feature(customer: dict, plan_flag: str, min_plan_name: str):
         "feat_advanced_ai":      "Custom AI Personality",
         "feat_integrations":     "Integrations",
         "feat_crm":              "Full CRM",
-        "feat_visual_match":     "Shop by Sending a Photo",
+        "feat_visual_match":     "Image to Quotation",
         "feat_fw_checkout":      "Automated WhatsApp Payments (Flutterwave)",
         "feat_email_campaigns":  "Email Campaigns",
     }
@@ -406,7 +461,11 @@ def _require_plan_feature(customer: dict, plan_flag: str, min_plan_name: str):
 PLAN_FEATURE_CATALOG = {
     "Dashboard": [
         ("dashboard.page", "Dashboard"),
-        ("dashboard.handoff_handled", "Mark a handoff alert as handled"),
+        ("dashboard.handoff_handled", "Mark a hand-over alert as handled"),
+        # Moved from Reports + new (7 Dec 2026): Settings › Dashboard.
+        ("dashboard.build",  "Build own dashboards"),
+        ("dashboard.share",  "Share dashboards"),
+        ("dashboard.assign", "Assign dashboards to staff"),
     ],
     "Inbox": [
         ("inbox.page",           "Inbox (Conversations) — view"),
@@ -637,15 +696,11 @@ PLAN_FEATURE_CATALOG = {
     "WooCommerce Plugin": [
         ("woo.product_recommendation", "Product Recommendation"),
         ("woo.cross_selling",          "Automated Cross-Selling"),
-        ("legacy:feat_visual_match",   "Shop by Sending a Photo"),
         ("woo.cart_recovery",          "Intelligent Cart Revenue Recovery (plan unlock)"),
         ("woo.cart_recovery_view",     "Cart Recovery — view"),
         ("woo.cart_recovery_edit",     "Edit Cart Recovery Settings"),
         ("woo.cart_recovery_templates_view", "Cart Recovery Email Templates — view"),
         ("woo.cart_recovery_templates_edit", "Edit Cart Recovery Email Templates"),
-        ("woo.verified_specs_view",    "Verified Specs Lookup — view"),
-        ("woo.verified_specs_create",  "Add a Verified Specs domain / spec"),
-        ("woo.verified_specs_delete",  "Delete a Verified Specs domain / spec"),
         ("woo.chat_archive_view",      "Chat Archive — view"),
         ("woo.chat_archive_30days",    "Chat Archive — 30 days history (plan unlock)"),
         ("woo.chat_archive_unlimited", "Chat Archive — Unlimited history (plan unlock, overrides 30 days)"),
@@ -677,6 +732,10 @@ PLAN_FEATURE_CATALOG = {
         ("wa.connect_view",                   "WhatsApp — view connect page"),
         ("wa.connect_manage",                 "Connect / configure your WhatsApp number"),
         ("wa.connect_delete",                 "Delete your WhatsApp connection"),
+        # Channels › Email (6 Dec 2026, email_channel_routes.py)
+        ("channels.email_view",               "Email — view"),
+        ("channels.email_manage",             "Connect Email and choose how the AI Agent replies"),
+        ("channels.email_delete",             "Disconnect Email"),
         ("channels.connect_messenger",        "Connect Messenger (no separate disconnect exists)"),
         ("channels.connect_buffer_view",      "Buffer — view connect page"),
         ("channels.connect_buffer_manage",    "Connect Buffer / change key / choose accounts"),
@@ -718,6 +777,9 @@ PLAN_FEATURE_CATALOG = {
 ROLE_FORM_GRID = {
     "Dashboard": [
         {"label": "Dashboard", "view": "dashboard.page", "other": ["dashboard.handoff_handled"]},
+        {"label": "Build own dashboards (plan unlock)", "other": ["dashboard.build"], "needs_view": "dashboard.page"},
+        {"label": "Share dashboards (plan unlock)",     "other": ["dashboard.share"], "needs_view": "dashboard.page"},
+        {"label": "Assign dashboards to staff",         "other": ["dashboard.assign"], "needs_view": "dashboard.page"},
     ],
     "Inbox": [
         {"label": "Inbox", "view": "inbox.page", "edit": "inbox.manage_contact",
@@ -841,11 +903,9 @@ ROLE_FORM_GRID = {
     "WooCommerce Plugin": [
         {"label": "Product Recommendation", "other": ["woo.product_recommendation"]},
         {"label": "Automated Cross-Selling", "other": ["woo.cross_selling"]},
-        {"label": "Shop by Sending a Photo (plan unlock)", "other": ["legacy:feat_visual_match"]},
         {"label": "Cart Recovery (plan unlock)", "other": ["woo.cart_recovery"]},
         {"label": "Cart Recovery Settings",        "view": "woo.cart_recovery_view",           "edit": "woo.cart_recovery_edit"},
         {"label": "Cart Recovery Email Templates", "view": "woo.cart_recovery_templates_view", "edit": "woo.cart_recovery_templates_edit"},
-        {"label": "Verified Specs Lookup", "view": "woo.verified_specs_view", "create": "woo.verified_specs_create", "delete": "woo.verified_specs_delete"},
         {"label": "Chat Archive",          "view": "woo.chat_archive_view"},
         {"label": "Chat Archive history (plan unlock)", "other": ["woo.chat_archive_30days", "woo.chat_archive_unlimited"]},
         {"label": "WhatsApp Message Templates", "view": "woo.message_templates_view", "edit": "woo.message_templates_edit"},
@@ -871,6 +931,7 @@ ROLE_FORM_GRID = {
     "Integration": [
         {"label": "Channels",  "view": "channels.page"},
         {"label": "WhatsApp",  "view": "wa.connect_view", "edit": "wa.connect_manage", "delete": "wa.connect_delete"},
+        {"label": "Email",     "view": "channels.email_view", "edit": "channels.email_manage", "delete": "channels.email_delete"},
         {"label": "Messenger", "create": "channels.connect_messenger"},
         {"label": "Buffer",    "view": "channels.connect_buffer_view", "edit": "channels.connect_buffer_manage",
          "delete": "channels.connect_buffer_remove"},
@@ -894,6 +955,13 @@ ROLE_FORM_GRID = {
 # an old feat_* plan column) — no portal page checks them for a team member,
 # so the Features-vs-Roles check mustn't flag them as "controls nothing".
 # legacy:* keys are treated this way automatically.
+# Image to Quotation, PhiXtra's main offering, leads both lists (14 Dec 2026).
+PLAN_FEATURE_CATALOG = {"Image to Quotation": [("legacy:feat_visual_match", "Image to Quotation (plan unlock)")],
+                        **PLAN_FEATURE_CATALOG}
+ROLE_FORM_GRID = {"Image to Quotation": [{"label": "Image to Quotation (plan unlock)",
+                                          "other": ["legacy:feat_visual_match"]}],
+                  **ROLE_FORM_GRID}
+
 PLAN_ONLY_FEATURE_KEYS = {
     "inbox.translate",   # Chat Translation (2026-10-29): a plan tick, not a team role
     "crm.ai_qualification",  # AI Lead Qualification (2026-10-30): a plan tick, not a team role
@@ -914,13 +982,20 @@ PLAN_ONLY_FEATURE_KEYS = {
     "campaigns_email.tracking",
     # Which assigned Accounts a staff member sees (2026-10-10).
     "accounts.see_all",
+    # The Dashboard feature's ticks (7 Dec 2026): checked by the Settings › Dashboard pages on reports_bp,
+    # a blueprint this check doesn't read (report_dashboard_routes.py: _setup(need=...)).
+    "dashboard.build", "dashboard.share", "dashboard.assign",
 }
 
 # Modules only the PLATFORM business (PLATFORM_TENANT_ID in .env) ever sees:
 # left out of every other business's Roles screen and out of the Plan editor
 # (not sold, not plan-gated). 2026-10-10.
 PLATFORM_ONLY_MODULES = {"Accounts", "Lead Finder"}
-PLAN_EDITOR_CATALOG = {m: f for m, f in PLAN_FEATURE_CATALOG.items() if m not in PLATFORM_ONLY_MODULES}
+# Channels are never gated (7 Dec 2026): every plan has the Email channel. Its
+# keys stay in PLAN_FEATURE_CATALOG as Roles ticks only, out of the Plan editor.
+EVERY_PLAN_FEATURE_KEYS = {"channels.email_view", "channels.email_manage", "channels.email_delete"}
+PLAN_EDITOR_CATALOG = {m: [(k, l) for k, l in f if k not in EVERY_PLAN_FEATURE_KEYS]
+                       for m, f in PLAN_FEATURE_CATALOG.items() if m not in PLATFORM_ONLY_MODULES}
 PLATFORM_ONLY_FEATURE_KEYS = {k for m in PLATFORM_ONLY_MODULES for k, _ in PLAN_FEATURE_CATALOG.get(m, [])}
 
 # Modules every team member can open whatever their role, so the Roles screen
@@ -938,7 +1013,6 @@ PLUGIN_FEATURE_PLAN_KEYS = {
     "product_recommendation":     "woo.product_recommendation",
     "related_products":           "woo.cross_selling",
     "cart_recovery":              "woo.cart_recovery",
-    "verified_specs_web_lookup":  "woo.verified_specs_view",
     "chat_archive_30days":        "woo.chat_archive_30days",
     "chat_archive_unlimited":     "woo.chat_archive_unlimited",
     "whatsapp_message_templates": "woo.message_templates_view",
@@ -977,6 +1051,10 @@ def _plugin_features_for_tenant(tenant_id: int) -> dict:
     # WhatsApp templates need WhatsApp — see _wa_locked_for_tenant.
     if out.get("whatsapp_message_templates") and _wa_locked_for_tenant(tenant_id):
         out["whatsapp_message_templates"] = False
+    # Shop-only features switched off for every business (16 Dec 2026).
+    for _f in ("product_recommendation", "related_products", "cart_recovery", "whatsapp_message_templates"):
+        if _f in out:
+            out[_f] = False
     return out
 
 
@@ -1417,6 +1495,8 @@ def _plan_grants_feature(plan: dict, feature_key: str) -> bool:
     )
     granted = bool(cur.fetchone())
     cur.close(); conn.close()
+    if not granted and plan.get("tenant_id"):
+        granted = feature_key in _plan_set.addon_feature_keys(plan["tenant_id"])   # add-on (6 Dec 2026)
     return granted
 
 
@@ -1445,6 +1525,21 @@ def _min_plan_for_feature(feature_key: str, merchant_mode: str = "whatsapp") -> 
     row = cur.fetchone()
     cur.close(); conn.close()
     return row["name"] if row else "a higher"
+
+
+def _lead_step_allowed(customer: dict) -> bool:
+    """Enquiry to order (9 Dec 2026): may this person see the Pipeline's Lead
+    step? The same rule as the Leads page itself: the plan has Leads, and a
+    team member's role holds a Leads tick. The owner always passes the role check."""
+    try:
+        if session.get("team_member_id"):
+            perms = session.get("team_member_permissions") or {}
+            if not (perms.get("leads.page") or perms.get("leads.create")):
+                return False
+        return bool(_plan_grants_feature(_get_tenant_plan(int(customer["tenant_id"])), "leads.page"))
+    except Exception as e:
+        print("⚠️ lead step check:", e)
+        return False
 
 
 def _require_plan_sub_feature(customer: dict, feature_key: str, feature_label: str):
@@ -1542,9 +1637,13 @@ def _get_staff_limit(tenant_id: int) -> int:
         """, (tenant_id,))
         row = cur.fetchone() or {}
         cur.close(); conn.close()
-        return int(row.get("staff_limit") or 0)
+        limit = int(row.get("staff_limit") or 0)
     except Exception:
         return 0
+    if limit == -1:
+        return -1
+    # Extra seats the business pays for monthly (6 Dec 2026), on top of the plan's.
+    return limit + _plan_set.extra_seats(tenant_id)
 
 
 def _wa_number_limit(tenant_id: int) -> int:
@@ -1864,7 +1963,6 @@ DESTRUCTIVE_FEATURE_KEYS = {
     "campaigns_email.all_delete",
     "campaigns_email.segments_delete",
     "campaigns_email.sequences_delete",
-    "woo.verified_specs_delete",
     "ai.handoff_rules_delete",
     "ai.agent_profiles_delete",
     "store.info_documents_delete",
@@ -1930,6 +2028,14 @@ def _feature_catalog_for_actor(acting_is_owner: bool, tenant_id=None) -> dict:
         fc = {m: f for m, f in fc.items() if m not in PLATFORM_ONLY_MODULES}
     elif not accounts_core.OLD_PORTAL_PAGE_ON:
         fc = {m: f for m, f in fc.items() if m != "Accounts"}  # old page off (23 Nov)
+    if not marketing_tools_on(tenant_id):   # Daily Targets + Verified Specs: PhiXtra only (9 Dec 2026)
+        fc = {m: [(k, l) for k, l in f if not (k.startswith("crm.targets_") or k.startswith("woo.verified_specs")
+                                                  or (k.startswith("campaigns_email.") and k != "campaigns_email.mailbox_connect"))]
+              for m, f in fc.items()}
+        fc = {m: f for m, f in fc.items() if f}
+    # Shop-only features: no tick on team roles for anyone (16 Dec 2026).
+    fc = {m: [(k, l) for k, l in f if k not in B2C_HIDDEN_KEYS] for m, f in fc.items()}
+    fc = {m: f for m, f in fc.items() if f}
     return fc
 
 
@@ -2193,17 +2299,89 @@ def _resolve_phone_number_id(tenant_id: int, phone: str):
         return None
 
 
-def _team_member_has_messenger_access(team_member_id: int) -> bool:
+def _get_team_member_page_ids(team_member_id: int) -> set:
+    """Facebook Page ids this team member answers (team_member_fb_pages,
+    10 Dec 2026). Only Pages still connected count. Empty = no Messenger."""
     try:
         conn = get_db_connection()
         cur = conn.cursor()
-        cur.execute("SELECT messenger_access FROM team_members WHERE id=%s", (team_member_id,))
-        row = cur.fetchone()
+        cur.execute("""SELECT t.page_id FROM team_member_fb_pages t
+                         JOIN team_members tm ON tm.id = t.team_member_id
+                         JOIN fb_pages p ON p.page_id = t.page_id AND p.tenant_id = tm.tenant_id AND p.active
+                        WHERE t.team_member_id = %s""", (team_member_id,))
+        ids = {r[0] for r in cur.fetchall()}
         cur.close(); conn.close()
-        return bool(row and row[0])
+        return ids
     except Exception as e:
-        print("⚠️ _team_member_has_messenger_access error:", e)
-        return False
+        print("⚠️ _get_team_member_page_ids error:", e)
+        return set()
+
+
+def _fb_key_page(key: str) -> str:
+    """'fb:<page_id>:<psid>' -> page_id ('' for anything else)."""
+    parts = (key or "").split(":")
+    return parts[1] if len(parts) >= 3 and parts[0] == "fb" else ""
+
+
+def _team_member_has_messenger_access(team_member_id: int, page_id: str = None) -> bool:
+    """Ticked for this Page (or, with no page_id, for any Page). 10 Dec 2026:
+    one tick per Facebook Page replaces the single messenger_access switch."""
+    ids = _get_team_member_page_ids(team_member_id)
+    return (page_id in ids) if page_id is not None else bool(ids)
+
+
+def _fb_visible_to(actor: dict, key: str) -> bool:
+    """Owners see every Page's chats; staff only their ticked Pages'."""
+    if not actor.get("is_team"):
+        return True
+    return _team_member_has_messenger_access(actor["team_member_id"], _fb_key_page(key))
+
+
+def _get_fb_pages_list(tenant_id: int) -> list:
+    """The business's connected Pages, oldest first: [{page_id, page_name}]."""
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SELECT page_id, COALESCE(NULLIF(page_name,''), 'Your Facebook Page') AS page_name "
+                    "FROM fb_pages WHERE tenant_id=%s AND active ORDER BY connected_at, page_id", (tenant_id,))
+        rows = [dict(r) for r in cur.fetchall() or []]
+        cur.close(); conn.close()
+        return rows
+    except Exception as e:
+        print("⚠️ _get_fb_pages_list error:", e)
+        return []
+
+
+def _set_team_member_page_ids(tenant_id: int, team_member_id: int, page_ids, by_label: str = "") -> list:
+    """Replace a team member's Facebook Pages (only this business's connected
+    Pages are kept). A Page taken away also lets go of that Page's chats they
+    had taken: a chat they took from the AI Agent goes back to it; a chat the
+    AI Agent handed over waits for someone else (the owner always sees it)."""
+    valid = {p["page_id"] for p in _get_fb_pages_list(tenant_id)}
+    keep = [p for p in dict.fromkeys(page_ids or []) if p in valid]
+    try:
+        before = _get_team_member_page_ids(team_member_id)
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM team_member_fb_pages WHERE team_member_id=%s", (team_member_id,))
+        for pid in keep:
+            cur.execute("INSERT INTO team_member_fb_pages (team_member_id, page_id) VALUES (%s,%s) "
+                        "ON CONFLICT DO NOTHING", (team_member_id, pid))
+        removed = before - set(keep)
+        who = f"team:{team_member_id}"
+        for pid in removed:
+            like = f"fb:{pid}:%"
+            cur.execute("DELETE FROM wa_conversation_assignments WHERE tenant_id=%s AND assigned_to_key=%s "
+                        "AND customer_phone LIKE %s", (tenant_id, who, like))
+            cur.execute("DELETE FROM fb_chat_handover WHERE tenant_id=%s AND taken_by_key=%s "
+                        "AND reason='staff' AND chat_key LIKE %s", (tenant_id, who, like))
+            cur.execute("UPDATE fb_chat_handover SET taken_by_key=NULL, taken_by_label=NULL "
+                        "WHERE tenant_id=%s AND taken_by_key=%s AND chat_key LIKE %s", (tenant_id, who, like))
+        conn.commit()
+        cur.close(); conn.close()
+    except Exception as e:
+        print("⚠️ _set_team_member_page_ids error:", e)
+    return keep
 
 
 def _team_member_has_webchat_access(team_member_id: int) -> bool:
@@ -2233,7 +2411,7 @@ def _team_can_access_phone(tenant_id: int, actor: dict, phone: str) -> bool:
     if not actor["is_team"]:
         return True
     if phone.startswith("fb:"):
-        ok = _team_member_has_messenger_access(actor["team_member_id"])
+        ok = _team_member_has_messenger_access(actor["team_member_id"], _fb_key_page(phone))
     elif phone.startswith("web:"):
         ok = _team_member_has_webchat_access(actor["team_member_id"])
     else:
@@ -2790,7 +2968,8 @@ WA_AI_TRIAL_DAYS = 14
 AI_OFF_FREE_PLAN_SLUGS = ("connect", "web_free")
 NEW_WEBSITE_SIGNUP = os.getenv("NEW_WEBSITE_SIGNUP", "0") == "1"
 TRIAL_PLAN_NAMES = {"pro": "Retail Scale · WhatsApp", "web_enterprise": "Retail Scale · Website",
-                    "enterprise_dual": "Retail Scale · Website + WhatsApp", "b2b": "B2B Growth"}
+                    "enterprise_dual": "Retail Scale · Website + WhatsApp", "b2b": "B2B Growth",
+                    _plan_set.TRIAL_PLAN_SLUG: "Scale with Quotes & RFQ"}
 
 # AI Sales Agent for B2B (2026-10-29): a business that signed up from the B2B
 # sign-up has company_profiles.is_b2b; its 2-week trial runs on the 'b2b'
@@ -2919,6 +3098,15 @@ def _start_wa_ai_trial(tenant_id: int) -> bool:
     trial_slug = _trial_plan_slug(t[0], t[1])
     if _is_b2b_tenant(tenant_id, cur):
         trial_slug = "b2b"
+    # One plan set (6 Dec 2026): every trial is Scale with the Quotes & RFQ
+    # add-on, except Shopify stores, which keep their plans until the Shopify
+    # App Store review is approved.
+    cur.execute("""SELECT 1 FROM plans WHERE slug=%s AND is_active
+                    AND NOT EXISTS (SELECT 1 FROM shopify_shops s
+                                     WHERE s.tenant_id=%s AND s.uninstalled_at IS NULL)""",
+                (_plan_set.TRIAL_PLAN_SLUG, tenant_id))
+    if cur.fetchone():
+        trial_slug = _plan_set.TRIAL_PLAN_SLUG
     cur.execute(f"""
         UPDATE tenants
            SET plan_id              = (SELECT id FROM plans WHERE slug=%s LIMIT 1),
@@ -2940,6 +3128,7 @@ def _start_wa_ai_trial(tenant_id: int) -> bool:
     conn.commit()
     cur.close(); conn.close()
     if row:
+        # 14 Dec 2026: quotations are in every paid plan; no add-on trial any more.
         insert_audit_log(action="wa_ai_trial_started", tenant_id=tenant_id,
                          details={"days": WA_AI_TRIAL_DAYS, "trial_ends_at": str(row[0]),
                                   "trial_plan": trial_slug})
@@ -3475,11 +3664,11 @@ def _send_verified_welcome_email_web(
 # Portal front door (2026-11-02): "Try it yourself" demos, one per kind of
 # business. Shown only when that demo business exists and is switched on.
 _FRONT_DEMOS = {
-    "b2b-demo": dict(label="Businesses (B2B)", buyer_btn="Be the buyer", seller_btn="Be the seller",
+    "b2b-demo": dict(label="Businesses (B2B)", buyer_btn="Be the customer", seller_btn="Be the supplier",
                      text="Harbour Supplies Ltd, a packaging wholesaler. Ask for trade prices in any language and "
-                          "watch a quote request reach the sales team."),
-    "b2c-demo": dict(label="Shoppers (B2C)", buyer_btn="Be the shopper", seller_btn="Be the shop",
-                     text="Ashby Row, an online clothing and accessories shop. Ask for a size, a colour or delivery "
+                          "watch a quote request reach the team."),
+    "b2c-demo": dict(label="Shoppers (B2C)", buyer_btn="Be the customer", seller_btn="Be the online store",
+                     text="Ashby Row, an online clothing and accessories store. Ask for a size, a colour or delivery "
                           "in any language and see product photos in the chat."),
 }
 
@@ -3861,7 +4050,9 @@ def _register_web_merchant(first_name, last_name, email, password, phone_number,
     success, or {"ok": False, "reason": "duplicate_email"} on failure — the
     caller decides what flash/redirect to show for each case.
     """
-    tenant_domain = tenant_domain.replace("https://", "").replace("http://", "").rstrip("/").lower()
+    # The one-form sign-up (6 Dec 2026) asks no website: the business adds it
+    # later (About your business / website chat), so the domain may be empty.
+    tenant_domain = (tenant_domain or "").replace("https://", "").replace("http://", "").rstrip("/").lower() or None
 
     conn = get_db_connection()
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
@@ -3876,14 +4067,15 @@ def _register_web_merchant(first_name, last_name, email, password, phone_number,
     # (2026-10-05): this used to add the new sign-up as a second owner login
     # on that existing business, so anyone typing in someone else's address
     # could get into their account.
-    cur.execute("SELECT id, name FROM tenants WHERE regexp_replace(lower(domain), '^www\\.', '')"
-                " = regexp_replace(%s, '^www\\.', '')", (tenant_domain,))
-    if cur.fetchone():
-        cur.close(); conn.close()
-        return {"ok": False, "reason": "domain_taken"}
+    if tenant_domain:
+        cur.execute("SELECT id, name FROM tenants WHERE regexp_replace(lower(domain), '^www\\.', '')"
+                    " = regexp_replace(%s, '^www\\.', '')", (tenant_domain,))
+        if cur.fetchone():
+            cur.close(); conn.close()
+            return {"ok": False, "reason": "domain_taken"}
     tenant = None
     if not tenant:
-        tenant_name = (business_name or "").strip() or tenant_domain
+        tenant_name = (business_name or "").strip() or tenant_domain or email
         free_features = _build_free_features("web")
         system_prompt_text = DEFAULT_SYSTEM_PROMPT.replace("{{business_name}}", tenant_name)
         if selling_currency:   # AI quotes in the business's own currency (2026-10-11)
@@ -4391,13 +4583,10 @@ def _register_page(form=None, **extra):
     """The sign-up page. Once website sign-ups are on (NEW_WEBSITE_SIGNUP), the
     one-page sign-up with the pop-up choice; until then the old WhatsApp page,
     with the new page available as a preview at /register?preview=1."""
-    preview = (not NEW_WEBSITE_SIGNUP) and request.values.get("preview") == "1"
+    # One short form for every business (6 Dec 2026): no channel choice.
     ctx = _build_register_ctx(form)
     ctx.update(extra)
-    if NEW_WEBSITE_SIGNUP or preview:
-        ctx["preview"] = preview
-        return render_template("portal/register_new.html", **ctx)
-    return render_template("portal/register.html", **ctx)
+    return render_template("portal/register_one.html", **ctx)
 
 
 def _account_created_redirect(email, email_sent):
@@ -4502,7 +4691,6 @@ def register():
         pass  # If Google is unreachable, allow through
     # ── end reCAPTCHA ───────────────────────────────────────────────────────
 
-    merchant_type   = (request.form.get("merchant_type") or "whatsapp").strip().lower()
     first_name      = (request.form.get("first_name")      or "").strip()
     last_name       = (request.form.get("last_name")       or "").strip()
     email           = (request.form.get("email")           or "").strip().lower()
@@ -4523,237 +4711,24 @@ def register():
         flash("Please tell us how you heard about us.", "danger")
         return _register_page(request.form, form_data=request.form)
 
-    # Selling currency from the country (user 2026-11-09): business country,
-    # else the WhatsApp number's country; US dollars when neither is known.
-    selling_currency = _selling_currency.default_for_country(
-        (request.form.get("business_based") or request.form.get("wa_phone_country") or "").strip().upper())
-
-    # ── Website and "WhatsApp and website" sign-ups (2026-10-05) ────────────
+    # ── One short form (6 Dec 2026): business name and country; channels,
+    # website and company details come after sign-up. Every channel is in
+    # every plan, so the business is set up for website + WhatsApp ("both").
     business_name = (request.form.get("business_name") or "").strip()
-    if merchant_type in ("web", "both"):
-        if not NEW_WEBSITE_SIGNUP:
-            flash("Website sign-ups open soon. For now choose WhatsApp only, or sign up "
-                  "from the PhiXtra plugin inside WordPress.", "info")
-            return _register_page(request.form, form_data=request.form)
-        if not business_name:
-            flash("Business name is required.", "danger")
-            return _register_page(request.form, form_data=request.form)
-        website_platform = (request.form.get("website_platform") or "").strip().lower()
-        if website_platform not in WEBSITE_PLATFORMS:
-            flash("Please choose what your website is built on.", "danger")
-            return _register_page(request.form, form_data=request.form)
-        site = _clean_domain(request.form.get("tenant_domain"))
-        if not site:
-            flash("Please enter your website address, for example example.com.", "danger")
-            return _register_page(request.form, form_data=request.form)
-
-    if merchant_type == "b2b":
-        return _register_b2b(first_name, last_name, email, password, hear_about_us, ref_code,
-                             selling_currency, business_name)
-
-    if merchant_type == "web":
-        based = (request.form.get("business_based") or "").strip().upper()
-        if based not in _pn.SUPPORTED_REGIONS:
-            flash("Please choose where your business is based.", "danger")
-            return _register_page(request.form, form_data=request.form)
-        mobile = None   # 2026-11-09: no mobile or WhatsApp code for website sign-ups
-        return _hold_signup("web", "register", dict(
-            first_name=first_name, last_name=last_name, email=email,
-            phone_number=mobile, tenant_domain=site, hear_about_us=hear_about_us,
-            ref_code=ref_code, business_country=based, signup_channel="website",
-            business_name=business_name, website_platform=website_platform,
-            selling_currency=selling_currency,
-        ), password, lambda: _register_page(request.form, form_data=request.form))
-
-    # ── WhatsApp-only merchant registration ─────────────────────────────────
-    if merchant_type in ("whatsapp", "both"):
-        wa_phone_country = (request.form.get("wa_phone_country") or "").strip().upper()
-        # "How do you use this number today?" (2026-11-09)
-        wa_usage = (request.form.get("wa_usage") or "").strip().lower()
-        if wa_usage not in WA_NUMBER_USAGES:
-            flash("Please choose how you use this number today.", "danger")
-            return _register_page(request.form, form_data=request.form)
-        wa_phone_number = None
-        if wa_usage != "later" or (request.form.get("wa_phone_number") or "").strip():
-            wa_phone_number, _perr = _phone_from_form(request.form.get("wa_phone_number"), wa_phone_country)
-            if _perr:
-                flash(_perr, "danger")
-                return _register_page(request.form, form_data=request.form)
-            _taken = _phone_account_msg(wa_phone_number)
-            if _taken:
-                flash(_taken, "warning")
-                return _register_page(request.form, form_data=request.form)
-        if not wa_phone_country:
-            wa_phone_country = (request.form.get("business_based") or "").strip().upper() or None
-        return _hold_signup("whatsapp", "register", dict(
-            business_country=wa_phone_country,
-            first_name=first_name, last_name=last_name,
-            email=email,
-            business_name=business_name,
-            phone_number=wa_phone_number,
-            is_founder=False,
-            hear_about_us=hear_about_us,
-            signup_channel="both" if merchant_type == "both" else None,
-            domain=site if merchant_type == "both" else None,
-            website_platform=website_platform if merchant_type == "both" else None,
-            selling_currency=selling_currency,
-            wa_usage=wa_usage,
-        ), password, lambda: _register_page(request.form, form_data=request.form))
-
-    # ── Website stores: WooCommerce merchants sign up only through the
-    # PhiXtra plugin inside WordPress (the /connect page, wp_connect),
-    # never through this form.
-    flash("Website stores sign up from the PhiXtra plugin inside WordPress. "
-          "This form is for WhatsApp businesses.", "info")
-    return redirect(_register_url())
-
-    phone_number    = (request.form.get("phone_number")    or "").strip()
-    tenant_domain   = (request.form.get("tenant_domain")   or "").strip().lower()
-
-    if not tenant_domain:
-        flash("Store domain is required for web merchants.", "danger")
-        return render_template("portal/register.html", **_build_register_ctx(request.form), form_data=request.form)
-
-    if not phone_number:
-        flash("Mobile phone is required for web merchants.", "danger")
-        return render_template("portal/register.html", **_build_register_ctx(request.form), form_data=request.form)
-
-    # Strip https:// or http:// if user pastes full URL
-    tenant_domain = tenant_domain.replace("https://","").replace("http://","").rstrip("/")
-
-    conn = get_db_connection()
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
-    # ── Find or auto-create the tenant for this domain ─────────────────────
-    # Customers arrive from phixtra.com and register themselves — no admin
-    # pre-setup is required. If no tenant exists for this domain we create
-    # one automatically, exactly the same way app.py does it.
-    cur.execute("SELECT id, name FROM tenants WHERE domain=%s", (tenant_domain,))
-    tenant = cur.fetchone()
-    if not tenant:
-        tenant_name = tenant_domain
-        # Registration grants the free tier only — plan_id/trial_ends_at/features
-        # are upgraded to Pro by _grant_trial_upgrade() once this merchant's
-        # catalogue sync actually completes, not before.
-        free_features = _build_free_features("web")
-        system_prompt_text = DEFAULT_SYSTEM_PROMPT.replace("{{business_name}}", tenant_name)
-        cur2 = conn.cursor()
-        cur2.execute(
-            "INSERT INTO tenants (name, domain, status, features, system_prompt, ref_code, is_demo, selling_currency, currency_needs_choice)"
-            " VALUES (%s, %s, 'pending', %s, %s, %s, %s, %s, TRUE) RETURNING id",
-            (tenant_name, tenant_domain, _json.dumps(free_features), system_prompt_text, ref_code or None,
-             _is_presale_test_signup(email), _selling_currency.default_for_country(_country_from_phone(phone_number)))
-        )
-        new_tenant_id = cur2.fetchone()[0]
-        conn.commit()
-        cur2.close()
-        tenant = {"id": new_tenant_id, "name": tenant_name}
-        insert_audit_log(action="tenant_auto_created",
-                         tenant_id=new_tenant_id,
-                         website=tenant_domain,
-                         details={"created_by": email, "name": tenant_name,
-                                  "features": free_features})
-
-        # Notify admin so they can complete the KB setup (azure_search_index etc.)
-        # NOTE: web merchants don't fill in a separate "business name" field —
-        # only WhatsApp-only merchants do (register.html's #wa-fields section) —
-        # so business_name is intentionally omitted here; their domain IS their
-        # business identity for this signup type, already shown as Store/Channel.
-        _send_admin_new_signup_email(
-            customer_name=f"{first_name} {last_name}".strip(),
-            customer_email=email,
-            domain=tenant_domain,
-            hear_about_us=hear_about_us,
-        )
-
-    verify_token = make_token(24)
-    pw_hash      = hash_password(password)
-
-    # ── Create the customer account ────────────────────────────────────────
-    try:
-        cur2 = conn.cursor()
-        cur2.execute("""
-            INSERT INTO customers
-                (tenant_id, first_name, last_name, email, password_hash,
-                 phone_number, email_verified, verify_token, hear_about_us)
-            VALUES (%s, %s, %s, %s, %s, %s, FALSE, %s, %s)""",
-            (int(tenant["id"]), first_name, last_name, email,
-             pw_hash, phone_number or None, verify_token, hear_about_us or None))
-        _save_link_source(cur2, email)
-        conn.commit()
-        cur2.close()
-    except Exception:
-        conn.rollback()
-        cur.close(); conn.close()
-        flash("An account with that email already exists. Please log in.", "warning")
-        return redirect(url_for("portal.login"))
-
-    # ── Auto-create trial API key (no expiry — plan quota is the only enforcement)
-    plain_key, hashed_key = _generate_api_key_and_hash()
-    last4 = plain_key[-4:]
-
-    cur3 = conn.cursor()
-    cur3.execute("""
-        INSERT INTO api_keys
-            (tenant_id, api_key_hash, api_key_plain, is_active, website, key_type,
-             tokens_used)
-        VALUES (%s, %s, %s, TRUE, %s, 'trial', 0)
-        RETURNING id""",
-        (int(tenant["id"]), hashed_key, plain_key, tenant_domain))
-    api_key_id = cur3.fetchone()[0]
-    conn.commit()
-    cur3.close()
-
-    cur.close(); conn.close()
-
-    _ensure_tenant_balance_row(int(tenant["id"]))
-
-    # Store plain key in session — transferred through email verification
-    # and into the login session so it can be shown once on the API keys page.
-    session["pending_plain_key"] = plain_key
-
-    insert_audit_log(
-        admin_username=f"self-register:{email}",
-        action="create_key",
-        tenant_id=int(tenant["id"]),
-        website=tenant_domain,
-        key_type="trial",
-        api_key_id=api_key_id,
-        api_key_last4=last4,
-        api_key_plain=plain_key,
-        details={"created_from": "self-register"},
-    )
-    insert_audit_log(action="customer_registered", tenant_id=int(tenant["id"]),
-                     website=tenant_domain, details={"email": email, "first_name": first_name})
-
-    email_sent = _send_verify_email(email, verify_token, first_name)
-
-    if PHONE_VERIFICATION_ENABLED and phone_number:
-        otp = _generate_otp()
-        _store_otp(phone_number, otp)
-        _send_registration_otp_sms(phone_number, otp)
-        session["reg_verify_email"] = email
-        session["reg_verify_phone"] = phone_number
-        session["reg_email_sent"]   = email_sent
-        return redirect(url_for("portal.register_verify_phone"))
-
-    resend_url = url_for("portal.resend_verify")
-    if email_sent:
-        flash(
-            f"Account created! ✅ A verification link has been sent to <strong>{email}</strong>. "
-            f"Click the link in that email to activate your account. "
-            f"Can't find it? Check spam, or "
-            f"<a href='{resend_url}' style='text-decoration:underline'>resend the email</a>.",
-            "success"
-        )
-    else:
-        flash(
-            f"Account created! However we could not send the verification email to <strong>{email}</strong>. "
-            f"<a href='{resend_url}' style='text-decoration:underline'>Click here to resend</a>.",
-            "warning"
-        )
-    return redirect(url_for("portal.login"))
-
+    based = (request.form.get("business_based") or "").strip().upper()
+    if not business_name:
+        flash("Business name is required.", "danger")
+        return _register_page(request.form, form_data=request.form)
+    if based not in _pn.SUPPORTED_REGIONS:
+        flash("Please choose where your business is based.", "danger")
+        return _register_page(request.form, form_data=request.form)
+    return _hold_signup("web", "register", dict(
+        first_name=first_name, last_name=last_name, email=email,
+        phone_number=None, tenant_domain=None, hear_about_us=hear_about_us,
+        ref_code=ref_code, business_country=based, signup_channel="both",
+        business_name=business_name, website_platform=None,
+        selling_currency=_selling_currency.default_for_country(based),
+    ), password, lambda: _register_page(request.form, form_data=request.form))
 
 # ── Confirm WhatsApp + email before the account exists (2026-10-27) ────────
 # Approved mock-up: https://claude.ai/artifact/YA9JNRrwNURksofBSHUfc9
@@ -5671,6 +5646,8 @@ def team_page():
     wa_numbers = _get_assignable_numbers(tenant_id)
     for m in members:
         m["wa_number_ids"] = _get_team_member_number_ids(m["id"])
+        m["fb_page_ids"] = _get_team_member_page_ids(m["id"])
+    fb_pages = _get_fb_pages_list(tenant_id)
 
     # Messenger access toggle — only worth showing once Facebook is actually
     # connected, same "don't show a choice that doesn't exist yet" logic as
@@ -5722,6 +5699,7 @@ def team_page():
                          and not app_status.get(m["id"]))
     return render_template(
         "portal/team.html",
+        **_fl_team_context(tenant_id, customer, members),
         app_status=app_status,
         app_email_only=app_email_only,
         faceid_required=faceid_required,
@@ -5733,9 +5711,30 @@ def team_page():
         seats_left=max(0, limit - active_count),
         wa_numbers=wa_numbers,
         messenger_connected=messenger_connected,
+        fb_pages=fb_pages,
         roles=roles,
         assignable_role_ids=assignable_role_ids,
+        **_team_seat_context(customer, tenant_id),
     )
+
+
+def _team_seat_context(customer, tenant_id):
+    """Extra paid seats (6 Dec 2026): price, how many bought, who may buy."""
+    out = {"seat_price": 0, "seat_ccy_sign": "£", "extra_seats": 0, "extra_seats_ending": 0,
+           "seat_is_owner": not (session.get("team_member_id") or session.get("impersonate_customer_id")),
+           "seat_shop_billed": False}
+    try:
+        currency = _plan_currency(customer) if customer else None
+        if currency and currency != "NGN":
+            out["seat_price"] = _plan_set.money_for(_plan_set.extra("extra_seat"), currency)
+        out["seat_ccy_sign"] = {"GBP": "£", "USD": "$", "NGN": "₦"}.get(currency or "", "£")
+        _row = _plan_set._seat_row(tenant_id)
+        out["extra_seats"] = int(_row.get("extra_seats") or 0)
+        out["extra_seats_ending"] = int(_row.get("extra_seats_ending") or 0)
+        out["seat_shop_billed"] = bool(shopify_billed())
+    except Exception as _e:
+        print("⚠️ team seat context:", _e)
+    return out
 
 
 def _get_team_members_for_manager_picker(tenant_id: int, exclude_id: int = None) -> list:
@@ -5804,6 +5803,7 @@ def team_create():
             countries=STAFF_COUNTRY_LIST,
             managers=_get_team_members_for_manager_picker(tenant_id),
             wa_numbers=_get_assignable_numbers(tenant_id),
+            fb_pages=_get_fb_pages_list(tenant_id),
         )
 
     first_name = (request.form.get("first_name") or "").strip()[:100]
@@ -5818,7 +5818,7 @@ def team_create():
     alert_reminder = (request.form.get("alert_reminder") == "on") if _may_alerts else True
     alert_phone    = _clean_alert_phone(request.form.get("alert_phone"), request.form.get("alert_phone_country")) if _may_alerts else None
     if alert_phone is False:
-        flash("Nothing saved: that WhatsApp number for alerts has no country code or isn't a real number. Choose the country next to it, or type it starting with + (e.g. +44 7700 900123).", "danger")
+        flash("Nothing saved: that work phone number has no country code or isn't a real number. Choose the country next to it, or type it starting with + (e.g. +44 7700 900123).", "danger")
         return redirect(url_for("portal.team_create"))
     name = f"{first_name} {last_name}".strip()
 
@@ -5914,6 +5914,26 @@ def team_create():
     else:
         number_ids = []
     _set_team_member_number_ids(tenant_id, new_id, number_ids)
+
+    # Facebook Pages + Website chat (10 Dec 2026, board 19): asked on this
+    # form too. Same rule as WhatsApp numbers: one Page is given in advance
+    # to anyone who can't choose; someone who can choose decides.
+    pages = _get_fb_pages_list(tenant_id)
+    if _team_member_has_permission("team.members_messenger_access"):
+        page_ids = request.form.getlist("fb_pages")
+    elif len(pages) == 1:
+        page_ids = [pages[0]["page_id"]]
+    else:
+        page_ids = []
+    if page_ids:
+        _set_team_member_page_ids(tenant_id, new_id, page_ids)
+    if _team_member_has_permission("team.members_webchat_access") and request.form.get("webchat_access") == "on":
+        try:
+            _wc = get_db_connection(); _wcur = _wc.cursor()
+            _wcur.execute("UPDATE team_members SET webchat_access=TRUE WHERE id=%s AND tenant_id=%s", (new_id, tenant_id))
+            _wc.commit(); _wcur.close(); _wc.close()
+        except Exception as _we:
+            print("⚠️ new member webchat_access:", _we)
 
     flash(f"'{name}' created. Password: {generated_password} (shown once — share it securely, e.g. by WhatsApp or in person).", "success")
     return redirect(url_for("portal.team_page"))
@@ -6510,7 +6530,7 @@ def team_deactivate(member_id: int):
     conn.commit()
     cur.close(); conn.close()
     moved, to = _af.reassign_member_deals(tenant_id, member_id)
-    flash("Team member deactivated." + (f" Their {moved} open deal{'s' if moved != 1 else ''} moved to {to}." if moved else ""), "success")
+    flash("Team member deactivated." + (f" Their {moved} open opportunit{'ies' if moved != 1 else 'y'} moved to {to}." if moved else ""), "success")
     return redirect(url_for("portal.team_page"))
 
 
@@ -6561,7 +6581,7 @@ def team_remove(member_id: int):
     cur.execute("DELETE FROM team_members WHERE id=%s AND tenant_id=%s", (member_id, tenant_id))
     conn.commit()
     cur.close(); conn.close()
-    flash("Team member removed." + (f" Their {moved} open deal{'s' if moved != 1 else ''} moved to {to}." if moved else ""), "success")
+    flash("Team member removed." + (f" Their {moved} open opportunit{'ies' if moved != 1 else 'y'} moved to {to}." if moved else ""), "success")
     return redirect(url_for("portal.team_page"))
 
 
@@ -6662,9 +6682,10 @@ def team_update_messenger(member_id: int):
         return redirect(url_for("portal.team_page"))
 
     grant = request.form.get("messenger_access") == "on"
-    cur.execute("UPDATE team_members SET messenger_access=%s WHERE id=%s", (grant, member_id))
-    conn.commit()
     cur.close(); conn.close()
+    # 10 Dec 2026: per Page now; this older one-switch route means every Page or none.
+    _set_team_member_page_ids(tenant_id, member_id,
+                              [p["page_id"] for p in _get_fb_pages_list(tenant_id)] if grant else [])
 
     if grant:
         flash("Messenger access granted. ✅", "success")
@@ -6746,14 +6767,14 @@ def team_update_access(member_id: int):
         phone = _clean_alert_phone(request.form.get("alert_phone"), request.form.get("alert_phone_country"))
         if phone is False:
             cur.close(); conn.close()
-            flash("Nothing saved: that WhatsApp number for alerts has no country code or isn't a real number. Choose the country next to it, or type it starting with + (e.g. +44 7700 900123).", "danger")
+            flash("Nothing saved: that work phone number has no country code or isn't a real number. Choose the country next to it, or type it starting with + (e.g. +44 7700 900123).", "danger")
             return redirect(url_for("portal.team_page", open=member_id))
         cur.execute("UPDATE team_members SET alert_enabled=%s, alert_reminder=%s, alert_phone=%s WHERE id=%s",
                     (request.form.get("alert_enabled") == "on", request.form.get("alert_reminder") == "on",
                      phone, member_id))
-    if may["team.members_messenger_access"] and request.form.get("has_messenger"):
-        cur.execute("UPDATE team_members SET messenger_access=%s WHERE id=%s",
-                    (request.form.get("messenger_access") == "on", member_id))
+        if "fl_time" in request.form:
+            import followup_list as _fl
+            _fl.save(tenant_id, f"team:{member_id}", _fl_form(), (_current_actor(customer) or {}).get("label") or "")
     if may["team.members_webchat_access"]:
         cur.execute("UPDATE team_members SET webchat_access=%s WHERE id=%s",
                     (request.form.get("webchat_access") == "on", member_id))
@@ -6761,9 +6782,94 @@ def team_update_access(member_id: int):
     cur.close(); conn.close()
     if may["team.members_agent_access"]:
         _set_team_member_number_ids(tenant_id, member_id, request.form.getlist("wa_numbers"))
+    if may["team.members_messenger_access"] and request.form.get("has_messenger"):
+        _set_team_member_page_ids(tenant_id, member_id, request.form.getlist("fb_pages"))
 
     flash(f"Access & alerts saved for {name}. ✅", "success")
     return redirect(url_for("portal.team_page"))
+
+
+def _fl_form() -> dict:
+    """The Team page's Daily follow-up list fields (8 Dec 2026)."""
+    f = request.form
+    return {"on": f.get("fl_on") == "1", "time": f.get("fl_time"), "days": "".join(f.getlist("fl_days")),
+            "email": f.get("fl_email") == "1", "app": f.get("fl_app") == "1"}
+
+
+def _fl_team_context(tenant_id: int, customer: dict, members: list) -> dict:
+    import followup_list as _fl
+    try:
+        pr = _fl.prefs_many(tenant_id)
+        keys = [f"owner:{customer['id']}"] + [f"team:{m['id']}" for m in members]
+        nxt = {k: _fl.next_words(tenant_id, pr.get(k) or _fl.DEFAULT) for k in keys}
+        app = _fl.app_status(tenant_id)
+    except Exception as e:
+        print("⚠️ team daily list context:", e)
+        pr, nxt, app = {}, {}, {}
+    return {"fl_prefs": pr, "fl_default": _fl.DEFAULT, "fl_next": nxt, "fl_app": app,
+            "fl_times": _fl.TIMES, "fl_day_names": _fl.DAY_NAMES}
+
+
+def _fl_key_allowed(tenant_id: int, customer: dict, key: str) -> bool:
+    """Owner: anyone. Staff who may manage alerts: team members, not the owner."""
+    if key == f"owner:{customer['id']}":
+        return not session.get("team_member_id")
+    if key.startswith("team:") and key[5:].isdigit():
+        conn = get_db_connection(); cur = conn.cursor()
+        try:
+            cur.execute("SELECT 1 FROM team_members WHERE id=%s AND tenant_id=%s", (int(key[5:]), tenant_id))
+            return bool(cur.fetchone())
+        finally:
+            cur.close(); conn.close()
+    return False
+
+
+@portal_bp.route("/team/owner/followup-list", methods=["POST"])
+@owner_only
+def team_owner_followup_list():
+    """The owner's own daily follow-up list (owner only)."""
+    r = _require_login()
+    if r: return r
+    if session.get("team_member_id"):
+        flash("Only the owner can change this.", "danger")
+        return redirect(url_for("portal.team_page"))
+    customer = _get_customer(_customer_id())
+    import followup_list as _fl
+    _fl.save(int(customer["tenant_id"]), f"owner:{customer['id']}", _fl_form(), "Owner")
+    flash("Your daily follow-up list is saved. ✅", "success")
+    return redirect(url_for("portal.team_page"))
+
+
+@portal_bp.route("/team/followup-list/test", methods=["POST"])
+@team_feature("team.members_alerts")
+def team_followup_list_test():
+    r = _require_login()
+    if r: return jsonify({"ok": False, "error": "Please log in again."}), 401
+    customer = _get_customer(_customer_id())
+    tid = int(customer["tenant_id"])
+    if session.get("team_member_id") and not _team_member_has_permission("team.members_alerts"):
+        return jsonify({"ok": False, "error": "You don't have permission to do this."}), 403
+    key = ((request.get_json(silent=True) or {}).get("key") or "").strip()
+    if not _fl_key_allowed(tid, customer, key):
+        return jsonify({"ok": False, "error": "That person isn't on your team."}), 404
+    import followup_list as _fl
+    return jsonify(_fl.send_test(tid, key))
+
+
+@portal_bp.route("/team/followup-list/app-link", methods=["POST"])
+@team_feature("team.members_alerts")
+def team_followup_list_app_link():
+    r = _require_login()
+    if r: return jsonify({"ok": False, "error": "Please log in again."}), 401
+    customer = _get_customer(_customer_id())
+    tid = int(customer["tenant_id"])
+    if session.get("team_member_id") and not _team_member_has_permission("team.members_alerts"):
+        return jsonify({"ok": False, "error": "You don't have permission to do this."}), 403
+    key = ((request.get_json(silent=True) or {}).get("key") or "").strip()
+    if not _fl_key_allowed(tid, customer, key):
+        return jsonify({"ok": False, "error": "That person isn't on your team."}), 404
+    import followup_list as _fl
+    return jsonify(_fl.send_app_link(tid, key, android_app_url(), ios_app_url()))
 
 
 def _clean_alert_phone(raw: str, country: str = None):
@@ -6780,8 +6886,9 @@ def _clean_alert_phone(raw: str, country: str = None):
 @portal_bp.route("/team/<int:member_id>/alerts", methods=["POST"])
 @team_feature("team.members_alerts")
 def team_update_alerts(member_id: int):
-    """One team member's chat alerts: a WhatsApp + email alert when a chat
-    needs a reply, and one reminder after 10 minutes if nobody has replied.
+    """One team member's chat alerts: an app + email alert when a chat
+    needs a reply (no WhatsApp since 8 Dec 2026; alert_phone is now only
+    their work phone on quotations), and one reminder after 10 minutes if nobody has replied.
     Sent by the WhatsApp gateway (whatsapp-gateway/staff_alerts.py)."""
     r = _require_login()
     if r: return r
@@ -6796,7 +6903,7 @@ def team_update_alerts(member_id: int):
     reminder = request.form.get("alert_reminder") == "on"
     phone    = _clean_alert_phone(request.form.get("alert_phone"), request.form.get("alert_phone_country"))
     if phone is False:
-        flash("Nothing saved: that WhatsApp number for alerts has no country code or isn't a real number. Choose the country next to it, or type it starting with + (e.g. +44 7700 900123).", "danger")
+        flash("Nothing saved: that work phone number has no country code or isn't a real number. Choose the country next to it, or type it starting with + (e.g. +44 7700 900123).", "danger")
         return redirect(url_for("portal.team_page"))
 
     conn = get_db_connection()
@@ -6811,7 +6918,7 @@ def team_update_alerts(member_id: int):
     if not found:
         flash("Team member not found.", "danger")
     elif enabled:
-        flash("Chat alerts switched on ✅" + ("" if phone else " (email only — add a WhatsApp number to get WhatsApp alerts too)"), "success")
+        flash("Chat alerts switched on ✅ (PhiXtra app and email)", "success")
     else:
         flash("Chat alerts switched off for this team member.", "warning")
     return redirect(url_for("portal.team_page"))
@@ -6909,6 +7016,19 @@ def dashboard():
         flash("Your account could not be loaded. Please log in again or contact support@phixtra.com.", "danger")
         return redirect(url_for("portal.login"))
     tenant_id = int(customer["tenant_id"])
+    # Set up your AI Agent (11 Dec 2026): a new business lands on its set-up page
+    # first (once per login), until its AI Agent is turned on. Existing businesses
+    # are never sent there (they were ready before the page existed).
+    if not session.get("team_member_id") and not session.get("setup_landed") \
+            and not session.get("impersonate_customer_id"):
+        session["setup_landed"] = True
+        try:
+            import about_business as _ABx
+            from about_business_routes import _plan_has as _ab_plan_has
+            if _ABx.is_ready_for_customers(tenant_id) is False and _ab_plan_has(tenant_id, "store.info"):
+                return redirect(url_for("about.page"))
+        except Exception as _e:
+            print("⚠️ setup landing:", _e)
     _ensure_tenant_balance_row(tenant_id)
 
     balance_tokens  = _get_tenant_balance_tokens(tenant_id)
@@ -6981,6 +7101,36 @@ def dashboard():
         dash_attention = _get_dashboard_needs_attention(tenant_id)
         dash_activity  = _get_dashboard_recent_activity(tenant_id)
 
+    # "Your channels" box (6 Dec 2026): website chat is on once the chat box
+    # has been seen on the business's website.
+    dash_web_chat_on = False
+    try:
+        _wc = get_db_connection(); _wcur = _wc.cursor()
+        _wcur.execute("SELECT chatbox_seen_at IS NOT NULL FROM tenants WHERE id=%s", (tenant_id,))
+        dash_web_chat_on = bool((_wcur.fetchone() or [False])[0])
+        _wcur.close(); _wc.close()
+    except Exception as _e:
+        print("⚠️ dashboard web chat:", _e)
+
+    dash_email = {"state": None}
+    try:   # Channels › Email card (6 Dec 2026)
+        import email_channel as _ech
+        _ec = _ech.get_channel(tenant_id)
+        if _ec and _ec["status"] != "disconnected":
+            dash_email = {"state": "on" if _ec["status"] == "active" else "fix", "address": _ec["email"],
+                          "approve": _ech.waiting_counts(tenant_id, lambda k, em: _inbox_can_see(tenant_id, k, (), [em]))["approve"]}
+    except Exception as _e:
+        print("⚠️ dashboard email:", _e)
+
+    dash_fb_pages = []
+    try:   # Messenger card (7 Dec 2026): connected Facebook Page names
+        _fc = get_db_connection(); _fcur = _fc.cursor()
+        _fcur.execute("SELECT page_name FROM fb_pages WHERE tenant_id=%s AND active ORDER BY page_name", (tenant_id,))
+        dash_fb_pages = [r[0] for r in _fcur.fetchall() if r[0]]
+        _fcur.close(); _fc.close()
+    except Exception as _e:
+        print("⚠️ dashboard messenger:", _e)
+
     # Demos card (2026-10-22): managers only — owner or "See all demos"
     dash_demos = {}
     try:
@@ -6995,10 +7145,23 @@ def dashboard():
     except Exception as e:
         print("⚠️ dashboard demos card:", e)
 
+    # Home dashboard (Custom Dashboards Phase 2, 6 Dec 2026): the person's chosen or default dashboard.
+    home_dash = None
+    try:
+        import report_ready as _rr
+        if _rr.HOME_ON:
+            import report_dashboard_routes as _rdr
+            home_dash = _rdr.page_data(customer, request.args, home=True)
+    except Exception as _e:
+        print("⚠️ home dashboard:", _e)
+
     return render_template(
         "portal/dashboard.html",
+        home_dash            = home_dash,
         dash_top_plan        = dash_top_plan,
         dash_connect_website = dash_connect_website,
+        dash_email      = dash_email,
+        dash_fb_pages   = dash_fb_pages,
         customer        = customer,
         balance_credits = balance_credits,
         today_credits   = tokens_to_credits(summary["today_tokens"]),
@@ -7021,6 +7184,7 @@ def dashboard():
         dash_pipeline            = dash_pipeline,
         dash_sources             = dash_sources,
         dash_wa_activity         = dash_wa_activity,
+        dash_web_chat_on         = dash_web_chat_on,
         dash_campaigns           = dash_campaigns,
         dash_attention           = dash_attention,
         dash_activity            = dash_activity,
@@ -7177,7 +7341,7 @@ def _wa_setup_checklist(t, wa_on: bool, prod: dict, about: dict | None = None):
 # elsewhere (WhatsApp sign-up chat, stock taken by orders).
 _OWN_PRODUCT_ENDPOINTS = {
     "portal.product_add", "portal.product_edit", "portal.product_delete", "portal.product_toggle_stock",
-    "portal.onboarding_manual_product", "portal.data_source_upload", "portal.data_source_map",
+    "portal.data_source_upload", "portal.data_source_map",
     "portal.data_source_sync", "portal.data_source_delete",
 }
 
@@ -7241,14 +7405,6 @@ def _own_products_after_change(resp):
     return resp
 
 
-# "Add products from our list" (and its old set-up wizard) switched off
-# 2026-10-25: the ready-made list had products for electronics only, mostly
-# made-up phone versions. Data kept; old links land on My Products.
-@portal_bp.before_request
-def _ready_made_list_off():
-    ep = request.endpoint or ""
-    if ep.startswith(("portal.catalogue_", "portal.onboarding_catalogue_")):
-        return redirect(url_for("portal.products"))
 
 
 PLUGIN_PAGE_URL = "https://wordpress.org/plugins/phixtra-ai-shopping-assistant/"
@@ -7301,6 +7457,13 @@ def _setup_checklist(tenant_id: int):
         print("⚠️ _setup_checklist:", e)
         return None
 
+    # One plan set (6 Dec 2026): businesses from the new sign-up (no website
+    # given) get one short list: connect a channel, about your business,
+    # invite your team.
+    # Every older website business has a website platform saved (checked 6 Dec).
+    if (t["plan_slug"] or "").startswith("one_") or (not t["website_platform"] and not shopify_shop):
+        return _channels_setup_checklist(tenant_id, t, wa_on, about, prod, b2b)
+
     wp = t["website_platform"] == "wordpress"
     names = {"shopify": "Shopify", "wix": "Wix", "squarespace": "Squarespace", "other": "your website"}
     steps = []
@@ -7317,7 +7480,7 @@ def _setup_checklist(tenant_id: int):
                           action="See how to fix it", url=url_for("portal.store_info_website_connect")))
     else:
         steps.append(dict(key="website", title="Connect your website", done=False,
-                          text="Type your website address and give PhiXtra permission to read its public pages. We don't contact your website before you do.",
+                          text="Type your website address and tick the box so your AI Agent can read it. It doesn't read your website before you do.",
                           action="Connect website", url=url_for("portal.store_info_website_connect")))
 
     # 2. Read it.
@@ -7451,6 +7614,38 @@ def _setup_checklist(tenant_id: int):
             "checking": any(st.get("state") == "checking" for st in steps), "domain": t["domain"]}
 
 
+def _channels_setup_checklist(tenant_id, t, wa_on, about, prod, b2b):
+    """The Get set up list for the one plan set (6 Dec 2026)."""
+    web_on = bool(t["chatbox_seen_at"])
+    on = [n for n, ok in (("website chat", web_on), ("WhatsApp", wa_on)) if ok]
+    # 11 Dec 2026 (Set up your AI Agent, onboarding decision A1): two steps, set-up first,
+    # then channels. No trial step (the trial starts by itself at sign-up).
+    steps = []
+    if about is not None:
+        _ab_done = bool(about["done"])
+        steps.append(dict(key="about", title="Set up your AI Agent", done=_ab_done,
+                          text=("Your AI Agent is set up and answering customers. Change anything on Set up your AI Agent." if _ab_done else
+                                "Check what your AI Agent filled in, and add what's missing: "
+                                + ", ".join(about["needs"]) + "." if about.get("needs") else
+                                "Everything your AI Agent needs is there. Check it, then press Turn on AI Agent."),
+                          action="Set up your AI Agent", url=url_for("about.page")))
+    steps.append(dict(key="channel", title="Connect your channels", done=bool(on),
+                      text=("Connected: " + " and ".join(on) + ". You can connect more channels any time." if on else
+                            "Your AI Agent answers customers on your website chat, email, WhatsApp and Messenger. "
+                            "Connect one to start; add the others any time."),
+                      action="Connect your channels", url=url_for("portal.whatsapp_connect" if web_on else "portal.settings_chatbox")))
+    _howto = {"channel": "set-overview", "about": "set-overview"}
+    for i, st in enumerate(steps, 1):
+        st["n"] = i
+        st["howto"] = url_for("portal.tutorials", topic="setup") + "#" + _howto[st["key"]]
+        st.setdefault("state", "done" if st["done"] else "todo")
+        st["locked"] = False
+    extras = []   # products and services are a step of Set up your AI Agent now (11 Dec 2026)
+    done = sum(1 for st in steps if st["done"])
+    return {"steps": steps, "extras": extras, "done": done, "total": len(steps), "complete": done == len(steps),
+            "chatbox_code": None, "about": about, "checking": False, "domain": t["domain"]}
+
+
 # Where to paste the chat box code, per website builder (2026-10-18: one list
 # for the Add the chat box page, the Dashboard step and the "Send by email"
 # email). Steps hold a little <strong>/<code> markup; they're ours.
@@ -7534,6 +7729,8 @@ def _site_widget_key(tenant_id: int) -> str:
 @team_feature("store.info")
 def store_info_website_chatbox():
     """Old address: the chat box page moved to Settings › Chat Box (13 Nov 2026)."""
+    r = _require_login() or _require_team_permission("store.info")
+    if r: return r
     return redirect(url_for("portal.settings_chatbox") + (("#" + request.args["to"]) if request.args.get("to") else ""))
 
 
@@ -7574,12 +7771,153 @@ def settings_chatbox():
     # Customise chat box (Phase 1, 9 Nov 2026).
     import chatbox_settings as _cbs
     cb = _cbs.get(tenant_id)
+    woo = _website_woo_ctx(tenant_id, t, customer)
+    pick = "shopify" if shopify else ("wordpress" if woo["shop"] else (t.get("website_platform") or ""))
     return render_template("portal/store_info_website_chatbox.html", customer=customer, code=code, shopify=shopify,
+                           woo=woo, pick=pick, platforms=WEBSITE_CHOICES,
                            cb=cb, cb_fonts=_cbs.FONTS, business_name=(t.get("name") or customer.get("business_name") or "").strip(),
                            domain=t.get("domain") or "", platform=t.get("website_platform") or "",
                            seen=t.get("chatbox_seen_at"), ai_off=plan.get("plan_slug") in AI_OFF_FREE_PLAN_SLUGS,
                            guides=CHATBOX_GUIDES,
                            trial_available=plan.get("ai_trial_available"))
+
+
+# Channels › Website (6 Dec 2026): the website types a business picks from, and
+# everything the page shows for a WordPress / WooCommerce website.
+WEBSITE_CHOICES = (("wordpress", "WooCommerce (WordPress)"), ("shopify", "Shopify"), ("wix", "Wix"),
+                   ("squarespace", "Squarespace"), ("other", "Other website"))
+
+
+def _ago_words(ts):
+    if not ts:
+        return ""
+    mins = max(0, int((datetime.now(ts.tzinfo) - ts).total_seconds() // 60))
+    if mins < 60:
+        return f"{mins} min ago"
+    if mins < 1440:
+        return f"{mins // 60} h ago"
+    d = mins // 1440
+    return f"{d} day{'' if d == 1 else 's'} ago"
+
+
+def _website_woo_ctx(tenant_id: int, t: dict, customer: dict) -> dict:
+    """What Channels › Website shows for WordPress / WooCommerce. Reads only what
+    PhiXtra already has: the plugin's check-in (woo_shops), the products and
+    services sent by the plugin, the plan's ticks and orders from quotations."""
+    import woo_orders as _wo
+    domain = (t.get("domain") or "").strip()
+    out = {"shop": None, "domain": domain, "connected": False, "is_woo": True, "plugin_ok": False,
+           "plugin": "", "woocommerce": "", "heard": "", "connected_on": None, "count": 0, "count_sent": "",
+           "features": [], "orders": None, "plugin_page": PLUGIN_PAGE_URL,
+           "wp_plugins_url": f"https://{domain}/wp-admin/plugin-install.php?s=PhiXtra&tab=search&type=term" if domain else "",
+           "wp_products_url": f"https://{domain}/wp-admin/admin.php?page=phixaish-widget&tab=products" if domain else "",
+           "wp_admin_url": f"https://{domain}/wp-admin/" if domain else ""}
+    try:
+        shop = _wo.shop_for(tenant_id)
+    except Exception as e:
+        print("website woo shop:", e)
+        shop = None
+    if shop:
+        out.update(shop={"site": shop.get("site") or domain}, plugin=shop.get("plugin") or "",
+                   woocommerce=shop.get("woocommerce") or "", heard=_ago_words(shop.get("last_seen")))
+        out["is_woo"] = bool(shop.get("woocommerce"))
+        try:
+            out["plugin_ok"] = tuple(int(x) for x in (out["plugin"] or "0").split(".")[:3]) >= _wo.MIN_PLUGIN
+        except ValueError:
+            out["plugin_ok"] = False
+    out["connected"] = bool(shop) or bool(t.get("chatbox_seen_at") and (t.get("website_platform") or "") == "wordpress")
+    out["connected_on"] = t.get("chatbox_seen_at")
+    if not out["connected"]:
+        return out
+    granted = set()
+    try:
+        conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("""SELECT COUNT(*) AS n, MAX(updated_at) AS last FROM documents
+                        WHERE tenant_id=%s AND id NOT LIKE 'site-%%'""", (tenant_id,))
+        r = cur.fetchone() or {}
+        out["count"] = int(r.get("n") or 0)
+        out["count_sent"] = _ago_words(r.get("last"))
+        cur.execute("""SELECT g.feature_key, (ARRAY_AGG(p.name ORDER BY p.sort_order, p.id))[1] AS plan
+                         FROM plan_feature_grants g JOIN plans p ON p.id=g.plan_id
+                        WHERE p.slug LIKE 'one\\_%%' GROUP BY g.feature_key""")
+        lowest = {x["feature_key"]: x["plan"] for x in cur.fetchall()}
+        cur.close(); conn.close()
+    except Exception as e:
+        print("website woo counts:", e)
+        lowest = {}
+    try:
+        granted = _inject_granted_features().get("granted_features") or set()
+    except Exception as e:
+        print("website woo granted:", e)
+    feats = _plugin_features_for_tenant(tenant_id)
+    wa_on = _wa_connected(tenant_id)
+
+    def row(text, on, key, link=None, need=None):
+        if on:
+            tag, off = "On", False
+        elif need:
+            tag, off = need, True
+        else:
+            tag, off = "\U0001F512 " + (lowest.get(key) or "Upgrade"), True
+        out["features"].append({"text": text, "tag": tag, "off": off, "link": link,
+                                "locked": not on and not need})
+    row("Suggests the right products and services in chat", feats.get("product_recommendation"), "woo.product_recommendation")
+    row("Suggests related and extra items", feats.get("related_products"), "woo.cross_selling")
+    row("Wins back abandoned carts", feats.get("cart_recovery"), "woo.cart_recovery",
+        (url_for("portal.cart_recovery_dashboard"), "Cart Recovery") if feats.get("cart_recovery") else None)
+    _disc = "ai.discounts_view" in granted
+    row("Gives discount codes in chat", _disc and out["plugin_ok"] and bool(shop and shop.get("coupons")), "ai.discounts_view",
+        (url_for("portal.ai_discounts"), "Discounts in Chat") if _disc else None,
+        need=("Update the PhiXtra plugin" if _disc and not out["plugin_ok"] else
+              ("Turn on coupons in WooCommerce" if _disc and not (shop and shop.get("coupons")) else None)))
+    _wat = "woo.message_templates_view" in granted
+    row("Sends order updates on WhatsApp", _wat and wa_on, "woo.message_templates_view",
+        ((url_for("portal.whatsapp_templates"), "Order Messages") if wa_on else (url_for("portal.whatsapp_connect"), "Connect WhatsApp")) if _wat else None,
+        need=("Needs WhatsApp" if _wat and not wa_on else None))
+    if feats.get("chat_archive_unlimited"):
+        out["features"].append({"text": "Keeps chat history", "tag": "Forever", "off": False, "link": None, "locked": False})
+    elif feats.get("chat_archive_30days"):
+        out["features"].append({"text": "Keeps chat history", "tag": "30 days \u00b7 " + (lowest.get("woo.chat_archive_unlimited") or "Scale") + ": forever",
+                                "off": True, "link": None, "locked": False})
+    if "quotes.page" in granted:
+        orders = []
+        try:
+            conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            cur.execute("""SELECT DISTINCT ON (q.request_id) q.request_id, q.number, q.woo_order,
+                                  r.buyer_company, r.buyer_name
+                             FROM quotations q JOIN quote_requests r ON r.id=q.request_id
+                            WHERE q.tenant_id=%s AND q.woo_order IS NOT NULL
+                            ORDER BY q.request_id, q.version DESC, q.id DESC""", (tenant_id,))
+            for x in cur.fetchall():
+                o = x["woo_order"] or {}
+                orders.append({"request_id": x["request_id"], "quote_no": x.get("number") or "",
+                               "buyer": x.get("buyer_company") or x.get("buyer_name") or "",
+                               "number": o.get("number") or "", "url": o.get("admin_url") or "",
+                               "word": _wo.STATUS_WORDS.get(o.get("status"), (o.get("status") or "").capitalize()),
+                               "created_at": o.get("created_at") or ""})
+            cur.close(); conn.close()
+        except Exception as e:
+            print("website woo orders:", e)
+        orders.sort(key=lambda o: o["created_at"], reverse=True)
+        out["orders"] = orders
+    return out
+
+
+@portal_bp.route("/settings/chat-box/website-type", methods=["POST"])
+@team_feature("store.info")
+def settings_chatbox_website_type():
+    """Channels › Website: save the website type the business picked (6 Dec 2026)."""
+    r = _require_login()
+    if r: return r
+    r3 = _require_team_permission("store.info")
+    if r3: return r3
+    customer = _get_customer(_customer_id())
+    pick = (request.form.get("type") or "").strip().lower()
+    if pick in WEBSITE_PLATFORMS:
+        conn = get_db_connection(); cur = conn.cursor()
+        cur.execute("UPDATE tenants SET website_platform=%s WHERE id=%s", (pick, int(customer["tenant_id"])))
+        conn.commit(); cur.close(); conn.close()
+    return redirect(url_for("portal.settings_chatbox"))
 
 
 @portal_bp.route("/setup/check-chatbox", methods=["POST"])
@@ -8031,6 +8369,36 @@ def billing():
     _db_row = cur.fetchone()
     design_balance = int(_db_row["design_credits"]) if _db_row else 0
     cur.close(); conn.close()
+    # AI message packs (6 Dec 2026): replace the old credit packs on this page.
+    cur = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("""SELECT * FROM credit_packages WHERE is_active=TRUE AND package_type='ai_messages'
+                       ORDER BY sort_order ASC, id ASC""")
+        ai_packs = cur.fetchall() or []
+        cur.execute("SELECT COALESCE(extra_ai_messages,0) AS n FROM tenants WHERE id=%s", (tenant_id,))
+        extra_ai_messages = int((cur.fetchone() or {}).get("n") or 0)
+        cur.close(); conn.close()
+    except Exception as _e:
+        print("⚠️ billing ai packs:", _e)
+        ai_packs, extra_ai_messages = [], 0
+    if ai_packs:
+        packages = []
+    plan_now = _get_tenant_plan(tenant_id) or {}
+    # Image to Quotation enquiries this month and the extra packs (14 Dec 2026)
+    import i2q_billing as _i2q
+    i2q_usage = _i2q.usage(tenant_id)
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("""SELECT * FROM credit_packages WHERE is_active=TRUE AND package_type='i2q'
+                       ORDER BY sort_order ASC, id ASC""")
+        i2q_packs = cur.fetchall() or []
+        cur.close(); conn.close()
+    except Exception as _e:
+        print("⚠️ billing i2q packs:", _e)
+        i2q_packs = []
 
     import json as _json
     for pkg in packages:
@@ -8076,9 +8444,89 @@ def billing():
                            saved_methods=saved_methods,
                            design_packs=design_packs,
                            design_balance=design_balance,
+                           ai_packs=ai_packs,
+                           extra_ai_messages=extra_ai_messages,
+                           i2q_usage=i2q_usage,
+                           i2q_packs=i2q_packs,
+                           plan_now=plan_now,
+                           ai_alerts=_ai_alerts_box(tenant_id),
                            # Naira top-ups for businesses based in Nigeria
                            # only, and they see naira only (2026-10-17).
                            fw_ready=_fw_ok() and _plan_currency(customer) == "NGN")
+
+
+def _ai_alerts_box(tenant_id: int) -> dict | None:
+    """Buy Credits › AI message alerts (7 Dec 2026): owner only; not on a plan
+    with no AI messages to count (PhiXtra Connect) or unlimited ones."""
+    if session.get("team_member_id"):
+        return None
+    try:
+        import ai_alerts
+        plan = _get_tenant_plan(tenant_id) or {}
+        if int(plan.get("ai_messages_limit") or 0) <= 0:
+            return None
+        st = ai_alerts.get_settings(tenant_id)
+        st["devices"] = ai_alerts.owner_devices(tenant_id)
+        st["all_levels"] = ai_alerts.LEVELS
+        return st
+    except Exception as e:
+        print("⚠️ ai alerts box:", e)
+        return None
+
+
+@portal_bp.route("/billing/ai-alerts", methods=["POST"])
+@owner_only
+def billing_ai_alerts_save():
+    r = _require_login()
+    if r: return r
+    if session.get("team_member_id"):
+        flash("Only the account owner can change this.", "danger")
+        return redirect(url_for("portal.billing"))
+    import ai_alerts
+    tenant_id = int(_get_customer(_customer_id())["tenant_id"])
+    try:
+        ai_alerts.save_settings(tenant_id, request.form)
+        flash("AI message alerts saved ✅", "success")
+    except Exception as e:
+        print("⚠️ ai alerts save:", e)
+        flash("Could not save your AI message alerts. Please try again.", "danger")
+    return redirect(url_for("portal.billing") + "#ai-alerts")
+
+
+@portal_bp.route("/billing/ai-alerts/dismiss", methods=["POST"])
+@owner_only
+def billing_ai_alerts_dismiss():
+    r = _require_login()
+    if r: return r
+    if not session.get("team_member_id"):
+        import ai_alerts
+        try:
+            ai_alerts.dismiss(int(_get_customer(_customer_id())["tenant_id"]))
+        except Exception as e:
+            print("⚠️ ai alerts dismiss:", e)
+    nxt = request.form.get("next") or ""
+    return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("portal.dashboard"))
+
+
+@portal_bp.app_template_global()
+def ai_alert_bar_data() -> dict | None:
+    """The AI message alert bar at the top of every portal page: owner only."""
+    try:
+        if not session.get("portal_logged_in") or session.get("team_member_id"):
+            return None
+        cid = _customer_id()
+        if not cid:
+            return None
+        c = _get_customer(cid)
+        if not c:
+            return None
+        import ai_alerts
+        b = ai_alerts.bar(int(c["tenant_id"]))
+        if b:
+            b["in_app"] = _in_app()   # no buying inside the Play / App Store apps
+        return b
+    except Exception:
+        return None
 
 
 @portal_bp.route("/billing/checkout", methods=["POST"])
@@ -8094,8 +8542,9 @@ def billing_checkout():
         return redirect(url_for("portal.billing"))
 
     pkg_id   = int(request.form.get("package_id") or 0)
-    add_vat  = request.form.get("add_vat") == "on"
-    vat_num  = (request.form.get("vat_number") or "").strip()
+    # No VAT: ProfitBuyz Limited is not VAT-registered (user, 14 Dec 2026).
+    add_vat  = False
+    vat_num  = ""
 
     customer  = _get_customer(_customer_id())
     tenant_id = int(customer["tenant_id"])
@@ -8150,10 +8599,16 @@ def billing_checkout():
         **_cus_param,
         line_items=[{
             "price_data": {
-                "currency": pkg.get("currency") or "gbp",
+                "currency": (pkg.get("currency") or "gbp").lower(),
                 "product_data": ({"name": f"{credits} extra AI designs",
                                   "description": "For the AI Post Designer. One-time, doesn't renew."}
                                  if pkg.get("package_type") == "design_topup" else
+                                 {"name": f"{credits:,} extra AI messages",
+                                  "description": "Used after your plan's monthly AI messages. One-time, never expires."}
+                                 if pkg.get("package_type") == "ai_messages" else
+                                 {"name": f"{credits:,} extra Image to Quotation enquiries",
+                                  "description": "Used after your plan's monthly Image to Quotation enquiries. One-time, never expires."}
+                                 if pkg.get("package_type") == "i2q" else
                                  {"name": f"{credits} PhiXtra credits",
                                   "description": "1 credit = 5,000 AI tokens"}),
                 "unit_amount": total_pence,
@@ -8240,7 +8695,10 @@ def billing_checkout_ngn():
                 "customer": {"email": customer["email"],
                              "name": f"{customer.get('first_name','')} {customer.get('last_name','')}".strip()},
                 "customizations": {"title": "PhiXtra top-up",
-                                   "description": f"{pkg['credits']} extra AI designs" if is_designs else f"{pkg['credits']} PhiXtra credits"},
+                                   "description": (f"{pkg['credits']} extra AI designs" if is_designs else
+                                                   f"{int(pkg['credits']):,} extra AI messages" if pkg.get("package_type") == "ai_messages"
+                                                   else f"{int(pkg['credits']):,} extra Image to Quotation enquiries" if pkg.get("package_type") == "i2q"
+                                                   else f"{pkg['credits']} PhiXtra credits")},
                 "meta": {"invoice_id": str(invoice_id), "tenant_id": str(tenant_id)},
             },
             timeout=15,
@@ -8330,6 +8788,8 @@ def stripe_webhook():
         sub_id = (ev_obj.get("subscription")
                   or (((ev_obj.get("parent") or {}).get("subscription_details") or {}).get("subscription"))
                   or "")
+        if sub_id and ev_obj.get("billing_reason") == "subscription_cycle":
+            _plan_set.seats_period_renewed(sub_id)   # removed extra seats end with the month
         if sub_id:
             from datetime import date as _d
 
@@ -8386,6 +8846,9 @@ def stripe_webhook():
     if ev_type in ("customer.subscription.deleted", "customer.subscription.paused"):
         sub_id = ev_obj.get("id", "")
         if sub_id:
+            # Extra seats or an add-on bought on this subscription end with it (6 Dec 2026).
+            _plan_set.seats_subscription_ended(sub_id)
+            _plan_set.cancel_for_subscription(sub_id)
             # Portal
             conn = get_db_connection()
             cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
@@ -8489,6 +8952,15 @@ def stripe_webhook():
                 tx_ref=sess_obj.get("id"),
                 amount=sub_amount,
             )
+            _plan_set.activate_from_payment(tenant_id, meta, sub_id)   # Quotes & RFQ add-on
+        return "ok", 200
+
+    # ── Extra staff seats (6 Dec 2026): their own monthly subscription ────────
+    if sess_obj.get("mode") == "subscription" and meta.get("kind") == "extra_seats":
+        tenant_id = int(meta.get("tenant_id") or 0)
+        seats     = int(meta.get("seats") or 0)
+        if tenant_id and seats > 0 and sess_obj.get("payment_status") in ("paid", "no_payment_required"):
+            _plan_set.seats_checkout_paid(tenant_id, seats, sess_obj.get("subscription", ""))
         return "ok", 200
 
     # ── Credit package checkout (existing flow) ───────────────────────────────
@@ -8523,10 +8995,25 @@ def _fulfil_topup_invoice(invoice_id: int, provider: str, paid_ref: str) -> bool
     cur.execute("SELECT package_type FROM credit_packages WHERE id=%s", (inv.get("package_id"),))
     _pkg_row = cur.fetchone() or {}
     is_design_pack = _pkg_row.get("package_type") == "design_topup"
+    # An "AI messages" pack (6 Dec 2026) adds extra AI messages, used after the
+    # plan's monthly ones. It never touches token balances or API keys: a key
+    # turned 'paid' with no token balance would stop the AI Agent.
+    is_ai_msgs_pack = _pkg_row.get("package_type") == "ai_messages"
+    is_i2q_pack = _pkg_row.get("package_type") == "i2q"     # Image to Quotation extras (14 Dec 2026)
 
     cur2 = conn.cursor()
     was_trial = False
-    if is_design_pack:
+    if is_i2q_pack:
+        tokens_add = 0
+        import i2q_billing as _i2q
+        _i2q.add_extra(cur2, tenant_id, credits)
+    elif is_ai_msgs_pack:
+        tokens_add = 0
+        cur2.execute("UPDATE tenants SET extra_ai_messages = COALESCE(extra_ai_messages,0) + %s WHERE id=%s",
+                     (credits, tenant_id))
+        import ai_alerts as _aia
+        cur2.execute(_aia.AFTER_BUY_SQL, (tenant_id,))
+    elif is_design_pack:
         tokens_add = 0
         cur2.execute("""INSERT INTO tenant_design_balances (tenant_id, design_credits) VALUES (%s, %s)
                         ON CONFLICT (tenant_id) DO UPDATE SET
@@ -8569,7 +9056,8 @@ def _fulfil_topup_invoice(invoice_id: int, provider: str, paid_ref: str) -> bool
         vat_pence=int(inv.get("vat_pence") or 0),
         currency=inv.get("currency") or "gbp",
         created_at=created_at,
-        kind="designs" if is_design_pack else "credits",
+        kind="designs" if is_design_pack else ("ai_messages" if is_ai_msgs_pack else
+                                               "i2q" if is_i2q_pack else "credits"),
     )
 
     if provider == "stripe":
@@ -8582,8 +9070,14 @@ def _fulfil_topup_invoice(invoice_id: int, provider: str, paid_ref: str) -> bool
             WHERE id=%s""", (pi, pdf_path, provider, invoice_id))
     conn.commit()
     cur2.close()
+    if is_ai_msgs_pack:
+        _plan_set.timeline(tenant_id, f"Bought {credits:,} extra AI messages")
+    if is_i2q_pack:
+        _plan_set.timeline(tenant_id, f"Bought {credits:,} extra Image to Quotation enquiries")
 
-    insert_audit_log(action="ai_designs_topped_up" if is_design_pack else "credits_topped_up", tenant_id=tenant_id,
+    insert_audit_log(action=("ai_designs_topped_up" if is_design_pack else
+                             "ai_messages_topped_up" if is_ai_msgs_pack else
+                             "i2q_topped_up" if is_i2q_pack else "credits_topped_up"), tenant_id=tenant_id,
                      details={"credits": credits, "tokens_added": tokens_add,
                               "invoice": inv.get("invoice_number")})
 
@@ -8615,7 +9109,7 @@ def _fulfil_topup_invoice(invoice_id: int, provider: str, paid_ref: str) -> bool
               <h2 style="color:{BRAND}">{headline}</h2>
               <p>Hi {name},</p>
               {extra_para}
-              <p>We received your payment for <b>{credits} {'extra AI designs' if is_design_pack else 'credits'}</b>.</p>
+              <p>We received your payment for <b>{credits:,} {'extra AI designs' if is_design_pack else ('extra AI messages' if is_ai_msgs_pack else 'credits')}</b>.</p>
               <p>Total: <b>{money_fmt(total, inv.get('currency') or 'gbp')}</b></p>
               <p><a href="{_PORTAL_BASE_URL}/invoices"
                  style="background:{BRAND};color:#fff;padding:10px 18px;border-radius:12px;text-decoration:none;display:inline-block">
@@ -9877,261 +10371,6 @@ def _ai_instruction_page(channel: str):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# VERIFIED SPECS SETTINGS — per-tenant trusted domains & custom spec types
-# ══════════════════════════════════════════════════════════════════════════════
-
-def _load_spec_settings(tenant_id: int) -> dict:
-    """Load verified-spec settings from the tenant's features JSON.
-
-    Returns a dict with:
-      domains  : list of str  (verified_specs_trusted_domains)
-      specs    : list of dict (verified_specs_custom_specs)
-    Never raises — returns empty lists on any error.
-    """
-    try:
-        conn = get_db_connection()
-        cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute("SELECT features FROM tenants WHERE id=%s", (tenant_id,))
-        row  = cur.fetchone() or {}
-        cur.close(); conn.close()
-        import json as _j
-        feat = _j.loads(row.get("features") or "{}") if isinstance(row.get("features"), str) else (row.get("features") or {})
-        domains = feat.get("verified_specs_trusted_domains") or []
-        specs   = feat.get("verified_specs_custom_specs")   or []
-        if not isinstance(domains, list): domains = []
-        if not isinstance(specs, list):   specs   = []
-        return {"domains": domains, "specs": specs}
-    except Exception as e:
-        print("⚠️ _load_spec_settings error:", e)
-        return {"domains": [], "specs": []}
-
-
-def _save_spec_settings(tenant_id: int, domains: list, specs: list) -> None:
-    """Persist domains and specs back into the tenant's features JSON.
-
-    Only touches the two verified-spec keys — all other feature flags are preserved.
-    """
-    import json as _j
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute("SELECT features FROM tenants WHERE id=%s", (tenant_id,))
-    row  = cur.fetchone() or {}
-    cur.close()
-    feat = _j.loads(row.get("features") or "{}") if isinstance(row.get("features"), str) else (row.get("features") or {})
-    feat["verified_specs_trusted_domains"] = domains
-    feat["verified_specs_custom_specs"]    = specs
-    cur2 = conn.cursor()
-    cur2.execute("UPDATE tenants SET features=%s WHERE id=%s", (_j.dumps(feat), tenant_id))
-    conn.commit()
-    cur2.close(); conn.close()
-
-
-@portal_bp.route("/verified-specs-settings", methods=["GET"])
-@team_feature("woo.verified_specs_view")
-def verified_specs_settings():
-    """Render the Verified Specs settings page."""
-    r = _require_login()
-    if r: return r
-    _rperm = _require_team_permission("woo.verified_specs_view")
-    if _rperm: return _rperm
-    customer = _get_customer(_customer_id())
-    if not customer:
-        session.clear()
-        flash("Your account could not be loaded. Please log in again.", "danger")
-        return redirect(url_for("portal.login"))
-    r2 = _require_plan_sub_feature(customer, "woo.verified_specs_view", "Verified Specs Lookup")
-    if r2: return r2
-    tenant_id = int(customer["tenant_id"])
-
-    # Only available when the feature is enabled for this tenant
-    try:
-        conn = get_db_connection()
-        cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute("SELECT features FROM tenants WHERE id=%s", (tenant_id,))
-        row  = cur.fetchone() or {}
-        cur.close(); conn.close()
-        import json as _j
-        feat = _j.loads(row.get("features") or "{}") if isinstance(row.get("features"), str) else (row.get("features") or {})
-        feature_enabled = _plugin_feature_on(tenant_id, "verified_specs_web_lookup")
-    except Exception:
-        feature_enabled = False
-
-    settings = _load_spec_settings(tenant_id)
-    return render_template(
-        "portal/verified_specs_settings.html",
-        customer        = customer,
-        feature_enabled = feature_enabled,
-        domains         = settings["domains"],
-        specs           = settings["specs"],
-    )
-
-
-@portal_bp.route("/verified-specs-settings/domain-add", methods=["POST"])
-@team_feature("woo.verified_specs_create")
-def verified_specs_domain_add():
-    """Add a custom trusted domain for this tenant."""
-    r = _require_login()
-    if r: return r
-    _rperm = _require_team_permission("woo.verified_specs_create")
-    if _rperm: return _rperm
-    customer  = _get_customer(_customer_id())
-    if not customer:
-        return redirect(url_for("portal.login"))
-    r2 = _require_plan_sub_feature(customer, "woo.verified_specs_view", "Verified Specs Lookup")
-    if r2: return r2
-    tenant_id = int(customer["tenant_id"])
-
-    raw = (request.form.get("domain") or "").strip().lower()
-    # Basic sanity check: must contain a dot and no spaces
-    if not raw or " " in raw or "." not in raw:
-        flash("Please enter a valid domain (e.g. johnlewis.com).", "danger")
-        return redirect(url_for("portal.verified_specs_settings"))
-
-    settings = _load_spec_settings(tenant_id)
-    if raw not in settings["domains"]:
-        settings["domains"].append(raw)
-        try:
-            _save_spec_settings(tenant_id, settings["domains"], settings["specs"])
-            insert_audit_log(
-                admin_username=f"customer:{customer['email']}",
-                action="verified_specs_domain_added",
-                tenant_id=tenant_id,
-                details={"domain": raw},
-            )
-            flash(f"Domain '{raw}' added ✅", "success")
-        except Exception as e:
-            print("⚠️ verified_specs_domain_add error:", e)
-            flash("An error occurred. Please try again.", "danger")
-    else:
-        flash(f"'{raw}' is already in your list.", "warning")
-
-    return redirect(url_for("portal.verified_specs_settings"))
-
-
-@portal_bp.route("/verified-specs-settings/domain-delete", methods=["POST"])
-@team_feature("woo.verified_specs_delete")
-def verified_specs_domain_delete():
-    """Remove a custom trusted domain for this tenant."""
-    r = _require_login()
-    if r: return r
-    _rperm = _require_team_permission("woo.verified_specs_delete")
-    if _rperm: return _rperm
-    customer  = _get_customer(_customer_id())
-    if not customer:
-        return redirect(url_for("portal.login"))
-    r2 = _require_plan_sub_feature(customer, "woo.verified_specs_view", "Verified Specs Lookup")
-    if r2: return r2
-    tenant_id = int(customer["tenant_id"])
-
-    raw = (request.form.get("domain") or "").strip().lower()
-    settings = _load_spec_settings(tenant_id)
-    if raw in settings["domains"]:
-        settings["domains"].remove(raw)
-        try:
-            _save_spec_settings(tenant_id, settings["domains"], settings["specs"])
-            insert_audit_log(
-                admin_username=f"customer:{customer['email']}",
-                action="verified_specs_domain_deleted",
-                tenant_id=tenant_id,
-                details={"domain": raw},
-            )
-            flash(f"Domain '{raw}' removed.", "success")
-        except Exception as e:
-            print("⚠️ verified_specs_domain_delete error:", e)
-            flash("An error occurred. Please try again.", "danger")
-
-    return redirect(url_for("portal.verified_specs_settings"))
-
-
-@portal_bp.route("/verified-specs-settings/spec-add", methods=["POST"])
-@team_feature("woo.verified_specs_create")
-def verified_specs_spec_add():
-    """Add a custom spec type for this tenant."""
-    r = _require_login()
-    if r: return r
-    _rperm = _require_team_permission("woo.verified_specs_create")
-    if _rperm: return _rperm
-    customer  = _get_customer(_customer_id())
-    if not customer:
-        return redirect(url_for("portal.login"))
-    r2 = _require_plan_sub_feature(customer, "woo.verified_specs_view", "Verified Specs Lookup")
-    if r2: return r2
-    tenant_id = int(customer["tenant_id"])
-
-    name      = (request.form.get("spec_name")      or "").strip()
-    keywords  = (request.form.get("spec_keywords")  or "").strip()
-    unit      = (request.form.get("spec_unit")       or "").strip()
-    qualifier = (request.form.get("spec_qualifier")  or "").strip()
-
-    if not name or not keywords or not unit:
-        flash("Name, keywords, and unit are all required.", "danger")
-        return redirect(url_for("portal.verified_specs_settings"))
-
-    import uuid as _uuid
-    new_spec = {
-        "id":        _uuid.uuid4().hex[:8],
-        "name":      name[:120],
-        "keywords":  keywords[:500],
-        "unit":      unit[:40],
-        "qualifier": qualifier[:200],
-    }
-
-    settings = _load_spec_settings(tenant_id)
-    settings["specs"].append(new_spec)
-    try:
-        _save_spec_settings(tenant_id, settings["domains"], settings["specs"])
-        insert_audit_log(
-            admin_username=f"customer:{customer['email']}",
-            action="verified_specs_spec_added",
-            tenant_id=tenant_id,
-            details={"spec_name": name, "unit": unit},
-        )
-        flash(f"Custom spec '{name}' added ✅", "success")
-    except Exception as e:
-        print("⚠️ verified_specs_spec_add error:", e)
-        flash("An error occurred. Please try again.", "danger")
-
-    return redirect(url_for("portal.verified_specs_settings"))
-
-
-@portal_bp.route("/verified-specs-settings/spec-delete", methods=["POST"])
-@team_feature("woo.verified_specs_delete")
-def verified_specs_spec_delete():
-    """Remove a custom spec type for this tenant."""
-    r = _require_login()
-    if r: return r
-    _rperm = _require_team_permission("woo.verified_specs_delete")
-    if _rperm: return _rperm
-    customer  = _get_customer(_customer_id())
-    if not customer:
-        return redirect(url_for("portal.login"))
-    r2 = _require_plan_sub_feature(customer, "woo.verified_specs_view", "Verified Specs Lookup")
-    if r2: return r2
-    tenant_id = int(customer["tenant_id"])
-
-    spec_id   = (request.form.get("spec_id") or "").strip()
-    settings  = _load_spec_settings(tenant_id)
-    before    = len(settings["specs"])
-    settings["specs"] = [s for s in settings["specs"] if s.get("id") != spec_id]
-
-    if len(settings["specs"]) < before:
-        try:
-            _save_spec_settings(tenant_id, settings["domains"], settings["specs"])
-            insert_audit_log(
-                admin_username=f"customer:{customer['email']}",
-                action="verified_specs_spec_deleted",
-                tenant_id=tenant_id,
-                details={"spec_id": spec_id},
-            )
-            flash("Custom spec removed.", "success")
-        except Exception as e:
-            print("⚠️ verified_specs_spec_delete error:", e)
-            flash("An error occurred. Please try again.", "danger")
-
-    return redirect(url_for("portal.verified_specs_settings"))
-
-
-# ══════════════════════════════════════════════════════════════════════════════
 # CART RECOVERY — EMAIL TEMPLATE EDITOR
 # ══════════════════════════════════════════════════════════════════════════════
 
@@ -10257,7 +10496,6 @@ def _build_free_features(source_type: str) -> dict:
         "product_recommendation":    False,
         "related_products":          False,
         "cart_recovery":             False,
-        "verified_specs_web_lookup": False,
         "chat_archive_unlimited":    False,
     }
 
@@ -10709,7 +10947,7 @@ def _get_dashboard_crm_kpis(tenant_id: int, date_from, date_to, prev_from, prev_
 # stage. 'won' is included for completeness but never used by the open-stage loop.
 DASHBOARD_STAGE_COLORS = {
     "new_lead": "#C7CDD6", "contacted": "#8C9AAE", "qualified": "#586D8A",
-    "proposal_sent": "#334966", "negotiating": "#0F2340", "won": "#12B76A",
+    "proposal_sent": "#334966", "negotiating": "#0F2340", "won": "#12B76A", "due_again": "#8C9AAE",
 }
 
 
@@ -11909,11 +12147,11 @@ def report_pipeline_overview_export(fmt: str):
     summary_pairs = [
         ("Active Deals",         str(data["active_deals"])),
         ("Open Pipeline Value",  _money_total(data["open_value"])),
-        ("Won (period)",         "{} deals · {}".format(data["won_count"], _money_total(data["won_value"]))),
-        ("Lost (period)",        str(data["lost_count"])),
-        ("Dropped (period)",     str(data["dropped_count"])),
+        (stage_labels.get("won", "Won") + " (period)", "{} deals · {}".format(data["won_count"], _money_total(data["won_value"]))),
+        (stage_labels.get("lost", "Lost") + " (period)", str(data["lost_count"])),
+        (stage_labels.get("dropped", "Dropped") + " (period)", str(data["dropped_count"])),
         ("Win Rate",             "{}%".format(data["win_rate"]) if data["win_rate"] is not None else "—"),
-        ("Avg. Deal Size (Won)", _money_total(data["avg_deal_size"]) if data["won_value"] else "—"),
+        ("Avg. Deal Size (" + stage_labels.get("won", "Won") + ")", _money_total(data["avg_deal_size"]) if data["won_value"] else "—"),
         ("Avg. Time to Close",   "{:.1f} days".format(data["avg_days_to_close"]) if data["avg_days_to_close"] is not None else "—"),
     ]
 
@@ -12757,6 +12995,7 @@ def _crm_report_ctx(customer: dict) -> dict:
         "tenant_id": tenant_id, "ls": _ls_exec, "people": people, "person": person,
         "active_keys": {p["key"] for p in people},
         "stage_labels": pipeline_effective_stage_labels(tenant_id),
+        "score_labels": pipeline_effective_score_labels(tenant_id),
         "money": lambda v, code=None: _money(v, code, tenant_id),
         "money_total": lambda v: _money_total(v, tenant_id),
         "country_name": lambda code: _addr.country_name(code) or code,
@@ -13680,15 +13919,20 @@ def store_info_website_connect():
     source = _website_source(tenant_id)
     if request.method == "POST":
         if source:
+            if request.form.get("back") == "website":
+                return redirect(url_for("portal.settings_chatbox"))
             return redirect(url_for("portal.store_info_website_sync"))
         raw = (request.form.get("url") or "").strip()
         actor = _store_info_actor(customer)
+        _back_web = request.form.get("back") == "website"
         if not raw:
             flash("Please type your website address.", "warning")
-            return redirect(url_for("portal.store_info_website_connect"))
-        # PhiXtra only contacts a website after the business says yes (2026-10-18).
+            return redirect(url_for("portal.settings_chatbox" if _back_web else "portal.store_info_website_connect"))
+        # The AI Agent only reads a website after the business says yes (2026-10-18).
         if request.form.get("permission") != "yes":
-            flash("Please tick the box to give PhiXtra permission to read your website.", "warning")
+            flash("Please tick the box so your AI Agent can read your website.", "warning")
+            if _back_web:
+                return redirect(url_for("portal.settings_chatbox"))
             return render_template("portal/store_info_website_connect.html", customer=customer, **_website_reader_ids(),
                                    source=None, result=None,
                                    attempts=_website_connect_attempts(tenant_id), form_url=raw)
@@ -13713,11 +13957,27 @@ def store_info_website_connect():
                            ON CONFLICT (tenant_id) DO NOTHING""",
                         (tenant_id, site_url, result.get("title") or None, result.get("pages_found"),
                          actor["audit_username"], actor["display_name"]))
+            # One plan set (6 Dec 2026): businesses from the new sign-up give no
+            # website at sign-up. The first website they connect becomes their
+            # website address, so the chat box works there.
+            from urllib.parse import urlparse as _up
+            _host = (_up(site_url if "://" in site_url else "https://" + site_url).hostname or "").lower().strip(".")
+            _host = _host[4:] if _host.startswith("www.") else _host
+            if _host:
+                cur.execute("""UPDATE tenants SET domain=%s
+                                WHERE id=%s AND COALESCE(domain,'')=''
+                                  AND NOT EXISTS (SELECT 1 FROM tenants o WHERE lower(o.domain)=%s AND o.id<>%s)""",
+                            (_host, tenant_id, _host, tenant_id))
         conn.commit(); cur.close(); conn.close()
         insert_audit_log(admin_username=actor["audit_username"],
                          action="website_connected" if result.get("ok") else "website_connect_failed",
                          tenant_id=tenant_id, details={"url": site_url, "reason": result.get("reason"),
                                                        "detail": result.get("detail"), "permission_given": True})
+        if request.form.get("back") == "website":
+            flash("Your website address is saved." if result.get("ok") else
+                  ("We couldn't reach that website address: " + (result.get("reason") or "check it and try again.")),
+                  "success" if result.get("ok") else "warning")
+            return redirect(url_for("portal.settings_chatbox"))
         return render_template("portal/store_info_website_connect.html", customer=customer, **_website_reader_ids(),
                                source=_website_source(tenant_id), result=result,
                                attempts=_website_connect_attempts(tenant_id),
@@ -14502,8 +14762,8 @@ def handoff_rules_add():
     trigger_type = (request.form.get("trigger_type") or "ai_initiated").strip()
 
     if not trigger_text:
-        flash("Please enter a trigger description.", "danger")
-        return redirect(url_for("portal.handoff_rules"))
+        flash("Please write the rule first.", "danger")
+        return redirect(url_for("about.page") + "#sec-handover")
 
     if trigger_type not in ("visitor_initiated", "ai_initiated"):
         trigger_type = "ai_initiated"
@@ -14526,12 +14786,12 @@ def handoff_rules_add():
         """, (tenant_id, trigger_text, trigger_type))
         conn.commit()
         cur.close(); conn.close()
-        flash("Rule added ✅", "success")
+        flash("Hand-over rule added.", "success")
     except Exception as e:
         print("⚠️ handoff_rules_add error:", e)
         flash("Could not add rule. Please try again.", "danger")
 
-    return redirect(url_for("portal.handoff_rules"))
+    return redirect(url_for("about.page") + "#sec-handover")
 
 
 @portal_bp.route("/handoff-rules/<int:rule_id>/toggle", methods=["POST"])
@@ -14551,7 +14811,7 @@ def handoff_rules_toggle(rule_id: int):
         # Security: only update rules that belong to this tenant
         cur.execute("""
             UPDATE handoff_rules
-            SET is_active = CASE WHEN is_active=TRUE THEN 0 ELSE 1 END
+            SET is_active = NOT COALESCE(is_active, FALSE)
             WHERE id = %s AND tenant_id = %s
         """, (rule_id, tenant_id))
         conn.commit()
@@ -14560,7 +14820,7 @@ def handoff_rules_toggle(rule_id: int):
         print("⚠️ handoff_rules_toggle error:", e)
         flash("Could not update rule.", "danger")
 
-    return redirect(url_for("portal.handoff_rules"))
+    return redirect(url_for("about.page") + "#sec-handover")
 
 
 @portal_bp.route("/handoff-rules/<int:rule_id>/delete", methods=["POST"])
@@ -14584,12 +14844,43 @@ def handoff_rules_delete(rule_id: int):
         )
         conn.commit()
         cur.close(); conn.close()
-        flash("Rule deleted.", "success")
+        flash("Hand-over rule deleted.", "success")
     except Exception as e:
         print("⚠️ handoff_rules_delete error:", e)
         flash("Could not delete rule.", "danger")
 
-    return redirect(url_for("portal.handoff_rules"))
+    return redirect(url_for("about.page") + "#sec-handover")
+
+
+@portal_bp.route("/handoff-rules/<int:rule_id>/edit", methods=["POST"])
+@team_feature("ai.handoff_rules_edit")
+def handoff_rules_edit(rule_id: int):
+    """Set up your AI Agent › Hand-over rules: change a rule's words (11 Dec 2026)."""
+    r = _require_login()
+    if r: return r
+    _rperm = _require_team_permission("ai.handoff_rules_edit")
+    if _rperm: return _rperm
+    tenant_id = int(_get_customer(_customer_id())["tenant_id"])
+    text = (request.form.get("trigger_text") or "").strip()[:280]
+    ttype = (request.form.get("trigger_type") or "").strip()
+    if not text:
+        flash("Please write the rule first.", "danger")
+        return redirect(url_for("about.page") + "#sec-handover")
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        if ttype in ("visitor_initiated", "ai_initiated"):
+            cur.execute("UPDATE handoff_rules SET trigger_text=%s, trigger_type=%s WHERE id=%s AND tenant_id=%s",
+                        (text, ttype, rule_id, tenant_id))
+        else:
+            cur.execute("UPDATE handoff_rules SET trigger_text=%s WHERE id=%s AND tenant_id=%s", (text, rule_id, tenant_id))
+        conn.commit()
+        cur.close(); conn.close()
+        flash("Hand-over rule saved.", "success")
+    except Exception as e:
+        print("⚠️ handoff_rules_edit error:", e)
+        flash("Could not save the rule.", "danger")
+    return redirect(url_for("about.page") + "#sec-handover")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -14778,7 +15069,6 @@ def settings():
         "product_recommendation":    "AI Product Recommendations",
         "related_products":          "Related Products",
         "cart_recovery":             "Cart Recovery Emails",
-        "verified_specs_web_lookup": "Verified Specs Web Lookup",
         "chat_archive_unlimited":    "Chat Archive (Unlimited)",
         "chat_archive_30days":       "Chat Archive (30 days)",
         "whatsapp_message_templates": "WhatsApp Message Templates",
@@ -15014,6 +15304,8 @@ def settings_profile():
         flash(f"Mobile phone not saved. {_perr}", "danger")
         return redirect(url_for("portal.settings"))
 
+    # 11 Dec 2026: the time zone is set on Set up your AI Agent now; this form no longer sends it.
+    _keep_tz = "timezone" not in request.form
     if timezone not in ALLOWED_TIMEZONES:
         timezone = "UTC"
 
@@ -15022,9 +15314,9 @@ def settings_profile():
         cur  = conn.cursor()
         cur.execute("""
             UPDATE customers
-            SET first_name=%s, last_name=%s, phone_number=%s, timezone=%s
+            SET first_name=%s, last_name=%s, phone_number=%s, timezone=CASE WHEN %s THEN timezone ELSE %s END
             WHERE id=%s
-        """, (first_name, last_name, phone, timezone, cid))
+        """, (first_name, last_name, phone, _keep_tz, timezone, cid))
         conn.commit()
         cur.close(); conn.close()
         insert_audit_log(action="settings_profile_updated", details={
@@ -15170,7 +15462,7 @@ def settings_notifications():
 
     cid             = _customer_id()
     notif_billing   = bool(request.form.get("notif_billing"))
-    notif_usage     = bool(request.form.get("notif_usage"))
+    # "Usage Reports" switch removed 7 Dec 2026: nothing was ever sent.
     notif_marketing = bool(request.form.get("notif_marketing"))
 
     # Hand-over alert settings (notif_handoff / handoff_notify_email) are no
@@ -15182,9 +15474,9 @@ def settings_notifications():
         cur  = conn.cursor()
         cur.execute("""
             UPDATE customers
-            SET notif_billing=%s, notif_usage=%s, notif_marketing=%s
+            SET notif_billing=%s, notif_marketing=%s
             WHERE id=%s
-        """, (notif_billing, notif_usage, notif_marketing, cid))
+        """, (notif_billing, notif_marketing, cid))
 
         conn.commit()
         cur.close(); conn.close()
@@ -15280,7 +15572,7 @@ def settings_delete_account():
 
 
 @portal_bp.route("/account/keep", methods=["POST"])
-@team_feature("settings.account")
+@owner_only
 def account_keep():
     r = _require_login()
     if r: return r
@@ -18390,6 +18682,9 @@ def inbox_takeover():
     # the WhatsApp path below would build a WhatsApp session for them.
     if customer_phone.startswith("web:"):
         return _web_chat_takeover(tenant_id, customer, customer_phone, take=True)
+    # Messenger (7 Dec 2026): the AI Agent stays quiet in this chat until handed back.
+    if customer_phone.startswith("fb:"):
+        return _fb_chat_takeover(tenant_id, customer, customer_phone, take=True)
 
     try:
         conn = get_db_connection()
@@ -18509,6 +18804,48 @@ def inbox_web_handback():
         flash("You don't have access to this conversation.", "danger")
         return redirect(url_for("portal.my_inbox"))
     return _web_chat_takeover(tenant_id, customer, key, take=False)
+
+
+# ── Messenger take-over (7 Dec 2026) ────────────────────────────────────────
+# A row in fb_chat_handover = the AI Agent stays quiet in that Messenger chat
+# (messenger_settings.py; the gateway's messenger_ai.py reads it).
+def _fb_chat_takeover(tenant_id: int, customer, key: str, take: bool):
+    import messenger_settings as _ms
+    try:
+        if take:
+            _ms.take_over(tenant_id, key, _current_actor(customer))
+        else:
+            _ms.hand_back(tenant_id, key)
+    except Exception as e:
+        print("⚠️ messenger takeover error:", e)
+        flash("Could not change this chat. Please try again.", "danger")
+        return redirect(url_for("portal.my_inbox", phone=key))
+    if take:
+        flash("You have taken over this Messenger chat. The AI Agent is paused. ✅", "success")
+        staff_activity.log("chat_claimed", tenant_id, phone=key)
+    else:
+        flash("Handed back to the AI Agent. ✅", "success")
+    return redirect(url_for("portal.my_inbox", phone=key))
+
+
+@portal_bp.route("/inbox/fb-handback", methods=["POST"])
+@team_feature("inbox.takeover")
+def inbox_fb_handback():
+    """Messenger chat: the AI Agent answers again (7 Dec 2026)."""
+    r = _require_login()
+    if r: return r
+    r2 = _require_team_permission("inbox.takeover")
+    if r2: return r2
+    customer  = _get_customer(_customer_id())
+    tenant_id = int(customer["tenant_id"])
+    key = (request.form.get("customer_phone") or "").strip()
+    if not key.startswith("fb:"):
+        flash("Invalid chat.", "danger")
+        return redirect(url_for("portal.my_inbox"))
+    if not _team_can_access_phone(tenant_id, _current_actor(customer), key):
+        flash("You don't have access to this conversation.", "danger")
+        return redirect(url_for("portal.my_inbox"))
+    return _fb_chat_takeover(tenant_id, customer, key, take=False)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -19223,8 +19560,10 @@ def internal_inbox_waiting():
 def staff_wa_alerts_on() -> bool:
     """WhatsApp alerts to staff end on the day the app goes live (user 26 Nov
     2026: handovers by the PhiXtra app + email only). The gateway reads the
-    same system_settings key."""
-    return _system_setting("staff_wa_alerts", "on").lower() != "off"
+    same system_settings key.
+    8 Dec 2026 (user): PhiXtra sends NO WhatsApp alerts at all, only email
+    and the PhiXtra app. Always off; the setting is no longer read."""
+    return False
 
 
 @portal_bp.app_template_global()
@@ -21771,7 +22110,7 @@ def crm_company_delete(company_id: int):
         row = cur.fetchone()
         conn.commit(); cur.close(); conn.close()
         if row:
-            flash(f"Company \"{row[0]}\" deleted. Its contacts and deals were kept.", "success")
+            flash(f"Company \"{row[0]}\" deleted. Its contacts and opportunities were kept.", "success")
         else:
             flash("Company not found.", "warning")
     except Exception as e:
@@ -21881,7 +22220,7 @@ def crm_merge_review_confirm(candidate_id: int):
                 (candidate_id,),
             )
             conn.commit()
-            flash("Linked — that deal and contact are now the same profile.", "success")
+            flash("Linked — that opportunity and contact are now the same profile.", "success")
         cur.close(); conn.close()
     except Exception as e:
         print("⚠️ crm_merge_review_confirm error:", e)
@@ -24359,7 +24698,7 @@ def whatsapp_pipeline_segments_bulk_add_members(segment_id: int):
     tenant_id = int(customer["tenant_id"])
     lead_ids = list({int(v) for v in request.form.getlist("lead_ids") if v.isdigit()})
     if not lead_ids:
-        return jsonify({"error": "No deals selected."}), 400
+        return jsonify({"error": "No opportunities selected."}), 400
     try:
         conn = get_db_connection()
         cur  = conn.cursor()
@@ -26729,7 +27068,7 @@ def email_csegments_bulk_add_members(segment_id: int):
     tenant_id = int(customer["tenant_id"])
     lead_ids = list({int(v) for v in request.form.getlist("lead_ids") if v.isdigit()})
     if not lead_ids:
-        return jsonify({"error": "No deals selected."}), 400
+        return jsonify({"error": "No opportunities selected."}), 400
     conn = get_db_connection(); cur = conn.cursor()
     try:
         if not _email_seg_ok(cur, tenant_id, segment_id):
@@ -28980,9 +29319,12 @@ def _email_sequence_tick():
     try:
         cur.execute("""SELECT s.id, s.schedule FROM email_sequences s
                        JOIN tenants tn ON tn.id = s.tenant_id AND NOT COALESCE(tn.is_training, FALSE)
-                       WHERE s.status = 'active' AND EXISTS (
+                       WHERE s.status = 'active' AND s.tenant_id = %s AND EXISTS (
                            SELECT 1 FROM email_sequence_people p
-                           WHERE p.sequence_id = s.id AND p.status = 'active' AND p.next_due_at <= NOW())""")
+                           WHERE p.sequence_id = s.id AND p.status = 'active' AND p.next_due_at <= NOW())""",
+                    # Sequences send for PhiXtra's own account only (user 10 Dec 2026): businesses
+                    # get AI Agent follow-ups; their old sequences never send.
+                    (PHIXTRA_SUPPORT_TENANT_ID,))
         seqs = cur.fetchall()
         conn.commit()
         due = []
@@ -29050,9 +29392,36 @@ def _email_sequence_scheduler_loop():
         if n % 5 == 0:
             # Automatic follow-up rules (each business's own, Pipeline Settings).
             try:
-                _af.run_rules(stage_labels_for=pipeline_effective_stage_labels)
+                _af.run_rules(stage_labels_for=pipeline_effective_stage_labels, sequences_for=marketing_tools_on)
             except Exception as e:
                 print("⚠️ follow-up rules error:", e)
+        if n % 15 == 7:
+            # Due again (9 Dec 2026): once a day, past customers due to order
+            # again get a new opportunity; the follow-ups below then pick it up.
+            try:
+                import due_again as _due
+                _due.run()
+            except Exception as e:
+                print("⚠️ Due again error:", e)
+            # AI Agent follow-ups (8 Dec 2026): writes due ones for staff to approve.
+            try:
+                import sfu_engine as _sfe
+                _sfe.run()
+            except Exception as e:
+                print("⚠️ AI follow-ups error:", e)
+        try:
+            # Approved AI Agent follow-ups whose time has come (8 Dec 2026, part 3).
+            import sfu_send as _sfs
+            _sfs.run_due()
+        except Exception as e:
+            print("⚠️ AI follow-up sending error:", e)
+        if n % 5 == 3:
+            # Each person's daily follow-up list, at the time they chose (8 Dec 2026).
+            try:
+                import followup_list as _fl
+                _fl.run()
+            except Exception as e:
+                print("⚠️ daily follow-up list error:", e)
         n += 1
         try:
             _email_sequence_tick()
@@ -31453,7 +31822,9 @@ def product_edit(product_id: str):
         _gc.close()
     return render_template("portal/product_form.html",
                            customer=customer, product=product, mode="edit",
-                           gallery=gallery, photo_limit=photo_limit, photo_views=_pp.VIEWS)
+                           gallery=gallery, photo_limit=photo_limit, photo_views=_pp.VIEWS,
+                           **_fit_context(tenant_id, f"p:{product_id}", product.get("category"),
+                                          url_for("portal.product_fit_details", product_id=product_id)))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -31574,6 +31945,77 @@ def _store_doc(cur, tenant_id, doc_id):
     return cur.fetchone()
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# FIT DETAILS (Image to Quotation, 13 Dec 2026, mock-up screen 4). Kept in
+# PhiXtra (photo_enquiries.py) so store, Xero or other app syncs never overwrite
+# them. Shown only when photo enquiries are on for the business.
+# ══════════════════════════════════════════════════════════════════════════════
+import photo_enquiries as _pe
+
+
+def _fit_context(tenant_id, product_key, category, action):
+    if not _pe.enabled(tenant_id):
+        return {"fit": None}
+    fit = _pe.fit_view(tenant_id, product_key, (category or "").strip())
+    note = None
+    web = [r for r in fit["rows"] if r.get("source") == "website" and r.get("value")]
+    if web:
+        when = max(r["updated_at"] for r in web)
+        note = f"Your AI Agent read {len(web)} detail{'' if len(web) == 1 else 's'} from your website on {when.day} {when:%b}."
+    return {"fit": fit, "fit_action": action, "fit_category": (category or "").strip(), "fit_read_note": note}
+
+
+def _fit_save(tenant_id, product_key, customer):
+    if not _pe.enabled(tenant_id):
+        flash("Photo enquiries aren't on for your account.", "warning")
+        return
+    if _pe.save_fit_details_from_form(tenant_id, product_key, request.form, _current_actor(customer)["label"]):
+        flash("Fit details saved. Your AI Agent uses them from the next photo enquiry.", "success")
+    else:
+        flash("Fit details weren't saved. Please try again.", "danger")
+
+
+@portal_bp.route("/products/<product_id>/fit-details", methods=["POST"])
+@team_feature("ecom.products_edit")
+def product_fit_details(product_id: str):
+    r = _require_login()
+    if r: return r
+    _rperm = _require_team_permission("ecom.products_edit")
+    if _rperm: return _rperm
+    customer = _get_customer(_customer_id())
+    tenant_id = int(customer["tenant_id"])
+    r2 = _require_plan_sub_feature(customer, "ecom.products_view", "My Products & Services")
+    if r2: return r2
+    if not _get_product(tenant_id, product_id):
+        flash("Product not found.", "danger")
+        return redirect(url_for("portal.products"))
+    _fit_save(tenant_id, f"p:{product_id}", customer)
+    return redirect(url_for("portal.product_edit", product_id=product_id, _anchor="fit-details"))
+
+
+@portal_bp.route("/products/store/<doc_id>/fit-details", methods=["POST"])
+@team_feature("ecom.products_edit")
+def product_store_fit_details(doc_id: str):
+    r = _require_login()
+    if r: return r
+    _rperm = _require_team_permission("ecom.products_edit")
+    if _rperm: return _rperm
+    customer = _get_customer(_customer_id())
+    tenant_id = int(customer["tenant_id"])
+    r2 = _require_plan_sub_feature(customer, "ecom.products_view", "My Products & Services")
+    if r2: return r2
+    conn = get_db_connection()
+    try:
+        doc = _store_doc(conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor), tenant_id, doc_id)
+    finally:
+        conn.close()
+    if not doc:
+        flash("Product not found.", "danger")
+        return redirect(url_for("portal.products_store"))
+    _fit_save(tenant_id, f"d:{doc_id}", customer)
+    return redirect(url_for("portal.product_store_photos", doc_id=doc_id, _anchor="fit-details"))
+
+
 def _store_tab_label(cur, tenant_id):
     """'Shopify products' or 'WooCommerce products' for the Store tab."""
     return "Shopify products" if _store_shopify(cur, tenant_id) else "WooCommerce products"
@@ -31687,7 +32129,9 @@ def product_store_photos(doc_id: str):
         shopify_url = _ss.admin_url(shop, doc_id.replace("product-", ""))
     return render_template("portal/product_store_photos.html", customer=customer, doc=doc, gallery=gallery,
                            photo_views=_pp.VIEWS, can_edit=_team_member_has_permission("ecom.products_edit"),
-                           is_shopify=bool(shop), shopify_url=shopify_url, off=doc.get("type") == "product_off")
+                           is_shopify=bool(shop), shopify_url=shopify_url, off=doc.get("type") == "product_off",
+                           **_fit_context(tenant_id, f"d:{doc_id}", (doc.get("categories_text") or "").split(",")[0],
+                                          url_for("portal.product_store_fit_details", doc_id=doc_id)))
 
 
 @portal_bp.route("/products/store/offer", methods=["POST"])
@@ -31845,32 +32289,12 @@ def product_toggle_stock(product_id: str):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# CATALOGUE ONBOARDING WIZARD  (/onboarding/catalogue/*)
+# OLD SET-UP STEPS (WhatsApp connect, Store Information). The ready-made product
+# list and its wizard were removed 7 Dec 2026 (switched off since 25 Oct).
 # ══════════════════════════════════════════════════════════════════════════════
 
-def _wizard_mark_done(customer_id: int):
-    """Stamp catalogue_setup_done=TRUE in onboarding_state (idempotent)."""
-    try:
-        conn = get_db_connection()
-        cur  = conn.cursor()
-        cur.execute("""
-            INSERT INTO onboarding_state (customer_id, catalogue_setup_done)
-            VALUES (%s, TRUE)
-            ON CONFLICT (customer_id)
-            DO UPDATE SET catalogue_setup_done = TRUE, updated_at = NOW()
-        """, (customer_id,))
-        conn.commit()
-        cur.close(); conn.close()
-    except Exception as e:
-        print("⚠️ _wizard_mark_done error:", e)
 
 
-def _wizard_state(customer_id: int) -> dict:
-    """Read wizard progress from session."""
-    return {
-        "cat_ids":   session.get("ob_cat_ids", []),      # list of int — chosen categories
-        "cats_done": set(session.get("ob_cats_done", [])),  # set of int — categories browsed
-    }
 
 
 @portal_bp.route("/onboarding/whatsapp-connect", methods=["GET"])
@@ -31898,397 +32322,14 @@ def onboarding_wa_connect():
     )
 
 
-@portal_bp.route("/onboarding/catalogue", methods=["GET", "POST"])
-@owner_only
-def onboarding_catalogue_start():
-    """Step 1 — pick your business department/vertical."""
-    r = _require_login()
-    if r: return r
-
-    customer    = _get_customer(_customer_id())
-    merchant_id = int(customer["id"])
-
-    # Check if admin pre-assigned a department — skip dept step if so
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute("SELECT default_department_id FROM onboarding_state WHERE customer_id=%s", (merchant_id,))
-    ob_row = cur.fetchone()
-    preset_dept_id = (ob_row or {}).get("default_department_id")
-
-    if preset_dept_id:
-        # Admin assigned a dept — skip straight to category picker
-        session["ob_dept_id"]   = preset_dept_id
-        session.pop("ob_cat_ids", None)
-        session.pop("ob_cats_done", None)
-        cur.close(); conn.close()
-        return redirect(url_for("portal.onboarding_catalogue_categories"))
-
-    cur.execute("SELECT * FROM catalogue_departments WHERE is_active ORDER BY sort_order, name")
-    departments = cur.fetchall()
-    cur.close(); conn.close()
-
-    if request.method == "POST":
-        action = request.form.get("action", "")
-        if action == "skip":
-            _wizard_mark_done(merchant_id)
-            session.pop("ob_dept_id", None)
-            session.pop("ob_cat_ids", None)
-            session.pop("ob_cats_done", None)
-            return redirect(url_for("portal.dashboard"))
-
-        dept_id_raw = request.form.get("department_id") or ""
-        if not dept_id_raw.isdigit():
-            flash("Please select your business type — or skip to set up later.", "warning")
-            return render_template("portal/onboarding_catalogue_dept.html",
-                                   customer=customer, departments=departments)
-
-        session["ob_dept_id"]   = int(dept_id_raw)
-        session.pop("ob_cat_ids", None)
-        session.pop("ob_cats_done", None)
-        return redirect(url_for("portal.onboarding_catalogue_categories"))
-
-    # GET — reset wizard state
-    session.pop("ob_dept_id", None)
-    session.pop("ob_cat_ids", None)
-    session.pop("ob_cats_done", None)
-    return render_template("portal/onboarding_catalogue_dept.html",
-                           customer=customer, departments=departments)
 
 
-@portal_bp.route("/onboarding/catalogue/categories", methods=["GET", "POST"])
-@owner_only
-def onboarding_catalogue_categories():
-    """Step 2 — pick which categories within the chosen department."""
-    r = _require_login()
-    if r: return r
-
-    customer    = _get_customer(_customer_id())
-    merchant_id = int(customer["id"])
-    dept_id     = session.get("ob_dept_id")
-
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
-    # Load selected department info (if any)
-    dept = None
-    if dept_id:
-        cur.execute("SELECT * FROM catalogue_departments WHERE id=%s", (dept_id,))
-        dept = cur.fetchone()
-
-    # Load categories — filtered by department if one is set
-    if dept_id:
-        cur.execute("""
-            SELECT c.* FROM catalogue_categories c
-            WHERE c.is_active AND c.department_id=%s
-            ORDER BY c.sort_order, c.name
-        """, (dept_id,))
-    else:
-        cur.execute("""
-            SELECT c.* FROM catalogue_categories c
-            WHERE c.is_active
-            ORDER BY c.sort_order, c.name
-        """)
-    categories = cur.fetchall()
-    cur.close(); conn.close()
-
-    if request.method == "POST":
-        action     = request.form.get("action", "")
-
-        if action == "back":
-            return redirect(url_for("portal.onboarding_catalogue_start"))
-
-        if action == "skip":
-            _wizard_mark_done(merchant_id)
-            session.pop("ob_dept_id", None)
-            session.pop("ob_cat_ids", None)
-            session.pop("ob_cats_done", None)
-            return redirect(url_for("portal.dashboard"))
-
-        raw_ids    = request.form.getlist("cat_ids")
-        chosen     = [int(x) for x in raw_ids if x.isdigit()]
-        other_text = (request.form.get("other_category_text") or "").strip()
-
-        if not chosen and not other_text:
-            flash("Please select at least one category — or skip to set up later.", "warning")
-            return render_template("portal/onboarding_catalogue_step1.html",
-                                   customer=customer, categories=categories, dept=dept)
-
-        if other_text:
-            try:
-                conn2 = get_db_connection()
-                cur2  = conn2.cursor()
-                cur2.execute("UPDATE tenants SET onboarding_other=%s WHERE id=%s",
-                             (other_text, customer["tenant_id"]))
-                conn2.commit(); cur2.close(); conn2.close()
-            except Exception:
-                pass
-
-        if not chosen:
-            _wizard_mark_done(merchant_id)
-            session.pop("ob_dept_id", None)
-            session.pop("ob_cat_ids", None)
-            session.pop("ob_cats_done", None)
-            flash("Thanks — we've noted your category. The PhiXtra team will be in touch to set up your catalogue.", "info")
-            return redirect(url_for("portal.onboarding_wa_connect"))
-
-        session["ob_cat_ids"]   = chosen
-        session["ob_cats_done"] = []
-        return redirect(url_for("portal.onboarding_catalogue_products", category_id=chosen[0]))
-
-    return render_template("portal/onboarding_catalogue_step1.html",
-                           customer=customer, categories=categories, dept=dept)
 
 
-@portal_bp.route("/onboarding/catalogue/products/<int:category_id>", methods=["GET", "POST"])
-@owner_only
-def onboarding_catalogue_products(category_id: int):
-    """Step 2 — browse & select products for one category."""
-    r = _require_login()
-    if r: return r
-
-    customer    = _get_customer(_customer_id())
-    merchant_id = int(customer["id"])
-    ws          = _wizard_state(merchant_id)
-
-    # Guard: must have come through step 1
-    if not ws["cat_ids"]:
-        return redirect(url_for("portal.onboarding_catalogue_start"))
-
-    if request.method == "POST":
-        # Mark this category done and advance
-        done_set = set(ws["cats_done"])
-        done_set.add(category_id)
-        session["ob_cats_done"] = list(done_set)
-
-        remaining = [cid for cid in ws["cat_ids"] if cid not in done_set]
-        if remaining:
-            return redirect(url_for("portal.onboarding_catalogue_products",
-                                    category_id=remaining[0]))
-        return redirect(url_for("portal.onboarding_catalogue_review"))
-
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
-    cur.execute("SELECT * FROM catalogue_categories WHERE id=%s AND is_active=TRUE", (category_id,))
-    cat = cur.fetchone()
-    if not cat or category_id not in ws["cat_ids"]:
-        cur.close(); conn.close()
-        return redirect(url_for("portal.onboarding_catalogue_start"))
-
-    attrs = []
-    cur.execute(
-        "SELECT * FROM catalogue_attribute_definitions WHERE category_id=%s ORDER BY sort_order",
-        (category_id,)
-    )
-    attrs = cur.fetchall()
-    filter_attrs = [a for a in attrs if a["is_filterable"]]
-
-    q        = (request.args.get("q") or "").strip()
-    brand_f  = (request.args.get("brand") or "").strip()
-    colour_f = (request.args.get("colour") or "").strip()
-    attr_filters = {a["attribute_key"]: (request.args.get(f"attr_{a['attribute_key']}") or "").strip()
-                    for a in filter_attrs}
-
-    cur.execute(
-        "SELECT DISTINCT brand FROM catalogue_products WHERE category_id=%s AND brand IS NOT NULL AND is_active=TRUE ORDER BY brand",
-        (category_id,)
-    )
-    brands = [r["brand"] for r in cur.fetchall()]
-
-    attr_values: dict = {}
-    for a in filter_attrs:
-        cur.execute(
-            """SELECT DISTINCT pa.value FROM catalogue_product_attributes pa
-               JOIN catalogue_attribute_definitions ad ON ad.id = pa.attribute_def_id
-               WHERE ad.category_id=%s AND ad.attribute_key=%s AND pa.value IS NOT NULL ORDER BY pa.value""",
-            (category_id, a["attribute_key"])
-        )
-        attr_values[a["attribute_key"]] = [r["value"] for r in cur.fetchall()]
-
-    # Only fetch products when a search has been submitted
-    products     = []
-    selected_ids = set()
-    searched     = bool(q or brand_f or colour_f or any(attr_filters.values()))
-
-    if searched:
-        where  = ["p.category_id = %s", "p.is_active = TRUE"]
-        params: list = [category_id]
-
-        if q:
-            where.append("(p.brand ILIKE %s OR p.model_name ILIKE %s OR p.model_number ILIKE %s)")
-            params += [f"%{q}%", f"%{q}%", f"%{q}%"]
-        if brand_f:
-            where.append("p.brand = %s")
-            params.append(brand_f)
-        if colour_f:
-            where.append("""EXISTS (
-                SELECT 1 FROM catalogue_product_attributes pa2
-                JOIN catalogue_attribute_definitions ad2 ON ad2.id = pa2.attribute_def_id
-                WHERE pa2.product_id = p.id
-                  AND ad2.attribute_key ILIKE 'colour'
-                  AND pa2.value ILIKE %s
-            )""")
-            params.append(f"%{colour_f}%")
-        for key, val in attr_filters.items():
-            if val:
-                where.append("""EXISTS (
-                    SELECT 1 FROM catalogue_product_attributes pa2
-                    JOIN catalogue_attribute_definitions ad2 ON ad2.id = pa2.attribute_def_id
-                    WHERE pa2.product_id = p.id AND ad2.attribute_key=%s AND pa2.value=%s
-                )""")
-                params += [key, val]
-
-        where_sql = "WHERE " + " AND ".join(where)
-        cur.execute(
-            f"SELECT p.* FROM catalogue_products p {where_sql} ORDER BY p.brand, p.model_name LIMIT 50",
-            params
-        )
-        products = cur.fetchall()
-
-        if products:
-            pids = [p["id"] for p in products]
-            cur.execute(
-                """SELECT pa.product_id, ad.attribute_key, pa.value
-                   FROM catalogue_product_attributes pa
-                   JOIN catalogue_attribute_definitions ad ON ad.id = pa.attribute_def_id
-                   WHERE pa.product_id = ANY(%s)""",
-                (pids,)
-            )
-            amap: dict = {}
-            for row in cur.fetchall():
-                amap.setdefault(row["product_id"], {})[row["attribute_key"]] = row["value"]
-
-            # Load variants per product so merchant can see available options
-            cur.execute("""
-                SELECT pv.product_id, pv.id AS variant_id, pv.variant_combo,
-                       pv.price_modifier, pv.stock_status, pv.is_active
-                FROM catalogue_product_variants pv
-                WHERE pv.product_id = ANY(%s) AND pv.is_active = TRUE
-                ORDER BY pv.variant_combo::text
-            """, (pids,))
-            vmap: dict = {}
-            for row in cur.fetchall():
-                vmap.setdefault(row["product_id"], []).append(row)
-
-            # Merchant's selected variant IDs
-            cur.execute(
-                "SELECT variant_id FROM merchant_product_variants WHERE merchant_id=%s AND is_active=TRUE",
-                (merchant_id,)
-            )
-            selected_variant_ids = {r["variant_id"] for r in cur.fetchall()}
-
-            products = [dict(p, attrs=amap.get(p["id"], {}),
-                             variants=vmap.get(p["id"], [])) for p in products]
-        else:
-            selected_variant_ids = set()
-
-        selected_ids = _merchant_selection_ids(cur, merchant_id)
-
-    cat_ids    = ws["cat_ids"]
-    cats_done  = ws["cats_done"]
-    step_num   = cat_ids.index(category_id) + 1 if category_id in cat_ids else 1
-    step_total = len(cat_ids)
-
-    cur.close(); conn.close()
-    return render_template(
-        "portal/onboarding_catalogue_step2.html",
-        customer=customer, cat=cat, attrs=attrs, filter_attrs=filter_attrs,
-        brands=brands, attr_values=attr_values, attr_filters=attr_filters,
-        q=q, brand_f=brand_f, colour_f=colour_f,
-        products=products, selected_ids=selected_ids, searched=searched,
-        step_num=step_num, step_total=step_total,
-        cat_ids=cat_ids, cats_done=cats_done,
-        selected_variant_ids=selected_variant_ids if searched else set(),
-    )
 
 
-@portal_bp.route("/onboarding/catalogue/review")
-@owner_only
-def onboarding_catalogue_review():
-    """Step 3 — review all selected products before finishing."""
-    r = _require_login()
-    if r: return r
-
-    customer    = _get_customer(_customer_id())
-    merchant_id = int(customer["id"])
-    ws          = _wizard_state(merchant_id)
-
-    if not ws["cat_ids"]:
-        return redirect(url_for("portal.onboarding_catalogue_start"))
-
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
-    cur.execute("""
-        SELECT c.id AS cat_id, c.name AS cat_name, c.icon AS cat_icon,
-               COUNT(*) AS product_count
-        FROM merchant_product_catalogue mpc
-        JOIN catalogue_products p   ON p.id  = mpc.product_id
-        JOIN catalogue_categories c ON c.id  = p.category_id
-        WHERE mpc.merchant_id=%s AND mpc.is_active=TRUE
-        GROUP BY c.id, c.name, c.icon
-        ORDER BY c.sort_order, c.name
-    """, (merchant_id,))
-    by_category = cur.fetchall()
-
-    cur.execute("""
-        SELECT p.*, c.id AS cat_id, c.name AS cat_name, c.icon AS cat_icon
-        FROM merchant_product_catalogue mpc
-        JOIN catalogue_products p   ON p.id  = mpc.product_id
-        JOIN catalogue_categories c ON c.id  = p.category_id
-        WHERE mpc.merchant_id=%s AND mpc.is_active=TRUE
-        ORDER BY c.sort_order, p.brand, p.model_name
-    """, (merchant_id,))
-    all_products = cur.fetchall()
-    total = len(all_products)
-
-    if all_products:
-        pids = [p["id"] for p in all_products]
-        cur.execute(
-            """SELECT pa.product_id, ad.attribute_key, pa.value
-               FROM catalogue_product_attributes pa
-               JOIN catalogue_attribute_definitions ad ON ad.id=pa.attribute_def_id
-               WHERE pa.product_id=ANY(%s)""",
-            (pids,)
-        )
-        amap: dict = {}
-        for row in cur.fetchall():
-            amap.setdefault(row["product_id"], {})[row["attribute_key"]] = row["value"]
-        all_products = [dict(p, attrs=amap.get(p["id"], {})) for p in all_products]
-
-    # Also fetch any manually-added custom products for this tenant
-    tenant_id = int(customer["tenant_id"])
-    conn2 = get_db_connection()
-    cur2  = conn2.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur2.execute(
-        "SELECT id, name, price, stock_quantity, category FROM products WHERE tenant_id=%s AND is_active=TRUE ORDER BY created_at",
-        (tenant_id,)
-    )
-    custom_products = cur2.fetchall()
-    cur2.close(); conn2.close()
-
-    cur.close(); conn.close()
-    return render_template(
-        "portal/onboarding_catalogue_review.html",
-        customer=customer, by_category=by_category,
-        all_products=all_products, total=total,
-        cat_ids=ws["cat_ids"],
-        custom_products=custom_products,
-    )
 
 
-@portal_bp.route("/onboarding/catalogue/finish", methods=["POST"])
-@owner_only
-def onboarding_catalogue_finish():
-    """Mark catalogue onboarding done → store info step."""
-    r = _require_login()
-    if r: return r
-
-    merchant_id = _customer_id()
-    _wizard_mark_done(merchant_id)
-    session.pop("ob_cat_ids", None)
-    session.pop("ob_cats_done", None)
-    return redirect(url_for("portal.onboarding_store_info"))
 
 
 @portal_bp.route("/onboarding/store-info", methods=["GET", "POST"])
@@ -32373,539 +32414,12 @@ def onboarding_store_info():
     )
 
 
-@portal_bp.route("/onboarding/catalogue/skip", methods=["POST"])
-@owner_only
-def onboarding_catalogue_skip():
-    """Skip the wizard — mark done so we don't show it again."""
-    r = _require_login()
-    if r: return r
 
-    _wizard_mark_done(_customer_id())
-    session.pop("ob_cat_ids", None)
-    session.pop("ob_cats_done", None)
-    return redirect(url_for("portal.onboarding_wa_connect"))
 
 
-@portal_bp.route("/onboarding/manual-product", methods=["POST"])
-@owner_only
-def onboarding_manual_product():
-    """Add a custom (non-catalogue) product during the onboarding wizard."""
-    r = _require_login()
-    if r:
-        return {"ok": False, "error": "Not logged in"}, 401
 
-    customer  = _get_customer(_customer_id())
-    tenant_id = int(customer["tenant_id"])
 
-    name  = (request.form.get("name") or "").strip()[:255]
-    price = (request.form.get("price") or "0").strip()
-    stock = (request.form.get("stock_quantity") or "999").strip()
-    desc  = (request.form.get("description") or "").strip() or None
-    cat   = (request.form.get("category") or "").strip()[:100] or None
 
-    if not name:
-        return {"ok": False, "error": "Product name is required"}, 400
-
-    try:
-        price_f = float(price)
-        stock_i = int(stock)
-    except (ValueError, TypeError):
-        return {"ok": False, "error": "Invalid price or stock"}, 400
-
-    if _products_left(tenant_id) == 0:
-        return {"ok": False, "error": _limit_msg("products", 0)}, 403
-
-    import uuid as _ob_uuid
-    product_id = str(_ob_uuid.uuid4())
-    try:
-        conn = get_db_connection()
-        cur  = conn.cursor()
-        cur.execute("""
-            INSERT INTO products (id, tenant_id, name, description, price, stock_quantity, category, is_active)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE)
-        """, (product_id, tenant_id, name, desc, price_f, stock_i, cat))
-        conn.commit()
-        cur.close(); conn.close()
-    except Exception as e:
-        print("⚠️ onboarding_manual_product:", e)
-        return {"ok": False, "error": "Database error"}, 500
-
-    return {"ok": True, "product": {"id": product_id, "name": name, "price": price_f, "stock": stock_i, "category": cat or ""}}
-
-
-# Toggle during wizard (AJAX or form POST) — reuses the same endpoint as the main catalogue
-@portal_bp.route("/onboarding/catalogue/toggle-variant/<int:variant_id>", methods=["POST"])
-@owner_only
-def onboarding_catalogue_toggle_variant(variant_id: int):
-    """Toggle a specific product variant on/off for the merchant (AJAX)."""
-    r = _require_login()
-    if r: return r
-    customer    = _get_customer(_customer_id())
-    merchant_id = int(customer["id"])
-
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
-    # Verify variant exists and is active
-    cur.execute("""
-        SELECT pv.id, pv.product_id FROM catalogue_product_variants pv
-        WHERE pv.id=%s AND pv.is_active=TRUE
-    """, (variant_id,))
-    variant = cur.fetchone()
-    if not variant:
-        cur.close(); conn.close()
-        return {"ok": False, "error": "Variant not found"}, 404
-
-    cur.execute(
-        "SELECT is_active FROM merchant_product_variants WHERE merchant_id=%s AND variant_id=%s",
-        (merchant_id, variant_id)
-    )
-    existing = cur.fetchone()
-    if existing is None:
-        cur.execute(
-            "SELECT 1 FROM merchant_product_catalogue WHERE merchant_id=%s AND product_id=%s AND is_active",
-            (merchant_id, variant["product_id"])
-        )
-        if not cur.fetchone() and _products_left(int(customer["tenant_id"])) == 0:
-            cur.close(); conn.close()
-            return {"ok": False, "error": _limit_msg("products", 0)}, 403
-        cur.execute(
-            "INSERT INTO merchant_product_variants (merchant_id, variant_id) VALUES (%s,%s)",
-            (merchant_id, variant_id)
-        )
-        new_state = True
-        # Also ensure base product is selected
-        cur.execute("""
-            INSERT INTO merchant_product_catalogue (merchant_id, product_id)
-            VALUES (%s,%s) ON CONFLICT DO NOTHING
-        """, (merchant_id, variant["product_id"]))
-    else:
-        new_state = not existing["is_active"]
-        cur.execute(
-            "UPDATE merchant_product_variants SET is_active=%s WHERE merchant_id=%s AND variant_id=%s",
-            (new_state, merchant_id, variant_id)
-        )
-
-    conn.commit()
-    cur.close(); conn.close()
-    return {"ok": True, "selected": new_state}
-
-
-@portal_bp.route("/onboarding/catalogue/toggle/<int:category_id>/<int:product_id>", methods=["POST"])
-@owner_only
-def onboarding_catalogue_toggle(category_id: int, product_id: int):
-    """Same as catalogue_toggle but stays within the wizard URL space."""
-    r = _require_login()
-    if r: return r
-
-    customer    = _get_customer(_customer_id())
-    merchant_id = int(customer["id"])
-
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute(
-        "SELECT id FROM catalogue_products WHERE id=%s AND category_id=%s AND is_active=TRUE",
-        (product_id, category_id)
-    )
-    if not cur.fetchone():
-        cur.close(); conn.close()
-        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-            return {"ok": False, "error": "Product not found"}, 404
-        return redirect(url_for("portal.onboarding_catalogue_products", category_id=category_id))
-
-    cur.execute(
-        "SELECT is_active FROM merchant_product_catalogue WHERE merchant_id=%s AND product_id=%s",
-        (merchant_id, product_id)
-    )
-    existing = cur.fetchone()
-
-    if (existing is None or not existing["is_active"]) \
-            and _products_left(int(customer["tenant_id"])) == 0:
-        cur.close(); conn.close()
-        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-            return {"ok": False, "error": _limit_msg("products", 0)}, 403
-        flash(_limit_msg("products", 0), "warning")
-        return redirect(url_for("portal.onboarding_catalogue_products", category_id=category_id))
-
-    if existing is None:
-        cur.execute(
-            "INSERT INTO merchant_product_catalogue (merchant_id, product_id) VALUES (%s,%s)",
-            (merchant_id, product_id)
-        )
-        new_state = True
-    else:
-        new_state = not existing["is_active"]
-        cur.execute(
-            "UPDATE merchant_product_catalogue SET is_active=%s WHERE merchant_id=%s AND product_id=%s",
-            (new_state, merchant_id, product_id)
-        )
-
-    conn.commit()
-    cur.close(); conn.close()
-
-    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-        return {"ok": True, "selected": new_state}
-
-    return redirect(url_for("portal.onboarding_catalogue_products",
-                             category_id=category_id,
-                             page=request.args.get("page", 1),
-                             q=request.args.get("q", ""),
-                             brand=request.args.get("brand", "")))
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# MERCHANT CATALOGUE SELECTION
-# ══════════════════════════════════════════════════════════════════════════════
-
-def _merchant_selection_ids(cur, merchant_id: int) -> set:
-    """Return set of catalogue_product IDs the merchant has selected."""
-    cur.execute(
-        "SELECT product_id FROM merchant_product_catalogue WHERE merchant_id=%s AND is_active=TRUE",
-        (merchant_id,)
-    )
-    return {r["product_id"] for r in cur.fetchall()}
-
-
-@portal_bp.route("/catalogue")
-@team_feature("ecom.catalogue_view")
-def catalogue_browse():
-    r = _require_login()
-    if r: return r
-    _rperm = _require_team_permission("ecom.catalogue_view")
-    if _rperm: return _rperm
-
-    customer    = _get_customer(_customer_id())
-    _gate = _require_plan_sub_feature(customer, "ecom.catalogue_view", "Add products from our list")
-    if _gate: return _gate
-    merchant_id = int(customer["id"])
-
-    q = (request.args.get("q") or "").strip()
-    try:
-        page = max(1, int(request.args.get("page") or 1))
-    except (ValueError, TypeError):
-        page = 1
-    per_page = 24
-
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
-    # Total selected across ALL categories (unaffected by search/pagination)
-    cur.execute("""
-        SELECT COUNT(*) AS n FROM merchant_product_catalogue mpc
-        JOIN catalogue_products p ON p.id = mpc.product_id
-        JOIN catalogue_categories c ON c.id = p.category_id AND c.is_active
-        WHERE mpc.merchant_id = %s AND mpc.is_active
-    """, (merchant_id,))
-    total_selected = int((cur.fetchone() or {}).get("n", 0))
-
-    # Filtered + paginated categories
-    name_filter = f"%{q}%" if q else None
-    where = "WHERE c.is_active" + (" AND c.name ILIKE %s" if q else "")
-    count_params = [merchant_id] + ([name_filter] if q else [])
-
-    cur.execute(f"""
-        SELECT COUNT(DISTINCT c.id) AS n
-        FROM catalogue_categories c {where}
-    """, ([name_filter] if q else []))
-    total_cats = int((cur.fetchone() or {}).get("n", 0))
-    pages = max(1, (total_cats + per_page - 1) // per_page)
-    offset = (page - 1) * per_page
-
-    cur.execute(f"""
-        SELECT c.*,
-               COUNT(DISTINCT p.id)                                         AS total_products,
-               COUNT(DISTINCT mpc.product_id) FILTER (WHERE mpc.is_active)  AS selected_count
-        FROM catalogue_categories c
-        LEFT JOIN catalogue_products p   ON p.category_id = c.id AND p.is_active
-        LEFT JOIN merchant_product_catalogue mpc
-               ON mpc.product_id = p.id AND mpc.merchant_id = %s AND mpc.is_active
-        {where}
-        GROUP BY c.id
-        ORDER BY c.sort_order, c.name
-        LIMIT %s OFFSET %s
-    """, [merchant_id] + ([name_filter] if q else []) + [per_page, offset])
-    categories = cur.fetchall()
-
-    cur.close(); conn.close()
-    return render_template(
-        "portal/catalogue_browse.html",
-        customer=customer,
-        categories=categories,
-        total_selected=total_selected,
-        total_cats=total_cats,
-        pages=pages,
-        page=page,
-        q=q,
-    )
-
-
-@portal_bp.route("/catalogue/categories/<int:category_id>")
-@team_feature("ecom.catalogue_view")
-def catalogue_category(category_id: int):
-    r = _require_login()
-    if r: return r
-    _rperm = _require_team_permission("ecom.catalogue_view")
-    if _rperm: return _rperm
-
-    customer    = _get_customer(_customer_id())
-    _gate = _require_plan_sub_feature(customer, "ecom.catalogue_view", "Add products from our list")
-    if _gate: return _gate
-    merchant_id = int(customer["id"])
-
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
-    # Fetch category
-    cur.execute("SELECT * FROM catalogue_categories WHERE id=%s AND is_active=TRUE", (category_id,))
-    cat = cur.fetchone()
-    if not cat:
-        cur.close(); conn.close()
-        flash("Category not found.", "danger")
-        return redirect(url_for("portal.catalogue_browse"))
-
-    # Attributes (filterable ones for the filter bar)
-    cur.execute(
-        "SELECT * FROM catalogue_attribute_definitions WHERE category_id=%s ORDER BY sort_order",
-        (category_id,)
-    )
-    attrs       = cur.fetchall()
-    filter_attrs = [a for a in attrs if a["is_filterable"]]
-
-    # Filters from query string
-    q        = (request.args.get("q") or "").strip()
-    brand_f  = (request.args.get("brand") or "").strip()
-    try:
-        page = max(1, int(request.args.get("page") or 1))
-    except (ValueError, TypeError):
-        page = 1
-    per_page = 24
-    attr_filters = {a["attribute_key"]: (request.args.get(f"attr_{a['attribute_key']}") or "").strip()
-                    for a in filter_attrs}
-
-    where  = ["p.category_id = %s", "p.is_active = TRUE"]
-    params: list = [category_id]
-
-    if q:
-        where.append("(p.brand ILIKE %s OR p.model_name ILIKE %s OR p.model_number ILIKE %s)")
-        params += [f"%{q}%", f"%{q}%", f"%{q}%"]
-    if brand_f:
-        where.append("p.brand = %s")
-        params.append(brand_f)
-    # Attribute filters via EXISTS subquery
-    for key, val in attr_filters.items():
-        if val:
-            where.append("""EXISTS (
-                SELECT 1 FROM catalogue_product_attributes pa2
-                JOIN catalogue_attribute_definitions ad2 ON ad2.id = pa2.attribute_def_id
-                WHERE pa2.product_id = p.id AND ad2.attribute_key = %s AND pa2.value = %s
-            )""")
-            params += [key, val]
-
-    where_sql = "WHERE " + " AND ".join(where)
-
-    cur.execute(f"SELECT COUNT(*) AS n FROM catalogue_products p {where_sql}", params)
-    total = (cur.fetchone() or {}).get("n", 0)
-    pages = max(1, (total + per_page - 1) // per_page)
-
-    cur.execute(
-        f"SELECT p.* FROM catalogue_products p {where_sql} "
-        f"ORDER BY p.brand, p.model_name LIMIT %s OFFSET %s",
-        params + [per_page, (page - 1) * per_page]
-    )
-    products = cur.fetchall()
-
-    # Enrich products with attribute values
-    if products:
-        pids = [p["id"] for p in products]
-        cur.execute(
-            """SELECT pa.product_id, ad.attribute_key, pa.value
-               FROM catalogue_product_attributes pa
-               JOIN catalogue_attribute_definitions ad ON ad.id = pa.attribute_def_id
-               WHERE pa.product_id = ANY(%s)""",
-            (pids,)
-        )
-        amap: dict = {}
-        for row in cur.fetchall():
-            amap.setdefault(row["product_id"], {})[row["attribute_key"]] = row["value"]
-        products = [dict(p, attrs=amap.get(p["id"], {})) for p in products]
-
-    # Which products has this merchant already selected?
-    selected_ids = _merchant_selection_ids(cur, merchant_id)
-
-    # Brand list for filter dropdown
-    cur.execute(
-        "SELECT DISTINCT brand FROM catalogue_products WHERE category_id=%s AND brand IS NOT NULL AND is_active=TRUE ORDER BY brand",
-        (category_id,)
-    )
-    brands = [r["brand"] for r in cur.fetchall()]
-
-    # Distinct values for each filterable attribute (for filter dropdowns)
-    attr_values: dict = {}
-    for a in filter_attrs:
-        cur.execute(
-            """SELECT DISTINCT pa.value FROM catalogue_product_attributes pa
-               JOIN catalogue_attribute_definitions ad ON ad.id = pa.attribute_def_id
-               WHERE ad.category_id = %s AND ad.attribute_key = %s
-                 AND pa.value IS NOT NULL ORDER BY pa.value""",
-            (category_id, a["attribute_key"])
-        )
-        attr_values[a["attribute_key"]] = [r["value"] for r in cur.fetchall()]
-
-    # How many selected in this category
-    cur.execute(
-        """SELECT COUNT(*) AS n FROM merchant_product_catalogue mpc
-           JOIN catalogue_products p ON p.id = mpc.product_id
-           WHERE p.category_id = %s AND mpc.merchant_id = %s AND mpc.is_active""",
-        (category_id, merchant_id)
-    )
-    selected_in_cat = (cur.fetchone() or {}).get("n", 0)
-
-    cur.close(); conn.close()
-    return render_template(
-        "portal/catalogue_category.html",
-        customer=customer, cat=cat, attrs=attrs, filter_attrs=filter_attrs,
-        products=products, selected_ids=selected_ids, brands=brands,
-        attr_values=attr_values, attr_filters=attr_filters,
-        total=total, page=page, pages=pages, per_page=per_page,
-        q=q, brand_f=brand_f, selected_in_cat=selected_in_cat,
-    )
-
-
-@portal_bp.route("/catalogue/categories/<int:category_id>/toggle/<int:product_id>", methods=["POST"])
-@team_feature("ecom.catalogue_edit")
-def catalogue_toggle(category_id: int, product_id: int):
-    """Add or remove a product from the merchant's store catalogue."""
-    r = _require_login()
-    if r: return r
-    _rperm = _require_team_permission("ecom.catalogue_edit")
-    if _rperm: return _rperm
-
-    customer    = _get_customer(_customer_id())
-    _gate = _require_plan_sub_feature(customer, "ecom.catalogue_edit", "Add products from our list")
-    if _gate: return _gate
-    merchant_id = int(customer["id"])
-
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
-    # Verify product belongs to this category and is active
-    cur.execute(
-        "SELECT id FROM catalogue_products WHERE id=%s AND category_id=%s AND is_active=TRUE",
-        (product_id, category_id)
-    )
-    if not cur.fetchone():
-        cur.close(); conn.close()
-        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-            return {"ok": False, "error": "Product not found"}, 404
-        flash("Product not found.", "danger")
-        return redirect(url_for("portal.catalogue_category", category_id=category_id))
-
-    # Check current state
-    cur.execute(
-        "SELECT is_active FROM merchant_product_catalogue WHERE merchant_id=%s AND product_id=%s",
-        (merchant_id, product_id)
-    )
-    existing = cur.fetchone()
-
-    if (existing is None or not existing["is_active"]) \
-            and _products_left(int(customer["tenant_id"])) == 0:
-        cur.close(); conn.close()
-        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-            return {"ok": False, "error": _limit_msg("products", 0)}, 403
-        flash(_limit_msg("products", 0), "warning")
-        return redirect(url_for("portal.catalogue_category", category_id=category_id))
-
-    if existing is None:
-        # Insert as selected
-        cur.execute(
-            "INSERT INTO merchant_product_catalogue (merchant_id, product_id) VALUES (%s, %s)",
-            (merchant_id, product_id)
-        )
-        new_state = True
-    else:
-        # Toggle
-        new_state = not existing["is_active"]
-        cur.execute(
-            "UPDATE merchant_product_catalogue SET is_active=%s WHERE merchant_id=%s AND product_id=%s",
-            (new_state, merchant_id, product_id)
-        )
-
-    conn.commit()
-    cur.close(); conn.close()
-
-    # AJAX response for JS-driven toggle buttons
-    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-        return {"ok": True, "selected": new_state}
-
-    return redirect(url_for("portal.catalogue_category", category_id=category_id,
-                             page=request.args.get("page", 1),
-                             q=request.args.get("q", ""),
-                             brand=request.args.get("brand", "")))
-
-
-@portal_bp.route("/catalogue/my-selections")
-@team_feature("ecom.catalogue_view")
-def catalogue_selections():
-    r = _require_login()
-    if r: return r
-    _rperm = _require_team_permission("ecom.catalogue_view")
-    if _rperm: return _rperm
-
-    customer    = _get_customer(_customer_id())
-    _gate = _require_plan_sub_feature(customer, "ecom.catalogue_view", "Add products from our list")
-    if _gate: return _gate
-    merchant_id = int(customer["id"])
-
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
-    # All selected products grouped by category
-    cur.execute("""
-        SELECT c.id AS cat_id, c.name AS cat_name, c.icon AS cat_icon,
-               COUNT(*) AS product_count
-        FROM merchant_product_catalogue mpc
-        JOIN catalogue_products p  ON p.id  = mpc.product_id
-        JOIN catalogue_categories c ON c.id = p.category_id
-        WHERE mpc.merchant_id = %s AND mpc.is_active = TRUE
-        GROUP BY c.id, c.name, c.icon
-        ORDER BY c.sort_order, c.name
-    """, (merchant_id,))
-    by_category = cur.fetchall()
-
-    # Full product list with category info
-    cur.execute("""
-        SELECT p.*, c.id AS cat_id, c.name AS cat_name, c.icon AS cat_icon
-        FROM merchant_product_catalogue mpc
-        JOIN catalogue_products p   ON p.id  = mpc.product_id
-        JOIN catalogue_categories c ON c.id  = p.category_id
-        WHERE mpc.merchant_id = %s AND mpc.is_active = TRUE
-        ORDER BY c.sort_order, p.brand, p.model_name
-    """, (merchant_id,))
-    all_products = cur.fetchall()
-
-    total = len(all_products)
-
-    # Enrich with attribute values
-    if all_products:
-        pids = [p["id"] for p in all_products]
-        cur.execute(
-            """SELECT pa.product_id, ad.attribute_key, ad.attribute_label, pa.value
-               FROM catalogue_product_attributes pa
-               JOIN catalogue_attribute_definitions ad ON ad.id = pa.attribute_def_id
-               WHERE pa.product_id = ANY(%s)""",
-            (pids,)
-        )
-        amap: dict = {}
-        for row in cur.fetchall():
-            amap.setdefault(row["product_id"], {})[row["attribute_key"]] = row["value"]
-        all_products = [dict(p, attrs=amap.get(p["id"], {})) for p in all_products]
-
-    cur.close(); conn.close()
-    return render_template(
-        "portal/catalogue_selections.html",
-        customer=customer, by_category=by_category,
-        all_products=all_products, total=total,
-    )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -33861,6 +33375,8 @@ def _import_rows(tenant_id: int, rows: list[dict], column_map: dict) -> tuple[in
     cur.execute("SELECT name FROM products WHERE tenant_id=%s", (tenant_id,))
     existing_names = {r["name"] for r in cur.fetchall()}
     count = skipped = 0
+    _pe_on = _pe.enabled(tenant_id)   # photo enquiries: other columns become fit details (13 Dec 2026)
+    _pe_rows = []
     for raw in rows:
         name_col  = column_map.get("name", "")
         price_col = column_map.get("price", "")
@@ -33906,9 +33422,13 @@ def _import_rows(tenant_id: int, rows: list[dict], column_map: dict) -> tuple[in
         """, (tenant_id, name, price, description, category, stock_val, image_url or None))
         _pid = cur.fetchone()["id"]
         _pp.sync_links(cur, tenant_id, f"p:{_pid}", photo_items, "import", "Spreadsheet import")
+        if _pe_on:
+            _pe_rows.append((f"p:{_pid}", _pe.excel_details(raw, column_map)))
         count += 1
     conn.commit()
     cur.close(); conn.close()
+    for _key, _found in _pe_rows:
+        _pe.upsert_from_source(tenant_id, _key, _found, "excel", "Spreadsheet import")
     return count, skipped
 
 
@@ -34781,6 +34301,7 @@ def data_source_map(source_id: int):
     return render_template(
         "portal/data_source_map.html",
         customer  = customer,
+        fit_columns_on = _pe.enabled(tenant_id),
         source    = source,
         headers   = headers,
         preview   = preview,
@@ -35396,7 +34917,6 @@ def _otp_rate_ok(phone: str) -> bool:
 # with Meta's login-code template (WA_OTP_TEMPLATE, "Copy code" button).
 # WhatsApp log-in stays hidden until Meta has approved that template.
 _WA_OTP_TEMPLATE = _ds_os.getenv("WA_OTP_TEMPLATE", "phixtra_login_code")
-_wa_login_ready_cache = {"at": 0.0, "ok": False}
 
 
 def _wa_otp_sender():
@@ -35416,32 +34936,8 @@ def _wa_otp_sender():
     return (pnid, row[0], row[1]) if row and row[1] else None
 
 
-WA_CODE_LOGIN_ON = False   # 2026-11-09 user: owners log in with email + password only
-                           # (1 WhatsApp-code login vs 169 email logins in 2 weeks).
-
-
-@portal_bp.app_template_global()
-def wa_login_ready() -> bool:
-    """True once Meta has approved the login-code template (checked at most
-    every 10 minutes). Off while WA_CODE_LOGIN_ON is False."""
-    if not WA_CODE_LOGIN_ON:
-        return False
-    import time as _t
-    if _t.time() - _wa_login_ready_cache["at"] < 600:
-        return _wa_login_ready_cache["ok"]
-    ok = False
-    sender = _wa_otp_sender()
-    if sender:
-        try:
-            r = _wa_requests.get(f"{_WA_GRAPH_BASE}/{sender[1]}/message_templates",
-                                 params={"name": _WA_OTP_TEMPLATE, "fields": "name,status"},
-                                 headers={"Authorization": f"Bearer {sender[2]}"}, timeout=8)
-            ok = any(t.get("name") == _WA_OTP_TEMPLATE and t.get("status") == "APPROVED"
-                     for t in (r.json().get("data") or []))
-        except Exception as e:
-            print("⚠️ [OTP] template check:", e)
-    _wa_login_ready_cache.update(at=_t.time(), ok=ok)
-    return ok
+# Log in with WhatsApp removed 6 Dec 2026 (user): owners log in with email + password.
+# _send_wa_otp stays: account delete and sign-up confirm still use it.
 
 
 def _send_wa_otp(phone: str, otp: str) -> bool:
@@ -35872,149 +35368,8 @@ def pay_thank_you():
 @portal_bp.route("/wa-login", methods=["GET"])
 @public_route
 def wa_login():
-    if _logged_in():
-        return redirect(url_for("portal.dashboard"))
-    if not wa_login_ready():
-        flash("Please log in with your email and password. Forgotten your password? Click Forgot password.", "info")
-        return redirect(url_for("portal.login"))
-    return render_template("portal/wa_login.html")
-
-
-@portal_bp.route("/wa-login/send", methods=["POST"])
-@public_route
-def wa_login_send():
-    if _logged_in():
-        return redirect(url_for("portal.dashboard"))
-
-    if not wa_login_ready():
-        flash("Logging in with WhatsApp isn't available right now. Please log in with your email.", "info")
-        return redirect(url_for("portal.login"))
-
-    raw_phone = (request.form.get("phone") or "").strip()
-    phone, _perr = _phone_from_form(raw_phone, request.form.get("phone_country"))
-    if _perr:
-        flash(_perr, "danger")
-        return redirect(url_for("portal.wa_login"))
-
-    if not phone:
-        flash("Please enter a valid WhatsApp number.", "danger")
-        return redirect(url_for("portal.wa_login"))
-
-    # Check the account exists
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute("""
-        SELECT id FROM customers
-        WHERE phone_number = %s AND is_active=TRUE
-        LIMIT 1
-    """, (phone,))
-    account = cur.fetchone()
-    cur.close(); conn.close()
-
-    if not account:
-        flash(
-            "No account found for that number. "
-            "If you signed up via WhatsApp onboarding, contact support.",
-            "warning"
-        )
-        return redirect(url_for("portal.wa_login"))
-
-    # Rate limit
-    if not _otp_rate_ok(phone):
-        flash("Please wait 60 seconds before requesting another code.", "warning")
-        return redirect(url_for("portal.wa_login"))
-
-    otp  = _generate_otp()
-    _store_otp(phone, otp)
-    sent = _send_wa_otp(phone, otp)
-
-    if not sent:
-        flash("We couldn't send a WhatsApp code just now. Please log in with your email instead.", "danger")
-        return redirect(url_for("portal.login"))
-
-    session["wa_otp_phone"] = phone
-    flash(f"A 6-digit code has been sent to {phone}. Enter it below.", "success")
-    return redirect(url_for("portal.wa_login_verify"))
-
-
-@portal_bp.route("/wa-login/verify", methods=["GET", "POST"])
-@public_route
-def wa_login_verify():
-    if _logged_in():
-        return redirect(url_for("portal.dashboard"))
-
-    phone = session.get("wa_otp_phone", "")
-    if not phone:
-        flash("Session expired. Please start again.", "warning")
-        return redirect(url_for("portal.wa_login"))
-
-    if request.method == "GET":
-        return render_template("portal/wa_login_verify.html", phone=phone)
-
-    code = (request.form.get("code") or "").strip().replace(" ", "")
-    if not code or len(code) != 6:
-        flash("Enter the 6-digit code exactly as received.", "danger")
-        return render_template("portal/wa_login_verify.html", phone=phone)
-
-    if not _verify_otp(phone, code):
-        flash("Incorrect or expired code. Try again or request a new one.", "danger")
-        return render_template("portal/wa_login_verify.html", phone=phone)
-
-    # Code verified — find the customer
-    conn = get_db_connection()
-    cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute("""
-        SELECT * FROM customers
-        WHERE phone_number = %s AND is_active=TRUE
-        LIMIT 1
-    """, (phone,))
-    c = cur.fetchone()
-    if c and not c.get("phone_verified"):
-        # The WhatsApp code just proved this number (2026-10-27).
-        cur.execute("UPDATE customers SET phone_verified=TRUE WHERE id=%s", (int(c["id"]),))
-        conn.commit()
-        c["phone_verified"] = True
-    cur.close(); conn.close()
-
-    if not c:
-        flash("Account not found. Please contact support.", "danger")
-        return redirect(url_for("portal.wa_login"))
-
-    _need = _confirm_needed(c)
-    if _need:
-        session.pop("wa_otp_phone", None)
-        return _hold_login(c, *_need, nxt=None, flow="wa_login")
-
-    session.pop("wa_otp_phone", None)
-    session.clear()
-    session["portal_logged_in"] = True
-    session["customer_id"]      = int(c["id"])
-    import accounts_core
-    accounts_core.record_owner_login(int(c["id"]))
-
-    return redirect(url_for("portal.dashboard"))
-
-
-@portal_bp.route("/wa-login/resend", methods=["POST"])
-@public_route
-def wa_login_resend():
-    phone = session.get("wa_otp_phone", "")
-    if not phone:
-        return redirect(url_for("portal.wa_login"))
-
-    if not _otp_rate_ok(phone):
-        flash("Please wait 60 seconds before requesting another code.", "warning")
-        return redirect(url_for("portal.wa_login_verify"))
-
-    otp  = _generate_otp()
-    _store_otp(phone, otp)
-    sent = _send_wa_otp(phone, otp)
-
-    if sent:
-        flash("A new code has been sent.", "success")
-    else:
-        flash("We couldn't send a new WhatsApp code. Please log in with your email instead.", "danger")
-    return redirect(url_for("portal.wa_login_verify"))
+    """Log in with WhatsApp was removed (6 Dec 2026); old links open the login page."""
+    return redirect(url_for("portal.login"))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -36638,12 +35993,17 @@ def _get_messenger_conversations(tenant_id: int) -> list:
                 'fb:' || sub.page_id || ':' || sub.psid AS key,
                 sub.page_id, sub.psid, p.page_name,
                 sub.last_at, sub.last_content, sub.last_dir,
-                (sub.last_dir = 'inbound') AS needs_reply,
+                -- Handed to the team by the AI Agent (7 Dec 2026): still waiting
+                -- while the AI Agent's message is the last one.
+                (sub.last_dir = 'inbound'
+                 OR (h.chat_key IS NOT NULL AND h.reason <> 'staff' AND sub.last_by = 'AI Agent')) AS needs_reply,
+                (h.chat_key IS NOT NULL) AS handed_over,
+                (COALESCE(p.ai_mode, 'ai') = 'ai') AS page_ai,
                 a.assigned_to_key, a.assigned_to_label
             FROM (
                 SELECT DISTINCT ON (page_id, psid)
                     page_id, psid, created_at AS last_at,
-                    content AS last_content, direction AS last_dir
+                    content AS last_content, direction AS last_dir, sent_by_label AS last_by
                 FROM fb_message_log
                 WHERE tenant_id = %s
                 ORDER BY page_id, psid, created_at DESC
@@ -36652,8 +36012,10 @@ def _get_messenger_conversations(tenant_id: int) -> list:
             LEFT JOIN wa_conversation_assignments a
                    ON a.tenant_id = %s
                   AND a.customer_phone = 'fb:' || sub.page_id || ':' || sub.psid
+            LEFT JOIN fb_chat_handover h
+                   ON h.tenant_id = %s AND h.chat_key = 'fb:' || sub.page_id || ':' || sub.psid
             ORDER BY sub.last_at DESC
-        """, (tenant_id, tenant_id, tenant_id))
+        """, (tenant_id, tenant_id, tenant_id, tenant_id))
         rows = cur.fetchall() or []
         cur.close(); conn.close()
         _done = _inbox_done_map(tenant_id)
@@ -36666,6 +36028,20 @@ def _get_messenger_conversations(tenant_id: int) -> list:
     except Exception as e:
         print("⚠️ _get_messenger_conversations error:", e)
         return []
+
+
+def _msngr_ai_ctx(tenant_id: int, key: str):
+    """For the open Messenger chat (7 Dec 2026): is the AI Agent on for its
+    Page, and has the chat been taken over / handed to the team?"""
+    if not (key or "").startswith("fb:"):
+        return None
+    try:
+        import messenger_settings as _ms
+        _, page_id, _psid = key.split(":", 2)
+        return {"on": _ms.page_ai_on(tenant_id, page_id), "handover": _ms.handover(tenant_id, key)}
+    except Exception as e:
+        print("⚠️ messenger AI state:", e)
+        return None
 
 
 def _get_messenger_messages(tenant_id: int, key: str, limit: int = 100) -> list:
@@ -36795,7 +36171,7 @@ def _get_webchat_conversations(tenant_id: int) -> list:
                     SELECT session_id, MAX(created_at) AS last_at
                       FROM chat_messages
                      WHERE tenant_id = %s AND created_at > NOW() - INTERVAL '90 days'
-                       AND session_id !~ '^(wa|playground|test|qa|sanity|sem)-'
+                       AND session_id !~ '^(wa|playground|test|qa|sanity|sem|em|fb)-'
                      GROUP BY session_id
                     UNION ALL
                     -- 'wa-meta-…' hand-overs are WhatsApp chats (shown in the WhatsApp tab).
@@ -36804,7 +36180,7 @@ def _get_webchat_conversations(tenant_id: int) -> list:
                     SELECT session_id, MAX(created_at)
                       FROM handoff_requests
                      WHERE tenant_id = %s AND session_id NOT LIKE 'wa-meta-%%'
-                       AND session_id !~ '^(wa|playground|test|qa|sanity|sem)-'
+                       AND session_id !~ '^(wa|playground|test|qa|sanity|sem|em|fb)-'
                      GROUP BY session_id
                 ) u GROUP BY session_id
             ) s
@@ -36880,7 +36256,7 @@ def _inbox_waiting(customer: dict = None) -> dict:
     cached = getattr(g, "_inbox_waiting_cache", None)
     if cached is not None:
         return cached
-    out = {"wa": 0, "fb": 0, "web": 0, "total": 0}
+    out = {"wa": 0, "fb": 0, "web": 0, "em": 0, "total": 0}
     try:
         customer = customer or _get_customer(_customer_id())
         tenant_id = int(customer["tenant_id"])
@@ -36915,15 +36291,18 @@ def _inbox_waiting(customer: dict = None) -> dict:
                 if cur.fetchone():
                     cur.execute("""
                         SELECT 'fb:' || sub.page_id || ':' || sub.psid FROM (
-                            SELECT DISTINCT ON (page_id, psid) page_id, psid, direction, created_at
+                            SELECT DISTINCT ON (page_id, psid) page_id, psid, direction, created_at, sent_by_label
                               FROM fb_message_log WHERE tenant_id = %s
                              ORDER BY page_id, psid, created_at DESC
                         ) sub
                         JOIN fb_pages p ON p.page_id = sub.page_id AND p.tenant_id = %s
                         LEFT JOIN inbox_done dn ON dn.tenant_id = %s AND dn.chat_key = 'fb:' || sub.page_id || ':' || sub.psid
-                        WHERE sub.direction = 'inbound' AND (dn.done_at IS NULL OR dn.done_at < sub.created_at)
-                    """, (tenant_id, tenant_id, tenant_id))
-                    out["fb"] = sum(1 for (k,) in cur.fetchall() if _inbox_can_see(tenant_id, k))
+                        LEFT JOIN fb_chat_handover h ON h.tenant_id = %s AND h.chat_key = 'fb:' || sub.page_id || ':' || sub.psid
+                        WHERE (sub.direction = 'inbound'
+                               OR (h.chat_key IS NOT NULL AND h.reason <> 'staff' AND sub.sent_by_label = 'AI Agent'))
+                          AND (dn.done_at IS NULL OR dn.done_at < sub.created_at)
+                    """, (tenant_id, tenant_id, tenant_id, tenant_id))
+                    out["fb"] = sum(1 for (k,) in cur.fetchall() if _fb_visible_to(actor, k) and _inbox_can_see(tenant_id, k))
             # Web Chat
             if (not actor["is_team"]) or _team_member_has_webchat_access(actor["team_member_id"]):
                 cur.execute("""
@@ -36933,7 +36312,7 @@ def _inbox_waiting(customer: dict = None) -> dict:
                                (ARRAY_AGG(visitor_email  ORDER BY created_at DESC) FILTER (WHERE visitor_email  IS NOT NULL))[1] AS em
                           FROM handoff_requests
                          WHERE tenant_id = %s AND session_id NOT LIKE 'wa-meta-%%'
-                           AND session_id !~ '^(wa|playground|test|qa|sanity|sem)-'
+                           AND session_id !~ '^(wa|playground|test|qa|sanity|sem|em|fb)-'
                          GROUP BY session_id
                         HAVING BOOL_OR(status = 'pending')
                     ) h
@@ -36950,7 +36329,14 @@ def _inbox_waiting(customer: dict = None) -> dict:
             cur.close(); conn.close()
     except Exception as e:
         print("⚠️ _inbox_waiting error:", e)
-    out["total"] = out["wa"] + out["fb"] + out["web"]
+    try:   # Email (6 Dec 2026): replies to approve + emails waiting for the team
+        import email_channel as _ech
+        _t = int((customer or {}).get("tenant_id") or 0)
+        if _t:
+            out["em"] = _ech.waiting_counts(_t, lambda k, em: _inbox_can_see(_t, k, (), [em]))["total"]
+    except Exception as e:
+        print("⚠️ _inbox_waiting email:", e)
+    out["total"] = out["wa"] + out["fb"] + out["web"] + out["em"]
     g._inbox_waiting_cache = out
     return out
 
@@ -37239,7 +36625,8 @@ def inbox_api_messenger_poll():
         return jsonify({"error": "unavailable"}), 503
     if not pages:
         return jsonify({"sig": ""})
-    convs = [c for c in _get_messenger_conversations(tenant_id) if _inbox_can_see(tenant_id, c["key"])]
+    convs = [c for c in _get_messenger_conversations(tenant_id)
+             if _fb_visible_to(actor, c["key"]) and _inbox_can_see(tenant_id, c["key"])]
     sig = _hl.sha1("|".join(f'{c["key"]}:{c["last_at"]}:{c.get("assigned_to_key") or ""}'
                             for c in convs).encode()).hexdigest()[:16]
     newest_in = max((c["last_at"] for c in convs if c["last_dir"] == "inbound" and c["last_at"]), default=None)
@@ -37249,12 +36636,15 @@ def inbox_api_messenger_poll():
         return jsonify(out)
     key = request.args.get("key", "")
     has_team = _tenant_has_team(tenant_id)
+    import messenger_settings as _ms
     ctx = dict(messenger_conversations=convs, messenger_pages=pages, active_phone=key,
-               has_team=has_team, current_actor_key=actor["key"])
+               has_team=has_team, current_actor_key=actor["key"], plan_ai_on_fb=_ms.plan_ai_on(tenant_id))
     out["list_html"] = render_template("portal/_messenger_list.html", **ctx)
     if key.startswith("fb:") and any(c["key"] == key for c in convs):
         msgs = _get_messenger_messages(tenant_id, key)
         ctx["messenger_messages"] = msgs
+        _mai = _msngr_ai_ctx(tenant_id, key)
+        ctx["fb_handover"] = _mai["handover"] if _mai else None
         out["thread_html"] = render_template("portal/_messenger_thread.html", **ctx)
         out["msg_count"] = len(msgs)
     return jsonify(out)
@@ -37294,6 +36684,8 @@ def inbox_api_notify_poll():
                      ORDER BY m.created_at DESC LIMIT 5
                 """, (tenant_id, since, now))
                 for m in cur.fetchall() or []:
+                    if not _fb_visible_to(actor, m["key"]):
+                        continue
                     events.append({"channel": "messenger", "key": m["key"],
                                    "name": "Facebook contact \u00b7\u00b7\u00b7\u00b7" + (m["psid"] or "")[-4:],
                                    "preview": data_crypto.dec(m["content"]) or "(message)",
@@ -37307,7 +36699,7 @@ def inbox_api_notify_poll():
                   FROM (
                     SELECT session_id, content, created_at FROM chat_messages
                      WHERE tenant_id = %s AND role = 'user'
-                       AND session_id !~ '^(wa|playground|test|qa|sanity|sem)-'
+                       AND session_id !~ '^(wa|playground|test|qa|sanity|sem|em|fb)-'
                        AND created_at > %s::timestamptz AND created_at <= %s
                     UNION ALL
                     SELECT session_id, visitor_message, created_at FROM handoff_requests
@@ -37381,6 +36773,11 @@ def my_inbox():
     active_phone  = request.args.get("phone")
     is_messenger_active = bool(active_phone and active_phone.startswith("fb:"))
     is_webchat_active   = bool(active_phone and active_phone.startswith("web:"))
+    # Channels › Email (6 Dec 2026): 'em:<thread>' keys, ?em=approve|all.
+    email_filter = request.args.get("em") if request.args.get("em") in ("approve", "all") else None
+    is_email_active = bool((active_phone and active_phone.startswith("em:")) or email_filter)
+    if is_email_active and active_phone and not active_phone.startswith("em:"):
+        active_phone = None
 
     if connection:
         conversations = _get_inbox_conversations(tenant_id, allowed_number_ids=allowed_number_ids)
@@ -37391,7 +36788,7 @@ def my_inbox():
         # (A Messenger/Web Chat key is validated separately below, against
         # messenger_conversations/webchat_conversations, never against this
         # WhatsApp list.)
-        if not is_messenger_active and not is_webchat_active:
+        if not is_messenger_active and not is_webchat_active and not is_email_active:
             if active_phone and not any(c["customer_phone"] == active_phone for c in conversations):
                 active_phone = None
             if not active_phone and conversations:
@@ -37401,7 +36798,7 @@ def my_inbox():
                 g.access_inbox_key = active_phone     # access log (item 15, 7 Nov 2026)
 
     active_handoff_session = None
-    if active_phone and not is_messenger_active and not is_webchat_active and conversations:
+    if active_phone and not is_messenger_active and not is_webchat_active and not is_email_active and conversations:
         _ac = next((c for c in conversations if c["customer_phone"] == active_phone), None)
         if _ac and _ac.get("handoff_status") == "needs_agent":
             active_handoff_session = _ac.get("handoff_session_id")
@@ -37433,7 +36830,7 @@ def my_inbox():
     messenger_team_access = (not actor["is_team"]) or _team_member_has_messenger_access(actor["team_member_id"])
     if messenger_pages and messenger_team_access:
         messenger_conversations = [c for c in _get_messenger_conversations(tenant_id)
-                                   if _inbox_can_see(tenant_id, c["key"])]
+                                   if _fb_visible_to(actor, c["key"]) and _inbox_can_see(tenant_id, c["key"])]
         if is_messenger_active:
             if not any(c["key"] == active_phone for c in messenger_conversations):
                 # Stale/foreign key — same not-trusting-the-query-string
@@ -37467,13 +36864,34 @@ def my_inbox():
     # becomes the amber "send an approved message" box.
     wa_window_closed, wa_first_name = False, None
     if active_phone and messages is not None and not is_messenger_active and not is_webchat_active \
-            and any(c["customer_phone"] == active_phone for c in conversations):
+            and not is_email_active and any(c["customer_phone"] == active_phone for c in conversations):
         wa_window_closed = not _wa_window_open(tenant_id, active_phone)
         _wac = next((c for c in conversations if c["customer_phone"] == active_phone), None)
         wa_first_name = _inbox_attach.first_name((_wac or {}).get("display_name"))
 
+    # Email conversations (Channels › Email, 6 Dec 2026). Same own-contacts
+    # rule as the other channels; team members need the Inbox only.
+    email_ch, email_conversations, email_messages, email_thread = None, [], [], None
+    email_waiting = {"approve": 0, "team": 0, "total": 0}
+    try:
+        import email_channel as _ech
+        email_ch = _ech.get_channel(tenant_id)
+        _see = lambda k, em: _inbox_can_see(tenant_id, k, (), [em])
+        email_conversations = _ech.conversations(tenant_id, _see)
+        email_waiting = _ech.waiting_counts(tenant_id, _see)
+        if is_email_active:
+            _shown = [c for c in email_conversations if c["state"] == "approve"] if email_filter == "approve" else email_conversations
+            if not active_phone or not any(c["key"] == active_phone for c in email_conversations):
+                active_phone = _shown[0]["key"] if _shown else None
+            if active_phone:
+                email_thread = next(c for c in email_conversations if c["key"] == active_phone)
+                email_messages = _ech.messages(tenant_id, email_thread["id"])
+                g.access_inbox_key = active_phone     # access log (item 15)
+    except Exception as e:
+        print("⚠️ inbox email:", e)
+
     shopify_strip = {}
-    if active_phone and not is_messenger_active:
+    if active_phone and not is_messenger_active and not is_email_active:
         try:
             import shopify_b2b as _sb2b
             _wc = next((c for c in (webchat_conversations or []) if c.get("key") == active_phone), None) \
@@ -37481,6 +36899,22 @@ def my_inbox():
             shopify_strip = _sb2b.inbox_card(tenant_id, active_phone, _wc)
         except Exception as e:
             print("⚠️ inbox Shopify trade strip:", e)
+    _msngr_ai = (_msngr_ai_ctx(tenant_id, active_phone)
+                 if is_messenger_active and any(c["key"] == active_phone for c in messenger_conversations) else None)
+    try:
+        import messenger_settings as _ms
+        _plan_ai_on_any = _ms.plan_ai_on(tenant_id)
+        _plan_ai_on_fb = bool(messenger_pages) and _plan_ai_on_any
+    except Exception:
+        _plan_ai_on_fb = _plan_ai_on_any = False
+    web_chat_on = False      # Inbox with no channel connected (7 Dec 2026)
+    try:
+        _wcc = get_db_connection(); _wcu = _wcc.cursor()
+        _wcu.execute("SELECT chatbox_seen_at IS NOT NULL FROM tenants WHERE id=%s", (tenant_id,))
+        web_chat_on = bool((_wcu.fetchone() or [False])[0])
+        _wcu.close(); _wcc.close()
+    except Exception as e:
+        print("⚠️ inbox web chat on:", e)
     return render_template(
         "portal/inbox.html",
         active_done=_inbox_done_info(tenant_id, active_phone),   # "Mark as done" (16 Nov 2026)
@@ -37514,9 +36948,21 @@ def my_inbox():
         chat_tr=_chat_tr_inbox_ctx(tenant_id),   # Chat Translation, B2B (2026-10-29)
         disc=_disc_inbox_ctx(tenant_id, active_phone) if is_webchat_active else None,   # Discounts in Chat (11 Nov 2026)
         web_taken_over=_web_chat_is_taken_over(tenant_id, active_phone) if is_webchat_active else False,
+        msngr_ai=_msngr_ai,
+        plan_ai_on_fb=_plan_ai_on_fb,
+        plan_ai_on_any=_plan_ai_on_any,
+        web_chat_on=web_chat_on,
+        fb_handover=(_msngr_ai or {}).get("handover"),
         inbox_ui2=inbox_ui2,
         wa_window_closed=wa_window_closed,
         wa_first_name=wa_first_name,
+        is_email_active=is_email_active,
+        email_filter=email_filter or "all",
+        email_ch=email_ch,
+        email_conversations=email_conversations,
+        email_messages=email_messages,
+        email_thread=email_thread,
+        email_waiting=email_waiting,
     )
 
 
@@ -37555,6 +37001,23 @@ def inbox_customer_panel():
             lead_url=(lambda i: url_for("portal.lead_detail", lead_id=i)) if _team_member_has_permission("leads.page") else None,
             quote_url=lambda i: url_for("portal.quotes_request_detail", request_id=i),
             shopify_card=card)
+        try:     # Image to Quotation phase 5: the Photo enquiry card
+            _card = {} if not _inbox_can_see(tenant_id, key, numbers, emails) else _pi.inbox_card(tenant_id, key,
+                                   lambda e, t: url_for("portal.inbox_photo_enquiry_photo", enquiry_id=e, token=t),
+                                   lambda i: url_for("portal.quotes_request_detail", request_id=i)
+                                   if _team_member_has_permission("leads.page") else "")
+            if _card:
+                data["photo_enquiry"] = _card
+        except Exception as _e:
+            print("⚠️ inbox panel photo card:", _e)
+        try:     # AI Agent follow-ups for this customer (8 Dec 2026, mock-up screen 4)
+            import sfu_engine as _sfe
+            _note = _sfe.lead_note(tenant_id, data.get("lead_id")) if data.get("lead_id") else {}
+            if _note:
+                data["followup"] = {"text": _sfe.note_words(tenant_id, _note),
+                                    "url": url_for("portal.follow_ups_page", tab=_note.get("tab") or "now")}
+        except Exception as _e:
+            print("⚠️ inbox panel follow-up note:", _e)
         return jsonify(data)
     except Exception as e:
         print("⚠️ inbox customer panel:", e)
@@ -37699,7 +37162,15 @@ def _inbox_send_answer(resp):
 @portal_bp.route("/inbox/<path:phone>/reply", methods=["POST"])
 @team_feature("inbox.reply")
 def inbox_reply(phone: str):
-    return _inbox_send_answer(_inbox_reply(phone))
+    resp = _inbox_send_answer(_inbox_reply(phone))
+    # Guardrail (10 Dec 2026): someone answered, so the hand-over box is done.
+    try:
+        if (request.form.get("reply") or "").strip() and _customer_id():
+            import guardrail_inbox_routes as _gir
+            _gir.close_for_key(int(_get_customer(_customer_id())["tenant_id"]), phone)
+    except Exception as e:
+        print("⚠️ guardrail hand-over close:", e)
+    return resp
 
 
 def _inbox_reply(phone: str):
@@ -38223,6 +37694,16 @@ def _get_tenant_plan(tenant_id: int) -> dict:
         row["period_start"]       = period_start
         # A plan with no AI messages (PhiXtra Connect) has no quota to run out of.
         row["is_over_quota"]      = limit > 0 and used >= limit
+        # Extra AI messages bought on Buy Credits (6 Dec 2026) keep the AI on.
+        try:
+            _xc = get_db_connection(); _xcur = _xc.cursor()
+            _xcur.execute("SELECT COALESCE(extra_ai_messages,0) FROM tenants WHERE id=%s", (int(tenant_id),))
+            row["extra_ai_messages"] = int((_xcur.fetchone() or [0])[0])
+            _xcur.close(); _xc.close()
+        except Exception:
+            row["extra_ai_messages"] = 0
+        if row["extra_ai_messages"] > 0:
+            row["is_over_quota"] = False
         if limit == 0:
             row["usage_pct"] = 0
 
@@ -38248,6 +37729,22 @@ def _get_tenant_plan(tenant_id: int) -> dict:
         # Words for the trial banners and emails
         row["free_plan_name"]     = "PhiXtra Connect"
         row["trial_plan_name"]    = TRIAL_PLAN_NAMES[_trial_plan_slug(row.get("source_type"), channel)]
+        # One plan set (6 Dec 2026): the trial is Scale with Quotes & RFQ
+        # (not for Shopify stores until their review is approved).
+        if row["is_trial"] and row.get("plan_slug") in TRIAL_PLAN_NAMES:
+            row["trial_plan_name"] = TRIAL_PLAN_NAMES[row["plan_slug"]]
+        elif row["ai_trial_available"]:
+            try:
+                _tc = get_db_connection(); _tcur = _tc.cursor()
+                _tcur.execute("""SELECT 1 FROM plans WHERE slug=%s AND is_active
+                                  AND NOT EXISTS (SELECT 1 FROM shopify_shops s
+                                                   WHERE s.tenant_id=%s AND s.uninstalled_at IS NULL)""",
+                              (_plan_set.TRIAL_PLAN_SLUG, int(tenant_id)))
+                if _tcur.fetchone():
+                    row["trial_plan_name"] = TRIAL_PLAN_NAMES[_plan_set.TRIAL_PLAN_SLUG]
+                _tcur.close(); _tc.close()
+            except Exception:
+                pass
         row["ai_customers_words"] = ("your WhatsApp customers and website visitors" if channel == "both"
                                      else "your WhatsApp customers" if is_wa else "your website visitors")
         # The daily check switches the trial off early on trial_ends_at, so
@@ -38295,6 +37792,8 @@ def _tenant_is_b2b(tenant_id) -> bool:
 
 
 def _plan_visible_to(plan, merchant_mode: str, is_b2b: bool = False) -> bool:
+    if (plan or {}).get("is_legacy"):
+        return False   # older plans: kept for businesses on them, never sold (6 Dec 2026)
     # B2B plans are only for B2B businesses, and B2B businesses buy B2B plans
     # (plus the free plan / Custom for everyone).
     if _is_b2b_plan(plan):
@@ -38359,6 +37858,17 @@ def billing_plans():
     if _cur and not _plan_visible_to(_cur, merchant_mode, is_b2b) and _cur not in single_plans:
         single_plans = [_cur] + single_plans
 
+    # One plan set (6 Dec 2026): Free, Starter, Growth, Scale and Custom for
+    # every business, every channel in every plan. Older plans (is_legacy) are
+    # only shown to the business on one, as its current plan.
+    plans_now = [p for p in plans if not p.get("is_legacy")]
+    single_plans = sorted([p for p in plans_now if not p.get("is_custom")], key=lambda p: p.get("sort_order") or 0)
+    custom_plans = [p for p in plans_now if p.get("is_custom")]
+    dual_plans = []
+    if _cur and _cur.get("is_legacy"):
+        single_plans = [_cur] + single_plans
+    has_own_plans = True
+
     # Default the toggle to whichever mode the merchant is currently on.
     default_channel_mode = "dual" if (current.get("channel_mode") == "dual"
                                       or request.args.get("view") == "dual"
@@ -38387,21 +37897,51 @@ def billing_plans():
         # 13 Nov 2026: Starter + WhatsApp left Shopify (8-plan limit); Shopify
         # stores connect WhatsApp free instead, so it is never offered here.
         _shop_slugs = set(shopify_billing.PLAN_MAP.values()) - {"startup_dual"}
-        _pool = single_plans + dual_plans + custom_plans
-        single_plans = [p for p in plans if p in _pool and (p["slug"] in _shop_slugs
-                        or p["id"] == current.get("plan_id"))]
+        # Shopify keeps its own plans until the App Store review is approved
+        # (6 Dec 2026): they are older plans here, so pick them from all plans.
+        single_plans = [p for p in plans if (p["slug"] in _shop_slugs and _is_b2b_plan(p) == is_b2b)
+                        or p["id"] == current.get("plan_id")]
         single_plans.sort(key=lambda p: float(p.get("price_dollars") or 0))
         dual_plans, custom_plans = [], []
     for p in plans:
         p["my_price"] = _plan_price(p, plan_ccy) if plan_ccy else 0
         p["my_annual_month"] = (_yearly_per_month(p["my_price"], p.get("annual_discount_pct"))
                                 if p["my_price"] else 0)
+        p["addon_price"] = (_plan_set.addon_price(p["id"], plan_ccy)
+                            if plan_ccy and plan_ccy != "NGN" and not shop_bill else 0)
+    default_channel_mode = "single"
+    addon_offer = _plan_set.addon_offer()
+    seat_price = _plan_set.money_for(_plan_set.extra("extra_seat"), plan_ccy) if plan_ccy else 0
+    # One plan set cards (14 Dec 2026): lines + tooltips from Admin › Plans › Pricing page
+    i2q_extra_price = _plan_set.money_for(_plan_set.extra("i2q_extra"), plan_ccy) if plan_ccy else 0
+    try:
+        import pricing_lines as _pl
+        _c = get_db_connection(); _cu = _c.cursor()
+        try:
+            plan_lines = _pl.portal_plan_lines(_cu)
+            _c.commit()
+        finally:
+            _cu.close(); _c.close()
+    except Exception as _e:
+        print("⚠️ billing plans lines:", _e)
+        plan_lines = {}
 
+    # 15 Dec 2026: "More AI messages · from …" reads the cheapest active pack
+    # (Admin › Credit Top-ups), never a price written in the page.
+    ai_pack_from = None
+    try:
+        _c = get_db_connection(); _k = _c.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        _k.execute("""SELECT credits, price_pence, price_ngn FROM credit_packages
+                       WHERE package_type='ai_messages' AND is_active ORDER BY credits LIMIT 1""")
+        ai_pack_from = _k.fetchone(); _k.close(); _c.close()
+    except Exception as e:
+        print("⚠️ billing_plans ai_pack_from:", e)
     return render_template(
         "portal/billing_plans.html",
         customer=customer,
         current=current,
         plan_ccy=plan_ccy,
+        ai_pack_from=ai_pack_from,
         shop_bill=shop_bill,
         ccy_sign=PLAN_CURRENCY_SIGN.get(plan_ccy, ""),
         ccy_name=PLAN_CURRENCY_NAME.get(plan_ccy, ""),
@@ -38410,6 +37950,11 @@ def billing_plans():
         dual_plans=dual_plans,
         custom_plans=custom_plans,
         default_channel_mode=default_channel_mode,
+        addon_offer=addon_offer,
+        addon_state=_plan_set.tenant_addons(tenant_id).get(_plan_set.ADDON_QUOTES),
+        seat_price=seat_price,
+        i2q_extra_price=i2q_extra_price,
+        plan_lines=plan_lines,
         merchant_mode=merchant_mode,
         has_own_plans=has_own_plans,
         plan_feats=plan_feats,
@@ -38784,6 +38329,22 @@ def billing_plan_upgrade():
         flash("Could not initialise Stripe price. Please try again.", "danger")
         return redirect(url_for("portal.billing_plans"))
 
+    # Quotes & RFQ add-on (6 Dec 2026): a second line on the same subscription.
+    line_items = [{"price": price_id, "quantity": 1}]
+    addon = ""
+    if request.form.get("addon") == _plan_set.ADDON_QUOTES:
+        _ap = _plan_set.addon_price(plan["id"], currency)
+        if _ap > 0:
+            _ap_pence = (round(_ap * 100) if cycle == "monthly"
+                         else _yearly_per_month(_ap, plan.get("annual_discount_pct")) * 12 * 100)
+            line_items.append({"price_data": {
+                "currency": currency.lower(), "unit_amount": int(_ap_pence),
+                "recurring": {"interval": "month" if cycle == "monthly" else "year"},
+                "product_data": {"name": "Quotes & RFQ add-on",
+                                 "metadata": {"phixtra_addon": _plan_set.ADDON_QUOTES}}},
+                "quantity": 1})
+            addon = _plan_set.ADDON_QUOTES
+
     try:
         stripe.api_key  = os.getenv("STRIPE_SECRET_KEY")
         stripe_cus_id   = _get_or_create_stripe_customer(customer)
@@ -38793,7 +38354,7 @@ def billing_plan_upgrade():
         sess = stripe.checkout.Session.create(
             mode="subscription",
             **cus_param,
-            line_items=[{"price": price_id, "quantity": 1}],
+            line_items=line_items,
             success_url=f"{_PORTAL_BASE_URL}/billing/plans?sub_success=1",
             cancel_url =f"{_PORTAL_BASE_URL}/billing/plans?sub_canceled=1",
             metadata={
@@ -38802,6 +38363,7 @@ def billing_plan_upgrade():
                 "plan_slug":  plan_slug,
                 "cycle":      cycle,
                 "currency":   currency,
+                "addon":      addon,
                 ("amount_gbp" if currency == "GBP" else "amount_usd"): str(amount_main),
             },
             subscription_data={
@@ -38810,6 +38372,7 @@ def billing_plan_upgrade():
                     "plan_id":   str(plan["id"]),
                     "plan_slug": plan_slug,
                     "cycle":     cycle,
+                    "addon":     addon,
                 }
             },
         )
@@ -38818,6 +38381,126 @@ def billing_plan_upgrade():
         print("⚠️ billing_subscribe Stripe error:", e)
         flash("Could not reach Stripe. Please try again.", "danger")
         return redirect(url_for("portal.billing_plans"))
+
+
+# ── Extra staff seats (6 Dec 2026, approved mock-up) ─────────────────────────
+# £19 a seat a month (Admin › Plans › Extras), its own Stripe subscription
+# whose quantity is the number of seats. Owner only. A removed seat stays
+# until the end of the paid month. Shopify stores move up a plan instead.
+
+def _seat_owner_or_back():
+    back = redirect(url_for("portal.team_page"))
+    if session.get("team_member_id") or session.get("impersonate_customer_id"):
+        flash("Only the account owner can add or remove seats.", "danger")
+        return None, back
+    customer = _get_customer(_customer_id())
+    if not customer:
+        return None, redirect(url_for("portal.login"))
+    if shopify_billed():
+        flash("Your plan is billed through Shopify. To add team members, choose a bigger plan in Shopify.", "info")
+        return None, back
+    return customer, None
+
+
+@portal_bp.route("/billing/seats/add", methods=["POST"])
+@owner_only
+def billing_seats_add():
+    r = _require_login()
+    if r: return r
+    customer, back = _seat_owner_or_back()
+    if back: return back
+    tenant_id = int(customer["tenant_id"])
+    try:
+        seats = max(1, min(50, int(request.form.get("seats") or 1)))
+    except ValueError:
+        seats = 1
+    currency = _plan_currency(customer)
+    extra = _plan_set.extra("extra_seat")
+    price = _plan_set.money_for(extra, currency)
+    if currency == "NGN" or price <= 0:
+        flash("Extra seats can't be bought online in your currency yet. Please contact support@phixtra.com.", "info")
+        return redirect(url_for("portal.team_page"))
+    if not _stripe_ok():
+        flash("Card payments are not set up yet. Contact support.", "warning")
+        return redirect(url_for("portal.team_page"))
+    stripe.api_key = os.getenv("STRIPE_SECRET_KEY")
+    row = _plan_set._seat_row(tenant_id)
+    try:
+        if row.get("extra_seats_sub_id"):
+            # Already paying for seats: raise the quantity (Stripe bills the part month).
+            sub = stripe.Subscription.retrieve(row["extra_seats_sub_id"]).to_dict()
+            if sub.get("status") in ("active", "trialing", "past_due"):
+                item = sub["items"]["data"][0]
+                # Seats kept after this month + the new ones. Stripe's quantity
+                # already left out removed seats (or the subscription was set to
+                # end when the last seat was removed: switch that off again).
+                keep = int(row.get("extra_seats") or 0) - int(row.get("extra_seats_ending") or 0)
+                new_qty = max(0, keep) + seats
+                if sub.get("cancel_at_period_end"):
+                    stripe.Subscription.modify(row["extra_seats_sub_id"], cancel_at_period_end=False)
+                stripe.SubscriptionItem.modify(item["id"], quantity=new_qty, proration_behavior="create_prorations")
+                _plan_set.seats_bought(tenant_id, seats, row["extra_seats_sub_id"])
+                insert_audit_log(action="extra_seats_added", tenant_id=tenant_id,
+                                 details={"seats": seats, "price_each": price, "currency": currency})
+                flash(f"{seats} seat{'s' if seats != 1 else ''} added. You can add the team member now.", "success")
+                return redirect(url_for("portal.team_page"))
+        stripe_cus_id = _get_or_create_stripe_customer(customer)
+        cus_param = ({"customer": stripe_cus_id} if stripe_cus_id else {"customer_email": customer["email"]})
+        sess = stripe.checkout.Session.create(
+            mode="subscription",
+            **cus_param,
+            line_items=[{"price_data": {
+                "currency": currency.lower(), "unit_amount": int(round(price * 100)),
+                "recurring": {"interval": "month"},
+                "product_data": {"name": "Extra staff seat", "metadata": {"phixtra_extra": "extra_seat"}}},
+                "quantity": seats}],
+            success_url=f"{_PORTAL_BASE_URL}/team?seats_added=1",
+            cancel_url=f"{_PORTAL_BASE_URL}/team",
+            metadata={"tenant_id": str(tenant_id), "kind": "extra_seats", "seats": str(seats)},
+            subscription_data={"metadata": {"tenant_id": str(tenant_id), "kind": "extra_seats"}},
+        )
+        return redirect(sess.url)
+    except Exception as e:
+        print("⚠️ billing_seats_add Stripe error:", e)
+        flash("Could not reach Stripe. Please try again.", "danger")
+        return redirect(url_for("portal.team_page"))
+
+
+@portal_bp.route("/billing/seats/remove", methods=["POST"])
+@owner_only
+def billing_seats_remove():
+    r = _require_login()
+    if r: return r
+    customer, back = _seat_owner_or_back()
+    if back: return back
+    tenant_id = int(customer["tenant_id"])
+    row = _plan_set._seat_row(tenant_id)
+    keep = int(row.get("extra_seats") or 0) - int(row.get("extra_seats_ending") or 0)
+    if keep <= 0 or not row.get("extra_seats_sub_id"):
+        flash("You have no extra seats to remove.", "info")
+        return redirect(url_for("portal.team_page"))
+    active = sum(1 for m in _get_team_members(tenant_id) if m["is_active"])
+    _limit = _get_staff_limit(tenant_id)
+    if _limit != -1 and active > _limit - int(row.get("extra_seats_ending") or 0) - 1:
+        flash("All your seats are in use. Deactivate a team member first, then remove the seat.", "warning")
+        return redirect(url_for("portal.team_page"))
+    try:
+        stripe.api_key = os.getenv("STRIPE_SECRET_KEY")
+        sub = stripe.Subscription.retrieve(row["extra_seats_sub_id"]).to_dict()
+        item = sub["items"]["data"][0]
+        new_qty = int(item.get("quantity") or 0) - 1
+        if new_qty <= 0:
+            stripe.Subscription.modify(row["extra_seats_sub_id"], cancel_at_period_end=True)
+        else:
+            stripe.SubscriptionItem.modify(item["id"], quantity=new_qty, proration_behavior="none")
+        _plan_set.seats_ending(tenant_id, 1)
+        insert_audit_log(action="extra_seat_removed", tenant_id=tenant_id, details={"seats": 1})
+        flash("Seat removed. It stays until the end of this month, and you won't be charged for it after that.",
+              "success")
+    except Exception as e:
+        print("⚠️ billing_seats_remove Stripe error:", e)
+        flash("Could not reach Stripe. Please try again.", "danger")
+    return redirect(url_for("portal.team_page"))
 
 
 @portal_bp.route("/billing/plan-upgrade/callback")
@@ -39960,10 +39643,15 @@ def lead_followup_set(lead_id: int):
     # Change date (user 2026-10-23): how, what to do and — when an existing
     # date moves — why, are all required.
     had = _fu.lead_view(tenant_id, lead_id, _tp.tz_for(tenant_id))["current"]
-    if channel not in _fu.CHANNEL_LABELS:
+    # With AI follow-ups only the date counts (10 Dec 2026): your AI Agent picks
+    # the channel and writes the follow-up, so how / what to do aren't asked.
+    ai_fu = _fu_ai_on(tenant_id)
+    if ai_fu:
+        channel, note = None, None
+    elif channel not in _fu.CHANNEL_LABELS:
         flash("Choose how you will follow up. Nothing was saved.", "danger")
         return redirect(_fu_back(back))
-    if not note:
+    if not ai_fu and not note:
         flash("Write what to do at the follow-up. Nothing was saved.", "danger")
         return redirect(_fu_back(back))
     if had and had["due_date"] != follow_up and not why_moved:
@@ -39971,6 +39659,11 @@ def lead_followup_set(lead_id: int):
         return redirect(_fu_back(back))
     _fu.set_next(tenant_id, lead_id, follow_up, _current_actor(customer), "manual", note=note or None,
                  channel=channel, reschedule=True)
+    try:   # board 10: also moves an AI Agent follow-up planned for the customer's date
+        import sfu_engine as _sfe
+        _sfe.move_plan(tenant_id, lead_id, follow_up, _current_actor(customer)["label"])
+    except Exception as e:
+        print("⚠️ move AI follow-up plan:", e)
     staff_activity.log("lead_edited", tenant_id, lead_id=lead_id,
                        detail=f"Next follow-up set for {follow_up:%a %-d %b}" + (f" · {why_moved}" if why_moved else ""))
     flash(f"{lead['customer_name']}: next follow-up {follow_up:%A %-d %B}.", "success")
@@ -40025,6 +39718,18 @@ def lead_log_contact(lead_id: int):
     if not results:
         flash("Choose what you did: call, WhatsApp, email, LinkedIn or meeting. Nothing was saved.", "danger")
         return redirect(back)
+    # Board 18 (10 Dec 2026): with AI follow-ups, staff only log calls, meetings
+    # and LinkedIn steps; your AI Agent already reads WhatsApp and email, and it
+    # plans the next follow-up itself (no date, channel or "what to do").
+    try:
+        import sfu_engine as _sfe18
+        ai_fu = _sfe18.ai_followups_for(tenant_id)
+    except Exception as e:
+        print("⚠️ log contact AI check:", e)
+        ai_fu = False
+    if ai_fu and kind not in ("call", "meeting", "linkedin"):
+        flash("Your AI Agent already reads WhatsApp and email. Log a call, a meeting or a LinkedIn step. Nothing was saved.", "danger")
+        return redirect(back)
     if result not in results:
         flash("Choose how it went. Nothing was saved.", "danger")
         return redirect(back)
@@ -40057,6 +39762,8 @@ def lead_log_contact(lead_id: int):
             flash("Choose why they are Not a Fit. Nothing was saved.", "danger")
             return redirect(back)
         follow_up = None
+    elif ai_fu:
+        follow_up = None          # your AI Agent plans the next follow-up from this
     else:
         follow_up, why = _followup_from_form(lead, tenant_id)
         if why:
@@ -40096,11 +39803,18 @@ def lead_log_contact(lead_id: int):
         staff_activity.log(action, tenant_id, lead_id=lead_id, detail=label + (f"\n{note[:300]}" if note else ""))
         source = action
     _fu.add_note(tenant_id, lead_id, kind, label, note, actor)
+    try:   # an AI Agent "Call them" / "Message them" job for this deal is now done
+        import sfu_engine as _sfe
+        _sfe.close_todo(tenant_id, lead_id, actor.get("label") or "", actor.get("key") or "", label)
+    except Exception as e:
+        print("⚠️ AI follow-up close:", e)
     if follow_up:
         _fu.set_next(tenant_id, lead_id, follow_up, actor, source, note=next_note, channel=channel)
     if naf_reason:
         _lead_mark_not_a_fit(lead, naf_reason, actor["label"])
         flash(f"{name}: {label.lower()}, saved. Marked Not a Fit, so no more follow-ups.", "success")
+    elif ai_fu:
+        flash(f"{name}: {label.lower()}, saved. Your AI Agent plans the next follow-up from this.", "success")
     else:
         flash(f"{name}: {label.lower()}, saved." + (f" Next follow-up {follow_up:%a %-d %b}." if follow_up else ""), "success")
     return redirect(back)
@@ -40113,6 +39827,8 @@ def follow_ups_workload():
     salesperson (or you, if it's unassigned) already has each day."""
     r = _require_login()
     if r: return jsonify({"days": {}})
+    if not _team_member_has_permission("leads.page"):     # role check (7 Dec 2026)
+        return jsonify({"days": {}}), 403
     customer  = _get_customer(_customer_id())
     tenant_id = int(customer["tenant_id"])
     try:
@@ -40153,7 +39869,14 @@ def follow_ups_page():
     if who not in ("me", "none", "all") and who not in keys:
         who = "all"
     assigned = actor["key"] if who == "me" else (None if who == "all" else who)
-    tab = request.args.get("tab") if request.args.get("tab") in ("now", "upcoming", "nodate", "done") else "now"
+    tab = request.args.get("tab") if request.args.get("tab") in ("approve", "now", "upcoming", "nodate", "done") else None
+    ai = _sfu_followups_context(tenant_id, customer, actor, "" if assigned == "none" else assigned, tab)
+    if tab == "approve" and not ai["on"]:
+        tab = "now"
+    _hands = any(x["kind"] == "hand" for x in ai.get("todo", []))
+    tab = tab or ("now" if _hands else ("approve" if ai["n_approve"] else "now"))
+    if tab == "nodate" and ai.get("on"):
+        tab = "upcoming"     # board 12: your AI Agent sets every customer's date
     scope_sql, scope_params = _lead_scope("mpl")
     data = _fu.due_list(tenant_id, scope_sql, scope_params, assigned=assigned, days_ahead=60)
     nodate = _fu.no_date_list(tenant_id, scope_sql, scope_params, assigned=assigned)
@@ -40199,10 +39922,606 @@ def follow_ups_page():
         if summary.get(""):
             team_rows.append(dict(summary[""], key="none", display="Unassigned"))
     who_name = {"me": "Just mine", "all": "Everyone", "none": "Unassigned leads"}.get(who) or shown.get(who, "")
-    return render_template("portal/follow_ups.html", d=data, nodate=nodate, done=done, upcoming=upcoming,
+    my_list = _my_list_context(tenant_id, customer, actor)
+    fu_email = _fu_email_context(tenant_id, customer)
+    view = _fu_page_view(tenant_id, tab, ai, data, nodate, done, li_urls, last_notes,
+                         see_all and who != "me", assigned, scope_sql, scope_params)
+    return render_template("portal/follow_ups.html", my_list=my_list, fu_email=fu_email, d=data, nodate=nodate, done=done, upcoming=upcoming, view=view,
                            tab=tab, who=who, who_name=who_name, people=people, see_all=see_all,
                            team_rows=team_rows, me_sum=me_sum or {}, li_urls=li_urls, last_notes=last_notes,
-                           tz=_tp.tz_for(tenant_id), **_fu_ui_context(tenant_id))
+                           tz=_tp.tz_for(tenant_id), ai=ai, **_fu_ui_context(tenant_id))
+
+
+def _fu_quote_drafts(tenant_id: int, assigned) -> list:
+    """Board 14 (9 Dec 2026): quotations your AI Agent prepared by itself that
+    nobody has sent yet, oldest first."""
+    import psycopg2.extras as _pe
+    import quote_quotes as _qqm
+    import quote_approval as _qa
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor(cursor_factory=_pe.RealDictCursor)
+        q = """SELECT q.id FROM quotations q JOIN quote_requests r ON r.id=q.request_id AND r.tenant_id=q.tenant_id
+                WHERE q.tenant_id=%s AND q.status='draft' AND (q.data->>'auto_ai')::boolean IS TRUE
+                  AND r.status='to_quote'"""
+        args = [tenant_id]
+        if assigned is not None:
+            q += " AND COALESCE(r.assigned_key,'') = %s"
+            args.append(assigned)
+        cur.execute(q + " ORDER BY q.created_at LIMIT 100", args)
+        ids = [r["id"] for r in cur.fetchall()]
+    finally:
+        conn.close()
+    tz = _tp.tz_for(tenant_id)
+    can = _can_approve()
+    out = []
+    for qid in ids:
+        qq = _qqm.get(tenant_id, qid)
+        req = _qr.get(tenant_id, qq["request_id"]) if qq else None
+        if not req:
+            continue
+        chk = _qqm.checks(tenant_id, qq, req)
+        bad = [t for lvl, t in chk if lvl == "bad"]
+        blocked = _qa.blocks_send(tenant_id, qq, req, can)
+        cov = _qqm.ai_cover(qq, tenant_id) or {}
+        doc = _qqm.to_doc(tenant_id, qq, _qqm._design(tenant_id, qq), req)
+        cur_code = qq.get("currency") or req.get("currency") or ""
+        lines = []
+        for ln in (qq["data"] or {}).get("lines") or []:
+            p = ln.get("price")
+            lines.append(f"{_qqm.line_name(ln)} × {'%g' % float(ln.get('qty') or 0)} {ln.get('unit') or ''}".strip()
+                         + (f" — {cur_code} {float(p):,.2f}" if p not in (None, "") else " — no price yet"))
+        to = req.get("buyer_email") or req.get("buyer_phone") or ""
+        why_not = ("Needs approval first (Quotation settings)." if blocked else
+                   ("Fill these in first: " + "; ".join(bad)) if bad else "" if to else "No email or WhatsApp number to send it to.")
+        import datetime as _dtm
+        age_m = int((_dtm.datetime.now(_dtm.timezone.utc) - qq["created_at"]).total_seconds() // 60) if qq.get("created_at") else 0
+        out.append({"qid": qid, "request_id": req["id"], "lead_id": req.get("lead_id"), "number": _qqm.full_number(qq),
+                    "name": req.get("buyer_name") or req.get("buyer_company") or "Customer",
+                    "company": req.get("buyer_company") if req.get("buyer_name") else "",
+                    "needed_by": req["needed_by"].strftime("%a %-d %b") if req.get("needed_by") else "",
+                    "deliver_to": req.get("deliver_to") or "", "to": to,
+                    "total": f"{cur_code} {float(doc.get('total') or 0):,.2f}".strip() if doc.get("total") is not None else "",
+                    "missing": "; ".join(bad)[:300], "lines": lines, "cover": cov.get("body") or "",
+                    "subject": cov.get("subject") or "", "ready": not bad and not blocked and bool(to), "why_not": why_not,
+                    "can_send": True,
+                    "age": (f"{age_m} min" if age_m < 60 else f"{age_m // 60} h" if age_m < 2880 else f"{age_m // 1440} days")})
+    return out
+
+
+def _fu_upcoming_sql(assigned, scope_sql):
+    q = f"""FROM sfu_next n JOIN merchant_pipeline_leads mpl ON mpl.id=n.lead_id AND mpl.tenant_id=n.tenant_id
+             WHERE n.tenant_id=%s AND mpl.outcome IS NULL AND mpl.dropped_at IS NULL {scope_sql}"""
+    if assigned is not None:
+        q += " AND COALESCE(mpl.assigned_key,'') = %s"
+    return q
+
+
+def _fu_upcoming_count(tenant_id, assigned, scope_sql, scope_params) -> int:
+    try:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT count(*) " + _fu_upcoming_sql(assigned, scope_sql),
+                        [tenant_id] + list(scope_params) + ([assigned] if assigned is not None else []))
+            return int(cur.fetchone()[0] or 0)
+        finally:
+            conn.close()
+    except Exception as e:
+        print("⚠️ follow-ups upcoming count:", e)
+        return 0
+
+
+def _fu_upcoming_rows(tenant_id, names, tz, show_who, assigned, scope_sql, scope_params, can_set, stage_name) -> list:
+    """Board 12 (9 Dec 2026): every open customer's next follow-up, the date
+    your AI Agent set (or a person, or the customer's own date)."""
+    import psycopg2.extras as _pe
+    import sfu_temp as _stmp
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor(cursor_factory=_pe.RealDictCursor)
+        cur.execute("""SELECT n.lead_id, n.due_at, n.stage AS fu_stage, n.step, n.set_by, mpl.customer_name, mpl.contact_person,
+                              mpl.is_opportunity, mpl.stage, mpl.assigned_to, mpl.email """ + _fu_upcoming_sql(assigned, scope_sql)
+                    + " ORDER BY n.due_at LIMIT 300",
+                    [tenant_id] + list(scope_params) + ([assigned] if assigned is not None else []))
+        got = cur.fetchall()
+    finally:
+        conn.close()
+    temps = _stmp.show_many(tenant_id, [r["lead_id"] for r in got])
+    out = []
+    for r in got:
+        due = r["due_at"].astimezone(tz)
+        by = r["set_by"] or "ai"
+        by_words = {"ai": "your AI Agent", "customer": "the customer's own date"}.get(by, by)
+        tp = temps.get(r["lead_id"]) or ("", "")
+        nth = ["1st", "2nd", "3rd"][max(0, min(int(r["step"] or 0), 2))]
+        F = [["Step", stage_name(r)], ["Hot / Warm / Cold", tp[0], "up" if tp[1] == "up" else ("warn" if tp[1] == "down" else "strong")],
+             ["Follow-up", f"{nth} of 3"], ["Date", due.strftime("%a %-d %b"), "strong"],
+             ["Date set by", by_words, "link" if by == "ai" else ""], ["Owner", r.get("assigned_to") if show_who else ""]]
+        acts = []
+        if can_set:
+            acts.append({"t": "Change date", "do": "attr", "attr": "data-fx-resched", "primary": True,
+                         "val": {"leadId": r["lead_id"], "name": r["customer_name"], "due": due.date().isoformat(),
+                                 "opp": bool(r.get("is_opportunity"))},
+                         "tip": "Pick another day. Your AI Agent follows your date. It can be moved, never left empty."})
+        out.append({"id": f"up{r['lead_id']}", "group": "", "name": r.get("contact_person") or r["customer_name"],
+                    "sub": r["customer_name"] if r.get("contact_person") else "", "stage": stage_name(r),
+                    "time": due.strftime("%a %-d %b"), "hot": False, "dot": "date", "badge": ["Next follow-up", "ai"],
+                    "fields": [f for f in F if f[1]], "block": None,
+                    "links": [{"t": "Open opportunity" if r.get("is_opportunity") else "Open lead",
+                               "url": url_for("portal.lead_detail", lead_id=r["lead_id"])}],
+                    "actions": acts, "check": False})
+    return out
+
+
+def _fu_page_view(tenant_id: int, tab: str, ai: dict, data: dict, nodate: dict, done: list, li_urls: dict,
+                  last_notes: dict, show_who: bool, assigned, scope_sql: str, scope_params: list) -> dict:
+    """Follow-ups page, board 12 (9 Dec 2026, mock-up WaucrJbDvUV47FJm8tGnr4
+    version 1796836399-bb6a): one list (Customer / Step / time) and a details
+    panel of labelled fields for every tab, plus the From enquiry to Won strip.
+    Rows: {id, group, name, sub, stage, time, hot, dot, badge, fields, block,
+    links, actions, check, ai_id}."""
+    import stage_followups as _sfm
+    import merchant_pipeline as _mpx
+    names = _sfm.stage_names(tenant_id)
+    tz = _tp.tz_for(tenant_id)
+    # The same checks the page's own buttons used (portal_app context processor).
+    _perm = {}
+    for _f in current_app.template_context_processors[None]:
+        if getattr(_f, "__name__", "") == "_inject_staff_can_open":
+            _perm = _f()
+            break
+    can_set = bool(_perm) and _perm["staff_can_open"]("portal.lead_followup_set")
+    can_wa = bool(_perm) and _perm["staff_can"]("inbox.send_new")
+
+    def stage_name(r):
+        if not r.get("is_opportunity"):
+            return names.get("lead", "Lead")
+        k = _mpx.open_stage(r.get("stage") or "")
+        return names.get(k) or (r.get("stage") or "").replace("_", " ").capitalize()
+
+    def lead_url(r):
+        return url_for("portal.lead_detail", lead_id=r["lead_id"])
+
+    def contact_action(r, how):
+        ph = (r.get("phone") or r.get("whatsapp_number") or "")
+        if how == "whatsapp" and r.get("whatsapp_number") and can_wa:
+            return {"t": "WhatsApp", "do": "wa", "lead": r["lead_id"]}
+        if how == "email" and r.get("email"):
+            return {"t": "Email", "do": "link", "url": "mailto:" + r["email"]}
+        if how == "linkedin" and li_urls.get(r["lead_id"]):
+            return {"t": "Open profile", "do": "link", "url": li_urls[r["lead_id"]], "blank": True}
+        if how in ("call", "meeting") and ph:
+            return {"t": "Call", "do": "link", "url": "tel:" + ph.replace(" ", "")}
+        return None
+
+    rows = []
+    # ── AI Agent rows (hand-overs, to approve, calls, reminders) ──
+    import sfu_temp as _stmp
+    temps = _stmp.show_many(tenant_id, [x["lead_id"] for x in ai.get("approve", []) + ai.get("todo", [])]) \
+        if ai.get("on") and tab in ("now", "approve") else {}
+
+    def quote_row(x):
+        """Board 14: a quotation your AI Agent prepared. Approve and send / Edit / Reject."""
+        F = [["Step", names.get("qualified", "Quote requested")], ["Quotation", x["number"], "strong"],
+             ["Needed by", x["needed_by"] or "Not given yet"], ["Deliver to", x["deliver_to"] or "Not given yet"],
+             ["Total", x["total"]], ["Missing", x["missing"], "warn"], ["Send to", x["to"] or "No email or WhatsApp yet", "" if x["to"] else "warn"]]
+        lines = "\n".join(x["lines"])
+        block = {"type": "email", "head": "Cover message by your AI Agent", "subject": x["subject"],
+                 "text": (x["cover"] or "") + ("\n\n" + lines if lines else ""),
+                 "tip": "Prices come only from your product list or this customer's last accepted quote. Nothing is sent until you approve."}
+        acts = []
+        if x["can_send"]:
+            acts.append({"t": "Approve and send", "do": "post", "url": f"/quotations/q/{x['qid']}/approve-send", "primary": True,
+                         "off": not x["ready"], "done": "Quotation sent. Your AI Agent sets the first follow-up date.",
+                         "tip": "Sends the quotation with this cover message" if x["ready"] else x["why_not"]})
+        acts.append({"t": "Edit", "do": "link", "url": f"/quotations/q/{x['qid']}", "primary": not x["ready"],
+                     "tip": "Open the quotation to change prices, lines or the message"})
+        if x["can_send"]:
+            acts.append({"t": "Reject", "do": "post", "url": f"/quotations/q/{x['qid']}/reject-draft",
+                         "confirm": "Delete this draft quotation? The request stays in Quotations.", "done": "Draft deleted.",
+                         "tip": "Delete this draft. The quote request stays, so someone can make it by hand."})
+        return {"id": f"qt{x['qid']}", "group": "", "name": x["name"], "sub": x["company"], "stage": names.get("qualified", "Quote requested"),
+                "time": x["age"], "hot": True, "dot": "ai", "badge": ["Quotation to approve", "ai"],
+                "fields": [f for f in F if f[1]], "block": block,
+                "links": [{"t": "Open request", "url": f"/quotations/requests/{x['request_id']}"}],
+                "actions": acts, "check": False}
+
+    def ai_row(x, group=""):
+        F = []
+        block = None
+        acts = []
+        badge = {"hand": ["Needs your team", "hand"], "ai": ["To approve", "ai"], "call": ["Call", "call"],
+                 "remind": ["Contact them", "call"]}.get(x["kind"], ["", ""])
+        if x["status"] not in ("waiting", "todo"):
+            badge = [x["outcome"] or "Done", "done"]
+        if x["kind"] == "hand" and x["status"] == "todo":
+            F = [["Step", x["stage"]], ["Channel", x["chan"]], ["Owner", x.get("owner") or "Unassigned"],
+                 ["Waiting", x["waiting"], "warn"], ["Handoff Rule", x["hand_rule"], "link"],
+                 ["Follow-ups", "Paused until handled"]]
+            if x.get("hand_words"):
+                block = {"type": "quote", "head": "Customer message", "when": x.get("hand_when") or "", "text": x["hand_words"]}
+            if x.get("inbox"):
+                acts.append({"t": "Reply", "do": "link", "url": x["inbox"], "primary": True,
+                             "tip": "Open the conversation in the Inbox. Your reply marks it handled and follow-ups start again."})
+            acts.append({"t": "Mark handled", "do": "post", "url": f"/follow-ups/ai/{x['id']}/handled",
+                         "primary": not x.get("inbox"), "done": "Marked handled. Follow-ups start again from today.",
+                         "tip": "Dealt with another way, for example by phone. Follow-ups start again from today."})
+        elif x["kind"] == "ai" and x["status"] == "waiting":
+            F = [["Step", x["stage"]], ["Follow-up", x["step"]], ["Channel", x["chan"]], ["Reason", x["why"]],
+                 ["Holding up", (x["holdup"] + (": “" + x["holdup_words"] + "”" if x["holdup_words"] else ""))
+                  if x.get("holdup") and x.get("holdup_words") else "Not clear yet. They didn't say why, so the follow-up doesn't guess."],
+                 ["Sends", x["send"]]]
+            block = {"type": "email" if x["channel"] == "email" else "message",
+                     "head": "Written by your AI Agent", "subject": x["subject"], "text": x["body"],
+                     "tip": "Written from the conversation and checked against your Handoff Rules. Nothing is sent until you approve."}
+            if x["can"]:
+                acts = [{"t": "Approve", "do": "approve", "primary": True, "tip": "Sends at the time shown"},
+                        {"t": "Edit", "do": "edit", "tip": "Change the words before you approve"}]
+                if x["rewrites_left"] > 0:
+                    acts.append({"t": "Write again", "do": "rewrite", "tip": "Ask your AI Agent to write it another way"})
+                acts.append({"t": "Reject", "do": "reject", "tip": "Don't send it. Your reason helps your AI Agent next time."})
+            else:
+                F.append(["Approves", "The person who approves this opportunity's follow-ups (Pipeline Settings)"])
+        elif x["status"] == "todo" and x["kind"] == "noreach":
+            badge = ["No way to reach them", "done"]
+            F = [["Step", x["stage"]], ["Channel", x["chan"]], ["Email", "Not given"], ["Phone", "Not given"],
+                 ["Follow-ups", "None possible"]]
+            acts.append({"t": "Close", "do": "post", "url": f"/follow-ups/ai/{x['id']}/skip", "primary": True,
+                         "done": "Closed.", "tip": "Nothing more anyone can do. Removes it from this list."})
+        elif x["status"] == "todo":   # call / reminder
+            F = [["Step", x["stage"]], ["Phone", x.get("phone") or "", "strong"], ["Reason", x["why"]], ["Due", x["due"]]]
+            if x.get("phone"):
+                acts.append({"t": "Call", "do": "link", "url": "tel:" + x["phone"].replace(" ", ""), "primary": True,
+                             "tip": "Call this customer from your phone"})
+            if x["can"]:
+                acts.append({"t": "Save what happened", "do": "attr", "attr": "data-fx-log", "primary": not x.get("phone"),
+                             "val": {"leadId": x["lead_id"], "name": x["name"],
+                                     "kind": "call" if x["channel"] == "phone" else x["channel"]},
+                             "tip": "Save how it went to the customer's timeline, and set the next step"})
+                acts.append({"t": "Move to tomorrow", "do": "post", "url": f"/follow-ups/ai/{x['id']}/later",
+                             "done": "Moved to tomorrow.", "tip": "Remind me again tomorrow"})
+                acts.append({"t": "Skip", "do": "post", "url": f"/follow-ups/ai/{x['id']}/skip", "done": "Skipped.",
+                             "tip": "No need to contact them for this"})
+        else:                          # done tab
+            F = [["Step", x["stage"]], ["Follow-up", x["step"]], ["Outcome", x["outcome"]], ["By", x["decided"]],
+                 ["Reason", x["reason"]]]
+            if x["kind"] == "hand":
+                F = [["Step", x["stage"]], ["Outcome", "Handled"], ["Handoff Rule", x["hand_rule"]],
+                     ["By", x["decided"] or x["reason"]]]
+        tp = temps.get(x["lead_id"])
+        if tp and x["status"] in ("waiting", "todo") and x["kind"] != "noreach" and F:
+            F.insert(1, ["Hot / Warm / Cold", tp[0], "up" if tp[1] == "up" else ("warn" if tp[1] == "down" else "strong")])
+        return {"id": f"ai{x['id']}", "ai_id": x["id"], "group": group, "name": x["name"],
+                "sub": " · ".join(v for v in (x.get("company"), x["chan"]) if v), "stage": x["stage"],
+                "time": x["waiting"] if x["kind"] == "hand" and x["status"] == "todo" else
+                        (x["due"] if x["status"] in ("waiting", "todo") else x.get("decided_short") or ""),
+                "hot": x["kind"] == "hand" and x["status"] == "todo", "dot": x["kind"] if x["status"] in ("waiting", "todo") else "done",
+                "badge": badge, "fields": [f for f in F if f[1]], "block": block,
+                "links": [{"t": "Open opportunity" if x.get("is_opp") else "Open lead", "url": x["url"]}],
+                "actions": acts, "check": x["kind"] == "ai" and x["status"] == "waiting" and x["can"]}
+
+    def date_row(r, kind):
+        how = r.get("channel") or "call"
+        ln = last_notes.get(r["lead_id"])
+        last = (f"{ln['kind_label']}, {ln['local_at'].strftime('%a %-d %b')}: {ln['note']}" if ln else
+                (r["last_contact"].astimezone(tz).strftime("%a %-d %b") if r.get("last_contact") else "None recorded"))
+        F = [["Step", stage_name(r)], ["Due", r["due_date"].strftime("%a %-d %b") + (" · " + r["when_words"] if kind == "overdue" and r.get("when_words") else ""),
+                                       "warn" if kind == "overdue" else ""],
+             ["How", r.get("channel_label") or "Call"], ["Note", r.get("note") or ""], ["Last contact", last],
+             ["Moved", f"{r['reschedule_count']} times" if (r.get("reschedule_count") or 0) >= 3 else ""],
+             ["Owner", r.get("who") if show_who else ""]]
+        acts = []
+        c = contact_action(r, how)
+        if c:
+            acts.append(c)
+        acts.append({"t": "Log what happened", "do": "attr", "attr": "data-fx-log", "primary": True,
+                     "val": {"leadId": r["lead_id"], "name": r["customer_name"], "hasEmail": bool(r.get("email")),
+                             "kind": how, "opp": bool(r.get("is_opportunity"))},
+                     "tip": "Save what happened and set the next follow-up"})
+        if can_set:
+            acts.append({"t": "Reschedule", "do": "attr", "attr": "data-fx-resched",
+                         "val": {"leadId": r["lead_id"], "name": r["customer_name"], "due": r["due_date"].isoformat(),
+                                 "channel": r.get("channel"), "note": r.get("note"), "moved": r.get("reschedule_count") or 0,
+                                 "opp": bool(r.get("is_opportunity"))},
+                         "tip": "Move this follow-up to another day"})
+        return {"id": f"fu{r['id']}", "group": "", "name": r.get("contact_name") or r["customer_name"],
+                "sub": " · ".join(v for v in ((r["customer_name"] if r.get("contact_name") else ""), r.get("channel_label") or "Call") if v),
+                "stage": stage_name(r), "time": r["due_date"].strftime("%a %-d %b") if kind == "later" else
+                ("Today" if kind == "today" else (r.get("when_words") or "Late")),
+                "hot": kind == "overdue", "dot": "date", "badge": [{"overdue": "Overdue", "today": "Today", "later": "Upcoming"}[kind], "date"],
+                "fields": [f for f in F if f[1]], "block": None,
+                "links": [{"t": "Open opportunity" if r.get("is_opportunity") else "Open lead", "url": lead_url(r) + "#followup"}],
+                "actions": acts, "check": False}
+
+    if tab == "now":
+        hands = [x for x in ai.get("todo", []) if x["kind"] == "hand"]
+        others = [x for x in ai.get("todo", []) if x["kind"] != "hand"]
+        rows += [ai_row(x, "hand") for x in hands]
+        rows += [ai_row(x, "rest") for x in others]
+        if not ai.get("on"):
+            # Without AI follow-ups the team's own dates are the work (board 12:
+            # with them, your AI Agent writes a follow-up when a date comes).
+            rows += [dict(date_row(r, "overdue"), group="rest") for r in data["overdue"]]
+            rows += [dict(date_row(r, "today"), group="rest") for r in data["today"]]
+    elif tab == "approve":
+        rows += [quote_row(x) for x in ai.get("quotes", [])]
+        rows += [ai_row(x) for x in ai.get("approve", [])]
+    elif tab == "upcoming" and ai.get("on"):
+        rows += _fu_upcoming_rows(tenant_id, names, tz, show_who, assigned, scope_sql, scope_params, can_set, stage_name)
+    elif tab == "upcoming":
+        rows += [date_row(r, "later") for r in data["soon"]]
+    elif tab == "nodate":
+        for r in nodate["rows"]:
+            acts = []
+            c = contact_action(r, "call")
+            if c:
+                acts.append(c)
+            acts.append({"t": "Log what happened", "do": "attr", "attr": "data-fx-log", "primary": True,
+                         "val": {"leadId": r["lead_id"], "name": r["customer_name"], "hasEmail": bool(r.get("email")),
+                                 "opp": bool(r.get("is_opportunity"))}, "tip": "Save what happened and set the next follow-up"})
+            if can_set:
+                acts.append({"t": "Set date", "do": "attr", "attr": "data-fx-resched",
+                             "val": {"leadId": r["lead_id"], "name": r["customer_name"], "opp": bool(r.get("is_opportunity"))},
+                             "tip": "Choose when to follow up"})
+            ph = r.get("phone") or r.get("whatsapp_number") or ""
+            rows.append({"id": f"nd{r['lead_id']}", "group": "", "name": r.get("contact_name") or r["customer_name"],
+                         "sub": r["customer_name"] if r.get("contact_name") else (ph or ""), "stage": stage_name(r), "time": "—",
+                         "hot": False, "dot": "none", "badge": ["No date", "none"],
+                         "fields": [f for f in [["Step", stage_name(r)], ["Phone", ph], ["Email", r.get("email") or ""],
+                                                ["Owner", r.get("who") if show_who else ""],
+                                                ["Follow-up", "No date set"]] if f[1]],
+                         "block": None, "links": [{"t": "Open opportunity" if r.get("is_opportunity") else "Open lead",
+                                                   "url": lead_url(r) + "#followup"}], "actions": acts, "check": False})
+    else:
+        rows += [ai_row(x) for x in ai.get("done", [])]
+        if ai.get("on"):
+            # Board 13: customers your AI Agent moved by itself, with their words and Undo.
+            import sfu_moves as _smv
+            for m in _smv.recent(tenant_id):
+                if (assigned is not None and (m.get("assigned_key") or "") != assigned) or not _lead_visible(tenant_id, m["lead_id"]):
+                    continue
+                at = m["at"].astimezone(tz)
+                acts = [] if m.get("undone_at") else [
+                    {"t": "Undo", "do": "post", "url": f"/follow-ups/moved/{m['id']}/undo", "primary": False,
+                     "done": "Back on the step it was on. Follow-ups start again.",
+                     "tip": "Wrong move? Puts the customer back on the step they were on and follow-ups start again."}]
+                rows.append({"id": f"mv{m['id']}", "group": "", "name": m.get("contact_person") or m["customer_name"],
+                             "sub": m["customer_name"] if m.get("contact_person") else "",
+                             "stage": stage_name({"stage": m.get("from_stage"), "is_opportunity": m.get("is_opportunity")}),
+                             "time": at.strftime("%a %-d %b"), "hot": False, "dot": "done",
+                             "badge": [("Undone: " if m.get("undone_at") else "") + f"Moved to {m['outcome_word']} by your AI Agent", "done"],
+                             "fields": [f for f in [["Reason", m.get("reason") or ""],
+                                                    ["Their words", f"\u201c{m['words']}\u201d" if m.get("words") else ""],
+                                                    ["When", at.strftime("%a %-d %b, %H:%M")],
+                                                    ["Undone by", m.get("undone_by") or ""],
+                                                    ["Owner", m.get("assigned_to") if show_who else ""]] if f[1]],
+                             "block": None, "links": [{"t": "Open opportunity" if m.get("is_opportunity") else "Open lead",
+                                                       "url": url_for("portal.lead_detail", lead_id=m["lead_id"])}],
+                             "actions": acts, "check": False})
+        for r in done:
+            rows.append({"id": f"dn{r.get('id') or r['lead_id']}{r['due_date'].isoformat()}", "group": "",
+                         "name": r.get("contact_name") or r["customer_name"],
+                         "sub": r["customer_name"] if r.get("contact_name") else "", "stage": stage_name(r) if r.get("stage") else "",
+                         "time": r["done_local"].strftime("%a %-d %b"), "hot": False, "dot": "done",
+                         "badge": ["On time" if r.get("on_time") else f"{r.get('late_days')} day{'s' if r.get('late_days') != 1 else ''} late", "done"],
+                         "fields": [f for f in [["Due", r["due_date"].strftime("%a %-d %b")],
+                                                ["Done", (r.get("done_label") or "Done") + " by " + (r.get("done_by_name") or "the team")],
+                                                ["When", r["done_local"].strftime("%a %-d %b, %H:%M")],
+                                                ["Owner", r.get("who") if show_who else ""]] if f[1]],
+                         "block": None, "links": [{"t": "Open lead", "url": lead_url(r)}], "actions": [], "check": False})
+
+    # ── From enquiry to Won: customers being followed up at each step ──
+    steps = [("lead", names.get("lead", "Lead")), ("qualified", names.get("qualified", "Quote requested")),
+             ("proposal_sent", names.get("proposal_sent", "Quote sent"))]
+    per = {k: set() for k, _ in steps}
+    by_name = {n: k for k, n in steps}
+    for x in ai.get("approve", []) + ai.get("todo", []):
+        k = by_name.get(x["stage"])
+        if k:
+            per[k].add(x["lead_id"])
+    for r in data["overdue"] + data["today"] + data["soon"]:
+        k = by_name.get(stage_name(r))
+        if k:
+            per[k].add(r["lead_id"])
+    won = 0
+    try:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            q = f"""SELECT count(DISTINCT mpl.id) FROM merchant_pipeline_leads mpl
+                     WHERE mpl.tenant_id=%s AND mpl.outcome='won' AND mpl.won_date >= date_trunc('month', NOW())::date
+                       AND EXISTS (SELECT 1 FROM sfu_items i WHERE i.tenant_id=mpl.tenant_id AND i.lead_id=mpl.id
+                                      AND i.status='sent') {scope_sql}"""
+            args = [tenant_id] + list(scope_params)
+            if assigned is not None:
+                q += " AND COALESCE(mpl.assigned_key,'') = %s"
+                args.append(assigned)
+            cur.execute(q, args)
+            won = int(cur.fetchone()[0] or 0)
+        finally:
+            conn.close()
+    except Exception as e:
+        print("⚠️ follow-ups won count:", e)
+    journey = [{"key": k, "name": n, "n": len(per[k]),
+                "tip": f"Customers at {n} with a follow-up waiting or planned. Click to show only them."} for k, n in steps]
+    journey.append({"key": "won", "name": names.get("won", "Won") if names.get("won") else "Won", "n": won,
+                    "tip": "Won this month after a follow-up from your AI Agent."})
+    n_up = _fu_upcoming_count(tenant_id, assigned, scope_sql, scope_params) if ai.get("on") else len(data["soon"])
+    return {"rows": rows, "journey": journey, "n_upcoming": n_up}
+
+
+def _fu_email_context(tenant_id: int, customer: dict):
+    """Boards 8 + 9 (8 Dec 2026): is this person's email connected for AI
+    Agent follow-ups, and which follow-ups wait for it. None when the
+    business doesn't use AI Agent follow-ups."""
+    try:
+        import sfu_engine as _sfe
+        if not _sfe.is_on(tenant_id):
+            return None
+        import email_channel as _ech
+        key = _my_list_key(customer)
+        ch = _ech.get_channel(tenant_id, key)
+        waits = _sfe.email_waits(tenant_id)
+        mine = waits.get(key, []) + (waits.get("", []) if key.startswith("owner:") else [])
+        return {"email": ch["email"] if ch and ch["status"] == "active" else "",
+                "reconnect": bool(ch and ch["status"] == "reconnect"), "waiting": mine,
+                "url": url_for("email_channel.page")}
+    except Exception as e:
+        print("⚠️ follow-ups email notice:", e)
+        return None
+
+
+def _my_list_key(customer: dict) -> str:
+    tm = session.get("team_member_id")
+    return f"team:{int(tm)}" if tm else f"owner:{customer['id']}"
+
+
+def _my_list_context(tenant_id: int, customer: dict, actor: dict):
+    """My daily list (8 Dec 2026): this person's own time and days, at the top of Follow-ups."""
+    import followup_list as _fl
+    try:
+        key = _my_list_key(customer)
+        p = _fl.prefs(tenant_id, key)
+        conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        try:
+            me = next((x for x in _fl.people(cur, tenant_id) if x["key"] == key), None)
+        finally:
+            cur.close(); conn.close()
+        if not me:
+            return None
+        dev = _fl.app_status(tenant_id).get("owner" if key.startswith("owner:") else key) or ""
+        return {"key": key, "p": p, "summary": _fl.summary_words(p), "next": _fl.next_words(tenant_id, p),
+                "email": me.get("email") or "", "device": dev, "times": _fl.TIMES, "day_names": _fl.DAY_NAMES,
+                "tz": _tp.tz_label(_tp.tz_for(tenant_id))}
+    except Exception as e:
+        print("⚠️ my daily list:", e)
+        return None
+
+
+@portal_bp.route("/follow-ups/my-list", methods=["POST"])
+@team_feature("leads.page")
+def follow_ups_my_list():
+    """Save this person's own daily follow-up list (only their own)."""
+    r = _require_login()
+    if r: return jsonify({"ok": False, "error": "Please log in again."}), 401
+    customer = _get_customer(_customer_id())
+    tid = int(customer["tenant_id"])
+    import followup_list as _fl
+    actor = _current_actor(customer) or {}
+    p = _fl.save(tid, _my_list_key(customer), request.get_json(silent=True) or {}, actor.get("label") or "")
+    return jsonify({"ok": True, "summary": _fl.summary_words(p), "next": _fl.next_words(tid, p)})
+
+
+@portal_bp.route("/follow-ups/my-list/test", methods=["POST"])
+@team_feature("leads.page")
+def follow_ups_my_list_test():
+    """Send me a test now: my own list as it is now, to me only."""
+    r = _require_login()
+    if r: return jsonify({"ok": False, "error": "Please log in again."}), 401
+    customer = _get_customer(_customer_id())
+    import followup_list as _fl
+    return jsonify(_fl.send_test(int(customer["tenant_id"]), _my_list_key(customer), you=True))
+
+
+def _sfu_followups_context(tenant_id: int, customer: dict, actor: dict, assigned, tab) -> dict:
+    """Follow-ups written by the AI Agent (8 Dec 2026, mock-up screen 3):
+    To approve, its call / Messenger jobs in To do now, and Done. Only for
+    businesses using AI Agent follow-ups; the lists show only deals this
+    person may see."""
+    import sfu_engine as _se
+    import stage_followups as _sfm
+    import sfu_handover as _sho
+    out = {"on": False, "n_approve": 0, "n_todo": 0, "approve": [], "todo": [], "done": [],
+           "chan": "", "reasons": _se.REJECT_REASONS, "undo_minutes": _se.UNDO_MINUTES}
+    try:
+        if not _se.is_on(tenant_id):
+            return out
+        out["on"] = True
+        chan = request.args.get("chan") if request.args.get("chan") in _se.CHANNEL_LABEL else ""
+        out["chan"] = chan
+        out["channels"] = [(k, v) for k, v in _se.CHANNEL_LABEL.items() if k != "web"]
+        approver = _sfm.settings(tenant_id)["approver"]
+        is_owner = not session.get("team_member_id")
+        tz_biz = _tp.tz_for(tenant_id)
+        from zoneinfo import ZoneInfo as _ZI
+        import datetime as _sdt
+        now = _sdt.datetime.now(_sdt.timezone.utc)
+
+        def _when(it):
+            at = it.get("send_at")
+            if not at or at <= now:
+                return "Sends as soon as you approve it, inside your sending hours"
+            try:
+                tz = _ZI(it.get("tz_name") or str(tz_biz))
+            except Exception:
+                tz = tz_biz
+            loc = at.astimezone(tz)
+            day = "today" if loc.date() == now.astimezone(tz).date() else loc.strftime("%a %-d %b")
+            whose = (it["first"] + "’s time") if (it.get("tz_name") and it["first"]
+                                                   and it["tz_name"] != str(tz_biz)) else "your time"
+            return f"Sends {day} at {loc.strftime('%-I:%M%p').lower().replace(':00', '')}, {whose}"
+
+        def _due(it):
+            at = it.get("send_at") or it.get("created_at")
+            loc = at.astimezone(tz_biz)
+            if loc.date() <= now.astimezone(tz_biz).date():
+                return "Today " + loc.strftime("%-I:%M%p").lower().replace(":00", "") if at > now else "Now"
+            return loc.strftime("%a %-d %b")
+
+        def _pack(it):
+            return {"id": it["id"], "lead_id": it["lead_id"], "name": it.get("contact_person") or it["customer_name"],
+                    "company": it["customer_name"] if it.get("contact_person") else "", "first": it["first"],
+                    "stage": it["stage_name"], "step": it["step_words"], "channel": it["channel"],
+                    "chan": it["channel_label"], "kind": it["kind"],
+                    "subject": it["subject"], "body": it["body"], "used": [str(x) for x in (it.get("used") or [])],
+                    "why": it["why"], "send": _when(it), "due": _due(it), "phone": it.get("to_addr") if it["channel"] == "phone" else "",
+                    "rewrites_left": _se.MAX_REWRITES - int(it["rewrites"]), "status": it["status"],
+                    "outcome": {"approved": "Approved", "sent": "Sent", "rejected": "Rejected", "skipped": "Skipped",
+                                "stopped": "Stopped", "done": "Done", "failed": "Not sent"}.get(it["status"], ""),
+                    "decided": ((it.get("decided_by") or "") + (", " + it["decided_at"].astimezone(tz_biz).strftime("%a %-d %b %H:%M")
+                                                               if it.get("decided_at") else "")),
+                    "reason": it.get("reject_reason") or it.get("stop_reason") or "",
+                    "can": _se.can_decide(it, approver, actor["key"], is_owner),
+                    "holdup": it.get("holdup_label") or "", "holdup_words": it.get("holdup_words") or "",
+                    "holdup_when": it.get("holdup_when") or "",
+                    "url": url_for("portal.lead_detail", lead_id=it["lead_id"]),
+                    # Board 12 (9 Dec 2026): hand-over rows + details panel
+                    "is_opp": bool(it.get("is_opportunity")), "owner": it.get("assigned_to") or "",
+                    "hand_rule": it.get("hand_rule") or "", "hand_words": it.get("hand_words") or "",
+                    "hand_when": " · ".join(v for v in (_se.CHANNEL_LABEL.get(it.get("holdup_channel") or "", ""),
+                                                         it["holdup_at"].astimezone(tz_biz).strftime("%a %-d %b %H:%M")
+                                                         if it.get("holdup_at") else "") if v),
+                    "inbox": _sho.inbox_url(it) if it["kind"] == "hand" else "",
+                    "waiting": _ago(it.get("anchor")) if it["kind"] == "hand" else "",
+                    "decided_short": it["decided_at"].astimezone(tz_biz).strftime("%a %-d %b") if it.get("decided_at") else ""}
+
+        def _ago(at):
+            if not at:
+                return ""
+            m = max(0, int((now - at).total_seconds() // 60))
+            if m < 60:
+                return f"{m} min"
+            if m < 48 * 60:
+                return f"{m // 60} hour{'s' if m // 60 != 1 else ''}"
+            return f"{m // 1440} days"
+
+        def _visible(rows):
+            return [r for r in rows if _lead_visible(tenant_id, r["lead_id"])]
+
+        waiting = _visible(_se.items(tenant_id, ("waiting",), assigned=assigned, channel=chan or None))
+        todo = _visible(_se.items(tenant_id, ("todo",), assigned=assigned, channel=chan or None))
+        out["approve"] = [_pack(r) for r in waiting]
+        # Board 14: quotations your AI Agent prepared, waiting for approval (top of To approve).
+        out["quotes"] = [x for x in _fu_quote_drafts(tenant_id, assigned) if not x["lead_id"] or _lead_visible(tenant_id, x["lead_id"])]
+        out["todo"] = [_pack(r) for r in todo]
+        out["n_approve"], out["n_todo"] = len(waiting) + len(out.get("quotes") or []), len(todo)
+        if tab == "done":
+            out["done"] = [_pack(r) for r in _visible(_se.items(tenant_id, ("done",), assigned=assigned,
+                                                                  channel=chan or None))]
+    except Exception as e:
+        print("⚠️ AI follow-ups list:", e)
+    return out
 
 
 def _fu_ui_context(tenant_id: int) -> dict:
@@ -40220,7 +40539,18 @@ def _fu_ui_context(tenant_id: int) -> dict:
         "log_url": url_for("portal.lead_log_contact", lead_id=0),
         "set_url": url_for("portal.lead_followup_set", lead_id=0),
         "workload_url": url_for("portal.follow_ups_workload"),
+        "ai": _fu_ai_on(tenant_id),
     }}
+
+
+def _fu_ai_on(tenant_id: int) -> bool:
+    """Board 18: AI Agent follow-ups run for this business → Log a call or meeting."""
+    try:
+        import sfu_engine as _sfe18
+        return _sfe18.ai_followups_for(tenant_id)
+    except Exception as e:
+        print("⚠️ fu ui AI check:", e)
+        return False
 
 
 def _lead_can_be_not_a_fit(lead: dict) -> bool:
@@ -40563,11 +40893,26 @@ def leads_page():
         [], [], [], [], [], [], {}, endpoint="portal.leads_page", cols=lead_cols, extra=_extra)
     bookings_crm.attach(cur, tenant_id, real_leads)
     _fu.attach(cur, tenant_id, real_leads)
+    # Enquiry to order (9 Dec 2026): this list is the Pipeline's Lead step; the
+    # step chips show how many are at each step (same scope as the Pipeline).
+    pst_counts = {}
+    try:
+        _oc, _op = _pipeline_filter_clauses(tenant_id, "", "all", False, False, False, opportunity_only=True)
+        _ls_exec(cur, f"""SELECT mpl.stage, count(*) AS c FROM merchant_pipeline_leads mpl
+                          WHERE {' AND '.join(_oc)} GROUP BY 1""", _op)
+        pst_counts = {r["stage"]: int(r["c"]) for r in cur.fetchall()}
+        _lc, _lp = _pipeline_filter_clauses(tenant_id, "", "all", False, False, False, opportunity_only=False)
+        _ls_exec(cur, f"SELECT count(*) AS c FROM merchant_pipeline_leads mpl WHERE {' AND '.join(_lc)} AND mpl.outcome IS NULL", _lp)
+        pst_counts["lead"] = int((cur.fetchone() or {}).get("c") or 0)
+    except Exception as e:
+        print("⚠️ lead step counts:", e)
     cur.close(); conn.close()
 
     return render_template(
-        "portal/leads.html", addr_opts=addr_opts, linkedin_filter_options=_li.FILTER_OPTIONS,
+        "portal/leads.html", pst_counts=pst_counts, pst_active="lead", pst_stage_order=PIPELINE_STAGE_ORDER,
+        pst_tips=PIPELINE_STAGE_DESCRIPTIONS, addr_opts=addr_opts, linkedin_filter_options=_li.FILTER_OPTIONS,
         aiq_check_count=(_lq.open_check_count(tenant_id) if _aiq_settings() else None),
+        aiq_same_count=(_sc.counts(tenant_id)["to_check"] if _aiq_settings() else None),
         opt_counts=opt_counts, all_labels=all_labels, assignee_options=assignee_options,
         can_filter_assigned=_leads_see_all(), filter_chips=filter_chips, lead_imports=lead_imports,
         biz_state=lf["biz"], addr_state=lf["addr"],
@@ -40699,7 +41044,8 @@ def leads_qualify(lead_id: int):
                         (tenant_id, company_name, _added_by_key()))
             company_id = cur.fetchone()[0]
 
-    set_parts = ["is_opportunity=TRUE", "opportunity_at=NOW()", "updated_at=NOW()"]
+    import merchant_pipeline as _mp_q
+    set_parts = ["is_opportunity=TRUE", "opportunity_at=NOW()", "updated_at=NOW()", _mp_q.TO_QUOTE_REQUESTED_SQL]
     values = []
     if contact_person:
         set_parts.append("contact_person=%s")
@@ -40715,7 +41061,10 @@ def leads_qualify(lead_id: int):
     changed_by = f"{customer.get('first_name','')} {customer.get('last_name','')}".strip()
     pipeline_record_stage_change(lead_id, lead["stage"], "opportunity", changed_by,
                                   "Qualified — became an Opportunity")
-    flash(f"{lead['customer_name']} qualified — now an Opportunity on the Sales Pipeline.", "success")
+    if _mp_q.open_stage(lead["stage"]) != lead["stage"]:
+        pipeline_record_stage_change(lead_id, lead["stage"], _mp_q.open_stage(lead["stage"]), changed_by,
+                                      "Qualified — moved to the first opportunity step")
+    flash(f"{lead['customer_name']} qualified — now an Opportunity on the Pipeline.", "success")
     return redirect(url_for("portal.lead_detail", lead_id=lead_id))
 
 
@@ -41512,7 +41861,12 @@ def leads_bulk_qualify():
         skipped = len(ids) - len(ok_ids)
         assigned = {}
         if ok_ids:
-            sets = "is_opportunity=TRUE, opportunity_at=NOW(), updated_at=NOW()"
+            import merchant_pipeline as _mp_q
+            cur.execute("""INSERT INTO merchant_pipeline_stage_history (lead_id, from_stage, to_stage, changed_by, notes)
+                           SELECT id, stage, 'qualified', %s, 'Qualified (bulk) — moved to the first opportunity step'
+                           FROM merchant_pipeline_leads WHERE tenant_id=%s AND id = ANY(%s) AND NOT is_opportunity
+                             AND stage IN ('new_lead','contacted','due_again')""", (actor["label"], tenant_id, ok_ids))
+            sets = "is_opportunity=TRUE, opportunity_at=NOW(), updated_at=NOW(), " + _mp_q.TO_QUOTE_REQUESTED_SQL
             vals = []
             if product:
                 sets += ", product_interest=%s"; vals.append(product)
@@ -41856,7 +42210,7 @@ def sales_pipeline_bulk_move_to_leads():
     try:
         ids = _bulk_selected_lead_ids(cur, tenant_id, request.form, "opps", actor["key"])
         if not ids:
-            return jsonify({"error": "None of the ticked deals can move back (only open ones can)."}), 400
+            return jsonify({"error": "None of the ticked opportunities can move back (only open ones can)."}), 400
         cur.execute("""
             INSERT INTO merchant_pipeline_stage_history (lead_id, from_stage, to_stage, changed_by, notes)
             SELECT id, stage, 'new_lead', %s, 'Moved back to Leads' FROM merchant_pipeline_leads
@@ -41932,6 +42286,121 @@ PIPELINE_EXPORT_MAX_ROWS = 20000
 # pipeline through this account. Only this tenant can assign a pipeline
 # contact to an ambassador (the 20% company-sourced-lead commission tier).
 PHIXTRA_SUPPORT_TENANT_ID = 19
+
+# ── Email Marketing + Social Media: PhiXtra's own account only ──────────────
+# User decision D (AI Agent Plan, Dec 2026): PhiXtra is "Enquiry to Sales", so
+# email campaigns, email segments and social media posting are hidden for every
+# business. NOT removed for PhiXtra: its own account keeps them, and nothing is
+# deleted for anyone. Sequences, New Email and Saved Emails stay for everyone
+# because follow-ups use them; so does a sequence step's "See who" report.
+MARKETING_BLOCKED_ENDPOINTS = {
+    "portal.email_campaigns", "portal.email_campaigns_create", "portal.email_campaigns_edit_data",
+    "portal.email_campaigns_update", "portal.email_campaigns_send_test", "portal.email_campaigns_duplicate_data",
+    "portal.email_campaigns_send", "portal.email_campaigns_delete", "portal.email_campaigns_contacts_json",
+    "portal.email_campaigns_pipeline_leads_json", "portal.email_campaigns_reports",
+    "portal.email_segments_list", "portal.email_segments_create", "portal.email_segments_delete",
+    "portal.email_segments_members", "portal.email_segments_add_member", "portal.email_segments_remove_member",
+    "portal.email_segments_bulk_add_members", "portal.email_campaign_segments_page",
+}
+MARKETING_BLOCKED_PREFIXES = ("portal.email_csegments_", "social.", "socialcal.", "buffer.", "upload.")
+# Daily Targets: PhiXtra's own account only, not offered to businesses (user
+# 9 Dec 2026; Verified Specs removed for everyone 11 Dec 2026). Same switch as marketing tools; data kept.
+PHIXTRA_ONLY_ENDPOINTS = {"portal.daily_targets", "portal.daily_targets_set",
+                          # Outreach › Email (New Email, Saved Emails, Sequences): PhiXtra only (user 9 Dec 2026).
+                          # Staff email customers from their own Outlook; the AI Agent writes follow-ups.
+                          "portal.email_new", "portal.email_ai_write", "portal.email_campaign_report",
+                          "portal.email_campaigns_upload_image"}
+PHIXTRA_ONLY_PREFIXES = ("portal.email_saved_email", "portal.email_sequence",
+                         "portal.email_templates_", "portal.email_editor_")
+
+
+def marketing_tools_on(tenant_id) -> bool:
+    try:
+        return int(tenant_id) == PHIXTRA_SUPPORT_TENANT_ID
+    except (TypeError, ValueError):
+        return False
+
+
+def _is_marketing_key(key: str) -> bool:
+    return (key.startswith("social.") or key.startswith("campaigns_email.segments_")
+            or key.startswith("crm.targets_") or key.startswith("woo.verified_specs")
+            or (key.startswith("campaigns_email.") and key != "campaigns_email.mailbox_connect"))
+
+
+@portal_bp.app_context_processor
+def _marketing_tools_flag():
+    """marketing_tools_on for every blueprint's pages (base.html menu on Social pages too)."""
+    try:
+        cid = session.get("customer_id") if session.get("portal_logged_in") else None
+        c = _get_customer(int(cid)) if cid else None
+        return {"marketing_tools_on": bool(c and marketing_tools_on(c["tenant_id"]))}
+    except Exception:
+        return {"marketing_tools_on": False}
+
+
+@portal_bp.before_app_request
+def _marketing_tools_gate():
+    ep = request.endpoint or ""
+    if (ep not in MARKETING_BLOCKED_ENDPOINTS and not ep.startswith(MARKETING_BLOCKED_PREFIXES)
+            and ep not in PHIXTRA_ONLY_ENDPOINTS and not ep.startswith(PHIXTRA_ONLY_PREFIXES)):
+        return None
+    cid = session.get("customer_id") if session.get("portal_logged_in") else None
+    if not cid:
+        return None   # not signed in: the page's own login check handles it
+    try:
+        customer = _get_customer(int(cid))
+        if customer and marketing_tools_on(customer["tenant_id"]):
+            return None
+    except Exception as e:
+        print("⚠️ marketing tools gate:", e)
+    if request.method != "GET" or ep.endswith("_json") or ep.endswith("_data"):
+        return jsonify({"ok": False, "error": "Not available"}), 404
+    return redirect(url_for("portal.dashboard"))
+
+# ── Shop-only (B2C) features: hidden from every business (user, 16 Dec 2026) ──
+# PhiXtra focuses on B2B. Features only shops use are hidden in the portal for
+# every business, PhiXtra's own account included: no menu item, no search
+# entry, no tick on team roles, no line on plan pages, page addresses go to
+# the Dashboard. PhiXtra Admin (plan editor, customer details) still shows
+# them. Nothing is deleted and nothing is switched off: plan ticks, settings
+# and stored data are kept. Empty both sets to bring them back.
+B2C_HIDDEN_KEYS = frozenset({
+    "woo.cart_recovery", "woo.cart_recovery_view", "woo.cart_recovery_edit",
+    "woo.cart_recovery_templates_view", "woo.cart_recovery_templates_edit",
+    "ecom.discount_settings_view", "ecom.discount_settings_edit",
+    "woo.message_templates_view", "woo.message_templates_edit",
+    "ai.discounts_view", "ai.discounts_edit", "ai.discounts_send",
+    "woo.product_recommendation", "woo.cross_selling",
+    "legacy:feat_fw_checkout", "reports.cart", "analytics.page",
+    "billing.payment_gateways_view", "billing.payment_gateways_manage",
+    "billing.payment_gateways_remove", "billing.payment_gateways_reveal_secret",
+})
+B2C_HIDDEN_ENDPOINTS = frozenset({
+    "portal.cart_recovery_dashboard", "portal.cart_recovery_save_settings",
+    "portal.cart_recovery_email_template", "portal.wa_discount_settings", "portal.wa_discount_product_save",
+    "portal.whatsapp_templates", "portal.ai_discounts", "portal.ai_discounts_save",
+    "portal.report_cart", "portal.analytics",
+    "portal.payment_settings", "portal.payment_settings_paystack", "portal.payment_settings_paystack_remove",
+    "portal.payment_settings_flutterwave", "portal.payment_settings_flutterwave_remove",
+    "portal.payment_settings_flutterwave_toggle_checkout", "portal.payment_settings_bank",
+    "portal.payment_settings_reveal",
+})
+B2C_HIDDEN_REPORT_SUBJECTS = frozenset({"discounts", "carts"})
+
+
+@portal_bp.before_app_request
+def _b2c_hidden_gate():
+    ep = request.endpoint or ""
+    if ep not in B2C_HIDDEN_ENDPOINTS or not session.get("portal_logged_in"):
+        return None
+    if request.method != "GET" or ep.endswith("_json") or ep.endswith("_data"):
+        return jsonify({"ok": False, "error": "Not available"}), 404
+    return redirect(url_for("portal.dashboard"))
+
+
+@portal_bp.app_context_processor
+def _b2c_hidden_flag():
+    return {"b2c_features_hidden": bool(B2C_HIDDEN_KEYS)}
 
 # SMS is switched OFF for everyone, PhiXtra's own account included (user
 # 2026-09-28: "I don't want it for the SaaS for now"). Nothing is deleted:
@@ -42337,7 +42806,8 @@ def _build_pipeline_kanban_board(cur, tenant_id, search, tier_filter,
                                   has_phone=False, has_whatsapp=False, has_email=False,
                                   hide_segment_ids=None, hide_label_ids=None, show_label_ids=None,
                                   hide_sms_segment_ids=None, hide_wa_segment_ids=None,
-                                  opportunity_only=None, extra_clauses=None, extra_params=None):
+                                  opportunity_only=None, extra_clauses=None, extra_params=None,
+                                  lead_step=False):
     """Everything the Kanban board needs — stage columns (capped per column),
     the cross-stage 'Hot Leads' smart column, and tenant-wide tier counts for
     the filter toggle's badges. Shared by Sales Pipeline's board view and the
@@ -42452,6 +42922,48 @@ def _build_pipeline_kanban_board(cur, tenant_id, search, tier_filter,
 
     board_columns = []
     _board_labels = pipeline_effective_stage_labels(tenant_id)
+    if opportunity_only and lead_step:
+        # Enquiry to order (9 Dec 2026): the first step is Lead — open records
+        # not yet opportunities — with the same card, filters and limit.
+        lead_clauses, lead_params = _pipeline_filter_clauses(
+            tenant_id, search, "all", has_phone, has_whatsapp, has_email,
+            hide_segment_ids, hide_label_ids, show_label_ids, hide_sms_segment_ids,
+            hide_wa_segment_ids, tier_filter=tier_filter if tier_filter != "all" else None,
+            opportunity_only=False,
+        )
+        lead_clauses += ["mpl.outcome IS NULL"] + (extra_clauses or [])
+        lead_params += extra_params or []
+        cur.execute(
+            f"""SELECT mpl.*, count(*) OVER () AS stage_match_count,
+                       COALESCE(sum(fx_to_selling(mpl.deal_value, mpl.currency, mpl.tenant_id)) OVER (), 0) AS stage_match_value
+                  FROM {scored_from} mpl WHERE {" AND ".join(lead_clauses)}
+                 ORDER BY mpl.created_at DESC, mpl.id DESC LIMIT %s""",
+            [tenant_id] + lead_params + [BOARD_CARDS_PER_COLUMN])
+        lead_cards = [dict(r) for r in cur.fetchall()]
+        if lead_cards:
+            _lead_ids = [r["id"] for r in lead_cards]
+            for _lid, _ls in _lbl.labels_on(cur, tenant_id, _lead_ids).items():
+                board_label_map[_lid] = [x["name"] for x in _ls]
+            cur.execute(
+                "SELECT l.id AS lead_id, s.name FROM merchant_pipeline_leads l "
+                "JOIN wa_segment_members m ON m.contact_id = l.wa_contact_id "
+                "JOIN wa_segments s ON s.id = m.segment_id "
+                "WHERE l.id = ANY(%s) AND s.tenant_id=%s" + _seg_vis("s", "whatsapp")[0],
+                [_lead_ids, tenant_id] + _seg_vis("s", "whatsapp")[1],
+            )
+            for row in cur.fetchall():
+                board_wa_map.setdefault(row["lead_id"], []).append(row["name"])
+        for r in lead_cards:
+            r["segment_names"] = []
+            r["wa_segment_names"] = board_wa_map.get(r["id"], [])
+            r["label_names"] = board_label_map.get(r["id"], [])
+            r["score_breakdown"] = _pipeline_score_breakdown(r)
+        n = int(lead_cards[0]["stage_match_count"]) if lead_cards else 0
+        board_columns.append({
+            "key": "lead", "label": _board_labels.get("lead", "Lead"), "cards": lead_cards, "count": n,
+            "total_value": float(lead_cards[0]["stage_match_value"]) if lead_cards else 0.0,
+            "more": max(0, n - len(lead_cards)),
+        })
     for s in PIPELINE_STAGE_ORDER:
         cards = board_by_stage.get(s, [])
         match_count = int(cards[0]["stage_match_count"]) if cards else 0
@@ -42606,6 +43118,7 @@ def sales_pipeline():
     if _rperm: return _rperm
     customer  = _get_customer(_customer_id())
     tenant_id = int(customer["tenant_id"])
+    lead_step_on = _lead_step_allowed(customer)   # Enquiry to order: may they see the Lead step?
     r2 = _require_plan_sub_feature(customer, "crm.pipeline_board_view", "Pipeline Board")
     if r2: return r2
 
@@ -42943,6 +43456,7 @@ def sales_pipeline():
             hide_sms_segment_ids, hide_wa_segment_ids,
             opportunity_only=True,
             extra_clauses=extra_clauses, extra_params=extra_params,
+            lead_step=lead_step_on,
         )
 
     _ssql, _sparams = _lead_scope("mpl")
@@ -43010,6 +43524,14 @@ def sales_pipeline():
     od_on = _od.pilot(tenant_id)
     od_counts = _od.pipeline_counts(tenant_id) if od_on else {}
     od_chips = _od.row_chips(tenant_id, [l["id"] for l in leads]) if od_on else {}
+    # Enquiry to order (9 Dec 2026): how many are at the Lead step (open, not
+    # yet opportunities), for the first stage chip. Same scope as the Leads list.
+    lead_step_count = 0
+    if lead_step_on:
+        _lc, _lp = _pipeline_filter_clauses(tenant_id, "", "all", False, False, False, opportunity_only=False)
+        _ls_exec(cur, f"SELECT count(*) AS c FROM merchant_pipeline_leads mpl WHERE {' AND '.join(_lc)} AND mpl.outcome IS NULL",
+                 _lp)
+        lead_step_count = int((cur.fetchone() or {}).get("c") or 0)
     bookings_crm.attach(cur, tenant_id, leads)
     _fu.attach(cur, tenant_id, leads)
 
@@ -43039,6 +43561,8 @@ def sales_pipeline():
         addr_opts             = addr_opts,
         customer              = customer,
         leads                 = leads,
+        lead_step_count       = lead_step_count,
+        lead_step_on          = lead_step_on,
         dropped_leads         = dropped_leads,
         not_a_fit_reasons     = PIPELINE_NOT_A_FIT_REASONS,
         view_mode              = view_mode,
@@ -43260,7 +43784,7 @@ def sales_pipeline_edit(lead_id: int):
     tenant_id = int(customer["tenant_id"])
     lead = _pipeline_lead_owned_by_tenant(lead_id, tenant_id)
     if not lead:
-        flash("Deal not found.", "danger")
+        flash("Opportunity not found.", "danger")
         return redirect(url_for("portal.sales_pipeline"))
 
     f = request.form
@@ -43491,6 +44015,82 @@ def leads_check_these_resolve(item_id: int, action: str):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+# SAME CUSTOMER ON EVERY CHANNEL (9 Dec 2026, same_customer.py). Leads › Same
+# customer: To check · Joined · Kept apart. Approved mock-up 3QgGFZumKT3rHrybhmiX6v.
+# ══════════════════════════════════════════════════════════════════════════════
+import same_customer as _sc
+
+
+def _same_customer_for_lead(tenant_id: int, lead_id: int):
+    try:
+        if not _lq.allowed(tenant_id):
+            return None
+        return _sc.for_lead(tenant_id, lead_id)
+    except Exception as e:
+        print("⚠️ same customer on the customer page:", e)
+        return None
+
+
+@portal_bp.route("/leads/same-customer")
+@team_feature("leads.page")
+def leads_same_customer():
+    r = _require_login()
+    if r: return r
+    _rperm = _require_team_permission("leads.page")
+    if _rperm: return _rperm
+    customer  = _get_customer(_customer_id())
+    tenant_id = int(customer["tenant_id"])
+    r2 = _require_plan_sub_feature(customer, "leads.page", "Leads")
+    if r2: return r2
+    if not _lq.allowed(tenant_id):
+        flash("Same customer is part of AI Lead Qualification, on the AI Sales Agent for B2B plan.", "warning")
+        return redirect(url_for("portal.leads_page"))
+    tab = request.args.get("tab") if request.args.get("tab") in ("to_check", "joined", "apart") else "to_check"
+    scope_sql, scope_params = "", ()
+    if not _leads_see_all():
+        # A salesperson sees the customers they own.
+        scope_sql, scope_params = " AND l.assigned_key = %s", (f"team:{int(session['team_member_id'])}",)
+    rows = _sc.pairs(tenant_id, tab, scope_sql, scope_params)
+    counts = _sc.counts(tenant_id, None, scope_sql, scope_params)
+    sel = request.args.get("p", type=int)
+    cur_row = next((x for x in rows if x["id"] == sel), rows[0] if rows else None)
+    return render_template("portal/leads_same_customer.html", tab=tab, rows=rows, counts=counts, cur=cur_row,
+                           can_act=_team_member_has_permission("leads.qualify"))
+
+
+@portal_bp.route("/leads/same-customer/<int:pair_id>/<action>", methods=["POST"])
+@team_feature("leads.qualify")
+def leads_same_customer_act(pair_id: int, action: str):
+    r = _require_login()
+    if r: return r
+    _rperm = _require_team_permission("leads.qualify")
+    if _rperm: return _rperm
+    customer  = _get_customer(_customer_id())
+    tenant_id = int(customer["tenant_id"])
+    by = _current_actor(customer)["label"]
+    if not _leads_see_all():
+        # A salesperson acts only on customers they own (same rule as the page).
+        mine = f"team:{int(session['team_member_id'])}"
+        if not any(x["id"] == pair_id for t in ("to_check", "joined", "apart")
+                   for x in _sc.pair_heads(tenant_id, t, " AND l.assigned_key = %s", (mine,))):
+            flash("That customer isn't one of yours.", "warning")
+            return redirect(url_for("portal.leads_same_customer"))
+    if action == "join":
+        ok, msg = _sc.join(tenant_id, pair_id, by)
+    elif action == "different":
+        ok, msg = _sc.keep_apart(tenant_id, pair_id, by)
+    elif action == "undo":
+        ok, msg = _sc.undo(tenant_id, pair_id, by)
+    else:
+        return redirect(url_for("portal.leads_same_customer"))
+    flash(msg, "success" if ok else "warning")
+    back = request.form.get("back")
+    if back and back.startswith("/") and not back.startswith("//") and "\\" not in back and "\n" not in back:
+        return redirect(back)
+    return redirect(url_for("portal.leads_same_customer", tab=request.form.get("tab") or "to_check"))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 # LEAD QUALIFICATION DASHBOARD (2026-10-30, Phase 2) — CRM › Lead Qualification.
 # Numbers: lead_qual_dashboard.py. Approved mock-up: section 2 of
 # 1yo1cNY9ac33GpMRnXvnCp. Same plan rule as AI Lead Qualification.
@@ -43546,7 +44146,8 @@ def lead_qual_dashboard():
     return render_template("portal/lead_qual_dashboard.html", d=d, s=s, see_all=see_all,
                            f={"period": d["period"], "channel": channel, "country": country, "owner": owner},
                            periods=_lqd.PERIODS, channels=_lqd.CHANNELS, channel_short=_lqd.CHANNEL_SHORT,
-                           enabled=s.get("enabled"), score_labels=pipeline_effective_score_labels(tenant_id))
+                           enabled=s.get("enabled"), score_labels=pipeline_effective_score_labels(tenant_id),
+                           stage_labels=pipeline_effective_stage_labels(tenant_id))
 
 
 @portal_bp.route("/sales-pipeline/<int:lead_id>/advance", methods=["POST"])
@@ -43560,7 +44161,7 @@ def sales_pipeline_advance(lead_id: int):
     tenant_id = int(customer["tenant_id"])
     lead = _pipeline_lead_owned_by_tenant(lead_id, tenant_id)
     if not lead:
-        flash("Deal not found.", "danger")
+        flash("Opportunity not found.", "danger")
         return redirect(url_for("portal.sales_pipeline"))
     if not lead.get("is_opportunity"):
         flash("This Lead hasn't been Qualified yet — Qualify it on the Leads page first.", "danger")
@@ -43568,7 +44169,7 @@ def sales_pipeline_advance(lead_id: int):
 
     target = pipeline_next_stage(lead["stage"])
     if not target:
-        flash("This deal is already at the final stage.", "warning")
+        flash("This opportunity is already at the final stage.", "warning")
         return redirect(url_for("portal.sales_pipeline"))
 
     f = request.form
@@ -43765,7 +44366,7 @@ def sales_pipeline_drop(lead_id: int):
     tenant_id = int(customer["tenant_id"])
     lead = _pipeline_lead_owned_by_tenant(lead_id, tenant_id)
     if not lead:
-        flash("Deal not found.", "danger")
+        flash("Opportunity not found.", "danger")
         return redirect(url_for("portal.sales_pipeline"))
     if not lead.get("is_opportunity"):
         flash("This Lead hasn't been Qualified yet — use Not a Fit instead.", "danger")
@@ -43774,7 +44375,7 @@ def sales_pipeline_drop(lead_id: int):
     # Only Lost is offered now (2026-10-15) — "we're stopping" is Not a Fit.
     outcome = (request.form.get("outcome") or "lost").strip().lower()
     if outcome != "lost":
-        flash("Use Not a Fit to stop pursuing a business. Mark as Lost is for deals where the customer said no.", "warning")
+        flash("Use Not a Fit to stop pursuing a business. Mark as Lost is for opportunities where the customer said no.", "warning")
         return redirect(url_for("portal.sales_pipeline"))
     valid_reasons = PIPELINE_LOST_REASONS
     reason = (request.form.get("reason") or "").strip()
@@ -43783,7 +44384,7 @@ def sales_pipeline_drop(lead_id: int):
         if other_text:
             reason = f"Other: {other_text}"
     if not reason or (reason not in valid_reasons and not reason.startswith("Other:")):
-        flash(f"Please choose a reason before marking this deal {PIPELINE_OUTCOME_LABELS[outcome]}.", "danger")
+        flash(f"Please choose a reason before marking this opportunity {PIPELINE_OUTCOME_LABELS[outcome]}.", "danger")
         return redirect(url_for("portal.sales_pipeline"))
 
     conn = get_db_connection()
@@ -43817,7 +44418,7 @@ def sales_pipeline_reopen(lead_id: int):
         back = url_for("portal.sales_pipeline")
     lead = _pipeline_lead_owned_by_tenant(lead_id, tenant_id)
     if not lead:
-        flash("Deal not found.", "danger")
+        flash("Opportunity not found.", "danger")
         return redirect(back)
     if lead.get("outcome") not in ("lost", "dropped"):
         flash(f"{lead['customer_name']} isn't marked Lost or Dropped.", "warning")
@@ -43939,6 +44540,9 @@ def sales_pipeline_settings():
                 "on_hot_qualify": fm.get("on_hot_qualify") == "1", "on_hot_alert": fm.get("on_hot_alert") == "1",
                 "read_inbox": fm.get("read_inbox") == "1", "owner_rule": fm.get("owner_rule"),
                 "rotation_skip": fm.getlist("rot_skip"),
+                # Mailboxes not on the page now (disconnected) keep their choice.
+                "mailbox_owner": {**(_lq.settings(tenant_id).get("mailbox_owner") or {}),
+                                  **dict(zip(fm.getlist("mb_email"), fm.getlist("mb_owner")))},
                 "questions": [{"id": i, "label": l, "ask": a, "good_if": g, "points": p, "on": o == "1"}
                               for i, l, a, g, p, o in
                               zip(fm.getlist("q_id"), fm.getlist("q_label"), fm.getlist("q_ask"),
@@ -43948,6 +44552,30 @@ def sales_pipeline_settings():
             cur.close(); conn.close()
             flash("AI Lead Qualification settings saved.", "success")
             return redirect(url_for("portal.sales_pipeline_settings") + "#ai-qualification")
+        elif form_type == "sfu_settings":
+            # AI Agent follow-up for each stage (8 Dec 2026; no ready-made setups, boards 1 + 2).
+            import stage_followups as _sfu
+            actor = _current_actor(customer)["label"]
+            fm = request.form
+            if True:
+                _sfu.save_settings(tenant_id, {
+                    "stages": {st: {"on": fm.get(f"on_{st}") == "1", "days": fm.getlist(f"days_{st}")}
+                               for st in _sfu.STAGES},
+                    "approver": fm.get("approver"), "after_last": fm.get("after_last")}, actor)
+                fs = dict(_af.get_settings(tenant_id))
+                fs.update({"hours_from": fm.get("hours_from"), "hours_to": fm.get("hours_to"),
+                           "days": fm.getlist("days"), "reassign_to": fm.get("reassign_to")})
+                _af.save_settings(tenant_id, fs, actor)
+                # Board 16: notes are edited in place on the plan now.
+                _gd = _sfu.guides(tenant_id, _sfu.settings(tenant_id))
+                for st in _sfu.STAGES:
+                    if f"note_{st}" in fm and st not in _sfu.REMIND_ONLY:
+                        new = (fm.get(f"note_{st}") or "").strip()
+                        if new != ((_gd.get(st) or {}).get("note") or "").strip():
+                            _sfu.save_guide(tenant_id, st, {"note": new}, actor)
+                flash("Follow-up settings saved.", "success")
+            cur.close(); conn.close()
+            return redirect(url_for("portal.sales_pipeline_settings") + "#followups")
         elif form_type in ("fu_rule", "fu_rule_delete", "fu_rule_toggle", "fu_settings"):
             actor = _current_actor(customer)["label"]
             rid = request.form.get("rule_id", type=int)
@@ -43990,7 +44618,89 @@ def sales_pipeline_settings():
         current_score_labels=pipeline_effective_score_labels(tenant_id),
         **_aiq_settings_context(tenant_id),
         **_fu_settings_context(customer, tenant_id),
+        **_sfu_context(tenant_id),
     )
+
+
+def _sfu_context(tenant_id: int) -> dict:
+    """The AI Agent follow-up for each stage card (8 Dec 2026)."""
+    import stage_followups as _sfu
+    s = _sfu.settings(tenant_id)
+    names = _sfu.stage_names(tenant_id)
+    lost = pipeline_effective_stage_labels(tenant_id).get("lost", "Lost")
+    return {"sfu": s, "sfu_names": names, "sfu_stage_keys": _sfu.STAGES,
+            "sfu_when": _sfu.STAGE_WHEN, "sfu_remind_only": _sfu.REMIND_ONLY, "sfu_guides": _sfu.guides(tenant_id, s),
+            "sfu_approvers": _sfu.APPROVERS, "sfu_sig_words": _sfu_sig_words(tenant_id),
+            "sfu_after_last": [(k, l.replace("Lost", lost)) for k, l in _sfu.AFTER_LAST],
+            **_sfu_board16(tenant_id, s, names)}
+
+
+def _sfu_board16(tenant_id: int, s: dict, names: dict) -> dict:
+    """Board 16 (9 Dec 2026): what the redesigned Automatic follow-ups tab shows
+    besides the settings themselves: Hot / Cold pace worked out from each
+    step's days (the same sums as sfu_temp), the business's own Hot / Warm /
+    Cold and outcome names, and the summary line."""
+    out = {"sfu_pace": {}, "sfu_temp_names": {"hot": "Hot", "warm": "Warm", "cold": "Cold"}}
+    try:
+        import sfu_temp as _st
+        out["sfu_temp_names"] = _st.names(tenant_id)
+        for st in s["stages"]:
+            d = [int(x) for x in (s["stages"][st].get("days") or []) if str(x).isdigit()]
+            if d:
+                hot = _st.days_for("hot", d)
+                out["sfu_pace"][st] = {"hot": ["same day" if x < 1 else str(int(x)) for x in hot],
+                                       "cold": [str(int(x)) for x in _st.days_for("cold", d)]}
+    except Exception as e:
+        print("⚠️ follow-up pace:", e)
+    labels = pipeline_effective_stage_labels(tenant_id)
+    out["sfu_out_names"] = {"lost": labels.get("lost", "Lost"), "dropped": labels.get("dropped", "Dropped")}
+    try:
+        fs = _af.get_settings(tenant_id)
+        order = [1, 2, 3, 4, 5, 6, 0]
+        names_d = dict(_af.DAY_NAMES)
+        on = [d for d in order if d in fs["days"]]
+        idx = [order.index(d) for d in on]
+        if len(on) > 2 and idx == list(range(idx[0], idx[0] + len(idx))):
+            dw = f"{names_d[on[0]]}–{names_d[on[-1]]}"
+        else:
+            dw = ", ".join(names_d[d] for d in on)
+        out["sfu_hours_words"] = f"{dw}, {int(fs['hours_from']):02d}:00–{int(fs['hours_to']):02d}:00"
+    except Exception as e:
+        print("⚠️ follow-up hours words:", e)
+        out["sfu_hours_words"] = ""
+    out["sfu_n_on"] = sum(1 for st in s["stages"].values() if st.get("on"))
+    return out
+
+
+def _sfu_deal_insight(tenant_id: int, lead_id: int) -> dict:
+    """Board 10: what's holding them up and a planned date, for the deal page."""
+    try:
+        import sfu_engine as _sfe
+        return _sfe.deal_insight(tenant_id, lead_id)
+    except Exception as e:
+        print("⚠️ deal follow-up insight:", e)
+        return {}
+
+
+def _sfu_sig_words(tenant_id: int) -> str:
+    """'Each salesperson's own · Grace: image · Sam: HTML' for the Pipeline Settings card."""
+    try:
+        import sfu_send as _ss
+        import stage_followups as _sfu
+        mode = _ss.sig_mode(tenant_id)
+        conn = get_db_connection()
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SELECT owner_key, kind FROM email_signatures WHERE tenant_id=%s AND kind <> 'none'", (tenant_id,))
+        have = {r["owner_key"]: r["kind"] for r in cur.fetchall()}
+        cur.close(); conn.close()
+        names = {p["key"]: p["display"].split(" ")[0] for p in _lead_assignees(tenant_id)}
+        names["business"] = "Business"
+        bits = [f"{names.get(k, 'Someone')}: {'image' if v == 'image' else 'HTML'}" for k, v in have.items()
+                if mode == "each" or k == "business"]
+        return " · ".join([dict(_sfu.SIG_MODES)[mode]] + (bits or ["none set yet"]))
+    except Exception as e:
+        print("⚠️ signature words:", e)
+        return ""
 
 
 def _aiq_settings_context(tenant_id: int) -> dict:
@@ -43998,11 +44708,25 @@ def _aiq_settings_context(tenant_id: int) -> dict:
     if not _lq.allowed(tenant_id):
         return {"aiq_allowed": False}
     import mailbox_routes
+    import email_channel as _ech
+    s_now = _lq.settings(tenant_id)
+    # Every mailbox enquiries arrive in: Channels › Email, then older team
+    # mailboxes, once each; with who gets its new leads (9 Dec 2026).
+    boxes, seen = [], set()
     try:
-        boxes = mailbox_routes.team_mailboxes(tenant_id)   # active and needs-reconnecting
+        for c in _ech.channels(tenant_id):
+            boxes.append({"email": c["email"], "owner_key": c.get("user_key"), "owner_label": c.get("connected_by") or "",
+                          "shared": bool(c.get("shared")), "status": c["status"] if c["status"] != "reconnect" else "needs_reconnect",
+                          "fix_url": url_for("email_channel.page")})
+        for m in mailbox_routes.team_mailboxes(tenant_id):   # active and needs-reconnecting
+            boxes.append({"email": m["email"], "owner_key": m.get("owner_key"), "owner_label": m.get("owner_label") or "",
+                          "shared": False, "status": m["status"], "fix_url": url_for("mailbox.page")})
     except Exception as e:
         print("⚠️ AI qualification mailboxes:", e)
-        boxes = []
+    boxes = [b for b in boxes if b["email"] and not (b["email"].lower() in seen or seen.add(b["email"].lower()))]
+    for b in boxes:
+        b["rule"] = _lq.mailbox_rule(s_now, b)
+        b["person"] = bool(b["owner_key"]) and bool(_lq._OWNER_KEY.match(b["owner_key"]))
     # The sales team in the rotation (same rule as lead_qualify._pick_owner),
     # WhatsApp numbers the AI answers on, and what is waiting in Check these.
     conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
@@ -44012,14 +44736,20 @@ def _aiq_settings_context(tenant_id: int) -> dict:
                         WHERE tm.tenant_id=%s AND tm.is_active AND (r.permissions->>'leads.page') IN ('true', '1')
                         ORDER BY tm.id""", (tenant_id,))
         team = [{"id": r["id"], "name": r["name"]} for r in cur.fetchall()]
+        cur.execute("SELECT rr_last FROM lead_qual_settings WHERE tenant_id=%s", (tenant_id,))
+        rr_last = (cur.fetchone() or {}).get("rr_last")
+        cur.execute("SELECT page_name FROM fb_pages WHERE tenant_id=%s AND active ORDER BY page_name", (tenant_id,))
+        fb_pages = [r["page_name"] for r in cur.fetchall() if r["page_name"]]
     finally:
         cur.close(); conn.close()
     numbers = [{"number": c.get("display_phone_number") or "", "label": c.get("label") or ""}
                for c in _get_wa_connections_all(tenant_id) if c.get("active")]
-    return {"aiq_allowed": True, "aiq": _lq.settings(tenant_id), "aiq_ask_fields": _lq.ASK_FIELDS,
+    return {"aiq_allowed": True, "aiq": s_now, "aiq_ask_fields": _lq.ASK_FIELDS,
             "aiq_max_questions": _lq.MAX_QUESTIONS, "aiq_team": team, "aiq_numbers": numbers,
             "aiq_check_open": _lq.open_check_count(tenant_id), "aiq_countries": [n for _i, n in _addr.ADDRESS_COUNTRIES if len(n) > 2],
             "aiq_criteria": _lq.CRITERIA, "aiq_mailboxes": boxes,
+            "aiq_rr_last": rr_last, "aiq_fb_pages": fb_pages,
+            "aiq_same": _sc.counts(tenant_id, since=datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)),
             "aiq_currency": _selling_currency.currency_label(_selling_currency.tenant_currency(tenant_id))["prefix"].strip()}
 
 
@@ -44110,9 +44840,12 @@ def deal_auto_followup(lead_id: int):
     tenant_id = int(customer["tenant_id"])
     back = redirect(url_for("portal.opportunity_detail", lead_id=lead_id) + "#auto-followup")
     if not _lead_visible(tenant_id, lead_id):
-        flash("You can't open this deal.", "warning")
+        flash("You can't open this opportunity.", "warning")
         return redirect(url_for("portal.sales_pipeline"))
     action = request.form.get("action")
+    if action in ("start", "resume", "send") and not marketing_tools_on(tenant_id):
+        flash("Your AI Agent writes follow-ups for this opportunity. See Follow-ups.", "info")
+        return back
     actor = _current_actor(customer)["label"]
     conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
@@ -44140,7 +44873,7 @@ def deal_auto_followup(lead_id: int):
             return back
         if action == "pause" and p["status"] in ("active", "ready"):
             cur.execute("UPDATE email_sequence_people SET status='paused', updated_at=NOW() WHERE id=%s", (pid,))
-            flash("Follow-up paused for this deal.", "success")
+            flash("Follow-up paused for this opportunity.", "success")
         elif action == "resume" and p["status"] == "paused":
             cur.execute("""UPDATE email_sequence_people SET status='active', next_due_at=GREATEST(COALESCE(next_due_at, NOW()), NOW()),
                                updated_at=NOW() WHERE id=%s""", (pid,))
@@ -44148,7 +44881,7 @@ def deal_auto_followup(lead_id: int):
         elif action == "stop" and p["status"] in ("active", "ready", "paused"):
             cur.execute("""UPDATE email_sequence_people SET status='stopped', stop_reason=%s, next_due_at=NULL,
                                updated_at=NOW() WHERE id=%s""", (f"Stopped by {actor}"[:200], pid))
-            flash("Follow-up stopped for this deal.", "success")
+            flash("Follow-up stopped for this opportunity.", "success")
         elif action == "send" and p["status"] in ("active", "ready", "paused"):
             if p["status"] == "paused":
                 cur.execute("UPDATE email_sequence_people SET status='active' WHERE id=%s", (pid,))
@@ -44312,7 +45045,8 @@ def lead_detail(lead_id: int, opp_view: bool = False):
         except Exception as e:
             print("⚠️ lead AI decisions:", e)
     try:
-        auto_fu = _fu_deal_view(cur, tenant_id, lead)
+        # Sequences are PhiXtra only (9 Dec 2026): businesses get AI Agent follow-ups instead.
+        auto_fu = _fu_deal_view(cur, tenant_id, lead) if marketing_tools_on(tenant_id) else None
     except Exception as e:
         print("⚠️ deal automatic follow-up view error:", e)
         conn.rollback()
@@ -44381,7 +45115,9 @@ def lead_detail(lead_id: int, opp_view: bool = False):
     except Exception as e:
         print("⚠️ deal quotation box:", e)
     return render_template(
-        "portal/lead_detail.html",
+        "portal/lead_detail.html", sfu_insight=_sfu_deal_insight(tenant_id, lead_id),
+        same_customer=_same_customer_for_lead(tenant_id, lead_id),
+        can_join=_team_member_has_permission("leads.qualify"),
         deal_quote=deal_quote,
         shopify_trade=shopify_trade, shopify_trade_lead_id=lead_id,
         auto_fu=auto_fu,
@@ -46051,6 +46787,8 @@ _QUOTE_STATUS_TO_PIPELINE = {
 
 
 def _quotes_to_pipeline(status: str = None):
+    r = _require_login() or _require_team_permission("leads.page")
+    if r: return r
     return redirect(url_for("portal.sales_pipeline", quote_status=_QUOTE_STATUS_TO_PIPELINE.get(status) or None))
 
 
@@ -46139,6 +46877,17 @@ def quotes_request_detail(request_id: int):
         p = products.get(ln.get("product_id"))
         ln["stock"] = _qr.stock_of(p)
         ln["on_list"] = bool(p)
+    try:   # the email's attachments, when the request came by email (Channels › Email, 6 Dec 2026)
+        import email_channel as _ech
+        r["files"] = _ech.request_files(tenant_id, r["id"])
+    except Exception as e:
+        print("⚠️ quote request files:", e)
+        r["files"] = []
+    try:   # phase 5: the customer's photos this request was made from
+        r["photos"] = _pi.request_photos(tenant_id, r["id"])
+    except Exception as e:
+        print("⚠️ quote request photos:", e)
+        r["photos"] = []
     lead = _pipeline_lead_owned_by_tenant(r["lead_id"], tenant_id) if r.get("lead_id") else None
     shopify_trade = {}
     if lead:
@@ -46210,7 +46959,79 @@ def quotes_request_detail(request_id: int):
                            country_name=dict(_addr.ADDRESS_COUNTRIES), today=now.date(), dt=_quote_dt(tz),
                            maker=_qr.settings(tenant_id)["maker"], quotations=_qq.for_request(tenant_id, r["id"]),
                            sent_q=sent_q, shopify_order=shopify_order, woo=_woo_state, xr=_xero_state, qb=_qbo_state, sg=_sage_state,
-                           orders_on=_plan_grants_feature(_get_tenant_plan(tenant_id), "ecom.orders_view"))
+                           orders_on=_plan_grants_feature(_get_tenant_plan(tenant_id), "ecom.orders_view"),
+                           fit_words=_qr.FIT_WORDS, team_lines=_qr.team_to_confirm(r["lines"]))
+
+
+@portal_bp.route("/quotations/requests/<int:request_id>/photo-fit", methods=["POST"])
+@team_feature("leads.page")
+def quotes_request_photo_fit(request_id: int):
+    """Fit check (Image to Quotation phase 5): the team picks which product fits
+    an item from the customer's photos, or says none of them does."""
+    _rperm = _require_team_permission("leads.page")
+    if _rperm: return _rperm
+    customer, tenant_id, err = _quotes_guard()
+    if err: return err
+    back = redirect(url_for("portal.quotes_request_detail", request_id=request_id))
+    if not _qr.get(tenant_id, request_id, _quotes_scope(customer)):
+        flash("Request not found.", "danger")
+        return redirect(url_for("portal.quotes_requests"))
+    try:
+        idx = int(request.form.get("line"))
+    except (TypeError, ValueError):
+        flash("Pick an item.", "danger")
+        return back
+    choice = (request.form.get("choice") or "").strip()[:80]
+    ok, msg = _qr.photo_pick(tenant_id, request_id, idx, None if choice == "none" else choice, _current_actor(customer),
+                             n=(request.form.get("n") or None), enquiry_id=(request.form.get("enquiry") or None))
+    flash(msg, "success" if ok else "danger")
+    return back
+
+
+@portal_bp.route("/quotations/requests/<int:request_id>/photos/<token>")
+@team_feature("leads.page")
+def quotes_request_photo(request_id: int, token: str):
+    """A customer photo of this request (same people who can open the request)."""
+    if _require_team_permission("leads.page"):
+        return ("Not found", 404)
+    customer, tenant_id, err = _quotes_guard()
+    if err: return err
+    if not _qr.get(tenant_id, request_id, _quotes_scope(customer)) or not _pi.photo_token_ok(tenant_id, token, request_id=request_id):
+        return ("Not found", 404)
+    row = _inbox_attach.get(token)
+    if not row or int(row["tenant_id"]) != tenant_id:
+        return ("Not found", 404)
+    return _inbox_file_response(row, public=False)
+
+
+@portal_bp.route("/inbox/photo-enquiries/<int:enquiry_id>/photos/<token>")
+@team_feature("inbox.page")
+def inbox_photo_enquiry_photo(enquiry_id: int, token: str):
+    """A customer photo for the Inbox customer panel's Photo enquiry card."""
+    r = _require_login()
+    if r or not _team_member_has_permission("inbox.page"):
+        return ("Not found", 404)
+    tenant_id = int(_get_customer(_customer_id())["tenant_id"])
+    if not _pi.photo_token_ok(tenant_id, token, enquiry_id=enquiry_id):
+        return ("Not found", 404)
+    row = _inbox_attach.get(token)
+    if not row or int(row["tenant_id"]) != tenant_id:
+        return ("Not found", 404)
+    return _inbox_file_response(row, public=False)
+
+
+@portal_bp.route("/inbox/api/photo-tags")
+@team_feature("inbox.page")
+def inbox_photo_tags():
+    """Chat-list tags for chats with photos (phase 5)."""
+    r = _require_login()
+    if r or not _team_member_has_permission("inbox.page"):
+        return jsonify({"tags": []}), 200
+    try:
+        return jsonify({"tags": _pi.inbox_tags(int(_get_customer(_customer_id())["tenant_id"]))})
+    except Exception as e:
+        print("⚠️ inbox photo tags:", e)
+        return jsonify({"tags": []}), 200
 
 
 @portal_bp.route("/quotations/requests/<int:request_id>/edit", methods=["GET", "POST"])
@@ -46259,6 +47080,11 @@ def quotes_request_sent(request_id: int):
         flash("Request not found.", "danger")
         return redirect(url_for("portal.quotes_requests"))
     f = request.form
+    _team = _qr.team_to_confirm((_qr.get(tenant_id, request_id) or {}).get("lines"))
+    if _team:     # phase 5: sending waits for the fit check
+        flash("Check which product fits first: " + ", ".join(f"item {ln.get('n')} in the photos" for ln in _team)
+              + " (the box at the top of the request).", "danger")
+        return back
     value = _qr._num(f.get("value"), 0.01, 1e12)
     if value is None:
         flash("Type the quotation's total value.", "danger")
@@ -46540,7 +47366,7 @@ def quotes_settings():
     if request.method == "POST":
         # Tabs (2026-11-10): back on the tab the person saved from.
         _tab = request.form.get("tab") if request.form.get("tab") in (
-            "general", "response-time", "website", "online-quotations", "follow-ups", "approvals") else None
+            "general", "response-time", "website", "online-quotations", "follow-ups", "approvals", "photo-enquiries") else None
         back = redirect(url_for("portal.quotes_settings", _anchor=_tab))
         if not can_edit:
             flash("Only people who can see all leads can change Quotation settings.", "warning")
@@ -46570,10 +47396,19 @@ def quotes_settings():
             problem = _quote_fu_save(tenant_id, f)
             if problem:
                 flash(problem, "warning")
+        # Photo enquiries (Image to Quotation, 13 Dec 2026): must-confirm details per category.
+        if "pe_cat_0" in f and _pe.enabled(tenant_id):
+            if _pe.save_rules_from_form(tenant_id, f, _current_actor(customer)["label"]) < 0:
+                flash("Photo enquiry rules weren't saved. Please try again.", "danger")
+            else:
+                _pe.fill_in_background(tenant_id)   # read any new must-confirm details from product text
         flash("Quotation settings saved. New requests use them; requests already waiting keep their time.", "success")
         return back
+    _pe_on = _pe.enabled(tenant_id)
     return render_template("portal/quotes_settings.html", s=_qr.settings(tenant_id), qr=_qr, can_edit=can_edit,
-                           tzname=str(_tp.tz_for(tenant_id)), **_quote_fu_context(customer, tenant_id))
+                           tzname=str(_tp.tz_for(tenant_id)), pe_on=_pe_on,
+                           pe_rows=_pe.settings_rows(tenant_id) if _pe_on else [], pe_if_unknown=_pe.IF_UNKNOWN,
+                           **_quote_fu_context(customer, tenant_id))
 
 
 def _quote_fu_rules(tenant_id: int) -> list:
@@ -46918,6 +47753,64 @@ def quotes_quotation_pdf(qid: int):
     return Response(data, mimetype="application/pdf", headers={"Content-Disposition": f"inline; filename=\"{name}\""})
 
 
+@portal_bp.route("/quotations/q/<int:qid>/approve-send", methods=["POST"])
+@team_feature("leads.page")
+def quotes_quotation_approve_send(qid: int):
+    """Board 14 (9 Dec 2026): Follow-ups › To approve › Approve and send. The
+    quotation your AI Agent prepared goes with its cover message, by email (or
+    WhatsApp when there is no email). The same checks as the Send page."""
+    _rperm = _require_team_permission("leads.page")
+    if _rperm: return _rperm
+    customer, tenant_id, err = _quotes_guard()
+    if err: return jsonify({"ok": False, "error": "Not allowed."}), 403
+    q, req = _qq_load(customer, tenant_id, qid)
+    if not q or q["status"] != "draft":
+        return jsonify({"ok": False, "error": "This quotation is no longer a draft."}), 409
+    import quote_approval as _qa
+    if _qa.blocks_send(tenant_id, q, req, _can_approve()):
+        return jsonify({"ok": False, "error": "This quotation needs approval before it can be sent."}), 409
+    try:
+        import quote_online as _qon
+        link = _qon.link_for_quotation(tenant_id, q, (((q.get("data") or {}).get("ai_draft") or {}).get("cover") or {}).get("lang") or "en")
+    except Exception as e:
+        print("⚠️ approve-send online link:", e)
+        link = None
+    cov = _qq.ai_cover(q, tenant_id, link)
+    if not cov:
+        lang = _qq.detect_lang(req.get("buyer_words") or "")
+        subj, body = _qq.cover(lang, q, req, tenant_id, link)
+        cov = {"lang": lang, "subject": subj, "body": body}
+    if req.get("buyer_email"):
+        via, to = "email", req["buyer_email"]
+    elif req.get("buyer_phone"):
+        via, to = "whatsapp", req["buyer_phone"]
+    else:
+        return jsonify({"ok": False, "error": "No email or WhatsApp number to send it to. Open the quotation to add one."}), 409
+    try:
+        _c = get_db_connection(); _cu = _c.cursor()
+        _cu.execute("UPDATE quotations SET sent_lang=%s WHERE id=%s AND tenant_id=%s", ((cov.get("lang") or "en")[:5], qid, tenant_id))
+        _c.commit(); _cu.close(); _c.close()
+    except Exception as e:
+        print("⚠️ approve-send sent_lang:", e)
+    ok, msg = _qq.send(tenant_id, qid, via, to, cov["subject"], cov["body"], _current_actor(customer))
+    return jsonify({"ok": ok, "message" if ok else "error": msg}), (200 if ok else 409)
+
+
+@portal_bp.route("/quotations/q/<int:qid>/reject-draft", methods=["POST"])
+@team_feature("leads.page")
+def quotes_quotation_reject_draft(qid: int):
+    """Board 14: Reject the draft your AI Agent prepared (deleted; the request stays)."""
+    _rperm = _require_team_permission("leads.page")
+    if _rperm: return _rperm
+    customer, tenant_id, err = _quotes_guard()
+    if err: return jsonify({"ok": False, "error": "Not allowed."}), 403
+    q, req = _qq_load(customer, tenant_id, qid)
+    if not q:
+        return jsonify({"ok": False, "error": "Quotation not found."}), 404
+    ok, msg = _qq.delete_draft(tenant_id, qid, _current_actor(customer))
+    return jsonify({"ok": ok, "message" if ok else "error": msg}), (200 if ok else 409)
+
+
 @portal_bp.route("/quotations/q/<int:qid>/send", methods=["GET", "POST"])
 @team_feature("leads.page")
 def quotes_quotation_send(qid: int):
@@ -46979,3 +47872,182 @@ def quotes_quotation_send(qid: int):
 # ══════════════════════════════════════════════════════════════════════════════
 import setup_help_routes as _setup_help_routes
 _setup_help_routes.register(portal_bp, _phone_entry_check, _customer_id)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# PHOTO INTAKE (Image to Quotation phase 2, 13 Dec 2026). The gateway (WhatsApp,
+# Messenger) and the AI backend (website chat) hand customer photos to one
+# intake (photo_intake.py). Server to server only: Bearer PHIXTRA_INTERNAL_TOKEN.
+# ══════════════════════════════════════════════════════════════════════════════
+import photo_intake as _pi
+
+
+def _internal_ok():
+    expected = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
+    supplied = (request.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+    return bool(expected) and __import__("hmac").compare_digest(supplied, expected)
+
+
+@portal_bp.route("/internal/photo-intake/on", methods=["POST"])
+@public_route
+def internal_photo_intake_on():
+    if not _internal_ok():
+        return {"error": "unauthorised"}, 401
+    data = request.get_json(silent=True) or {}
+    try:
+        tid = int(data.get("tenant_id"))
+    except Exception:
+        return {"error": "bad request"}, 400
+    st = _pi.settings()
+    return {"on": _pi.on_for(tid), "max_photos": st["max_photos"]}
+
+
+@portal_bp.route("/internal/photo-intake/add", methods=["POST"])
+@public_route
+def internal_photo_intake_add():
+    """One photo (multipart 'file'), with tenant_id, channel, conv_key and
+    optional customer_ref, source_ref, caption, fresh=1."""
+    if not _internal_ok():
+        return {"error": "unauthorised"}, 401
+    f = request.files.get("file")
+    try:
+        tid = int(request.form.get("tenant_id"))
+    except Exception:
+        return {"error": "bad request"}, 400
+    if not f or not _pi.on_for(tid):
+        return {"ok": False, "problem": "off" if f else "no file"}, 200
+    data = f.read(26 * 1024 * 1024 + 1)
+    if len(data) > 26 * 1024 * 1024:
+        return {"ok": False, "problem": "This photo is too big to send."}, 200
+    out = _pi.add_photo(tid, (request.form.get("channel") or "").strip(), request.form.get("conv_key") or "",
+                        f.filename or "photo", data, customer_ref=request.form.get("customer_ref"),
+                        source_ref=request.form.get("source_ref"), caption=request.form.get("caption"),
+                        fresh=request.form.get("fresh") == "1")
+    ch = (request.form.get("channel") or "").strip()
+    if out.get("ok") and ch in ("whatsapp", "messenger") and request.form.get("decide", "1") == "1":
+        # the AI Agent decides: ask "have you sent all the photos?", stay quiet, or go ahead
+        d = _pi.decide_photo(out["enquiry_id"], _PI_WORDS.get(ch))
+        out["action"], out["note"] = d["action"], d["note"]
+        out["cards"], out["text_only"] = d.get("cards") or [], bool(d.get("text_only"))
+        out["unmatched"] = d.get("unmatched") or []
+        out["ask"] = d["action"] != "quiet"      # the AI Agent replies (ask or go ahead)
+    return out, 200
+
+
+_PI_WORDS = {"whatsapp": "WhatsApp", "messenger": "Messenger", "email": "email", "webchat": "your website chat"}
+
+
+@portal_bp.route("/internal/photo-intake/answer", methods=["POST"])
+@public_route
+def internal_photo_intake_answer():
+    """{tenant_id, channel, conv_key, text}: the customer wrote. If a set of
+    photos waits for "have you sent them all?", the AI reads the reply and
+    the AI Agent's note comes back."""
+    if not _internal_ok():
+        return {"error": "unauthorised"}, 401
+    data = request.get_json(silent=True) or {}
+    try:
+        tid = int(data.get("tenant_id"))
+    except Exception:
+        return {"error": "bad request"}, 400
+    ch = (data.get("channel") or "").strip()
+    if ch not in ("whatsapp", "messenger", "webchat") or not _pi.on_for(tid):
+        return {"awaiting": False}, 200
+    out = _pi.answer(tid, ch, str(data.get("conv_key") or ""), str(data.get("text") or ""), _PI_WORDS.get(ch))
+    return out, 200
+
+
+@portal_bp.route("/internal/photo-intake/due", methods=["POST"])
+@public_route
+def internal_photo_intake_due():
+    """For the gateway, every minute: WhatsApp / Messenger photo questions left
+    unanswered: the nudge (after nudge_minutes) or the carry-on (carry_on_minutes
+    after the nudge), each once, with the AI Agent's note."""
+    if not _internal_ok():
+        return {"error": "unauthorised"}, 401
+    return {"due": [d for d in _pi.due() if _pi.on_for(d["tenant_id"])]}, 200
+
+
+@portal_bp.route("/internal/photo-intake/chat-state", methods=["POST"])
+@public_route
+def internal_photo_intake_chat_state():
+    """Website chat box: {tenant_id, conv_key} -> state none / waiting / due."""
+    if not _internal_ok():
+        return {"error": "unauthorised"}, 401
+    data = request.get_json(silent=True) or {}
+    try:
+        tid = int(data.get("tenant_id"))
+    except Exception:
+        return {"error": "bad request"}, 400
+    if not _pi.on_for(tid):
+        return {"state": "none"}, 200
+    return {"state": _pi.chat_state(tid, "webchat", str(data.get("conv_key") or ""))}, 200
+
+
+@portal_bp.route("/internal/photo-intake/chat-due", methods=["POST"])
+@public_route
+def internal_photo_intake_chat_due():
+    """Website chat box: the nudge or carry-on for this chat, once, as a note."""
+    if not _internal_ok():
+        return {"error": "unauthorised"}, 401
+    data = request.get_json(silent=True) or {}
+    try:
+        tid = int(data.get("tenant_id"))
+    except Exception:
+        return {"error": "bad request"}, 400
+    if not _pi.on_for(tid):
+        return {"note": None}, 200
+    d = _pi.chat_due(tid, "webchat", str(data.get("conv_key") or ""))
+    return {"note": (d or {}).get("note"), "action": (d or {}).get("action"),
+            "cards": (d or {}).get("cards") or [], "text_only": bool((d or {}).get("text_only")),
+            "unmatched": (d or {}).get("unmatched") or [], "confirmed": (d or {}).get("confirmed") or []}, 200
+
+
+@portal_bp.route("/internal/photo-intake/close", methods=["POST"])
+@public_route
+def internal_photo_intake_close():
+    """{tenant_id, enquiry_id, conv_key?}: email / chat box, all photos came
+    together: the AI Agent goes ahead with the set now. Returns the photos and
+    the AI Agent's note, or {closed: false}."""
+    if not _internal_ok():
+        return {"error": "unauthorised"}, 401
+    data = request.get_json(silent=True) or {}
+    try:
+        eid = int(data.get("enquiry_id"))
+        tid = int(data.get("tenant_id"))
+    except Exception:
+        return {"error": "bad request"}, 400
+    enq = _pi.enquiry(eid, tid)
+    if not enq or (data.get("conv_key") and enq["conv_key"] != str(data["conv_key"])[:200]):
+        return {"closed": False}, 200     # the website chat may only use its own enquiry
+    if enq["channel"] == "webchat":
+        # website chat (approved 13 Dec 2026): the AI Agent asks whether all photos are sent
+        d = _pi.decide_photo(eid, _PI_WORDS["webchat"], always_reply=True)   # they pressed Send: always a reply
+        return {"closed": bool(d["note"]), "action": d["action"], "enquiry_id": eid, "note": d["note"],
+                "cards": d.get("cards") or [], "text_only": bool(d.get("text_only")),
+                "unmatched": d.get("unmatched") or [], "confirmed": d.get("confirmed") or []}, 200
+    enq = _pi.close(eid)
+    if not enq:
+        return {"closed": False}, 200      # already answered
+    return {"closed": True, "enquiry_id": enq["id"], "count": enq["photo_count"],
+            "earlier_sets": enq["earlier_sets"], "over_limit": enq["over_limit"],
+            "photos": [{"token": p["file_token"], "ext": p["ext"]} for p in enq["photos"]],
+            "note": _pi.ai_note(enq, _PI_WORDS.get(enq["channel"])), **_pi.extras(enq["id"])}, 200
+
+
+# ── Take a Tour (15 Dec 2026) ────────────────────────────────────────────────
+# The tour's Quotations step mentions photo enquiries only when the business's
+# plan includes them (Admin › Plans, feat_visual_match).
+
+@portal_bp.app_template_global()
+def tour_photos_on() -> bool:
+    try:
+        cid = _customer_id()
+        c = _get_customer(cid) if cid else None
+        if not c:
+            return False
+        import photo_enquiries
+        return photo_enquiries.enabled(c["tenant_id"])
+    except Exception as e:
+        print("⚠️ tour_photos_on:", e)
+        return False

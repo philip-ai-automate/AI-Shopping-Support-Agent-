@@ -178,7 +178,7 @@
 
     <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:24px">
 
-      <label class="beh-row">
+      <label class="beh-row"{% if b2c_features_hidden %} style="display:none"{% endif %}>
         <input type="checkbox" id="cb-orders" checked onchange="buildPreview()"/>
         <div>
           <span class="beh-label">Take orders &amp; collect delivery details</span>
@@ -186,7 +186,7 @@
         </div>
       </label>
 
-      <label class="beh-row">
+      <label class="beh-row"{% if b2c_features_hidden %} style="display:none"{% endif %}>
         <input type="checkbox" id="cb-recommend" onchange="buildPreview()"/>
         <div>
           <span class="beh-label">Recommend related products</span>
@@ -194,7 +194,7 @@
         </div>
       </label>
 
-      <label class="beh-row">
+      <label class="beh-row"{% if b2c_features_hidden %} style="display:none"{% endif %}>
         <input type="checkbox" id="cb-promo" onchange="buildPreview()"/>
         <div>
           <span class="beh-label">Mention current promotions and deals</span>
@@ -305,20 +305,23 @@ function setCategory(cat) {
   buildPreview();
 }
 
+var B2C_OFF = {{ 'true' if b2c_features_hidden else 'false' }};
 function buildPreview() {
   var parts = selectedCategory ? [CATEGORIES[selectedCategory]] : [];
 
-  if (document.getElementById('cb-orders').checked) {
+  if (B2C_OFF) {
+    /* shop ordering switched off (B2B focus) */
+  } else if (document.getElementById('cb-orders').checked) {
     parts.push('When a customer is ready to buy, collect their full name, delivery address, and phone number. Confirm all order details before ending the conversation.');
   } else {
     parts.push('Do not take orders through the chat. Direct customers to call the store or visit in person to place an order.');
   }
 
-  if (document.getElementById('cb-recommend').checked) {
+  if (!B2C_OFF && document.getElementById('cb-recommend').checked) {
     parts.push('When a customer shows interest in a product, suggest one or two related or complementary items they might also like.');
   }
 
-  if (document.getElementById('cb-promo').checked) {
+  if (!B2C_OFF && document.getElementById('cb-promo').checked) {
     parts.push('Whenever relevant, let customers know about current promotions, discounts, or special deals available in the store.');
   }
 

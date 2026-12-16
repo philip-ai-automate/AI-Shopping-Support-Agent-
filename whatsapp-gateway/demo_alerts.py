@@ -183,17 +183,12 @@ def _email(to: str, subject: str, heading: str, rows: list, button: tuple, foote
 
 async def _deliver(tenant_id: int, people: list, *, title: str, line: str, rows: list,
                    url: str, button: str, footer: str, subject: str = None, tag: str = "") -> None:
-    """Email + WhatsApp + phone notification to each person (no SMS)."""
+    """Email + phone notification to each person (no WhatsApp since 8 Dec 2026, no SMS)."""
     link = url if url.startswith("http") else _PORTAL + url
     for p in people:
         if p.get("email"):
             await asyncio.to_thread(_email, p["email"], subject or title, title, rows, (button, link), footer)
-        if p.get("phone"):
-            text = f"*{title}*\n{line}\n\n👉 {link}"
-            try:
-                await _send_whatsapp(p["phone"], "staff_demo_alert", [title, line, link], text)
-            except Exception as e:
-                print(f"⚠️ [DEMO ALERT] WhatsApp to member {p.get('id')} failed: {e}")
+        # 8 Dec 2026 (user): PhiXtra sends no WhatsApp alerts. Email + app only.
     member_ids = [p["id"] for p in people if p["kind"] == "member" and p.get("id")]
     include_owner = any(p["kind"] == "owner" for p in people)
     try:

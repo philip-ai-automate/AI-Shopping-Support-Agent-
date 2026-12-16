@@ -289,7 +289,6 @@ _SUGGESTED = [
     ("stage_no_reply", "proposal_sent", 3, "owner"),
     ("booking_click", None, 1, "owner"),
     ("wa_price_quiet", None, 1, "none"),
-    ("stage_no_reply", "negotiating", 5, "owner"),
 ]
 
 
@@ -648,21 +647,61 @@ def sending_time(settings: dict, phone: str, now=None):
 
 
 def person_whatsapp(cur, tenant_id: int, lead_id=None, contact_id=None) -> str:
-    """The WhatsApp number to use: the deal's, else its contact's. Never the
-    Phone number (WhatsApp-only rule)."""
+    """The WhatsApp number to use: the deal's, else its contact's. A plain
+    Phone number only counts when WhatsApp itself shows it is on WhatsApp
+    (28 Nov 2026): the deal's Phone, or its quote request's buyer phone, that
+    this business has already chatted with or has as a WhatsApp contact, e.g.
+    a quote sent on WhatsApp to a deal whose WhatsApp field was left empty."""
+    phones, country = [], None
     if lead_id:
-        cur.execute("SELECT whatsapp_number, wa_contact_id FROM merchant_pipeline_leads WHERE id=%s AND tenant_id=%s",
-                    (lead_id, tenant_id))
+        cur.execute("""SELECT whatsapp_number, wa_contact_id, phone, addr_country FROM merchant_pipeline_leads
+                        WHERE id=%s AND tenant_id=%s""", (lead_id, tenant_id))
         r = cur.fetchone()
         if r:
             if digits(r["whatsapp_number"]) and len(digits(r["whatsapp_number"])) >= 8:
                 return digits(r["whatsapp_number"])
             contact_id = contact_id or r["wa_contact_id"]
+            phones.append(r["phone"])
+            country = r["addr_country"]
     if contact_id:
         cur.execute("SELECT whatsapp_number FROM wa_contacts WHERE id=%s AND tenant_id=%s", (contact_id, tenant_id))
         r = cur.fetchone()
         if r and len(digits(r["whatsapp_number"])) >= 8:
             return digits(r["whatsapp_number"])
+    if lead_id:
+        try:
+            cur.execute("""SELECT buyer_phone, buyer_country FROM quote_requests WHERE tenant_id=%s AND lead_id=%s
+                             AND buyer_phone IS NOT NULL ORDER BY id DESC LIMIT 3""", (tenant_id, lead_id))
+            for q in cur.fetchall():
+                phones.append(q["buyer_phone"])
+                country = country or q["buyer_country"]
+        except Exception:
+            cur.connection.rollback()
+            return ""
+    return _proven_whatsapp(cur, tenant_id, phones, country)
+
+
+def _proven_whatsapp(cur, tenant_id: int, phones: list, country=None) -> str:
+    """The first of these numbers that WhatsApp shows is on WhatsApp for this
+    business (a chat in the log, or a WhatsApp contact); else ''."""
+    seen = []
+    for p in phones:
+        if not p:
+            continue
+        try:
+            import lead_qualify as _lq
+            got = _lq._norm_phones([p], country)
+        except Exception:
+            got = []
+        d = digits(got[0]) if got else digits(p)
+        if len(d) >= 8 and d not in seen:
+            seen.append(d)
+    for d in seen:
+        cur.execute("""SELECT 1 FROM wa_message_log WHERE tenant_id=%s AND customer_phone=%s
+                       UNION ALL SELECT 1 FROM wa_contacts WHERE tenant_id=%s AND whatsapp_number=%s LIMIT 1""",
+                    (tenant_id, d, tenant_id, d))
+        if cur.fetchone():
+            return d
     return ""
 
 
@@ -1091,6 +1130,19 @@ def start_followup(cur, tenant_id: int, seq_id: int, lead_id=None, contact_id=No
         return None, "This deal has no email address and no WhatsApp number."
     if _already_following(cur, tenant_id, lead_id, phone):
         return None, "This deal is already in an automatic follow-up."
+    # Follow up where the buyer already talks to you (28 Nov 2026): a follow-up
+    # none of whose messages can reach them (only emails, and no email address;
+    # only WhatsApp, and no WhatsApp number) doesn't start.
+    cur.execute("SELECT DISTINCT COALESCE(channel, 'email') AS ch FROM email_sequence_steps WHERE sequence_id=%s", (seq_id,))
+    chans = {r["ch"] for r in cur.fetchall()}
+    if chans and not ((email and "email" in chans) or (phone and "whatsapp" in chans)):
+        cur.execute("SELECT name FROM email_sequences WHERE id=%s", (seq_id,))
+        nm = ((cur.fetchone() or {}).get("name") or "This follow-up")
+        if phone:
+            return None, (f"\"{nm}\" only sends emails, and this buyer has no email address: they talk to you on "
+                          "WhatsApp. Choose a follow-up with WhatsApp messages.")
+        return None, (f"\"{nm}\" only sends WhatsApp messages, and this buyer isn't on WhatsApp with you. "
+                      "Choose a follow-up with emails.")
     cur.execute("SELECT wait_days FROM email_sequence_steps WHERE sequence_id=%s ORDER BY position LIMIT 1", (seq_id,))
     first = cur.fetchone()
     if not first:
@@ -1301,7 +1353,7 @@ def _quote_candidates(cur, rule) -> list:
     return out
 
 
-def run_rules(stage_labels_for=None) -> int:
+def run_rules(stage_labels_for=None, sequences_for=None) -> int:
     """Every few minutes: start follow-ups for deals that match a business's
     switched-on rules. Each deal starts once per rule per stage entry /
     click / price question. Returns how many were started."""
@@ -1315,9 +1367,14 @@ def run_rules(stage_labels_for=None) -> int:
                        LEFT JOIN email_sequences s ON s.id = r.sequence_id AND s.tenant_id = r.tenant_id
                        JOIN tenants tn ON tn.id = r.tenant_id AND NOT COALESCE(tn.is_training, FALSE)
                        WHERE r.enabled AND (r.do_what = 'remind' OR s.id IS NOT NULL)
+                         AND (to_regclass('sfu_settings') IS NULL
+                              OR NOT EXISTS (SELECT 1 FROM sfu_settings x WHERE x.tenant_id = r.tenant_id))
                        ORDER BY r.tenant_id, r.position""")
         rules = cur.fetchall()
         conn.commit()
+        if sequences_for:
+            # Only PhiXtra's own account starts sequences (user 10 Dec 2026).
+            rules = [r for r in rules if r.get("do_what") == "remind" or sequences_for(r["tenant_id"])]
         for rule in rules:
             if stage_labels_for and rule["stage"]:
                 try:

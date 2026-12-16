@@ -152,7 +152,7 @@ details.ne-panel:not([open]) > summary .ne-ph { border-bottom: none; }
 <div class="ne" id="ne">
   <header class="ne-bar">
     <div>
-      <div class="ne-crumbs"><a href="{{ url_for('portal.email_campaigns') }}">Email Campaigns</a> / <a href="{{ url_for('portal.email_saved_emails') }}">Saved Emails</a>{% if template and template.back and template.back.startswith('/email/sequences/') %} / <a href="{{ template.back }}">Back to the sequence</a>{% endif %} / <b>{{ 'Edit email' if template else 'New email' }}</b></div>
+      <div class="ne-crumbs">{% if marketing_tools_on %}<a href="{{ url_for('portal.email_campaigns') }}">Email Campaigns</a> / {% endif %}<a href="{{ url_for('portal.email_saved_emails') }}">Saved Emails</a>{% if template and template.back and template.back.startswith('/email/sequences/') %} / <a href="{{ template.back }}">Back to the sequence</a>{% endif %} / <b>{{ 'Edit email' if template else 'New email' }}</b></div>
       <h1><span id="neTitle">{{ template.name if template else 'New email' }}</span>
         <span class="ne-state {{ 'saved' if template }}" id="neState">{{ 'Saved' if template else 'Draft · not saved' }}</span></h1>
     </div>
@@ -181,12 +181,12 @@ details.ne-panel:not([open]) > summary .ne-ph { border-bottom: none; }
           <li><div><b>Write the message</b><span>Use Insert name to add the person's first name or business name. They fill in for each person when it's sent.</span></div></li>
           <li><div><b>Add one button</b><span>Button text says what happens, such as "Book a demo". The link is where it goes.</span></div></li>
           <li><div><b>Check the preview</b><span>Pick a lead in Preview as to see their names filled in. Switch to Phone to see the mobile view.</span></div></li>
-          <li><div><b>Send yourself a test, then save</b><span>Send test goes to the address shown. Save email puts it in Saved Emails, ready for campaigns and sequences.</span></div></li>
+          <li><div><b>Send yourself a test, then save</b><span>Send test goes to the address shown. Save email puts it in Saved Emails, ready for {% if marketing_tools_on %}campaigns and {% endif %}sequences.</span></div></li>
         </ol>
         <div class="ne-tips">
           <p><b>Good to know</b></p>
-          <p>Nothing is sent from this page except a test. Customers only get this email when you use it in a campaign or a sequence.</p>
-          <p>Your logo, colours, address and the unsubscribe link are added automatically. Change them with Email design on All Campaigns.</p>
+          <p>Nothing is sent from this page except a test. Customers only get this email when you use it in {% if marketing_tools_on %}a campaign or {% endif %}a sequence.</p>
+          <p>Your logo, colours, address and the unsubscribe link are added automatically. {% if marketing_tools_on %}Change them with Email design on All Campaigns.{% endif %}</p>
           {% if ai_write %}<p>Each AI email uses 1 AI design. Try again, Shorter, More formal and Friendlier are free, up to 5 per email.</p>{% endif %}
         </div>
       </details>

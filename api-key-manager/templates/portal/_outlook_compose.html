@@ -1,4 +1,4 @@
-{# Click a deal's email address → write to them from your connected Outlook
+{# Click an opportunity's email address → write to them from your connected Outlook
    (2026-10-28, approved mock-up https://claude.ai/artifact/UxyxdHVQMCwyqxJZjjvDVT).
    Include on pages whose mailto: links should get the menu; only for people
    whose plan and role have the Outlook mailbox tick (others keep plain mailto). #}
@@ -29,7 +29,7 @@
     Open in Outlook app (desktop)</a>
   {% else %}
   <div class="oc-title">Connect your Outlook first</div>
-  <div class="oc-text">Connect your own Outlook once on the Integration page. Then emails you send to deals are recorded on the deal, the deal moves to Contacted, and your follow-up is booked for you.</div>
+  <div class="oc-text">Connect your own Outlook once on the Integration page. Then emails you send to opportunities are recorded on the opportunity, the opportunity moves to Contacted, and your follow-up is booked for you.</div>
   <a class="oc-item main" href="{{ url_for('mailbox.page') }}">Connect my Outlook →</a>
   {% endif %}
   <button type="button" class="oc-item" id="ocCopy">

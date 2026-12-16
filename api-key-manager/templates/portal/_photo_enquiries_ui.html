@@ -1,0 +1,67 @@
+{# Image to Quotation (13 Dec 2026): shared bits for Quotation settings › Image to Quotation
+   and the Fit details box on Edit product. Same "i" tooltip as the follow-ups card. #}
+{% macro pe_tip(text) %}<span class="pe-tip" tabindex="0" aria-label="{{ text }}">i<span class="pe-tipbox" role="tooltip">{{ text }}</span></span>{% endmacro %}
+{% macro pe_css() %}
+<style>
+.pe-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;border:1px solid #CBD5E1;color:#64748B;background:#fff;font-size:9.5px;font-weight:700;font-style:normal;margin-left:6px;cursor:help;vertical-align:middle;text-transform:none;letter-spacing:0;flex:none}
+.pe-tip .pe-tipbox{display:none;position:absolute;z-index:30;top:20px;left:50%;transform:translateX(-50%);width:250px;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px;text-align:left;white-space:normal}
+.pe-tip:hover .pe-tipbox,.pe-tip:focus .pe-tipbox{display:block}
+.pe-new{display:inline-block;font-size:11px;font-weight:700;background:#E8EEF8;color:#0B1D40;border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:middle}
+.pe-rule{font-size:13px;background:#F5F7FB;border:1px solid var(--line);border-radius:10px;padding:10px 12px;line-height:1.5}
+.pe-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.pe-choice{border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.pe-choice b{display:block;color:var(--ink);font-size:13px;margin-bottom:3px}
+.pe-table{width:100%;border-collapse:collapse;font-size:13px}
+.pe-table th{text-align:left;font-size:12px;color:var(--muted);font-weight:700;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.pe-table td{padding:9px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+.pe-table tr:last-child td{border-bottom:0}
+.pe-cat b{display:block}.pe-cat span{font-size:12px;color:var(--muted)}
+.pe-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pe-chip{display:inline-flex;align-items:center;gap:4px;background:#E8EEF8;color:#0B1D40;border-radius:999px;padding:3px 4px 3px 10px;font-size:12.5px;font-weight:600}
+.pe-chip button{border:0;background:transparent;color:#0B1D40;font-size:14px;line-height:1;cursor:pointer;padding:0 5px;min-height:0;width:auto}
+.pe-add{border:1px dashed #C9D3E6 !important;border-radius:999px !important;padding:3px 10px !important;font-size:12.5px !important;min-height:0 !important;width:120px !important}
+.pe-table select{min-height:34px;padding:6px 8px;font-size:13px;width:100%}
+.pe-fit td input{width:100%;min-height:34px;padding:6px 8px;font-size:13px;box-sizing:border-box}
+.pe-must{display:inline-block;font-size:11.5px;font-weight:700;color:#9A3412;background:#FFF1E6;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.pe-src{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.pe-missing{font-size:12.5px;color:#9A3412}
+@media (max-width:700px){.pe-choices{grid-template-columns:1fr}.pe-table th:nth-child(3),.pe-table td:nth-child(3){min-width:150px}}
+</style>
+{% endmacro %}
+{% macro chips_js() %}
+<script>
+(function(){
+  // Must-confirm chips: each row keeps its list in a hidden JSON input.
+  document.querySelectorAll('[data-pe-chips]').forEach(function(box){
+    var hidden = document.getElementById(box.getAttribute('data-pe-chips')), list;
+    try { list = JSON.parse(hidden.value || '[]'); } catch (e) { list = []; }
+    var add = box.querySelector('.pe-add'), cat = box.getAttribute('data-cat') || '';
+    function draw(){
+      box.querySelectorAll('.pe-chip').forEach(function(c){ c.remove(); });
+      list.forEach(function(name, i){
+        var c = document.createElement('span'); c.className = 'pe-chip'; c.textContent = name;
+        var x = document.createElement('button'); x.type = 'button'; x.textContent = '×';
+        x.setAttribute('aria-label', 'Remove ' + name + ' from ' + cat); x.title = 'Remove ' + name;
+        x.addEventListener('click', function(){ list.splice(i, 1); draw(); });
+        c.appendChild(x); box.insertBefore(c, add);
+      });
+      hidden.value = JSON.stringify(list);
+      add.hidden = list.length >= 8;
+    }
+    add.addEventListener('keydown', function(e){
+      if (e.key !== 'Enter' && e.key !== ',') return;
+      e.preventDefault();
+      var v = add.value.replace(/\s+/g, ' ').trim();
+      if (v && !list.some(function(x){ return x.toLowerCase() === v.toLowerCase(); })) list.push(v);
+      add.value = ''; draw();
+    });
+    add.addEventListener('blur', function(){
+      var v = add.value.replace(/\s+/g, ' ').trim();
+      if (v && !list.some(function(x){ return x.toLowerCase() === v.toLowerCase(); })) { list.push(v); }
+      add.value = ''; draw();
+    });
+    draw();
+  });
+})();
+</script>
+{% endmacro %}

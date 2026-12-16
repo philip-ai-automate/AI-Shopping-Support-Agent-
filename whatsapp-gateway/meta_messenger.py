@@ -8,6 +8,7 @@ WhatsApp), so it gets its own small parser here rather than being squeezed
 into message_normalizer.py, which is WhatsApp end to end. Dispatched from
 meta_webhook.py's receive_webhook() when payload["object"] == "page".
 """
+import asyncio
 import hashlib
 import hmac
 import os
@@ -145,3 +146,105 @@ async def handle_messenger_webhook(payload: dict, body: bytes, sig_header: str) 
                         "Messenger customer", text if not text.startswith("[") else "Sent a photo or file.")
                 except Exception as _ae:
                     print("⚠️ [MESSENGER] customer replied alert:", _ae)
+                # 7 Dec 2026: the AI Agent answers (paid plans, Page set to
+                # "AI Agent replies first"), else the team is alerted.
+                # In the background, so Meta gets its 200 straight away.
+                # 13 Dec 2026 (Image to Quotation phase 2): with the new photo
+                # intake on, every photo in the message is kept and photos sent
+                # close together get ONE reply after a short wait.
+                try:
+                    if await _photo_intake(tenant_id, page_id, psid, message, attachments):
+                        continue
+                except Exception as _pe:
+                    print("⚠️ [MESSENGER] photo intake:", _pe)
+                # 13 Dec 2026: if the AI Agent asked "have you sent all the
+                # photos?", the AI reads this reply first.
+                if message.get("text") and not attachments:
+                    try:
+                        import photo_intake_client as _pic
+                        _ans = await _pic.answer(tenant_id, "messenger", f"fb:{page_id}:{psid}", text)
+                        if _ans.get("awaiting"):
+                            import messenger_ai
+                            messenger_ai.start(tenant_id, page_id, psid, text, False,
+                                               photo_note=_ans.get("note") or "", photo_extra=_ans)
+                            continue
+                    except Exception as _pa:
+                        print("⚠️ [MESSENGER] photo answer:", _pa)
+                try:
+                    import messenger_ai
+                    is_file = not message.get("text") and bool(attachments)
+                    if message.get("text") or is_file:
+                        messenger_ai.start(tenant_id, page_id, psid, text, is_file)
+                except Exception as _me:
+                    print("⚠️ [MESSENGER] AI Agent:", _me)
+
+
+MAX_DOWNLOAD = 25 * 1024 * 1024
+
+
+async def _download(url: str):
+    """A Messenger attachment's bytes (Meta's CDN link needs no token)."""
+    import httpx
+    if not (url or "").startswith("https://"):
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as c:
+            r = await c.get(url)
+            if r.status_code == 200 and 0 < len(r.content) <= MAX_DOWNLOAD:
+                return r.content
+    except Exception as e:
+        print(f"⚠️ [MESSENGER] photo download: {str(e)[:120]}")
+    return None
+
+
+async def _photo_intake(tenant_id: int, page_id: str, psid: str, message: dict, attachments: list) -> bool:
+    """True when the message's photos went to the photo intake (the first
+    photo of a set gets "have you sent all the photos?"); False otherwise."""
+    images = [a for a in attachments if a.get("type") == "image" and (a.get("payload") or {}).get("url")
+              and not (a.get("payload") or {}).get("sticker_id")]
+    if not images:
+        return False
+    import photo_intake_client as pic
+    st = await pic.intake_on(tenant_id)
+    if not st.get("on"):
+        return False
+    t = asyncio.create_task(_photo_intake_bg(tenant_id, page_id, psid, message, images, st))
+    _BG.add(t)
+    t.add_done_callback(_BG.discard)
+    return True
+
+
+_BG: set = set()
+
+
+async def _photo_intake_bg(tenant_id, page_id, psid, message, images, st):
+    """Download and keep the photos in the background (Meta already has its 200)."""
+    import photo_intake_client as pic
+    import messenger_ai
+    caption = (message.get("text") or "").strip()
+    last, ask, replies = None, None, []
+    for i, a in enumerate(images):
+        data = await _download(a["payload"]["url"])
+        if not data:
+            continue
+        added = await pic.add(tenant_id, "messenger", f"fb:{page_id}:{psid}", f"photo{i + 1}.jpg", data,
+                              customer_ref=psid, caption=caption)
+        if added.get("ok"):
+            last = added
+            if added.get("ask"):
+                if ask and ask.get("action") == "go_ahead" and ask.get("enquiry_id") != added.get("enquiry_id"):
+                    replies.append(ask)     # an earlier set went ahead: its reply is still sent (review 13 Dec)
+                ask = added
+        else:
+            print(f"⚠️ [MESSENGER] photo not kept tenant={tenant_id}: {added.get('problem')}")
+    if not last:
+        # nothing could be kept: the AI Agent answers as for any file
+        messenger_ai.start(tenant_id, page_id, psid, caption or "[image]", not caption)
+        return
+    print(f"   [PHOTO INTAKE] Messenger {len(images)} photo(s) enquiry={last['enquiry_id']} count={last['count']}"
+          f" AI Agent: {(ask or last).get('action', '-')}")
+    if ask:
+        await messenger_ai.typing_on(tenant_id, page_id, psid)
+        for r in replies + [ask]:   # one chat lock: sent in order
+            messenger_ai.start(tenant_id, page_id, psid, caption, False, photo_note=r.get("note") or "",
+                               photo_extra=r)

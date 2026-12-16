@@ -40,7 +40,6 @@ _FREE_PLAN_FEATURES_JSON = json.dumps({
     "product_recommendation":    False,
     "related_products":          False,
     "cart_recovery":             False,
-    "verified_specs_web_lookup": False,
     "chat_archive_unlimited":    False,
 })
 

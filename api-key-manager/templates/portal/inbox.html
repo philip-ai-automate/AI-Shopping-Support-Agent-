@@ -156,6 +156,11 @@ html, body { overflow: hidden; height: 100%; }
 .inbox-item.active .conv-avatar { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ch, transparent) }
 .inbox-item.active .conv-name { color: #030C18 }
 .inbox-item.active .conv-preview { color: rgba(3,12,24,.70) }
+.fb-tag { font-size: 11px; font-weight: 600; color: #0866FF; background: #E0EBFF; padding: 1px 8px; border-radius: 999px; white-space: nowrap; flex-shrink: 0 }
+.fb-tag-wait { color: #B42318; background: #FEF3F2 }
+.fb-ho-note { align-self: center; margin: 10px auto; width: fit-content; max-width: 90%; text-align: center; background: #FEF3F2; color: #B42318; border: 1px solid #FDA29B; border-radius: 999px; padding: 5px 14px; font-size: 12px; font-weight: 600 }
+.fb-ai-strip { padding: 8px 20px; font-size: 13px; background: #EEF4FF; color: #1E3A8A; border-bottom: 1px solid var(--line) }
+.fb-ai-strip.paused { background: #FEF3F2; color: #B42318 }
 .ch-chip { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; background: var(--ch, #667085); color: #fff; font-weight: 700; font-size: 11px; line-height: 16px; white-space: nowrap; flex-shrink: 0 }
 
 /* Avatar circle */
@@ -568,11 +573,13 @@ html, body { overflow: hidden; height: 100%; }
   background: rgba(3,12,24,.08); color: var(--ink); font-size: 11.5px; font-weight: 800;
   display: flex; align-items: center; justify-content: center; padding: 0 6px;
 }
-.rail-item.locked .rail-body, .rail-item.locked .rail-lock { opacity: .55 }
+#railInstagram .rail-body { opacity: .55 }   /* coming soon; other channels are never locked (7 Dec 2026) */
 .rail-item.locked.active { background: rgba(3,12,24,.07); box-shadow: inset 3px 0 0 var(--muted) }
 .rail-item.locked.active .rail-body, .rail-item.locked.active .rail-lock { opacity: 1 }
 .rail-lock { width: 13px; height: 13px; flex-shrink: 0; color: var(--muted) }
 .rail-divider { height: 1px; background: var(--line); margin: 10px 16px }
+.rail-item.em-sub { padding-left: 46px }   /* Email › To approve / All emails (6 Dec 2026) */
+.ui2 .rail-item.em-sub { padding-left: 12px }
 .rail-foot { padding: 12px 16px; font-size: 11px; color: var(--muted); line-height: 1.5; margin-top: auto }
 
 /* The real view + each locked view share this sizing so the flex layout
@@ -708,6 +715,24 @@ html, body { overflow: hidden; height: 100%; }
 .ui2 .channel-rail { width: auto; border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row;
   overflow-x: auto; overflow-y: hidden; flex-shrink: 0 }
 .ui2 .rail-label, .ui2 .rail-foot, .ui2 .rail-divider, .ui2 .rail-meta { display: none }
+.ui2 .rail-meta.rm-off { display: block; font-size: 11px }
+/* Inbox with no channel connected + one channel's connect card (7 Dec 2026) */
+.fc-wrap { flex: 1; overflow-y: auto; padding: 32px 36px; display: flex; flex-direction: column; gap: 22px }
+.fc-wrap h2 { margin: 0; font-size: 26px; font-weight: 800; color: var(--ink) }
+.fc-lead { margin: 8px 0 0; font-size: 15px; color: #344054; line-height: 1.55; max-width: 680px }
+.fc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; max-width: 900px }
+.fc-card { border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 10px; background: #fff }
+.fc-head { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; color: var(--ink) }
+.fc-card p { margin: 0; font-size: 13px; color: #475467; line-height: 1.5 }
+.fc-btn { align-self: flex-start; background: #0B1D40; color: #fff !important; text-decoration: none; border-radius: 10px; padding: 11px 16px; font-weight: 700; font-size: 14px; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center }
+.fc-btn:hover { background: #13294D }
+.fc-soon { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px dashed #D0D5DD; border-radius: 12px; color: #475467; font-size: 13px; max-width: 900px; box-sizing: border-box }
+.fc-pill { background: #F2F4F7; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600 }
+.fc-one { flex: 1; display: flex; align-items: center; justify-content: center; padding: 40px }
+.fc-one .fc-card { max-width: 460px; padding: 28px 30px; gap: 12px }
+.fc-one .fc-head { font-size: 20px; font-weight: 800; flex-direction: column; align-items: flex-start }
+.fc-one p { font-size: 14px; color: #344054 }
+@media(max-width:760px){ .fc-grid { grid-template-columns: minmax(0, 1fr) } .fc-wrap { padding: 20px } }
 .ui2 .rail-items { flex-direction: row; padding: 8px 10px; gap: 4px }
 .ui2 .rail-item { width: auto; padding: 8px 12px; gap: 8px; border-radius: 9px }
 .ui2 .rail-item.active { background: #E7EEF9; box-shadow: inset 0 -3px 0 var(--ink) }
@@ -754,7 +779,21 @@ html, body { overflow: hidden; height: 100%; }
 .reply-from b { display: inline-flex; align-items: center; gap: 5px; color: #0B1A33 }
 
 /* customer panel */
+.cp-photo .cp-pstat{font-size:11px;font-weight:700;color:#0B1D40;background:#E8EEF8;border-radius:6px;padding:1px 6px;margin-left:6px}
+.cp-pics{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.cp-pics img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.cp-pitem{border-top:1px solid var(--line);padding:6px 0;font-size:12.5px}
+.cp-pst{color:#344054}.cp-pbase{color:#667085;font-size:12px}
+.cp-phow{font-size:12px;color:#667085;margin:6px 0}.cp-phow summary{cursor:pointer}
+.cp-plink{display:inline-block;margin-top:6px;font-size:12.5px;font-weight:700}
+.photo-tag { font-size: 10.5px; font-weight: 700; color: #0B1D40; background: #E8EEF8; border-radius: 6px; padding: 1px 6px; white-space: nowrap; flex-shrink: 0 }
+.photo-tag.team { color: #B54708; background: #FEF0C7 }
 .ui2 .inbox-grid:has(> .cust-panel) { grid-template-columns: 340px minmax(0,1fr) 320px }
+.fu-cap { font-size: 12px; color: var(--muted, #64748B); margin-top: 3px; text-align: right }
+.fu-note { margin: 10px 16px; background: #EEF2FF; color: #312E81; border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.5 }
+.fu-note a { color: #312E81; font-weight: 700 }
+.cp-fu { background: #F1F5F9; border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.5; margin: 0 16px 12px }
+.cp-fu a { font-weight: 700 }
 .cust-panel { border-left: 1px solid var(--line); background: #fff; overflow-y: auto; min-width: 0; display: flex; flex-direction: column }
 .cp-head { padding: 14px 16px; display: grid; grid-template-columns: 36px minmax(0,1fr); column-gap: 10px; row-gap: 2px; align-items: center; border-bottom: 1px solid #F1F5F9 }
 .cp-head > :not(.cp-av) { grid-column: 2 }
@@ -821,6 +860,10 @@ html, body { overflow: hidden; height: 100%; }
 <div class="rt-toast" id="rtToast"></div>
 <div class="nt-stack" id="ntStack"></div>
 
+{# Which channels are connected (7 Dec 2026: Inbox with no channel connected) #}
+{% set _em_on = email_ch and email_ch.status != 'disconnected' %}
+{% set _web_on = web_chat_on or webchat_conversations %}
+{% set _any_on = connection or messenger_pages or _em_on or _web_on %}
 <div class="inbox-app{% if inbox_ui2 %} ui2{% endif %}">
 
   {# ── Top bar ──────────────────────────────────────────────────────────── #}
@@ -832,8 +875,10 @@ html, body { overflow: hidden; height: 100%; }
           {% if connection %}
             WhatsApp · {{ (connection.display_phone_number or connection.phone_number_id)|with_plus }}
             {% if conversations %}&nbsp;·&nbsp;{{ conversations|length }} conversation{{ 's' if conversations|length != 1 }}{% endif %}
+          {% elif not _any_on %}
+            No channels connected yet
           {% else %}
-            WhatsApp not connected
+            {{ [('Website chat' if _web_on else ''), ('Email' if _em_on else ''), ('Facebook Messenger' if messenger_pages else '')]|select|join(' · ') }}
           {% endif %}
         </div>
       </div>
@@ -845,8 +890,6 @@ html, body { overflow: hidden; height: 100%; }
         <span id="rtText">Live</span>
         <button class="mute-btn" id="muteBtn" onclick="toggleMute()" title="Notification sound"></button>
       </div>
-      {% else %}
-      <a href="{{ url_for('portal.whatsapp_connect') }}" class="btn btn-primary btn-sm">Connect WhatsApp</a>
       {% endif %}
     </div>
   </div>
@@ -864,12 +907,54 @@ html, body { overflow: hidden; height: 100%; }
       <div class="rail-label">Channels</div>
       <div class="rail-items">
 
-        <button type="button" class="rail-item {% if not is_messenger_active and not is_webchat_active %}active{% endif %}" id="railAll" onclick="selectChannel('all')">
+        <button type="button" class="rail-item {% if not is_messenger_active and not is_webchat_active and not is_email_active %}active{% endif %}" id="railAll" onclick="selectChannel('all')">
           <div class="rail-icon" style="background:var(--ink)">
             <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           </div>
-          <div class="rail-body"><div class="rail-name">All Conversations</div><div class="rail-meta">Every channel, one inbox</div></div>
+          <div class="rail-body"><div class="rail-name">All channels</div><div class="rail-meta">Every channel, one inbox</div></div>
           <div class="rail-count{% if _iw.get('total', 0) %} has-wait{% endif %}" id="railWaitAll" title="Chats waiting for your reply. Click to see them">{{ _iw.get('total', 0) }}</div>
+        </button>
+
+        <button type="button" class="rail-item {% if is_webchat_active %}active{% endif %}" id="railWebchat" onclick="selectChannel('webchat')">
+          <div class="rail-icon" style="background:#7C3AED">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+          </div>
+          <div class="rail-body"><div class="rail-name">Website chat</div><div class="rail-meta{% if not _web_on %} rm-off{% endif %}">{% if _web_on %}Every website chat{% else %}Not connected{% endif %}</div></div>
+          <div class="rail-count{% if _iw.get('web', 0) %} has-wait{% endif %}" id="railWaitWeb" title="Web chats waiting for your reply. Click to see them">{{ _iw.get('web', 0) }}</div>
+        </button>
+
+        {# Email (Channels › Email, 6 Dec 2026): links, the list is rendered by the server. #}
+        {% set _em_on = email_ch and email_ch.status != 'disconnected' %}
+        {% if _em_on or email_conversations %}
+        <a class="rail-item {% if is_email_active %}active{% endif %}" id="railEmail" href="{{ url_for('portal.my_inbox', em='all') }}" style="text-decoration:none">
+          <div class="rail-icon" style="background:#0B1D40">
+            <svg viewBox="0 0 24 24"><g transform="translate(4,5)" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="0.5" y="0.5" width="15" height="13" rx="2"/><path d="M1 2l7 5.5L15 2"/></g></svg>
+          </div>
+          <div class="rail-body"><div class="rail-name">Email</div><div class="rail-meta">{{ email_ch.email if _em_on else 'Not connected' }}</div></div>
+          <div class="rail-count{% if email_waiting.total %} has-wait{% endif %}" id="railWaitEm" title="Emails waiting for you">{{ email_waiting.total }}</div>
+        </a>
+        {% if is_email_active %}
+        <a class="rail-item em-sub" href="{{ url_for('portal.my_inbox', em='approve') }}" style="text-decoration:none;{% if email_filter == 'approve' %}background:#0B1D40;color:#fff{% endif %}">
+          <div class="rail-body"><div class="rail-name" style="font-size:12.5px;{% if email_filter == 'approve' %}color:#fff{% endif %}">To approve</div></div>
+          <div class="rail-count">{{ email_waiting.approve }}</div>
+        </a>
+        {% endif %}
+        {% else %}
+        <a class="rail-item locked" id="railEmail" href="{{ url_for('email_channel.page') if staff_can_open('email_channel.page') else '#' }}" style="text-decoration:none">
+          <div class="rail-icon" style="background:#0B1D40">
+            <svg viewBox="0 0 24 24"><g transform="translate(4,5)" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="0.5" y="0.5" width="15" height="13" rx="2"/><path d="M1 2l7 5.5L15 2"/></g></svg>
+          </div>
+          <div class="rail-body"><div class="rail-name">Email</div><div class="rail-meta rm-off">Not connected</div></div>
+        </a>
+        {% endif %}
+
+        <button type="button" class="rail-item {% if not messenger_pages %}locked{% elif is_messenger_active %}active{% endif %}" id="railMessenger" onclick="selectChannel('messenger')">
+          <div class="rail-icon" style="background:#0866FF">
+            <svg viewBox="0 0 320 512" fill="#fff"><path d="M279.14 288l14.22-92.66h-88.91v-60.13c0-25.35 12.42-50.06 52.24-50.06h40.42V6.26S260.43 0 225.36 0c-73.22 0-121.08 44.38-121.08 124.72v70.62H22.89V288h81.39v224h100.17V288z"/></svg>
+          </div>
+          <div class="rail-body"><div class="rail-name">Facebook Messenger</div><div class="rail-meta{% if not messenger_pages %} rm-off{% endif %}">{% if messenger_pages %}{{ messenger_pages|length }} Page{{ 's' if messenger_pages|length != 1 }} connected{% else %}Not connected{% endif %}</div></div>
+          {% if messenger_pages %}<div class="rail-count{% if _iw.get('fb', 0) %} has-wait{% endif %}" id="railWaitFb" title="Messenger chats waiting for your reply. Click to see them">{{ _iw.get('fb', 0) }}</div>
+          {% endif %}
         </button>
 
         <button type="button" class="rail-item" id="railWhatsapp" onclick="selectChannel('whatsapp')">
@@ -878,51 +963,68 @@ html, body { overflow: hidden; height: 100%; }
           </div>
           <div class="rail-body">
             <div class="rail-name">WhatsApp</div>
-            <div class="rail-meta">{% if connection %}{{ (connection.display_phone_number or connection.phone_number_id)|with_plus }}{% else %}Not connected{% endif %}</div>
+            <div class="rail-meta{% if not connection %} rm-off{% endif %}">{% if connection %}{{ (connection.display_phone_number or connection.phone_number_id)|with_plus }}{% else %}Not connected{% endif %}</div>
           </div>
           {% if connection %}<div class="rail-count{% if _iw.get('wa', 0) %} has-wait{% endif %}" id="railWaitWa" title="WhatsApp chats waiting for your reply. Click to see them">{{ _iw.get('wa', 0) }}</div>{% endif %}
-        </button>
-
-        <div class="rail-divider"></div>
-
-        <button type="button" class="rail-item {% if not messenger_pages %}locked{% elif is_messenger_active %}active{% endif %}" id="railMessenger" onclick="selectChannel('messenger')">
-          <div class="rail-icon" style="background:#0866FF">
-            <svg viewBox="0 0 320 512" fill="#fff"><path d="M279.14 288l14.22-92.66h-88.91v-60.13c0-25.35 12.42-50.06 52.24-50.06h40.42V6.26S260.43 0 225.36 0c-73.22 0-121.08 44.38-121.08 124.72v70.62H22.89V288h81.39v224h100.17V288z"/></svg>
-          </div>
-          <div class="rail-body"><div class="rail-name">Messenger</div><div class="rail-meta">{% if messenger_pages %}{{ messenger_pages|length }} Page{{ 's' if messenger_pages|length != 1 }} connected{% else %}Not connected{% endif %}</div></div>
-          {% if messenger_pages %}<div class="rail-count{% if _iw.get('fb', 0) %} has-wait{% endif %}" id="railWaitFb" title="Messenger chats waiting for your reply. Click to see them">{{ _iw.get('fb', 0) }}</div>
-          {% else %}<svg class="rail-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>{% endif %}
-        </button>
-
-        <button type="button" class="rail-item {% if is_webchat_active %}active{% endif %}" id="railWebchat" onclick="selectChannel('webchat')">
-          <div class="rail-icon" style="background:#7C3AED">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
-          </div>
-          <div class="rail-body"><div class="rail-name">Web Chat</div><div class="rail-meta">Every website chat</div></div>
-          <div class="rail-count{% if _iw.get('web', 0) %} has-wait{% endif %}" id="railWaitWeb" title="Web chats waiting for your reply. Click to see them">{{ _iw.get('web', 0) }}</div>
         </button>
 
         <button type="button" class="rail-item locked" id="railInstagram" onclick="selectChannel('instagram')">
           <div class="rail-icon" style="background:linear-gradient(135deg,#FEDA75,#D62976 45%,#4F5BD5)">
             <svg viewBox="0 0 24 24" fill="#fff"><path d="M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077"/></svg>
           </div>
-          <div class="rail-body"><div class="rail-name">Instagram</div><div class="rail-meta">Not connected</div></div>
-          <svg class="rail-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <div class="rail-body"><div class="rail-name">Instagram</div><div class="rail-meta rm-off">Coming soon</div></div>
         </button>
 
       </div>
-      <div class="rail-foot">Messenger and Instagram unlock here once each is approved on your Meta Business account — same setup flow as WhatsApp.</div>
     </div>
 
     {# ── "All"/"WhatsApp" view — the real page, unchanged ─────────────── #}
-    <div class="channel-view" id="realChannelView" {% if is_messenger_active or is_webchat_active %}hidden{% endif %}>
-  {% if not connection %}
-  {# ── No connection ──────────────────────────────────────────────────── #}
-  <div class="empty-pane">
-    <div class="empty-icon">📵</div>
-    <div style="font-weight:700;font-size:18px">WhatsApp not connected</div>
-    <p style="max-width:360px">Connect your Meta Business WhatsApp account to start receiving and replying to messages here.</p>
-    <a href="{{ url_for('portal.whatsapp_connect') }}" class="btn btn-primary" style="margin-top:4px">Connect WhatsApp</a>
+    <div class="channel-view" id="realChannelView" {% if is_messenger_active or is_webchat_active or is_email_active %}hidden{% endif %}>
+  {% if not connection and not _any_on %}
+  {# ── No channel connected yet (7 Dec 2026): every channel offered, website chat first ── #}
+  <div class="fc-wrap">
+    <div>
+      <h2>Connect your first channel</h2>
+      {% if plan_ai_on_any %}
+      <p class="fc-lead">Never miss an enquiry. Messages from your website, email, Facebook and WhatsApp arrive here, in one Inbox. Your AI Agent replies straight away, day and night, and moves each enquiry towards a quote or order. Your staff can take over any chat.</p>
+      {% else %}
+      <p class="fc-lead">Never miss an enquiry. Messages from your website, email, Facebook and WhatsApp arrive here, in one Inbox, for your staff to answer. On a paid plan, your AI Agent replies straight away.</p>
+      {% endif %}
+    </div>
+    <div class="fc-grid">
+      <div class="fc-card">
+        <div class="fc-head"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#0B1D40"/><path d="M6.5 8.5h11v6.5h-6l-3 2.5V15h-2z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg> Website chat</div>
+        <p>A chat box on your website. Visitors ask about your products and services and get an answer straight away.</p>
+        {% if staff_can_open('portal.settings_chatbox') %}<a class="fc-btn" href="{{ url_for('portal.settings_chatbox') }}">Add chat box</a>{% endif %}
+      </div>
+      <div class="fc-card">
+        <div class="fc-head"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#475467"/><rect x="5.5" y="7" width="13" height="10" rx="1.5" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M6 8l6 4.5L18 8" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg> Email</div>
+        <p>Customer emails to your own address, such as sales@yourcompany.co.uk. Works with Microsoft 365.</p>
+        {% if staff_can_open('email_channel.page') %}<a class="fc-btn" href="{{ url_for('email_channel.page') }}">Connect email</a>{% endif %}
+      </div>
+      <div class="fc-card">
+        <div class="fc-head"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#0866FF"/><path d="M6.5 14.5l3.6-3.8 2 2 3.8-3.9-3.6 3.9-2-2z" stroke="#fff" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg> Facebook Messenger</div>
+        <p>Messages sent to your Facebook Page.</p>
+        {% if staff_can_open('facebook.messenger_connect') %}<a class="fc-btn" href="{{ url_for('facebook.messenger_connect') }}">Connect Messenger</a>{% endif %}
+      </div>
+      <div class="fc-card">
+        <div class="fc-head"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#12805C"/><path d="M12 6a6 6 0 0 0-5.2 9l-.8 3 3.1-.8A6 6 0 1 0 12 6z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg> WhatsApp</div>
+        <p>Messages to your WhatsApp Business number.</p>
+        {% if staff_can_open('portal.whatsapp_connect') %}<a class="fc-btn" href="{{ url_for('portal.whatsapp_connect') }}">Connect WhatsApp</a>{% endif %}
+      </div>
+    </div>
+    <div class="fc-soon"><b>Instagram</b><span class="fc-pill">Coming soon</span></div>
+    <p style="margin:0;font-size:13px;color:#475467">You can connect more than one. Every plan includes every channel.</p>
+  </div>
+
+  {% elif not connection %}
+  {# ── Another channel is connected, WhatsApp isn't: its own connect card ── #}
+  <div class="fc-one">
+    <div class="fc-card">
+      <div class="fc-head"><svg width="44" height="44" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#12805C"/><path d="M12 6a6 6 0 0 0-5.2 9l-.8 3 3.1-.8A6 6 0 1 0 12 6z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg> WhatsApp</div>
+      <p>Connect your WhatsApp Business number and new WhatsApp enquiries arrive here, with your other channels.{% if plan_ai_on_any %} Your AI Agent replies straight away, and your staff can take over any chat.{% endif %}</p>
+      {% if staff_can_open('portal.whatsapp_connect') %}<a class="fc-btn" href="{{ url_for('portal.whatsapp_connect') }}">Connect WhatsApp</a>{% endif %}
+    </div>
   </div>
 
   {% else %}
@@ -1227,6 +1329,19 @@ html, body { overflow: hidden; height: 100%; }
                 {{ wa_when(msg) }}
               </div>
             </div>
+            {% elif msg.message_type == 'followup' %}{# AI Agent follow-up, approved by staff (8 Dec 2026) #}
+            {% set _fc = sfu_caption('wa', msg.id) %}
+            <div class="msg-wrap outbound" data-mid="{{ msg.id }}" data-ts="{{ msg.created_at.isoformat() if msg.created_at else '' }}">
+              <div class="bubble-col">
+                <div class="bubble-sender" title="Written by your AI Agent and approved by your staff before it was sent">AI Agent follow-up</div>
+                <div class="chat-bubble bubble-out">
+                  {{ msg_body(msg) }}
+                  <span class="bubble-time">{{ msg.created_at.strftime('%H:%M') if msg.created_at }}{{ wa_tick(msg) }}</span>
+                </div>
+                {% if _fc %}<div class="fu-cap">{{ _fc.step }} follow-up · by your AI Agent, approved by {{ (_fc.by|who(_fc.key)) or 'your team' }}</div>{% endif %}
+                {{ wa_when(msg) }}
+              </div>
+            </div>
             {% else %}
             <div class="msg-wrap outbound" data-mid="{{ msg.id }}" data-ts="{{ msg.created_at.isoformat() if msg.created_at else '' }}">
               <div class="bubble-col">
@@ -1315,7 +1430,7 @@ html, body { overflow: hidden; height: 100%; }
       {% endif %}
     </div>
 
-    {% if inbox_ui2 and active_phone and not is_messenger_active and not is_webchat_active %}<aside class="cust-panel" data-key="{{ active_phone }}" aria-label="About this customer"></aside>{% endif %}
+    {% if inbox_ui2 and active_phone and not is_messenger_active and not is_webchat_active and not is_email_active %}<aside class="cust-panel" data-key="{{ active_phone }}" aria-label="About this customer"></aside>{% endif %}
   </div>{# end .inbox-grid #}
   {% endif %}
     </div>{# end #realChannelView #}
@@ -1337,20 +1452,18 @@ html, body { overflow: hidden; height: 100%; }
         </div>
         <div class="list-locked-msg">
           <svg class="list-locked-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-          <div class="list-locked-title">Messenger not connected yet</div>
-          <div class="list-locked-text">Messenger DMs will appear here once it's turned on for your account.</div>
+          <div class="list-locked-title">Not connected yet</div>
+          <div class="list-locked-text">Connect your Facebook Page and Messenger enquiries arrive here.</div>
         </div>
       </div>
       <div class="inbox-chat">
         <div class="empty-pane">
-          <span class="empty-badge">Coming soon</span>
           <div class="empty-icon-wrap">
             <svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="6" fill="#0866FF"/><g transform="translate(5,5) scale(0.583)"><path d="M12 0C5.24 0 0 4.952 0 11.64c0 3.499 1.434 6.521 3.769 8.61a.96.96 0 0 1 .323.683l.065 2.135a.96.96 0 0 0 1.347.85l2.381-1.053a.96.96 0 0 1 .641-.046A13 13 0 0 0 12 23.28c6.76 0 12-4.952 12-11.64S18.76 0 12 0m6.806 7.44c.522-.03.971.567.63 1.094l-4.178 6.457a.707.707 0 0 1-.977.208l-3.87-2.504a.44.44 0 0 0-.49.007l-4.363 3.01c-.637.438-1.415-.317-.995-.966l4.179-6.457a.706.706 0 0 1 .977-.21l3.87 2.505c.15.097.344.094.491-.007l4.362-3.008a.7.7 0 0 1 .364-.13" fill="#fff"/></g></svg>
           </div>
-          <div class="empty-title">Messenger — Coming soon</div>
-          <p class="empty-text">Reply to Messenger messages right here, in the same inbox as WhatsApp — one assigned agent, one customer history, no separate app.</p>
+          <div class="empty-title">Facebook Messenger</div>
+          <p class="empty-text">Never miss a Facebook enquiry. Connect your Facebook Page and new Messenger enquiries arrive here. On paid plans, your AI Agent replies straight away, day and night. Your staff can take over any chat.</p>
           <a href="{{ url_for('facebook.messenger_connect') }}" class="btn-connect">Connect Messenger</a>
-          <span class="empty-note">Connect your Page now</span>
         </div>
       </div>
       {% else %}
@@ -1404,8 +1517,30 @@ html, body { overflow: hidden; height: 100%; }
             {% endif %}
           </div>
           {% endif %}
+          {% if msngr_ai and (msngr_ai.on or msngr_ai.handover) and staff_can('inbox.takeover') %}{# Messenger take-over (7 Dec 2026) #}
+          <div class="chat-actions" style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+            {% if msngr_ai.handover %}
+            <form method="POST" action="{{ url_for('portal.inbox_fb_handback') }}"
+                  onsubmit="return confirm('Hand this chat back to the AI Agent? It will answer the customer\'s next message.')">
+              <input type="hidden" name="customer_phone" value="{{ active_phone }}">
+              <button type="submit" class="btn btn-sm" style="background:#FEF3F2;color:#B42318;border:1px solid #FDA29B;white-space:nowrap">Hand back to AI Agent</button>
+            </form>
+            {% else %}
+            <form method="POST" action="{{ url_for('portal.inbox_takeover') }}"
+                  onsubmit="return confirm('Take over this chat? The AI Agent will stop replying to this customer until you hand it back.')">
+              <input type="hidden" name="customer_phone" value="{{ active_phone }}">
+              <button type="submit" class="btn btn-sm" style="background:#F2F4F7;color:var(--ink);border:1px solid var(--line);white-space:nowrap">✋ Take Over</button>
+            </form>
+            {% endif %}
+          </div>
+          {% endif %}
           {% if active_msngr_conv %}<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">{% with md_key=active_phone, md_waiting=active_msngr_conv.needs_reply %}{% include "portal/_mark_done.html" %}{% endwith %}</div>{% endif %}
         </div>
+        {% if msngr_ai and msngr_ai.handover %}
+        <div class="fb-ai-strip paused">{% if msngr_ai.handover.reason == 'staff' %}{% if msngr_ai.handover.taken_by_key == current_actor_key %}You took over{% else %}{{ (msngr_ai.handover.taken_by_label|who(msngr_ai.handover.taken_by_key)) if msngr_ai.handover.taken_by_label else 'Your team' }} took over{% endif %}. Your AI Agent is paused for this chat.{% else %}Your AI Agent handed this chat to your staff. It stays paused until you hand it back.{% endif %}</div>
+        {% elif msngr_ai and msngr_ai.on %}
+        <div class="fb-ai-strip">Your AI Agent is replying to this chat. Take over at any time.</div>
+        {% endif %}
 
         <div class="chat-messages" id="msngrMessages" data-key="{{ active_phone }}" data-count="{{ messenger_messages|length }}">
 {% include "portal/_messenger_thread.html" %}        </div>
@@ -1743,6 +1878,7 @@ html, body { overflow: hidden; height: 100%; }
       {% if inbox_ui2 and is_webchat_active and active_phone %}<aside class="cust-panel" data-key="{{ active_phone }}" aria-label="About this customer"></aside>{% endif %}
       </div>{# end #webchatGrid #}
     </div>
+    {% include "portal/_inbox_email.html" %}
 
     {# ── Instagram locked view (hidden by default) ────────────────────── #}
     <div class="channel-view locked-view" id="lockedView-instagram" hidden>
@@ -2029,12 +2165,20 @@ function mobileBack(gridId){
 // Pure show/hide, no query param, no server round-trip — there's no backend
 // behind Messenger/Instagram yet.
 // ═══════════════════════════════════════════════════════════════════════════════
+var INBOX_HAS_WA = {{ 'true' if connection else 'false' }};
+var INBOX_FIRST_ON = {{ ('webchat' if _web_on else ('messenger' if messenger_pages else ('email' if _em_on else '')))|tojson }};
 function selectChannel(name) {
+  // 7 Dec 2026: no WhatsApp but another channel connected → "All channels"
+  // opens that channel, so the WhatsApp connect card is never the first thing seen.
+  if (name === 'all' && !INBOX_HAS_WA && INBOX_FIRST_ON) {
+    if (INBOX_FIRST_ON === 'email') { location.href = {{ url_for('portal.my_inbox', em='all')|tojson }}; return; }
+    name = INBOX_FIRST_ON;
+  }
   // "all" and "whatsapp" are two rail rows pointing at the same real view
   // (there's honestly only one channel live right now) but stay visually
   // distinct — only the row actually clicked lights up.
   var realView = (name === 'all' || name === 'whatsapp');
-  var views = { messenger: 'lockedView-messenger', instagram: 'lockedView-instagram', webchat: 'webchatView' };
+  var views = { messenger: 'lockedView-messenger', instagram: 'lockedView-instagram', webchat: 'webchatView', email: 'emailView' };
   document.getElementById('realChannelView').hidden = !realView;
   Object.keys(views).forEach(function(key) {
     document.getElementById(views[key]).hidden = (key !== name);
@@ -2045,6 +2189,14 @@ function selectChannel(name) {
   var activeBtn = document.getElementById(railIds[name]);
   if (activeBtn) activeBtn.classList.add('active');
 }
+{% if not connection and not is_messenger_active and not is_webchat_active and not is_email_active %}
+document.addEventListener('DOMContentLoaded', function() { if (INBOX_FIRST_ON && !RT.phone) selectChannel('all'); });
+{% endif %}
+// Dashboard › Messenger "Open inbox →" (7 Dec 2026): ?channel=messenger opens that tab.
+document.addEventListener('DOMContentLoaded', function() {
+  if (new URLSearchParams(location.search).get('channel') === 'messenger'
+      && document.getElementById('lockedView-messenger') && !RT.phone) selectChannel('messenger');
+});
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // REAL-TIME ENGINE
@@ -2342,11 +2494,29 @@ function rtUpdateConvs(convs){
 function rtUpdateBadge(convs, waiting){
   if(!waiting) return;
   if(window.phxInboxBadge) window.phxInboxBadge(waiting);
-  [['railWaitAll','total'],['railWaitWa','wa'],['railWaitFb','fb'],['railWaitWeb','web']].forEach(function(x){
+  [['railWaitAll','total'],['railWaitWa','wa'],['railWaitFb','fb'],['railWaitWeb','web'],['railWaitEm','em']].forEach(function(x){
     var el=document.getElementById(x[0]); if(!el) return;
     var n=waiting[x[1]]||0; el.textContent=n; el.classList.toggle('has-wait', n>0);
   });
 }
+
+// Image to Quotation phase 5: "Photos: asking customer" / "Photos: team to check" on the chat list.
+(function(){
+  if(!document.querySelector('.inbox-item')) return;
+  fetch('{{ url_for("portal.inbox_photo_tags") }}',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():{tags:[]};}).then(function(d){
+    var tags=d.tags||[]; if(!tags.length) return;
+    document.querySelectorAll('.inbox-item').forEach(function(el){
+      var href=el.getAttribute('href')||'', m=href.match(/[?&]phone=([^&]+)/); if(!m) return;
+      var key=decodeURIComponent(m[1]), digits=key.replace(/\D/g,'');
+      var t=tags.filter(function(x){ return x.match===key || (digits && x.match===digits) || key.split(':').pop()===x.match; })[0];
+      if(!t || el.querySelector('.photo-tag')) return;
+      var row=el.querySelector('.conv-row2'); if(!row) return;
+      var s=document.createElement('span'); s.className='photo-tag'+(t.team?' team':''); s.textContent=t.text;
+      s.title=t.team?'Your AI Agent couldn\u2019t tell which product fits an item in this customer\u2019s photos. Open the quote request to check.':'Your AI Agent is asking this customer about the items in their photos.';
+      row.insertBefore(s, row.firstChild);
+    });
+  }).catch(function(){});
+})();
 
 // "Waiting 3 days" on every chat that is waiting for a reply.
 function waitWords(since){
@@ -2567,6 +2737,7 @@ document.addEventListener('DOMContentLoaded', function(){
 </script>
 {% include "portal/_fix_answer_modal.html" %}
 {% include "portal/_inbox_attach.html" %}
+{% if active_phone %}{% include "portal/_guardrail_handover.html" %}{% endif %}
 {% if chat_tr %}{% include "portal/_inbox_translate.html" %}{% endif %}
 {% if staff_can('inbox.send_new') %}{% include 'portal/_send_one_wa.html' %}{% endif %}
 <script>
@@ -2643,6 +2814,20 @@ window.INBOX_UI2 = true;
       h+='<div class="cp-empty">No saved details for this customer yet. When they become a lead or a contact, their details show here.</div>';
     }
     if(d.tiles&&d.tiles.length) h+='<div class="cp-tiles">'+d.tiles.map(function(t){return '<div class="cp-tile"><span>'+esc(t[0])+'</span><b>'+esc(t[1])+'</b></div>';}).join('')+'</div>';
+    if(d.followup&&d.followup.text) h+='<div class="cp-fu" title="Follow-ups your AI Agent writes for this customer. Staff approve each one before it is sent.">'+esc(d.followup.text)+(d.followup.url?' <a href="'+esc(d.followup.url)+'">Open Follow-ups</a>':'')+'</div>';
+    if(d.photo_enquiry){ var pe=d.photo_enquiry;   // Image to Quotation phase 5
+      h+='<div class="cp-sec cp-photo" title="The photos this customer sent, and what your AI Agent matched from them."><h4>Photo enquiry <span class="cp-pstat">'+esc(pe.status)+'</span></h4>';
+      if(pe.photos&&pe.photos.length) h+='<div class="cp-pics">'+pe.photos.map(function(u,i){return '<a href="'+esc(u)+'" target="_blank" rel="noopener" title="Photo '+(i+1)+': open full size"><img src="'+esc(u)+'" alt="Customer photo '+(i+1)+'"></a>';}).join('')+'</div>';
+      (pe.items||[]).forEach(function(it){
+        h+='<div class="cp-pitem"><div><b>Item '+esc(String(it.n))+'</b> · '+esc(it.what)+'</div><div class="cp-pst">'+esc(it.state)+(it.product?': '+esc(it.product):'')+(it.qty!=null?' × '+esc(String(it.qty)):'')+'</div>'
+          +(it.based_on?'<div class="cp-pbase">Based on: '+esc(it.based_on)+'</div>':'')
+          +(!it.product&&it.options&&it.options.length?'<div class="cp-pbase">Options: '+it.options.map(esc).join('; ')+'</div>':'')+'</div>';
+      });
+      var how=(pe.items||[]).filter(function(it){return it.label||it.how;});
+      if(how.length) h+='<details class="cp-phow"><summary title="What your AI Agent read from the photos to match them.">How the photos were matched</summary>'+how.map(function(it){return '<div>Item '+esc(String(it.n))+': '+(it.how?esc(it.how):'')+(it.label?' · label read: “'+esc(it.label)+'”':'')+'</div>';}).join('')+'</details>';
+      if(pe.quote_url) h+='<a class="cp-plink" href="'+esc(pe.quote_url)+'" title="Open the quote request made from these photos.">Open the quote request</a>';
+      h+='</div>';
+    }
     if(d.contact&&d.contact.length) h+='<div class="cp-sec"><h4>Contact</h4>'+rows(d.contact)+'</div>';
     if(d.sales&&d.sales.length) h+='<div class="cp-sec"><h4>Sales</h4>'+rows(d.sales)+'</div>';
     if(d.recent&&d.recent.length) h+='<div class="cp-sec"><h4>Recent</h4>'+d.recent.map(function(r){return '<div class="cp-recent"><span>'+esc(r[0])+'</span><span>'+esc(r[1])+'</span></div>';}).join('')+'</div>';

@@ -1,0 +1,290 @@
+{% extends "portal/base.html" %}
+{% block title %}Create account — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page{% endblock %}
+
+{#  One short sign-up form for every business (6 Dec 2026, approved mock-up):
+    no channel choice. Channels, website platform and company details come
+    after sign-up. Shopify (inside Shopify) and the WordPress plugin (/connect)
+    keep their own sign-up pages. Brand: navy #0B1D40; Poppins headings, Inter body. #}
+
+{% block head %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  .rg{--navy:#0B1D40;--ink:#111E2D;--muted:#4A5B78;--line:#D9E1EE;--field:#C3CEDF;--tint:#E8EEF8;--pale:#F4F6FA;
+      font-family:Inter,system-ui,sans-serif;color:var(--ink)}
+  .rg h1,.rg h2,.rg .rg-display{font-family:Poppins,system-ui,sans-serif}
+  .rg [hidden]{display:none!important}
+  .rg-shell{max-width:1080px;margin:16px auto 48px;display:flex;flex-wrap:wrap;background:#fff;
+            border:1px solid var(--line);border-radius:20px;overflow:hidden}
+  .rg-aside{flex:1 1 340px;background:var(--navy);color:#fff;padding:48px 40px;box-sizing:border-box;
+            display:flex;flex-direction:column;gap:18px}
+  .rg-kicker{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#9DB8E8}
+  .rg-aside h2{margin:0;font-weight:700;font-size:28px;line-height:1.22;color:#fff}
+  .rg-aside p{margin:0;font-size:15px;line-height:1.6;color:#C9D6EC}
+  .rg-benefits{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:14px}
+  .rg-benefits li{display:flex;gap:12px;align-items:flex-start;font-size:14px;line-height:1.5}
+  .rg-benefits svg{flex-shrink:0;margin-top:1px}
+  .rg-trust{margin-top:auto;padding-top:20px;border-top:1px solid rgba(255,255,255,.18);font-size:13px;color:#C9D6EC}
+  .rg-main{flex:999 1 520px;min-width:0;padding:44px 44px 40px;box-sizing:border-box}
+  .rg-main h1{margin:0 0 6px;font-weight:700;font-size:26px;color:var(--navy)}
+  .rg-sub{margin:0 0 22px;font-size:15px;color:var(--muted)}
+  .b2-sec{display:flex;flex-direction:column;gap:2px;padding-top:16px;margin-top:4px;border-top:1px solid #D9E1EE}
+  .b2-sec[hidden]{display:none}
+  #secAbout{border-top:0;padding-top:0;margin-top:0}
+  .b2-sec b{font-family:Poppins,system-ui,sans-serif;font-weight:600;font-size:17px;color:var(--navy)}
+  .b2-sec span{font-size:13.5px;color:var(--muted)}
+  .b2-opt{font-weight:500;color:var(--muted)}
+  .req{color:#D92D20;font-weight:700;margin-left:2px}
+  #blkCompany{display:flex;flex-direction:column;gap:inherit}
+  #blkCompany[hidden]{display:none}
+  .rg-chosen{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;
+             background:var(--tint);border:1px solid #C9D6EC;border-radius:12px;margin-bottom:22px}
+  .rg-chosen small{display:block;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .rg-chosen b{font-family:Poppins,system-ui,sans-serif;font-weight:600;font-size:16px;color:var(--navy)}
+  .rg-btn-line{min-height:44px;padding:0 16px;border:1px solid var(--navy);border-radius:10px;background:#fff;color:var(--navy);
+               font:inherit;font-weight:600;font-size:14px;cursor:pointer}
+  .rg form{display:flex;flex-direction:column;gap:18px}
+  .rg-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+  .rg-f{display:flex;flex-direction:column;gap:6px}
+  .rg-f>label,.rg-f>.rg-lbl{font-size:14px;font-weight:500;color:var(--ink)}
+  .rg input[type=text],.rg input[type=email],.rg input[type=password],.rg input[type=tel],.rg select{
+      height:44px;padding:0 12px;border:1px solid var(--field);border-radius:10px;font:inherit;font-size:15px;
+      background:#fff;color:var(--ink);box-sizing:border-box;width:100%}
+  .rg input:focus,.rg select:focus,.rg button:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+  .rg-phone{display:flex;gap:8px;flex-wrap:wrap}
+  .rg-phone select{flex:0 1 200px;min-width:0}
+  .rg-phone input{flex:1 1 180px;min-width:0}
+  .rg-hint{font-size:13px;color:var(--muted);margin:0}
+  .rg-err{font-size:13px;color:#B42318;margin:0}
+  .rg .f-invalid{border-color:#B42318!important}
+  .rg-pw{position:relative}
+  .rg-pw input{padding-right:46px}
+  .rg-pw button{position:absolute;right:4px;top:0;width:40px;height:44px;border:0;background:none;color:var(--muted);cursor:pointer}
+  .rg-submit{height:50px;border:0;border-radius:12px;background:var(--navy);color:#fff;font-family:Poppins,system-ui,sans-serif;
+             font-weight:600;font-size:16px;cursor:pointer}
+  .rg-submit:disabled{opacity:.6;cursor:default}
+  .rg-next{border-top:1px solid var(--line);padding-top:20px;display:flex;flex-direction:column;gap:12px}
+  .rg-next h3{margin:0;font-family:Poppins,system-ui,sans-serif;font-weight:600;font-size:15px;color:var(--navy)}
+  .rg-next ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+  .rg-next li{display:flex;gap:12px;align-items:flex-start;font-size:14px;line-height:1.5}
+  .rg-next li span.n{flex-shrink:0;width:26px;height:26px;border-radius:50%;background:var(--tint);color:var(--navy);
+                     font-weight:600;font-size:13px;display:flex;align-items:center;justify-content:center}
+  .rg-login{margin-top:24px;border-top:1px solid var(--line);padding-top:18px;font-size:14px;color:var(--muted);text-align:center}
+  .rg-login a{color:var(--navy);font-weight:600}
+  .rg-preview{max-width:1080px;margin:0 auto;background:#FFFAEB;border:1px solid #FEDF89;color:#93370D;border-radius:10px;
+              padding:10px 14px;font-size:13px;font-weight:600}
+  /* pop-up */
+  .rg-overlay{position:fixed;inset:0;background:rgba(11,29,64,.55);display:flex;justify-content:center;align-items:flex-start;
+              padding:80px 16px 16px;box-sizing:border-box;z-index:1000;overflow-y:auto}
+  .rg-overlay[hidden]{display:none}
+  .rg-dialog{width:100%;max-width:620px;background:#fff;border-radius:20px;padding:32px;box-sizing:border-box;
+             box-shadow:0 30px 70px -20px rgba(11,29,64,.6);display:flex;flex-direction:column;gap:18px}
+  .rg-dialog-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .rg-step{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .rg-x{width:44px;height:44px;border:0;border-radius:10px;background:var(--pale);cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .rg-dialog h2{margin:0 0 6px;font-weight:700;font-size:24px;color:var(--navy)}
+  .rg-dialog p{margin:0;font-size:15px;color:var(--muted)}
+  .rg-choices{display:flex;flex-direction:column;gap:10px}
+  .rg-choice{display:flex;gap:16px;align-items:center;text-align:left;padding:18px;border:2px solid var(--line);border-radius:14px;
+             background:#fff;cursor:pointer;font:inherit;width:100%}
+  .rg-choice:hover{border-color:var(--navy)}
+  .rg-choice .ic{flex-shrink:0;width:48px;height:48px;border-radius:12px;background:var(--tint);display:flex;align-items:center;justify-content:center}
+  .rg-choice .tx{display:flex;flex-direction:column;gap:3px;flex:1}
+  .rg-choice .tx b{font-family:Poppins,system-ui,sans-serif;font-weight:600;font-size:16px;color:var(--navy)}
+  .rg-choice .tx span{font-size:14px;color:var(--muted);line-height:1.45}
+  .rg-plats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+  .rg-plat{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;min-height:84px;padding:14px 16px;
+           border:2px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;font:inherit}
+  .rg-plat:hover{border-color:var(--navy)}
+  .rg-plat b{font-family:Poppins,system-ui,sans-serif;font-weight:600;font-size:15px;color:var(--navy)}
+  .rg-plat span{font-size:13px;color:var(--muted);line-height:1.4}
+  .rg-back{align-self:flex-start;min-height:44px;padding:0 4px;border:0;background:none;color:var(--navy);font:inherit;font-weight:600;font-size:14px;cursor:pointer}
+  @media(max-width:640px){.rg-aside{padding:30px 24px}.rg-main{padding:28px 20px 30px}.rg-dialog{padding:24px 18px}}
+  /* "How do your customers reach you on WhatsApp today?" as a drop-down (2026-11-09, approved mock-up L1SHjEoGTkjyGRFPeJ955a) */
+  .wu-dd{position:relative}
+  .wu-btn{width:100%;min-height:48px;display:flex;align-items:center;gap:10px;padding:8px 12px;border:1.5px solid var(--field);border-radius:10px;background:#fff;
+          font:inherit;font-size:15px;color:var(--ink);text-align:left;cursor:pointer;box-sizing:border-box}
+  .wu-btn:hover,.wu-dd.open .wu-btn{border-color:var(--navy)}
+  .wu-btn:focus-visible{outline:2px solid #1FA855;outline-offset:2px}
+  .wu-btn.f-invalid{border-color:#C0392B}
+  .wu-val{flex:1;min-width:0;display:flex;align-items:center;gap:8px;font-weight:600}
+  .wu-val .ph{color:var(--muted);font-weight:400}
+  .wu-chev{flex:0 0 auto;transition:transform .15s}
+  .wu-dd.open .wu-chev{transform:rotate(180deg)}
+  .wu-list{list-style:none;margin:6px 0 0;padding:6px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 12px 32px rgba(5,15,35,.18);
+           position:absolute;left:0;right:0;top:100%;z-index:20;display:flex;flex-direction:column;gap:2px}
+  .wu-opt{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-radius:9px;cursor:pointer}
+  .wu-opt.act{background:var(--tint)}
+  .wu-opt[aria-selected="true"]{background:#EEF9F2}
+  .wu-opt svg,.wu-val svg{flex:0 0 auto}
+  .wu-opt b{display:block;font-size:14.5px;color:var(--ink)}
+  .wu-opt span{display:block;font-size:13px;color:var(--muted);line-height:1.4}
+  .wu-picked{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin-top:10px;border-left:3px solid #1FA855;padding:2px 0 2px 12px}
+  .wu-picked .s{font-size:14px;color:var(--muted);line-height:1.5}
+  .wu-picked #blkWa{align-self:stretch;margin:0}
+  .wu-picked #blkWa > label{font-weight:600}
+  /* 2026-11-09 Option B (approved): loud full-width help bar */
+  .wu-mean{align-self:stretch;display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 14px;border:2px solid #1FA855;border-radius:12px;background:#EEF9F2;color:var(--navy);font:inherit;font-weight:700;font-size:15px;text-align:left;cursor:pointer}
+  .wu-mean:hover{background:#DFF3E7}
+  .wu-mean .wm-ic{flex:0 0 auto}
+  .wu-mean .wm-ar{margin-left:auto;font-size:18px;color:#168043}
+  .wu-mean:focus-visible{outline:2px solid #1FA855;outline-offset:2px}
+  dialog.wu-pop{margin:auto;border:0;padding:0;border-radius:16px;width:min(540px,calc(100vw - 32px));max-height:calc(100vh - 48px);box-shadow:0 20px 60px rgba(5,15,35,.35);color:#111E2D}
+  dialog.wu-pop::backdrop{background:rgba(8,16,30,.55)}
+  .wu-hd{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid #E3E8F1;position:sticky;top:0;background:#fff}
+  .wu-hd h3{margin:0;font-family:Poppins,system-ui,sans-serif;font-size:18px;color:var(--navy)}
+  .wu-x{font:inherit;font-size:16px;background:#EEF2F8;border:0;border-radius:50%;width:34px;height:34px;cursor:pointer;flex:0 0 auto}
+  .wu-bd{padding:4px 20px 18px;font-size:15px;line-height:1.6}
+  .wu-bd .pp{padding:11px 0;border-top:1px solid #E3E8F1}
+  .wu-bd .pp:first-child{border-top:0}
+  .wu-bd .lb{display:block;font-size:11.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#1FA855;margin-bottom:4px}
+  .wu-bd p{margin:0}
+  .wu-bd .eg{background:#EEF2F8;border-radius:10px;padding:11px 13px;border:0;margin-top:6px}
+</style>
+{% endblock %}
+
+{% block content %}
+{% set fd = form_data or {} %}
+<div class="rg">
+<div class="rg-shell">
+
+  <aside class="rg-aside">
+    <div class="rg-kicker">PhiXtra AI Sales Agent</div>
+    <h2>Never miss an enquiry. Every customer answered and followed up to the order.</h2>
+    <p>Your AI Agent answers every enquiry, day and night, in your customer's language. Your team takes over whenever they choose.</p>
+    <ul class="rg-benefits">
+      {% for t in ["Every enquiry answered in seconds, on your website, WhatsApp and more",
+                   "Serious buyers followed up until they order, so no sale is forgotten",
+                   "Every customer and deal in one sales pipeline",
+                   "14-day free trial of Scale with Quotes & RFQ, starting as soon as you sign up"] %}
+      <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9DB8E8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg><span>{{ t }}</span></li>
+      {% endfor %}
+    </ul>
+    {% import "portal/_setup_help.html" as shx with context %}{% set sh = setup_help('register') %}
+    <div class="shx-wide" style="margin:22px 0 4px">{{ shx.box(sh, "Rather we set it up for you? It's free.", 'dark') }}</div>
+    <div class="rg-trust">A trading name of ProfitBuyz Limited.</div>
+  </aside>
+
+  <main class="rg-main">
+    <h1>Start your 14-day free trial</h1>
+    <p class="rg-sub">Your free trial starts as soon as you sign up. No card needed.</p>
+
+    <form method="POST" action="{{ url_for('portal.register') }}" novalidate id="regForm">
+      <input type="hidden" name="ref_code" value="{{ ref_code or '' }}"/>
+
+      <div class="rg-row">
+        <div class="rg-f">
+          <label for="fFirstName">First name <span class="req" aria-hidden="true">*</span></label>
+          <input type="text" name="first_name" id="fFirstName" required placeholder="Sarah" autocomplete="given-name" value="{{ fd.get('first_name', '') }}"/>
+          <p class="rg-err" id="hFirstName" hidden>First name is required.</p>
+        </div>
+        <div class="rg-f">
+          <label for="fLastName">Last name <span class="req" aria-hidden="true">*</span></label>
+          <input type="text" name="last_name" id="fLastName" required placeholder="Jones" autocomplete="family-name" value="{{ fd.get('last_name', '') }}"/>
+          <p class="rg-err" id="hLastName" hidden>Last name is required.</p>
+        </div>
+      </div>
+
+      <div class="rg-row">
+        <div class="rg-f">
+          <label for="fBusinessName">Business name <span class="req" aria-hidden="true">*</span></label>
+          <input type="text" name="business_name" id="fBusinessName" required placeholder="e.g. Mitchell Interiors Ltd" autocomplete="organization" value="{{ fd.get('business_name', '') }}"/>
+          <p class="rg-err" id="hBusinessName" hidden>Business name is required.</p>
+        </div>
+        <div class="rg-f">
+          <label for="fBased">Where is your business based? <span class="req" aria-hidden="true">*</span></label>
+          {% set based = fd.get('business_based', '') %}
+          <select name="business_based" id="fBased" required>
+            <option value="">Country…</option>
+            <optgroup label="Most used">
+              {% for iso, name, cc in PHONE_COUNTRIES_POPULAR %}<option value="{{ iso }}" {% if based == iso %}selected{% endif %}>{{ name }}</option>{% endfor %}
+            </optgroup>
+            <optgroup label="All countries">
+              {% set _pop = PHONE_COUNTRIES_POPULAR | map(attribute=0) | list %}{% for iso, name, cc in PHONE_COUNTRIES %}<option value="{{ iso }}" {% if based == iso and iso not in _pop %}selected{% endif %}>{{ name }}</option>{% endfor %}
+            </optgroup>
+          </select>
+          <p class="rg-err" id="hBased" hidden>Please choose where your business is based.</p>
+        </div>
+      </div>
+
+      <div class="rg-row">
+        <div class="rg-f">
+          <label for="fEmail">Email address <span class="req" aria-hidden="true">*</span></label>
+          <input type="email" name="email" id="fEmail" required placeholder="sarah@yourbusiness.com" autocomplete="email" value="{{ fd.get('email', '') }}"/>
+          <p class="rg-err" id="hEmail" hidden>Please enter a valid email address.</p>
+        </div>
+        <div class="rg-f">
+          <label for="fPassword">Password <span class="req" aria-hidden="true">*</span></label>
+          <div class="rg-pw">
+            <input type="password" name="password" id="fPassword" required minlength="8" placeholder="••••••••" autocomplete="new-password"/>
+            <button type="button" id="pwBtn" aria-label="Show password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <p class="rg-hint">At least 8 characters, including a special character such as ! @ # $ %. Avoid common passwords.</p>
+          <p class="rg-err" id="hPassword" hidden>Your password needs at least 8 characters, including a special character such as ! @ # $ %.</p>
+        </div>
+      </div>
+
+      {% set hau = fd.get('hear_about_us', '') %}
+      <div class="rg-f">
+        <label for="fHearAboutUs">How did you hear about us? <span class="req" aria-hidden="true">*</span></label>
+        <select name="hear_about_us" id="fHearAboutUs" required>
+          <option value="" {% if not hau %}selected{% endif %}>Select an option</option>
+          {% for value, label in hear_about_us_options if value != 'sales_ambassador' %}
+          <option value="{{ value }}" {% if hau == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <p class="rg-err" id="hHearAboutUs" hidden>Please tell us how you heard about us.</p>
+      </div>
+
+      <div style="display:none;visibility:hidden;position:absolute;left:-9999px">
+        <input type="text" name="website" tabindex="-1" autocomplete="off"/>
+      </div>
+
+      <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+      <div class="g-recaptcha" data-sitekey="6LdARassAAAAAE2riEDaWAuK-g2DY7e67qoAjOUc"></div>
+      <p class="rg-err" id="hRecaptcha" hidden>Please tick "I'm not a robot" first.</p>
+
+      <button type="submit" class="rg-submit" id="submitBtn">Start my free trial</button>
+      <p class="rg-hint" style="margin-top:10px">We email you a code to confirm your email address.</p>
+    </form>
+    <div class="shx-narrow" style="margin-top:18px">{{ shx.box(sh, "Rather we set it up for you? It's free.") }}</div>
+    <div class="rg-login">Already have an account? <a href="{{ url_for('portal.login') }}">Log in</a></div>
+  </main>
+</div>
+</div>
+
+<script>
+(function(){
+  function el(id){ return document.getElementById(id); }
+  el('pwBtn').addEventListener('click', function(){
+    var p = el('fPassword'); p.type = p.type === 'password' ? 'text' : 'password';
+  });
+  var checks = [
+    ['fFirstName', 'hFirstName', function(v){ return v.trim().length > 0; }],
+    ['fLastName', 'hLastName', function(v){ return v.trim().length > 0; }],
+    ['fBusinessName', 'hBusinessName', function(v){ return v.trim().length > 0; }],
+    ['fBased', 'hBased', function(v){ return v !== ''; }],
+    ['fEmail', 'hEmail', function(v){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()); }],
+    ['fPassword', 'hPassword', function(v){ return v.length >= 8 && /[^A-Za-z0-9]/.test(v); }],
+    ['fHearAboutUs', 'hHearAboutUs', function(v){ return v !== ''; }]
+  ];
+  el('regForm').addEventListener('submit', function(e){
+    var first = null;
+    checks.forEach(function(c){
+      var ok = c[2](el(c[0]).value || '');
+      el(c[1]).hidden = ok;
+      if (!ok && !first) first = el(c[0]);
+    });
+    var capOk = !(window.grecaptcha && grecaptcha.getResponse && grecaptcha.getResponse() === '');
+    el('hRecaptcha').hidden = capOk;
+    if (first || !capOk) { e.preventDefault(); if (first) first.focus(); return; }
+    el('submitBtn').disabled = true;
+  });
+})();
+</script>
+{{ shx.modal(sh) }}
+{% endblock %}

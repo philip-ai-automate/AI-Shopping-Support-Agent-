@@ -1,0 +1,66 @@
+{% extends "portal/admin_base.html" %}
+{% block title %}Ready-made dashboards — PhiXtra Admin{% endblock %}
+{% block content %}
+{# Admin › Configuration › Ready-made dashboards (Custom Dashboards Phase 2, 6 Dec 2026, owner only).
+   The dashboards every business gets; they live in report_ready_dashboards, not in code. #}
+<style>
+  .ard{display:flex;flex-direction:column;gap:16px;max-width:1100px}
+  .ard-crumb{font-size:12px;color:var(--muted)}
+  .ard-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+  .ard-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+  .ard-row label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:#475467}
+  .ard-row input[type=text],.ard-row input[type=number],.ard-row select{font:inherit;font-size:14px;border:1px solid #D0D5DD;border-radius:8px;padding:0 10px;min-height:42px}
+  .ard-on{flex-direction:row!important;align-items:center;gap:8px!important;min-height:42px;font-size:14px!important;color:#030C18!important}
+  .ard-on input{width:18px;height:18px}
+  .ard-save{font:inherit;font-weight:700;background:var(--ink);color:#fff;border:0;border-radius:8px;padding:0 18px;min-height:42px;cursor:pointer}
+  .ard-boxes{display:flex;flex-wrap:wrap;gap:6px}
+  .ard-boxes span{font-size:12.5px;background:#F2F4F7;border-radius:999px;padding:4px 10px;color:#344054}
+  .ard-meta{font-size:12px;color:var(--muted)}
+  .ard-off{opacity:.65}
+  .ard-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .ard-btn{font:inherit;font-size:14px;font-weight:700;color:var(--ink);background:#fff;border:1px solid #D0D5DD;border-radius:8px;padding:0 14px;min-height:40px;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+  .ard-btn:hover{border-color:var(--ink);text-decoration:none}
+  .ard-pill{font-size:12.5px;font-weight:700;border-radius:999px;padding:4px 10px;display:inline-flex;gap:5px;align-items:center}
+  .ard-pill.ok{background:#067647;color:#fff}.ard-pill.draft{background:#FBB315;color:#0B0B0B}
+</style>
+<div class="ard">
+  <div>
+    <div class="ard-crumb">Configuration › Ready-made dashboards</div>
+    <h1 style="margin:4px 0 0">Ready-made dashboards</h1>
+    <p class="ard-meta" style="font-size:14px;margin:6px 0 0">Every business gets these on every plan, under Dashboard and Settings › Dashboard › Ready-made. Box changes are kept as a draft until you press Publish; every business then sees them the next time it opens its dashboards. Switching one off removes it from every business.</p>
+  </div>
+  {% for t in rows %}
+  <form method="POST" action="{{ url_for('portal_admin.ready_dashboards_save', tid=t.id) }}" class="ard-card {{ '' if t.active else 'ard-off' }}">
+    <div class="ard-row">
+      <label style="flex:1;min-width:220px">Name<input type="text" name="name" value="{{ t.name }}" maxlength="80" required></label>
+      <label>For<select name="audience">{% for k, l in audiences %}<option value="{{ k }}" {{ 'selected' if t.audience == k }}>{{ l }}</option>{% endfor %}</select></label>
+      <label style="width:90px">Order<input type="number" name="sort" value="{{ t.sort }}" min="0" max="999"></label>
+      <label class="ard-on"><input type="checkbox" name="active" value="1" {{ 'checked' if t.active }}> On</label>
+      <button type="submit" class="ard-save">Save</button>
+    </div>
+    <div class="ard-row">
+      <label style="flex:2;min-width:260px">Question it answers (card on Settings › Dashboard)<input type="text" name="description" value="{{ t.description or '' }}" maxlength="300"></label>
+      <label style="flex:1;min-width:180px">Shown as "For:"<input type="text" name="for_label" value="{{ t.for_label or '' }}" maxlength="80" placeholder="e.g. Owners and managers"></label>
+    </div>
+    <div class="ard-boxes" aria-label="Boxes">{% for n in t.box_names %}<span>{{ n }}</span>{% endfor %}</div>
+    <div class="ard-acts">
+      <a class="ard-btn" href="{{ url_for('portal_admin.ready_dashboards_edit', tid=t.id) }}">✎ Edit boxes</a>
+      {% if t.published_n %}<a class="ard-btn" href="{{ url_for('portal_admin.ready_dashboards_edit', tid=t.id, view='live') }}">Preview</a>{% endif %}
+      {% if not t.published_n %}<span class="ard-pill draft"><span aria-hidden="true">●</span>Not published yet: nobody gets it</span>
+      {% elif t.changes %}<span class="ard-pill draft"><span aria-hidden="true">●</span>Draft: {{ t.changes|length }} change{{ 's' if t.changes|length != 1 }} not published yet</span>
+      {% elif t.active %}<span class="ard-pill ok"><span aria-hidden="true">✓</span>Published, every business has it</span>{% endif %}
+    </div>
+    <div class="ard-meta">{{ t.box_names|length }} boxes{% if t.member == 'me' %} · always shows the person's own work{% endif %}{% if t.published_n %} · version {{ t.published_n }}{% endif %} · changed {{ t.updated_at.strftime('%d %b %Y, %H:%M') if t.updated_at }} by {{ t.updated_by or 'PhiXtra' }}</div>
+  </form>
+  {% endfor %}
+  <form method="POST" action="{{ url_for('portal_admin.ready_dashboards_new') }}" class="ard-card">
+    <b style="font-size:15px">+ New ready-made dashboard</b>
+    <div class="ard-row">
+      <label style="flex:1;min-width:220px">Name<input type="text" name="name" maxlength="80" required></label>
+      <label>For<select name="audience">{% for k, l in audiences %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></label>
+      <button type="submit" class="ard-save">Create and add boxes</button>
+    </div>
+    <div class="ard-meta">Nobody gets it until you add boxes and press Publish.</div>
+  </form>
+</div>
+{% endblock %}

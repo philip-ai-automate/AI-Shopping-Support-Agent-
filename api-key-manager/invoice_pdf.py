@@ -70,6 +70,10 @@ def generate_invoice_pdf(
     c.setFont("Helvetica", 10)
     if kind == "designs":
         c.drawString(40, y, f"AI designs top-up: {credits} extra AI designs (AI Post Designer)")
+    elif kind == "ai_messages":
+        c.drawString(40, y, f"AI messages top-up: {credits:,} extra AI messages")
+    elif kind == "i2q":
+        c.drawString(40, y, f"Image to Quotation top-up: {credits:,} extra enquiries")
     else:
         c.drawString(40, y, f"Credit top-up: {credits} credits (1 credit = 5,000 tokens)")
     c.drawRightString(width - 40, y, money_fmt(amount_pence, currency))
@@ -82,10 +86,11 @@ def generate_invoice_pdf(
     total = amount_pence + int(vat_pence)
 
     c.setFont("Helvetica", 10)
-    c.drawRightString(width - 40, y, f"Subtotal: {money_fmt(subtotal, currency)}")
-    y -= 15
-    c.drawRightString(width - 40, y, f"VAT: {money_fmt(vat_pence, currency)}")
-    y -= 18
+    if int(vat_pence):     # no VAT line: ProfitBuyz Limited is not VAT-registered (14 Dec 2026)
+        c.drawRightString(width - 40, y, f"Subtotal: {money_fmt(subtotal, currency)}")
+        y -= 15
+        c.drawRightString(width - 40, y, f"VAT: {money_fmt(vat_pence, currency)}")
+        y -= 18
     c.setFont("Helvetica-Bold", 11)
     c.drawRightString(width - 40, y, f"Total: {money_fmt(total, currency)}")
 

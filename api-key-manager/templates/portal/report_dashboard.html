@@ -2,11 +2,11 @@
 {% import "portal/_report_chart.html" as rc %}
 {% import "portal/_report_share.html" as rs %}
 {% import "portal/_date_picker.html" as dp %}
-{# ask: Reports › Dashboards shows saved reports side by side as boxes. Make one with "+ New dashboard" (or "Create dashboard" the first time), or from a saved report with "Add to dashboard ▾".
-"Edit dashboard": "Add a box" lists your saved reports (Add), "+ Build a new report", "+ Text note (heading or explanation)". Drag boxes to move them, or use Earlier / Later. Each box has a size: Small, Medium, Large, Full width, and "Use dashboard filters". "Dashboard filters" choose which filters viewers get at the top: Period, Team member, Compare with. Press Save.
-On the dashboard, change Time or Team member at the top and every box that uses dashboard filters follows. Click any number, slice, bar or cell in a box to see the records behind it. "Open" on a box opens its report. "Print or save as PDF" prints the dashboard.
-"Share" (dashboard you made): Who can open it = Only me, Chosen team members or roles, Everyone in the business; What numbers they see = Follow each person's access, or Everyone sees the whole business; "Others can edit it". People a dashboard is shared with see its boxes even if the report behind a box isn't shared with them. Only the person who made a dashboard can share or delete it ("Delete this dashboard" in Edit dashboard; its reports are kept). #}
-{% block title %}{{ dash.name if dash else 'Dashboards' }} — Reports — PhiXtra Portal{% endblock %}
+{# ask: A dashboard puts boxes side by side with one set of filters. Dashboards live in Settings › Dashboard: Ready-made (pick the one that opens first when you log in) and Custom (your own, Growth and Scale plans). "Use as my dashboard" makes this one yours.
+On a dashboard, change Time at the top and every box that uses it follows. Click any number, slice, bar or cell in a box to see the records behind it. "Open" on a box opens its report.
+"Edit dashboard" (custom dashboards): "Add a box" lists your saved reports (Add), "+ Build a new report", "+ Text note (heading or explanation)". Drag boxes to move them; pull a corner to resize. "Filters viewers get" chooses the filters at the top. "Delete this dashboard" is in Edit dashboard (its reports are kept).
+"Share" (custom dashboard you made, Scale plan): Who can open it = Only me, Chosen team members or roles, Everyone in the business; What numbers they see = Follow each person's access, or Everyone sees the whole business; "Others can edit it". People a dashboard is shared with see its boxes even if the report behind a box isn't shared with them. #}
+{% block title %}{{ dash.name if dash else 'Dashboards' }} — Dashboard — PhiXtra Portal{% endblock %}
 
 {% block head %}
 <style>
@@ -53,7 +53,12 @@ On the dashboard, change Time or Team member at the top and every box that uses 
   .db-empty{background:#fff;border:1px dashed #AEB8C5;border-radius:12px;padding:30px;text-align:center;color:var(--sub);font-size:14px}
   .db-newform{display:none;gap:8px;align-items:center;margin-left:8px}
   .db-newform.open{display:inline-flex}
-  @media print{.db-filters,.db-tabs,.db-head .db-actions,.db-open,.sidebar,nav,header{display:none!important}.db-box{break-inside:avoid}}
+  /* Plan notes (Custom Dashboards Phase 1, 6 Dec 2026, approved mock-up CXTSJaCPgSe5u88yihhRuv board 4) */
+  .db-plan{border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;margin-top:14px}
+  .db-plan.blue{background:#EFF6FF;border:1px solid #BFDBFE;color:#030C18}
+  .db-plan.amber{background:#FEF3C7;color:#92400E}.db-plan.amber a{color:#92400E}
+  .db-plan a{font-weight:700}
+  .db-tabs .db-locked{color:var(--sub)}
 </style>
 {% endblock %}
 
@@ -61,40 +66,34 @@ On the dashboard, change Time or Team member at the top and every box that uses 
 <div class="db">
   <div class="db-head">
     <div>
-      <div style="font-size:13px;color:var(--sub)"><a href="{{ url_for('reports.library') }}" style="color:var(--sub)">Reports</a> › Dashboards</div>
+      <div style="font-size:13px;color:var(--sub)">Settings › Dashboard › <a href="{{ back }}" style="color:var(--sub)">{{ back_label }}</a></div>
       <h1 class="db-title">{{ dash.name if dash else 'Dashboards' }}</h1>
-      {% if dash %}<div style="font-size:12.5px;color:var(--sub);margin-top:4px">Made by {{ dash.created_by or 'someone in your business' }} · Who can open it: {{ RA.sharing_label(dash) }}{% if dash.data_scope == 'all' %} · Shows the whole business’s numbers{% endif %}</div>{% endif %}
+      {% if dash and ready %}<div style="font-size:12.5px;color:var(--sub);margin-top:4px">{{ desc or 'Ready-made' }}{% if is_home %} · Your dashboard{% endif %}</div>
+      {% elif dash %}<div style="font-size:12.5px;color:var(--sub);margin-top:4px">Made by {{ dash.created_by or 'someone in your business' }} · Who can open it: {{ RA.sharing_label(dash) }}{% if dash.data_scope == 'all' %} · Shows the whole business’s numbers{% endif %}{% if is_home %} · Your dashboard{% endif %}</div>{% endif %}
     </div>
     {% if dash %}
     <div class="db-actions" style="display:flex;flex-wrap:wrap;gap:8px">
-      <button type="button" class="db-btn" onclick="window.print()">Print or save as PDF</button>
-      <a class="db-btn" href="{{ url_for('reports.library') }}">All reports</a>
-      {% if can_manage %}<button type="button" class="db-btn" data-open-share>Share</button>{% endif %}
+      <a class="db-btn" href="{{ back }}">‹ Back</a>
+      {% if not is_home %}<form method="POST" action="{{ url_for('reports.dashboard_set_home', dash_id=dash.id) }}" style="display:inline"><input type="hidden" name="back" value="view"><button type="submit" class="db-btn">Use as my dashboard</button></form>
+      {% else %}<span class="db-btn" style="border-color:#A6F4C5;background:#ECFDF3;color:#027A48;cursor:default">✓ Your dashboard</span>{% endif %}
+      {% if can_share %}<button type="button" class="db-btn" data-open-share>Share</button>
+      {% elif can_manage and plan_notes.share %}<button type="button" class="db-btn" style="color:var(--sub)" data-plan-note="dbShareNote" aria-expanded="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true" style="vertical-align:-1px;margin-right:5px"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Share</button>{% endif %}
       {% if can_edit %}<a class="db-btn primary" href="{{ url_for('reports.dashboard_edit', dash_id=dash.id) }}">Edit dashboard</a>{% endif %}
+      {% if plan_notes.read_only and can_manage %}
+      <form method="POST" action="{{ url_for('reports.dashboard_delete', dash_id=dash.id) }}" onsubmit="return confirm('Delete this dashboard? Its reports stay in All reports.')" style="display:inline">
+        <button type="submit" class="db-btn">Delete this dashboard</button>
+      </form>{% endif %}
     </div>
     {% endif %}
   </div>
 
-  {% if not dash %}
-    <div class="db-empty" style="margin-top:20px">
-      <p style="margin:0 0 6px;font-size:17px;color:var(--navy);font-weight:700">Make your first dashboard</p>
-      <p style="margin:0 0 16px">A dashboard puts your saved reports side by side as boxes, with one set of filters for all of them.</p>
-      <form method="POST" action="{{ url_for('reports.dashboard_new') }}" style="display:inline-flex;flex-wrap:wrap;gap:8px;justify-content:center">
-        <label class="db-lbl" style="text-align:left">Dashboard name<input class="db-sel" name="name" maxlength="80" placeholder="e.g. Sales overview" required></label>
-        <button type="submit" class="db-btn primary" style="align-self:flex-end">Create dashboard</button>
-      </form>
-    </div>
-  {% else %}
-    <nav class="db-tabs" aria-label="Dashboards">
-      {% for x in dashboards %}<a href="{{ url_for('reports.dashboard', dash_id=x.id) }}" class="{{ 'on' if x.id == dash.id }}" {% if x.id == dash.id %}aria-current="page"{% endif %}>{{ x.name }}</a>{% endfor %}
-      {% if custom_ok %}
-      <button type="button" id="newDashBtn" aria-expanded="false">+ New dashboard</button>
-      <form method="POST" action="{{ url_for('reports.dashboard_new') }}" class="db-newform" id="newDashForm">
-        <input class="db-sel" name="name" maxlength="80" placeholder="Dashboard name" aria-label="New dashboard name" required>
-        <button type="submit" class="db-btn primary">Create</button>
-      </form>
+  {% if dash %}
+    {% for key, cls, nid in [('read_only', 'amber', 'dbReadOnly'), ('share', 'blue', 'dbShareNote')] %}
+      {% set n = plan_notes.get(key) %}
+      {% if n and (key != 'share' or can_manage) %}
+      <div class="db-plan {{ cls }}" id="{{ nid }}" {% if key == 'share' %}hidden{% endif %}>{% if n.bold %}<b>{{ n.bold }}</b> {% endif %}{{ n.text }}{% if n.plans %} <a href="{{ plans_url }}">See plans</a>{% endif %}</div>
       {% endif %}
-    </nav>
+    {% endfor %}
 
     {% set active = dash.filters or [] %}
     {% if active %}
@@ -107,32 +106,12 @@ On the dashboard, change Time or Team member at the top and every box that uses 
         <input type="hidden" name="date_to" id="dbTo" value="{{ flt.date_to.isoformat() if flt.date_to and flt.period == 'custom' else '' }}">
       </div>
       {% endif %}
-      {% if 'member' in active %}
-      <label class="db-lbl">Team member
-        <select class="db-sel" name="member">
-          <option value="">Everyone</option>
-          {% for p in people %}<option value="{{ p.key }}" {{ 'selected' if flt.member == p.key }}>{{ p.display }}</option>{% endfor %}
-          <option value="__none__" {{ 'selected' if flt.member == '__none__' }}>Unassigned</option>
-        </select>
-      </label>
-      {% endif %}
       <span class="rb-note" style="margin-left:auto;padding-bottom:10px">These filters apply to every box{{ ' that uses them' if custom_ok }}</span>
     </form>
     {% else %}<div style="height:16px"></div>{% endif %}
 
     {% if boxes %}
-    <div class="db-grid">
-      {% for b in boxes %}
-        {% set hpx = b.gh * 64 + (b.gh - 1) * 12 %}
-        <section class="db-box db-k-{{ b.kind_v }}" id="box-{{ b.id }}"
-                 style="grid-column:{{ b.gx + 1 }} / span {{ b.gw }};grid-row:{{ b.gy + 1 }} / span {{ b.gh }};--mh:{{ hpx }}px"
-                 {% if b.kind_v != 'heading' %}data-src="{{ url_for('reports.dashboard_box', dash_id=dash.id, box_id=b.id) }}?h={{ [140, hpx - 90]|max }}{{ '&' + filter_qs if filter_qs }}"{% endif %}
-                 aria-label="{{ b.head if b.kind_v == 'heading' else (b.report_name or 'Widget') }}">
-          {% if b.kind_v == 'heading' %}<div class="db-head"><b>{{ b.head }}</b>{% if b.more %}<span>{{ b.more }}</span>{% endif %}</div>
-          {% else %}<div class="db-load">Loading{% if b.report_name %} {{ b.report_name }}{% endif %}…</div>{% endif %}
-        </section>
-      {% endfor %}
-    </div>
+    {% include "portal/_dash_grid.html" %}
     {% else %}
       <div class="db-empty" style="display:flex;flex-direction:column;gap:12px;align-items:center">
         <b style="font-size:16px;color:#0B1F3A">This dashboard is empty.</b>
@@ -147,13 +126,13 @@ On the dashboard, change Time or Team member at the top and every box that uses 
     {% endif %}
   {% endif %}
   {% if dash and not custom_ok %}
-  <p class="rb-note" style="margin:14px 0 0;font-size:14px">Click any box to open the full report. Your own dashboards come with Growth and Scale.</p>
+  <p class="rb-note" style="margin:14px 0 0;font-size:14px">Click any box to open the full report.</p>
   {% endif %}
 </div>
 
 {{ rc.chart_assets() }}
 {{ dp.assets() }}
-{% if dash and can_manage %}{{ rs.share_dialog(url_for('reports.dashboard_share', dash_id=dash.id), dash, dash.name, share_people, share_roles, viewer, RA) }}{% endif %}
+{% if dash and can_share %}{{ rs.share_dialog(url_for('reports.dashboard_share', dash_id=dash.id), dash, dash.name, share_people, share_roles, viewer, RA) }}{% endif %}
 <script>
 (function () {
   var f = document.getElementById('dbFilters');
@@ -177,21 +156,15 @@ On the dashboard, change Time or Team member at the top and every box that uses 
       }});
     });
   }
-  var nb = document.getElementById('newDashBtn');
-  if (nb) nb.addEventListener('click', function () {
-    var fm = document.getElementById('newDashForm'); var open = fm.classList.toggle('open');
-    nb.setAttribute('aria-expanded', open ? 'true' : 'false'); if (open) fm.querySelector('input').focus();
-  });
-  document.querySelectorAll('.db-box[data-src]').forEach(function (box) {
-    fetch(box.getAttribute('data-src'), {credentials: 'same-origin'}).then(function (r) {
-      if (!r.ok) throw new Error(r.status); return r.text();
-    }).then(function (html) {
-      box.innerHTML = html;
-      box.querySelectorAll('canvas[id]').forEach(function (c) { RBC.draw(c.id); });
-    }).catch(function () {
-      box.innerHTML = '<div class="rb-err">This box could not be loaded. Reload the page to try again.</div>';
+  document.querySelectorAll('[data-plan-note]').forEach(function (b) {   // padlocked buttons show their plan note
+    b.addEventListener('click', function () {
+      var n = document.getElementById(b.getAttribute('data-plan-note')); if (!n) return;
+      n.hidden = !n.hidden; b.setAttribute('aria-expanded', n.hidden ? 'false' : 'true');
     });
   });
+  if (/[?&]share=1(&|$)/.test(location.search)) {     // "Share" on Settings › Dashboard › Custom
+    var sb = document.querySelector('[data-open-share]'); if (sb) sb.click();
+  }
 })();
 </script>
 {% endblock %}

@@ -24,7 +24,7 @@ from response_formatter import dispatch_response
 from interactive_handler import handle_addcart, handle_details, handle_list_select
 from wa_db import log_message, is_handoff_active, is_campaign_recipient, create_handoff, cache_products, get_wa_shop_session, delete_wa_shop_session, get_viewed_products, get_active_template, update_campaign_recipient_status, get_session_products, mark_product_viewed, record_cross_channel_optout, get_latest_campaign_recipient_for_reply, record_campaign_reply_flag, queue_campaign_reply_for_review, create_pipeline_opportunity_from_reply, ensure_contact_from_inbound
 from wa_onboarding import handle_onboarding_message
-from wa_shopping import handle_shopping_message
+from wa_shopping import handle_shopping_message, WA_SHOPPING_OFF
 from visual_match import evaluate_visual_match
 from staff_alerts import alert_chat_needs_reply, is_staff_alert_reply
 
@@ -303,8 +303,6 @@ async def notify_merchant_handoff(
         to_phone    = ((row[1] or row[2] or "")).strip().lstrip("+")
         alert_email = (row[3] or "").strip()
 
-        if not to_phone:
-            print(f"ℹ️ [HANDOFF NOTIFY] tenant={tenant_id} — no personal phone configured, skipping WA alert")
 
         now_str = _dt.now().strftime("%-d %b %Y, %H:%M")
         preview = (last_customer_message or "")[:80]
@@ -318,7 +316,10 @@ async def notify_merchant_handoff(
             f"👉 Reply here: portal.phixtra.com/inbox"
         )
 
-        if to_phone:
+        # 8 Dec 2026 (user): PhiXtra sends no WhatsApp alerts. The owner hears
+        # by email (below) and the PhiXtra app (alert_chat_needs_reply above
+        # already sent the phone notification to the owner's devices).
+        if False and to_phone:
             # Prefer the approved template — works even outside the 24h session
             # window (see phixtra_daily_report incident). Falls back to plain
             # text, which only delivers if the merchant messaged the business
@@ -412,67 +413,6 @@ def _notify_merchant_wa_dual_lock(tenant_id: int, plan_id, phone_number_id: str,
         threading.Thread(target=_send, daemon=True).start()
     except Exception as e:
         print(f"⚠️ _notify_merchant_wa_dual_lock error: {e}")
-    finally:
-        cur.close()
-        conn.close()
-
-
-def _notify_merchant_quota(tenant_id: int, phone_number_id: str, access_token: str,
-                            msgs_used: int, msgs_limit: int, plan_slug: str) -> None:
-    """Send a one-time WhatsApp alert to the merchant when quota is exceeded."""
-    import asyncio as _aio
-    from wa_db import get_db_connection as _gdb
-
-    conn = _gdb()
-    if not conn:
-        return
-    cur = conn.cursor()
-    try:
-        # Only notify once per billing period — check quota_notified_at
-        cur.execute("""
-            SELECT t.quota_notified_at, t.plan_period_start,
-                   c.phone_number AS merchant_phone
-            FROM tenants t
-            LEFT JOIN customers c ON c.tenant_id = t.id AND c.is_active = TRUE
-            WHERE t.id = %s
-            ORDER BY c.id ASC LIMIT 1
-        """, (tenant_id,))
-        row = cur.fetchone()
-        if not row:
-            return
-
-        notified_at   = row[0]
-        period_start  = row[1]
-        merchant_phone = row[2]
-
-        # Skip if already notified this period
-        if notified_at and period_start and notified_at.date() >= period_start:
-            return
-        if not merchant_phone:
-            return
-
-        msg = (
-            f"⚠️ *PhiXtra Alert — Quota Reached*\n\n"
-            f"Your {plan_slug.title()} plan has used all {msgs_limit} AI messages "
-            f"for this billing period.\n\n"
-            f"Your AI assistant has been paused until you upgrade or your period resets.\n\n"
-            f"👉 Upgrade now: portal.phixtra.com/billing/plans"
-        )
-
-        to = merchant_phone.lstrip("+")
-        # Fire-and-forget in a new event loop thread
-        import threading
-        def _send():
-            import asyncio as _aio2
-            from meta_sender import send_text as _st
-            _aio2.run(_st(phone_number_id, access_token, to, msg))
-        threading.Thread(target=_send, daemon=True).start()
-
-        # Stamp notified_at
-        cur.execute("UPDATE tenants SET quota_notified_at=NOW() WHERE id=%s", (tenant_id,))
-        conn.commit()
-    except Exception as e:
-        print(f"⚠️ _notify_merchant_quota error: {e}")
     finally:
         cur.close()
         conn.close()
@@ -813,7 +753,7 @@ async def receive_webhook(
     if is_handoff_active(session_id):
         # Allow HANDOFF_DISCOUNT sessions through so the customer can proceed or cancel
         _hs = get_wa_shop_session(session_id)
-        if _hs and _hs.get("state") == "HANDOFF_DISCOUNT":
+        if _hs and _hs.get("state") == "HANDOFF_DISCOUNT" and not WA_SHOPPING_OFF:
             print(f"   [META] HANDOFF_DISCOUNT session — routing to shopping handler")
             await handle_shopping_message(msg, tenant, _hs)
             return {"status": "ok", "reason": "shopping"}
@@ -864,6 +804,19 @@ async def receive_webhook(
     # numbered text was built from).
     # ── Product photos (2026-10-25): "MORE", "show me the back", "in red" —
     # answered from the photos the business labelled, without the AI.
+    # Photo enquiries (13 Dec 2026): if the AI Agent asked "have you sent all
+    # the photos?", the AI reads this reply (finished / more coming / other).
+    if msg.get("message_type") == "text" and text and not is_handoff_active(session_id):
+        try:
+            import photo_intake_client as _pic
+            _ans = await _pic.answer(tenant_id, "whatsapp", f"wa:{phone_number_id}:{customer_phone}", text)
+            if _ans.get("awaiting"):
+                print(f"   [PHOTO INTAKE] WhatsApp reply read: {_ans.get('outcome')} enquiry={_ans.get('enquiry_id')}")
+                await _photo_reply_wa(_ans, tenant_id, api_key, phone_number_id, access_token, customer_phone,
+                                      session_id, text)
+                return {"status": "ok", "reason": "photo_enquiry_answer"}
+        except Exception as _pa:
+            print(f"⚠️ [PHOTO INTAKE] answer: {_pa}")
     if msg.get("message_type") == "text" and not is_handoff_active(session_id):
         try:
             import wa_photos
@@ -916,14 +869,14 @@ async def receive_webhook(
         and msg.get("message_type") == "text"
         and text.strip().lower() not in {"cancel", "stop", "exit", "quit", "cancel order", "abort"}
     )
-    if (shop_session and not _override_to_ai) or _wants_order(text) or _wants_discount_start(text) or _order_num:
+    if not WA_SHOPPING_OFF and ((shop_session and not _override_to_ai) or _wants_order(text) or _wants_discount_start(text) or _order_num):
         state_label = shop_session["state"] if shop_session else "new"
         print(f"   [META] Shopping route session={session_id} state={state_label}")
         await handle_shopping_message(msg, tenant, shop_session)
         return {"status": "ok", "reason": "shopping"}
 
     # ── Interactive button actions that bypass the AI ─────────────────────────
-    if action_type == "addcart" and action_product_id:
+    if action_type == "addcart" and action_product_id and not WA_SHOPPING_OFF:
         handled = await handle_addcart(
             phone_number_id, access_token, customer_phone, action_product_id, session_id
         )
@@ -958,9 +911,25 @@ async def receive_webhook(
     # (Meta only ever gives a `link` on outbound messages the gateway sends).
     visual_match_ctx = ""
     media_caption = msg.get("media_caption", "")
+    # Photo enquiries (Image to Quotation phase 2, 13 Dec 2026): when the new
+    # intake is on, photos close together get ONE reply after a short wait.
+    _skip_vm = False
+    if msg.get("message_type") == "image" and msg.get("media_url"):
+        try:
+            _pi_state = await _photo_intake_wa(msg, tenant, tenant_id, api_key, phone_number_id,
+                                               access_token, customer_phone, session_id)
+        except Exception as _pi_err:
+            print(f"⚠️ [PHOTO INTAKE] {_pi_err}")
+            _pi_state = None
+        if _pi_state == "handled":
+            return {"status": "ok", "reason": "photo_enquiry"}
+        if _pi_state == "failed":
+            _skip_vm = True
+            visual_match_ctx = ("[System note: The customer sent a photo that could not be opened. "
+                                "Ask them to send it again, or to tell you what the item is.]")
     if msg.get("message_type") == "image":
         print(f"   [META] inbound image message_type={msg.get('message_type')!r} media_url={msg.get('media_url')!r} caption_len={len(media_caption or '')}")
-    if msg.get("message_type") == "image" and msg.get("media_url"):
+    if msg.get("message_type") == "image" and msg.get("media_url") and not _skip_vm:
         try:
             vm_result = await evaluate_visual_match(
                 tenant_id, api_key, access_token, msg["media_url"], media_caption,
@@ -1031,7 +1000,8 @@ async def receive_webhook(
                 f"[Background reference only — do not let this override the customer's current request: "
                 f"The customer viewed {p['product_name']} ({stock}) earlier today. "
                 f"If they are asking about something different now, respond to their current request. "
-                f"If they want to order, tell them to reply ORDER.]"
+                + ("" if WA_SHOPPING_OFF else "If they want to order, tell them to reply ORDER.")
+                + "]"
             )
         else:
             lines = []
@@ -1043,7 +1013,8 @@ async def receive_webhook(
                 f"The customer viewed these products earlier today: "
                 + ", ".join(lines)
                 + ". If they are now asking about a different product, respond to that. "
-                + "If they want to order, tell them to reply ORDER.]"
+                + ("" if WA_SHOPPING_OFF else "If they want to order, tell them to reply ORDER.")
+                + "]"
             )
         ai_message = f"{ctx}\n\n{text}"
     else:
@@ -1054,7 +1025,7 @@ async def receive_webhook(
 
     # When bypassing the shopping handler, tell the AI about the pending order so it
     # can answer the customer's question AND append a one-line payment reminder.
-    if _override_to_ai and shop_session:
+    if _override_to_ai and shop_session and not WA_SHOPPING_OFF:
         _cart = shop_session.get("cart") or {}
         if isinstance(_cart, str):
             try:
@@ -1099,7 +1070,9 @@ async def receive_webhook(
     if _override_to_ai and shop_session:
         _chat_payload["system_addon"] = _order_ctx
     # Per-number agent: fetch assigned agent's system prompt and override the tenant default
-    _agent_id = tenant.get("agent_id")
+    # 11 Dec 2026: one AI Agent per business (Set up your AI Agent). A profile
+    # chosen per WhatsApp number is no longer used; the business's own AI Agent answers.
+    _agent_id = None
     if _agent_id:
         _agent_prompt = _get_agent_system_prompt(int(_agent_id))
         if _agent_prompt:
@@ -1122,7 +1095,7 @@ async def receive_webhook(
         log_message(tenant_id, phone_number_id, customer_phone, "outbound", error_msg)
         return {"status": "ok", "reason": "chat_error"}
 
-    # ── Quota exceeded — stop AI, notify customer + merchant (once) ──────────
+    # ── Quota exceeded — stop AI, tell the customer ──────────────────────────
     if result.get("quota_exceeded"):
         print(f"🚫 [META] quota_exceeded for tenant={tenant_id} — sending fallback")
         fallback = (
@@ -1132,14 +1105,8 @@ async def receive_webhook(
         await send_text(phone_number_id, access_token, customer_phone, fallback)
         log_message(tenant_id, phone_number_id, customer_phone, "outbound", fallback)
 
-        # One-time merchant alert per billing period
-        try:
-            _notify_merchant_quota(tenant_id, phone_number_id, access_token,
-                                   result.get("messages_used", 0),
-                                   result.get("messages_limit", 0),
-                                   result.get("plan_slug", "free"))
-        except Exception as _qe:
-            print(f"⚠️ [META] quota merchant notify error: {_qe}")
+        # The owner's AI message alerts are chosen on Buy Credits (7 Dec 2026,
+        # ai_alerts.py); the fixed WhatsApp "Quota Reached" message is removed.
 
         return {"status": "ok", "reason": "quota_exceeded"}
     # ─────────────────────────────────────────────────────────────────────────
@@ -1228,3 +1195,83 @@ def _am_quiet(tenant_id, customer_phone) -> bool:
     except Exception as e:
         print("⚠️ _am_quiet:", e)
         return False
+
+
+# ── Photo enquiries (Image to Quotation phase 2, 13 Dec 2026) ─────────────────
+# Photos sent close together = one enquiry and ONE reply (photo_intake_client.py).
+# Runs only when the new intake is on for the business; otherwise the old
+# Visual Product Match below is untouched.
+
+async def _photo_intake_wa(msg: dict, tenant: dict, tenant_id: int, api_key: str, phone_number_id: str,
+                           access_token: str, customer_phone: str, session_id: str):
+    """'handled' (kept; the first photo of a set gets the AI Agent's "have you
+    sent all the photos?", later ones are added quietly), 'failed' (intake on
+    but the photo couldn't be kept) or None (intake off / not a product ask)."""
+    from visual_match import _looks_like_product_ask
+    caption = msg.get("media_caption", "") or ""
+    if not _looks_like_product_ask(caption):
+        return None
+    import photo_intake_client as pic
+    st = await pic.intake_on(tenant_id)
+    if not st.get("on"):
+        return None
+    from media_resolver import resolve_and_download_media
+    data = await resolve_and_download_media(msg["media_url"], access_token)
+    if not data:
+        return "failed"
+    added = await pic.add(tenant_id, "whatsapp", f"wa:{phone_number_id}:{customer_phone}", "photo.jpg", data,
+                          customer_ref=customer_phone, caption=caption)
+    if not added.get("ok"):
+        print(f"⚠️ [PHOTO INTAKE] WhatsApp photo not kept tenant={tenant_id}: {added.get('problem')}")
+        return "failed"
+    print(f"   [PHOTO INTAKE] WhatsApp photo kept enquiry={added['enquiry_id']} count={added['count']}"
+          f" AI Agent: {added.get('action', '-')}")
+    if added.get("ask"):
+        _mid = msg.get("meta_message_id")
+        if _mid:
+            asyncio.create_task(send_typing(phone_number_id, access_token, _mid))
+        await _photo_reply_wa(added, tenant_id, api_key, phone_number_id, access_token, customer_phone,
+                              session_id, caption)
+    return "handled"
+
+
+async def _photo_reply_wa(info: dict, tenant_id: int, api_key: str, phone_number_id: str, access_token: str,
+                          customer_phone: str, session_id: str, caption: str) -> None:
+    """The AI Agent's reply about a set of photos: asking whether all are sent,
+    or answering the customer's reply to that. `info["note"]` steers it."""
+    if is_handoff_active(session_id):
+        return          # someone took the chat over while the photos came in
+    payload = {"api_key": api_key, "session_id": session_id, "system_addon": info.get("note") or "",
+               "photo_cards": info.get("cards") or None, "photo_text_only": bool(info.get("text_only")),
+               "photo_unmatched": info.get("unmatched") or None, "photo_confirmed": info.get("confirmed") or None,
+               "message": (caption or "").strip() or "(The customer sent photos, with no words.)"}
+    if _fast_reply_on(tenant_id):
+        payload["channel"] = "whatsapp"
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(f"{_AI_BACKEND_URL}/chat", json=payload)
+            resp.raise_for_status()
+            result = resp.json()
+    except Exception as e:
+        print(f"⚠️ [PHOTO INTAKE] /chat failed session={session_id}: {e}")
+        error_msg = ("I'm sorry, I'm experiencing a technical issue right now. "
+                     "Please try again in a moment.")
+        await send_text(phone_number_id, access_token, customer_phone, error_msg)
+        log_message(tenant_id, phone_number_id, customer_phone, "outbound", error_msg)
+        return
+    if result.get("quota_exceeded"):
+        fallback = "Our assistant is temporarily unavailable. Please contact us directly for assistance."
+        await send_text(phone_number_id, access_token, customer_phone, fallback)
+        log_message(tenant_id, phone_number_id, customer_phone, "outbound", fallback)
+        return
+    reply = to_whatsapp_text((result.get("reply") or "").strip())
+    products = result.get("product_recommendations") or []
+    if products:
+        cache_products(session_id, products)
+    await dispatch_response(phone_number_id, access_token, customer_phone, reply, products, session_id)
+    log_message(tenant_id, phone_number_id, customer_phone, "outbound",
+                f"[{len(products)} product(s) + reply]" if products else reply)
+    if result.get("handoff_triggered"):
+        create_handoff(session_id, tenant_id, customer_phone)
+        await notify_merchant_handoff(tenant_id, phone_number_id, access_token, customer_phone,
+                                      caption or "Sent photos.")

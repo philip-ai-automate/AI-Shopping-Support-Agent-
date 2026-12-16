@@ -18,7 +18,7 @@ import report_builder as RB
 from report_builder import _col
 
 RB.LABEL_MAPS.update({
-    "lm_chan": {"whatsapp": "WhatsApp", "website": "Website chat", "facebook": "Facebook Messenger"},
+    "lm_chan": {"whatsapp": "WhatsApp", "website": "Website chat", "facebook": "Facebook Messenger", "email": "Email"},
     "lm_calltype": {"logged": "Logged call", "whatsapp": "WhatsApp call"},
     "lm_callres": {"answered": "Answered", "no_answer": "No answer", "busy": "Busy", "wrong_number": "Wrong number",
                    "not_needed": "Not needed", "completed": "Completed", "missed": "Missed",
@@ -29,7 +29,9 @@ RB.LABEL_MAPS.update({
                   "interested": "Interested", "not_interested": "Not interested", "opportunity": "Opportunity",
                   "converted": "Converted", "failed": "Failed", "bounced": "Bounced", "suppressed": "Not sent (opted out)"},
     "lm_seqst": {"active": "Active", "sending": "Sending", "finished": "Finished", "stopped": "Stopped"},
-    "lm_fust": {"done": "Done", "cancelled": "Cancelled", "overdue": "Overdue", "today": "Due today", "upcoming": "Upcoming"},
+    "lm_fust": {"done": "Done", "cancelled": "Cancelled", "overdue": "Overdue", "today": "Due today", "upcoming": "Upcoming",
+                 "waiting": "Waiting for approval", "todo": "To do", "approved": "Approved", "sent": "Sent",
+                 "rejected": "Rejected", "skipped": "Skipped", "stopped": "Stopped"},
     "lm_ordst": {"INTENT_CAPTURED": "Started", "PAYMENT_PENDING": "Awaiting payment", "RECEIPT_RECEIVED": "Receipt received",
                  "PAYMENT_VERIFIED": "Paid", "PROCESSING": "Processing", "DISPATCHED": "Dispatched",
                  "DELIVERED": "Delivered", "CANCELLED": "Cancelled"},
@@ -38,6 +40,19 @@ RB.LABEL_MAPS.update({
                 "recovery_popup_closed": "Reminder closed"},
     "lm_dckind": {"percentage": "Percent off", "fixed_amount": "Amount off", "free_shipping": "Free delivery"},
     "lm_plan": {"paid": "Paid plan", "trial": "Free trial"},
+    # 10 Dec 2026 follow-up reports
+    "lm_fuby": {"ai": "Your AI Agent", "team": "Your team"},
+    "lm_fukind": {"message": "Follow-up message", "question": "Question to the customer", "call": "Call to make",
+                  "reminder": "Reminder", "task": "Follow-up date your team set"},
+    "lm_fuch": {"email": "Email", "whatsapp": "WhatsApp", "messenger": "Messenger", "instagram": "Instagram",
+                "phone": "Phone call", "phone_call": "Phone call", "call": "Phone call", "web": "Website chat",
+                "website": "Website chat"},
+    "lm_funext": {"won": "Won", "lost": "Lost", "dropped": "Dropped", "not_a_fit": "Not a Fit",
+                  "moved": "Moved to another step", "replied": "Replied, same step", "nothing": "No change yet"},
+    "lm_chfirst": {"website": "Website chat", "whatsapp": "WhatsApp", "email": "Email", "messenger": "Messenger",
+                   "instagram": "Instagram", "quote_form": "Quote request form", "manual": "Added by your team",
+                   "import": "Imported list", "none": "Not recorded"},
+    "lm_pxsrc": {"enquiry": "Enquiry", "quote": "Quote request", "order": "Online order"},
 })
 
 
@@ -145,8 +160,48 @@ def _conv_from(t, joins):
          (array_agg(f.direction ORDER BY f.created_at DESC))[1] = 'inbound',
          MIN(f.created_at) FILTER (WHERE f.direction = 'outbound'), FALSE
     FROM fb_message_log f WHERE f.tenant_id = {t}
-   GROUP BY f.tenant_id, f.psid
+   GROUP BY f.tenant_id, f.psid{_email_conv(t)}
 ) cv"""
+
+
+_EMAIL_OK = None
+
+
+def _email_conv(t) -> str:
+    """Email threads (Channels › Email, 6 Dec 2026) counted like every other channel
+    (Custom Dashboards Phase 2: all channels count the same)."""
+    global _EMAIL_OK
+    if _EMAIL_OK is None:
+        try:
+            from db import get_db_connection
+            conn = get_db_connection()
+            try:
+                cur = conn.cursor()
+                cur.execute("SELECT to_regclass('email_threads') IS NOT NULL AND to_regclass('email_messages') IS NOT NULL")
+                found = bool(cur.fetchone()[0])
+                if not found:
+                    return ""          # checked again next time (the tables may be made later)
+                _EMAIL_OK = True
+            finally:
+                conn.close()
+        except Exception as e:
+            print("⚠️ conversations (email):", e)
+            return ""
+    if not _EMAIL_OK:
+        return ""
+    return f"""
+  UNION ALL
+  SELECT 'email', et.tenant_id, COALESCE(NULLIF(et.customer_name, ''), et.customer_email)::text,
+         MIN(em.created_at), MAX(em.created_at),
+         COUNT(*) FILTER (WHERE em.direction = 'in'),
+         COUNT(*) FILTER (WHERE em.direction = 'out' AND em.status = 'sent'),
+         COUNT(*) FILTER (WHERE em.direction = 'out' AND em.status = 'sent' AND em.author IN ('staff', 'outlook')),
+         BOOL_OR(et.needs_reply),
+         MIN(COALESCE(em.sent_at, em.created_at)) FILTER (WHERE em.direction = 'out' AND em.status = 'sent'),
+         BOOL_OR(et.ai_stopped)
+    FROM email_threads et JOIN email_messages em ON em.thread_id = et.id
+   WHERE et.tenant_id = {int(t)}
+   GROUP BY et.tenant_id, et.id"""
 
 
 _subject(
@@ -161,6 +216,12 @@ _subject(
         _col("vout", "Replies sent", "cv.n_out", "int"),
         _col("vstaff", "Replies by staff", "cv.n_staff", "int"),
         _col("vai", "Answered by AI Agent only", "(cv.n_staff = 0 AND NOT cv.handed)", "yesno"),
+        _col("vaiok", "Your AI Agent answered on its own", "(cv.n_out > 0 AND cv.n_staff = 0 AND NOT cv.handed)", "yesno"),
+        # A WhatsApp chat the buyer then ordered after (orders keep only a phone number).
+        _col("vorder", "Ordered after this chat",
+             "(cv.ch = 'whatsapp' AND EXISTS (SELECT 1 FROM orders o WHERE o.tenant_id = cv.tenant_id "
+             "AND o.created_at >= cv.first_at AND RIGHT(regexp_replace(o.customer_phone, '\\D', '', 'g'), 9) = "
+             "RIGHT(regexp_replace(cv.who, '\\D', '', 'g'), 9)))", "yesno"),
         _col("vhanded", "Handed to staff", "cv.handed", "yesno"),
         _col("vwait", "Waiting for our reply", "cv.waiting", "yesno"),
         _col("vfirst", "First reply (minutes)",
@@ -174,7 +235,7 @@ _subject(
             ("Waiting for our reply", "COUNT(*) FILTER (WHERE cv.waiting)", "int")],
     dates=[("vstart", "Started on", "cv.first_at::date"), ("vlast", "Last message on", "cv.last_at::date")],
     date_default="vstart", default_cols=["vch", "vwho", "vstart", "vlast", "vin", "vout", "vhanded", "vwait"],
-    default_sort=("vlast", "desc"), hint="WhatsApp, website chat and Facebook conversations — who answered, who is waiting.",
+    default_sort=("vlast", "desc"), hint="WhatsApp, website chat, Email and Facebook conversations — who answered, who is waiting.",
     no_group=("vwho",),
 )
 RB.SUBJECTS["conversations"]["from"] = _conv_from
@@ -292,39 +353,170 @@ RB.SUBJECTS["sequences"]["from"] = lambda t, joins: "email_sequence_people sp JO
 
 
 # ── Follow-ups & tasks ───────────────────────────────────────────────────────
+# 10 Dec 2026 (approved mock-up 4ekZuV5JynEDrZmkxoC9bp): the follow-ups your AI Agent
+# writes (sfu_items) join the follow-up dates your team sets (lead_followups).
+# "Written by" tells them apart. Message words are never read.
 _FU = ("CASE WHEN f.done_at IS NOT NULL THEN 'done' WHEN f.cancelled_at IS NOT NULL THEN 'cancelled' "
        "WHEN f.due_date < CURRENT_DATE THEN 'overdue' WHEN f.due_date = CURRENT_DATE THEN 'today' ELSE 'upcoming' END")
+_SFU_KINDS = "('ai','call','remind')"
+
+
+def _fu_rows(t):
+    """One row per follow-up: your team's dates, then your AI Agent's follow-ups."""
+    team = f"""SELECT f.id::text AS id, f.tenant_id, f.lead_id, 'team'::text AS wby, 'task'::text AS kind,
+                      NULL::text AS stage, NULL::int AS num, f.channel AS chan, {_FU} AS st,
+                      f.due_date AS due_on, f.created_at AS written_at, NULL::timestamptz AS sent_at,
+                      f.set_by_name AS set_by, COALESCE(f.auto, FALSE) AS auto, f.done_at, f.done_by_name AS done_by,
+                      f.done_action AS done_how, COALESCE(f.reschedule_count, 0) AS moved, f.cancelled_at,
+                      NULL::text AS approved_by, FALSE AS edited, NULL::text AS reject_reason,
+                      NULL::timestamptz AS replied_at
+                 FROM lead_followups f WHERE f.tenant_id = {int(t)}"""
+    if not RB.table_exists("sfu_items"):
+        return team
+    _rep = "s.replied_at" if "sfu_items.replied_at" in RB._schema()["cols"] else "NULL::timestamptz"
+    ai = f"""SELECT 'a' || s.id, s.tenant_id, s.lead_id, 'ai', CASE WHEN s.kind = 'ai' AND s.step = -3 THEN 'question'
+                           WHEN s.kind = 'ai' THEN 'message' WHEN s.kind = 'call' THEN 'call' ELSE 'reminder' END,
+                    s.stage, CASE WHEN s.step >= 0 THEN s.step + 1 END, s.channel,
+                    CASE s.status WHEN 'waiting' THEN 'waiting' WHEN 'todo' THEN 'todo' WHEN 'approved' THEN 'approved'
+                                  WHEN 'sent' THEN 'sent' WHEN 'rejected' THEN 'rejected' WHEN 'skipped' THEN 'skipped'
+                                  WHEN 'done' THEN 'done' ELSE 'stopped' END,
+                    COALESCE(s.send_at, s.created_at)::date, s.created_at, s.sent_at,
+                    'Your AI Agent', TRUE, CASE WHEN s.status = 'done' THEN s.decided_at END,
+                    CASE WHEN s.status = 'done' THEN s.decided_by END, NULL, 0, NULL,
+                    CASE WHEN s.status IN ('approved','sent') THEN s.decided_by END, COALESCE(s.edited, FALSE),
+                    CASE WHEN s.status = 'rejected' THEN s.reject_reason END, {_rep}
+               FROM sfu_items s WHERE s.tenant_id = {int(t)} AND s.kind IN {_SFU_KINDS}"""
+    return team + "\nUNION ALL\n" + ai
+
+
+def _fu_from(t, joins):
+    sql = f"({_fu_rows(t)}) f JOIN merchant_pipeline_leads l ON l.id = f.lead_id"
+    if "tier" in joins:
+        sql += "\n" + RB._tier_join(t)
+        sql += "\nLEFT JOIN sfu_temp ftmp ON ftmp.tenant_id = l.tenant_id AND ftmp.lead_id = l.id" if RB.table_exists("sfu_temp") else ""
+    return sql
+
+
+_FU_TIER = "COALESCE(ftmp.tier, tr.tier)" if RB.table_exists("sfu_temp") else "tr.tier"
+_FU_NEXT = ("CASE WHEN l.outcome IN ('won','lost','dropped','not_a_fit') THEN l.outcome "
+            "WHEN f.stage IS NOT NULL AND l.stage IS DISTINCT FROM f.stage THEN 'moved' "
+            "WHEN f.replied_at IS NOT NULL THEN 'replied' ELSE 'nothing' END")
+_FU_DAYS = "ROUND((EXTRACT(EPOCH FROM (f.replied_at - f.sent_at)) / 86400.0)::numeric, 1)"
 _subject(
     "followups", label="Follow-ups & tasks", noun="follow-ups", id="f.id", tenant="f.tenant_id", scope="leads",
     member="fassigned", cur="l.currency",
     groups=[("Follow-up", [
-        _col("fstatus", "Status", _FU, "lm_fust"),
-        _col("fdue", "Due on", "f.due_date", "date"),
-        _col("fchannel", "How", "f.channel", "title"),
-        _col("fauto", "Set automatically", "COALESCE(f.auto, FALSE)", "yesno"),
-        _col("fsetby", "Set by", "f.set_by_name", "person"),
+        _col("fby", "Written by", "f.wby", "lm_fuby"),
+        _col("fkind", "Kind", "f.kind", "lm_fukind"),
+        _col("fstep", "Step", "f.stage", "stage"),
+        _col("fnum", "Follow-up number", "f.num", "int"),
+        RB._flags({"key": "ftier", "label": "Hot, Warm or Cold", "expr": _FU_TIER, "fmt": "lm_tier", "joins": ("tier",)}),
+        _col("fchannel", "Channel", "f.chan", "lm_fuch"),
+        _col("fstatus", "Status", "f.st", "lm_fust"),
+        _col("fappr", "Approved by", "f.approved_by", "person"),
+        _col("fedited", "Edited before sending", "f.edited", "yesno"),
+        _col("frej", "Reason rejected", "f.reject_reason"),
+        _col("fdue", "Due on", "f.due_on", "date"),
+        _col("fset", "Written on", "f.written_at::date", "date"),
+        _col("fsent", "Sent on", "f.sent_at::date", "date"),
+        _col("freplied", "Replied", "(f.replied_at IS NOT NULL)", "yesno"),
+        _col("frdays", "Days to reply", _FU_DAYS, "dec1"),
+        _col("fnext", "What happened next", _FU_NEXT, "lm_funext"),
+        _col("fauto", "Set automatically", "f.auto", "yesno"),
+        _col("fsetby", "Set by", "f.set_by", "person"),
         _col("fdone", "Done on", "f.done_at::date", "date"),
-        _col("fdoneby", "Done by", "f.done_by_name", "person"),
-        _col("fdonehow", "What was done", "f.done_action", "title"),
-        _col("fmoved", "Times moved", "COALESCE(f.reschedule_count, 0)", "int"),
-        _col("flate", "Days late", "CASE WHEN f.done_at IS NULL AND f.cancelled_at IS NULL AND f.due_date < CURRENT_DATE "
-                                    "THEN CURRENT_DATE - f.due_date END", "int"),
-        _col("fset", "Set on", "f.created_at::date", "date"),
-    ]), ("Deal", [
+        _col("fdoneby", "Done by", "f.done_by", "person"),
+        _col("fdonehow", "What was done", "f.done_how", "title"),
+        _col("fmoved", "Times moved", "f.moved", "int"),
+        _col("fontime", "Done on time", "(f.done_at IS NOT NULL AND f.done_at::date <= f.due_on)", "yesno"),
+        _col("flate", "Days late", "CASE WHEN f.st = 'overdue' THEN CURRENT_DATE - f.due_on END", "int"),
+    ]), ("Customer", [
         _col("fcust", "Customer", "l.customer_name"),
-        _col("fassigned", "Assigned to", "l.assigned_key", "assigned"),
-        _col("fstage", "Stage", "l.stage", "stage"),
+        _col("fassigned", "The person it belongs to", "l.assigned_key", "assigned"),
+        _col("fstage", "Step now", "l.stage", "stage"),
     ])],
-    no_group=("fcust",),
+    no_group=("fcust", "frej", "frdays"), group_too=("fnum",),
     measures=[("count", "Number of follow-ups", None, "int"),
-              ("avg_moved", "Average times moved", "AVG(COALESCE(f.reschedule_count, 0))", "int")],
-    extras=[("Done", "COUNT(*) FILTER (WHERE f.done_at IS NOT NULL)", "int"),
-            ("Overdue", "COUNT(*) FILTER (WHERE f.done_at IS NULL AND f.cancelled_at IS NULL AND f.due_date < CURRENT_DATE)", "int")],
-    dates=[("fdue", "Due on", "f.due_date"), ("fdone", "Done on", "f.done_at::date"), ("fset", "Set on", "f.created_at::date")],
-    date_default="fdue", default_cols=["fdue", "fstatus", "fcust", "fassigned", "fchannel", "fdone"],
-    default_sort=("fdue", "asc"), hint="Follow-ups on deals — done, overdue, who did them.",
+              ("reply_rate", "Reply rate",
+               "100.0 * COUNT(*) FILTER (WHERE f.replied_at IS NOT NULL) / NULLIF(COUNT(*) FILTER (WHERE f.st = 'sent'), 0)", "pct"),
+              ("avg_rdays", "Average days to reply", f"AVG({_FU_DAYS})", "dec1"),
+              ("n_edited", "Edited before sending", "COUNT(*) FILTER (WHERE f.edited)", "int"),
+              ("n_rejected", "Rejected", "COUNT(*) FILTER (WHERE f.st = 'rejected')", "int"),
+              ("avg_moved", "Average times moved", "AVG(f.moved)", "int")],
+    extras=[("Sent", "COUNT(*) FILTER (WHERE f.st = 'sent')", "int"),
+            ("Replied", "COUNT(*) FILTER (WHERE f.replied_at IS NOT NULL)", "int"),
+            ("Reply rate", "100.0 * COUNT(*) FILTER (WHERE f.replied_at IS NOT NULL) / NULLIF(COUNT(*) FILTER (WHERE f.st = 'sent'), 0)", "pct"),
+            ("Done", "COUNT(*) FILTER (WHERE f.st = 'done')", "int"),
+            ("Overdue", "COUNT(*) FILTER (WHERE f.st = 'overdue')", "int")],
+    dates=[("fdue", "Due on", "f.due_on"), ("fset", "Written on", "f.written_at::date"),
+           ("fsent", "Sent on", "f.sent_at::date"), ("fdone", "Done on", "f.done_at::date")],
+    date_default="fdue", default_cols=["fdue", "fby", "fstatus", "fcust", "fassigned", "fchannel", "fstep"],
+    default_sort=("fdue", "asc"),
+    hint="Follow-ups written by your AI Agent or set by your team: approved, sent, replied, done or overdue.",
 )
-RB.SUBJECTS["followups"]["from"] = lambda t, joins: "lead_followups f JOIN merchant_pipeline_leads l ON l.id = f.lead_id"
+RB.SUBJECTS["followups"]["from"] = _fu_from
+
+
+# ── Channels ─────────────────────────────────────────────────────────────────
+# 10 Dec 2026: each channel side by side, from first message to won. A customer
+# counts under the channel they first came in on (a customer who moved from
+# Messenger to email stays under Messenger).
+_CH = ("CASE WHEN l.source IN ('website','webchat','web_chat','web','chat') THEN 'website' "
+       "WHEN l.source = 'whatsapp' THEN 'whatsapp' WHEN l.source = 'email' THEN 'email' "
+       "WHEN l.source IN ('messenger','facebook') THEN 'messenger' WHEN l.source = 'instagram' THEN 'instagram' "
+       "WHEN l.source = 'quote_request' THEN 'quote_form' WHEN l.source = 'import' OR l.import_id IS NOT NULL THEN 'import' "
+       "WHEN l.source = 'manual' THEN 'manual' ELSE 'none' END")
+_CH_HAND = ("(EXISTS (SELECT 1 FROM wa_handoff_state h WHERE h.tenant_id = l.tenant_id AND l.whatsapp_number <> '' "
+            "AND regexp_replace(h.customer_phone, '\\D', '', 'g') = regexp_replace(l.whatsapp_number, '\\D', '', 'g')) "
+            "OR EXISTS (SELECT 1 FROM handoff_requests r WHERE r.tenant_id = l.tenant_id AND COALESCE(l.email, '') <> '' "
+            "AND lower(r.visitor_email) = lower(l.email)))")
+
+
+def _ch_from(t, joins):
+    sql = "merchant_pipeline_leads l"
+    if "cfu" in joins and RB.table_exists("sfu_items"):
+        sql += f"""
+LEFT JOIN (SELECT lead_id, COUNT(*) FILTER (WHERE status = 'sent') AS sent_n,
+                  COUNT(*) FILTER (WHERE replied_at IS NOT NULL) AS replied_n
+             FROM sfu_items WHERE tenant_id = {int(t)} AND kind = 'ai' GROUP BY lead_id) cfu ON cfu.lead_id = l.id"""
+    elif "cfu" in joins:
+        sql += "\nLEFT JOIN (SELECT NULL::int AS lead_id, 0 AS sent_n, 0 AS replied_n) cfu ON FALSE"
+    return sql
+
+
+_subject(
+    "channels", label="Channels", noun="customers", id="l.id", tenant="l.tenant_id", scope="leads",
+    member="hassigned", cur="l.currency",
+    groups=[("Channel", [
+        _col("hch", "Channel they came in on", _CH, "lm_chfirst"),
+        _col("hhand", "Handed to your team", _CH_HAND, "yesno"),
+        _col("hfus", "Follow-ups sent", "COALESCE(cfu.sent_n, 0)", "int", joins=("cfu",)),
+        _col("hrep", "Replied to a follow-up", "(COALESCE(cfu.replied_n, 0) > 0)", "yesno", joins=("cfu",)),
+        _col("hopp", "Became an opportunity", "(l.is_opportunity OR l.outcome = 'won')", "yesno"),
+        _col("hwon", "Won", "(l.outcome = 'won')", "yesno"),
+    ]), ("Customer", [
+        _col("hcust", "Customer", "l.customer_name"),
+        _col("hassigned", "The person it belongs to", "l.assigned_key", "assigned"),
+        _col("hstage", "Step now", "l.stage", "stage"),
+        _col("hcreated", "First came in on", "l.created_at::date", "date"),
+    ])],
+    group_too=("hch",), no_group=("hcust", "hfus"),
+    measures=[("count", "New enquiries", None, "int"),
+              ("n_opp", "Opportunities", "COUNT(*) FILTER (WHERE l.is_opportunity OR l.outcome = 'won')", "int"),
+              ("n_won", "Won", "COUNT(*) FILTER (WHERE l.outcome = 'won')", "int")],
+    extras=[("AI Agent alone", f"COUNT(*) FILTER (WHERE NOT {_CH_HAND})", "int"),
+            ("To your team", f"COUNT(*) FILTER (WHERE {_CH_HAND})", "int"),
+            ("Follow-ups sent", "COALESCE(SUM(cfu.sent_n), 0)", "int"),
+            ("Replied", "COALESCE(SUM(cfu.replied_n), 0)", "int"),
+            ("Reply rate", "100.0 * SUM(cfu.replied_n) / NULLIF(SUM(cfu.sent_n), 0)", "pct"),
+            ("Opportunities", "COUNT(*) FILTER (WHERE l.is_opportunity OR l.outcome = 'won')", "int"),
+            ("Won", "COUNT(*) FILTER (WHERE l.outcome = 'won')", "int")],
+    always_joins=("cfu",),
+    dates=[("hcreated", "First came in on", "l.created_at::date")], date_default="hcreated",
+    default_cols=["hcust", "hch", "hhand", "hfus", "hopp", "hwon", "hcreated"], default_sort=("hcreated", "desc"),
+    hint="Website chat, WhatsApp, Messenger, Instagram and email side by side: enquiries, follow-ups, opportunities, won.",
+)
+RB.SUBJECTS["channels"]["from"] = _ch_from
 
 
 # ── Team activity ────────────────────────────────────────────────────────────
@@ -385,6 +577,15 @@ _subject(
         _col("ofee", "Delivery fee", "fx_to_selling(o.delivery_fee, o.currency, o.tenant_id)", "money"),
         _col("ocur", "Currency", "o.currency"),
         _col("odate", "Ordered on", "o.created_at::date", "date"),
+        # Orders from chats (Custom Dashboards Phase 2): the buyer messaged the business on WhatsApp
+        # before ordering. Orders keep only a phone number, so other channels can't be matched.
+        _col("ochat", "Ordered after a WhatsApp chat",
+             "EXISTS (SELECT 1 FROM wa_message_log w WHERE w.tenant_id = o.tenant_id AND w.direction = 'inbound' "
+             "AND w.created_at <= o.created_at AND RIGHT(regexp_replace(w.customer_phone, '\\D', '', 'g'), 9) = "
+             "RIGHT(regexp_replace(o.customer_phone, '\\D', '', 'g'), 9))", "yesno"),
+        # An order made from a won quotation (Products & Orders) — its sale is already the won deal.
+        _col("ofromquote", "Made from a quotation",
+             "EXISTS (SELECT 1 FROM quotations qq WHERE qq.order_id = o.id)", "yesno"),
         _col("opaidon", "Paid on", "o.paid_at::date", "date"),
         _col("odisp", "Dispatched on", "o.dispatched_at::date", "date"),
         _col("odeliv", "Delivered on", "o.delivered_at::date", "date"),
@@ -402,26 +603,64 @@ _subject(
 )
 RB.SUBJECTS["orders"]["from"] = lambda t, joins: "orders o"
 
+# 10 Dec 2026 (approved mock-up): "Products & services" — what is asked for in
+# enquiries, what is on your quotes and what is ordered online, so a service
+# business sees its services too. One row per line: an online order line, a
+# quote line, or an enquiry's "Product interest" when it has no quote yet.
+def _px_rows(t):
+    t = int(t)
+    parts = []
+    if RB.table_exists("quote_requests"):
+        parts.append(f"""SELECT 'q' || qr.id || '-' || x.n AS id, qr.tenant_id, NULLIF(trim(x.e->>'name'), '') AS name,
+                    'quote'::text AS src, CASE WHEN (x.e->>'qty') ~ '^[0-9.]+$' THEN (x.e->>'qty')::numeric END AS qty,
+                    CASE WHEN (x.e->>'price') ~ '^[0-9.]+$' THEN (x.e->>'price')::numeric END AS price,
+                    COALESCE(qr.quote_currency, qr.currency) AS cur, qr.created_at AS at,
+                    (qr.first_quote_at IS NOT NULL OR qr.status IN ('quote_sent','won','lost')) AS quoted,
+                    (qr.status = 'won') AS won, qr.lead_id, NULL::text AS ref
+               FROM quote_requests qr CROSS JOIN LATERAL jsonb_array_elements(COALESCE(qr.lines, '[]'::jsonb)) WITH ORDINALITY x(e, n)
+              WHERE qr.tenant_id = {t} AND COALESCE(qr.status, '') <> 'deleted'""")
+    if RB.table_exists("orders") and RB.table_exists("order_items"):
+        parts.append(f"""SELECT 'o' || i.id, o.tenant_id, i.product_name, 'order', i.quantity, i.unit_price, o.currency,
+                    o.created_at, FALSE, TRUE, NULL::int, o.reference
+               FROM order_items i JOIN orders o ON o.id = i.order_id
+              WHERE o.tenant_id = {t} AND o.status <> 'CANCELLED'""")
+    noq = ("AND NOT EXISTS (SELECT 1 FROM quote_requests r WHERE r.lead_id = l.id)"
+           if RB.table_exists("quote_requests") else "")
+    parts.append(f"""SELECT 'l' || l.id, l.tenant_id, trim(l.product_interest), 'enquiry', NULL::numeric, NULL::numeric,
+                l.currency, l.created_at, FALSE, (l.outcome = 'won'), l.id, NULL
+           FROM merchant_pipeline_leads l
+          WHERE l.tenant_id = {t} AND COALESCE(trim(l.product_interest), '') <> '' {noq}""")
+    return "\nUNION ALL\n".join(parts)
+
+
 _subject(
-    "products", label="Products sold", noun="order lines", id="i.id", tenant="o.tenant_id", gate="orders", cur="o.currency",
-    groups=[("Product", [
-        _col("pname", "Product", "i.product_name"),
-        _col("pqty", "Quantity", "COALESCE(i.quantity, 0)", "int"),
-        _col("pprice", "Unit price", "fx_to_selling(i.unit_price, o.currency, o.tenant_id)", "money"),
-        _col("psub", "Line total", "fx_to_selling(i.subtotal, o.currency, o.tenant_id)", "money"),
-    ]), ("Order", [
-        _col("pref", "Order number", "o.reference"),
-        _col("pst", "Order status", "o.status", "lm_ordst"),
-        _col("pdate", "Ordered on", "o.created_at::date", "date"),
+    "products", label="Products & services", noun="products and services", id="px.id", tenant="px.tenant_id",
+    cur="px.cur",
+    groups=[("Product or service", [
+        _col("pname", "Product or service", "px.name"),
+        _col("psrc", "Where it came from", "px.src", "lm_pxsrc"),
+        _col("pquoted", "On a quote", "px.quoted", "yesno"),
+        _col("pwon", "Won or ordered", "px.won", "yesno"),
+        _col("pqty", "Quantity", "COALESCE(px.qty, 0)", "int"),
+        _col("pprice", "Unit price", "fx_to_selling(px.price, px.cur, px.tenant_id)", "money"),
+        _col("psub", "Line total", "fx_to_selling(px.price * COALESCE(px.qty, 1), px.cur, px.tenant_id)", "money"),
+        _col("pdate", "Date", "px.at::date", "date"),
+        _col("pref", "Order number", "px.ref"),
     ])],
     group_too=("pname",), no_group=("pref",),
-    measures=[("count", "Number of order lines", None, "int"), ("sum_qty", "Quantity sold", "SUM(COALESCE(i.quantity, 0))", "int"),
-              ("sum_sub", "Sales value", "SUM(fx_to_selling(i.subtotal, o.currency, o.tenant_id))", "money")],
-    dates=[("pdate", "Ordered on", "o.created_at::date")], date_default="pdate",
-    default_cols=["pname", "pqty", "psub", "pref", "pdate"], default_sort=("pdate", "desc"),
-    fixed="o.status <> 'CANCELLED'", hint="Which products sell — quantity and value (cancelled orders left out).",
+    measures=[("count", "Times asked for", None, "int"),
+              ("n_quoted", "Times quoted", "COUNT(*) FILTER (WHERE px.quoted)", "int"),
+              ("n_won", "Times won or ordered", "COUNT(*) FILTER (WHERE px.won)", "int"),
+              ("sum_qty", "Quantity", "SUM(COALESCE(px.qty, 0))", "int"),
+              ("sum_sub", "Value won or ordered",
+               "SUM(fx_to_selling(px.price * COALESCE(px.qty, 1), px.cur, px.tenant_id)) FILTER (WHERE px.won)", "money")],
+    extras=[("On a quote", "COUNT(*) FILTER (WHERE px.quoted)", "int"),
+            ("Won or ordered", "COUNT(*) FILTER (WHERE px.won)", "int")],
+    dates=[("pdate", "Date", "px.at::date")], date_default="pdate",
+    default_cols=["pname", "psrc", "pquoted", "pwon", "pqty", "psub", "pdate"], default_sort=("pdate", "desc"),
+    hint="Which products and services are asked for, quoted and ordered most.",
 )
-RB.SUBJECTS["products"]["from"] = lambda t, joins: "order_items i JOIN orders o ON o.id = i.order_id"
+RB.SUBJECTS["products"]["from"] = lambda t, joins: f"({_px_rows(t)}) px"
 
 
 # ── Discount codes given in chats ────────────────────────────────────────────
@@ -438,7 +677,7 @@ _subject(
         _col("dusedon", "Used on", "d.used_at::date", "date"),
         _col("dplat", "Shop", "d.platform", "title"),
         _col("dst", "Status", "d.status", "title"),
-        _col("demail", "Buyer email", "d.buyer_email"),
+        _col("demail", "Customer email", "d.buyer_email"),
     ])],
     no_group=("dcode", "demail"),
     measures=[("count", "Number of codes", None, "int")],
@@ -446,7 +685,7 @@ _subject(
             ("Use rate", "100.0 * COUNT(*) FILTER (WHERE d.used_at IS NOT NULL) / NULLIF(COUNT(*), 0)", "pct")],
     dates=[("ddate", "Given on", "d.created_at::date"), ("dusedon", "Used on", "d.used_at::date")], date_default="ddate",
     default_cols=["dcode", "dkind", "dval", "dby", "ddate", "dused"], default_sort=("ddate", "desc"),
-    hint="Discount codes given in chats and whether buyers used them.",
+    hint="Discount codes given in chats and whether customers used them.",
 )
 RB.SUBJECTS["discounts"]["from"] = lambda t, joins: "chat_discount_codes d"
 
@@ -457,7 +696,7 @@ _subject(
     groups=[("Cart event", [
         _col("eev", "What happened", "e.event_type", "lm_cart"),
         _col("eval", "Cart value", "e.cart_value", "money"),
-        _col("eemail", "Buyer email", "e.customer_email"),
+        _col("eemail", "Customer email", "e.customer_email"),
         _col("epage", "Page", "e.page_url"),
         _col("edate", "Date", "e.created_at::date", "date"),
         _col("esess", "Visit", "e.session_id"),
@@ -481,9 +720,9 @@ NEEDS = {
                       "web_chat_replies"],
     "calls": ["lead_calls", "wa_calls"], "campaigns": ["wa_campaign_recipients", "wa_campaigns",
                                                        "email_campaign_recipients", "email_campaigns"],
-    "sequences": ["email_sequence_people", "email_sequences"], "followups": ["lead_followups"],
+    "sequences": ["email_sequence_people", "email_sequences"], "followups": ["lead_followups", "merchant_pipeline_leads"], "channels": ["merchant_pipeline_leads"],
     "activity": ["staff_activity"], "ai": ["usage_events"], "orders": ["orders", "order_items"],
-    "products": ["orders", "order_items"], "discounts": ["chat_discount_codes"], "carts": ["cart_events"],
+    "products": ["merchant_pipeline_leads"], "discounts": ["chat_discount_codes"], "carts": ["cart_events"],
 }
 
 
@@ -499,7 +738,7 @@ RB.READY = [
     {"key": "quotes_by_member", "set": "b2b", "label": "Quotes won by team member", "desc": "Won value per person",
      "cfg": {"subject": "quotes", "f": "qstatus|is|won", "g1": "qassigned", "m": "sum_qvalue", "view": "summary",
              "chart": "hbar", "period": "this_quarter", "datef": "qclosed"}},
-    {"key": "quotes_waiting", "set": "b2b", "label": "Quotes waiting on the buyer", "desc": "Sent, no answer yet — oldest first",
+    {"key": "quotes_waiting", "set": "b2b", "label": "Quotes waiting on the customer", "desc": "Sent, no answer yet — oldest first",
      "cfg": {"subject": "quotes", "f": "qstatus|is|quote_sent", "col": ["ref", "bcompany", "qassigned", "qvalue", "firstsent", "waiting", "opens"],
              "cols_set": "1", "sort": "waiting", "dir": "desc", "period": "all", "chart": "table"}},
     {"key": "quote_revenue", "set": "b2b", "label": "Revenue from won quotes",
@@ -561,8 +800,30 @@ RB.READY = [
      "cfg": {"subject": "campaigns", "g1": "mcamp", "view": "summary", "chart": "table", "period": "90"}},
     {"key": "sequences", "set": "both", "label": "Email sequences", "desc": "Who finished, who stopped",
      "cfg": {"subject": "sequences", "g1": "sseq", "g2": "sst", "view": "summary", "chart": "stacked", "period": "90"}},
+    # 10 Dec 2026: follow-ups your AI Agent writes (approved mock-up 4ekZuV5JynEDrZmkxoC9bp)
+    {"key": "fu_replies", "set": "both", "label": "Replies to follow-ups", "desc": "Follow-ups your AI Agent wrote, by step: sent and replied",
+     "cfg": {"subject": "followups", "f": "fby|is|ai", "g1": "fstep", "view": "summary", "chart": "bar", "period": "30", "datef": "fset"}},
+    {"key": "fu_step_replies", "set": "both", "label": "Reply rate by step", "desc": "Which step's follow-ups get the most replies",
+     "cfg": {"subject": "followups", "f": "fby|is|ai", "g1": "fstep", "m": "reply_rate", "view": "summary", "chart": "hbar", "period": "90", "datef": "fset"}},
+    {"key": "fu_tier_replies", "set": "both", "label": "Replies by Hot, Warm or Cold", "desc": "Reply rate for Hot, Warm and Cold customers",
+     "cfg": {"subject": "followups", "f": "fby|is|ai", "g1": "ftier", "m": "reply_rate", "view": "summary", "chart": "bar", "period": "90", "datef": "fset"}},
+    {"key": "fu_people", "set": "both", "label": "Approved, edited or rejected", "desc": "What each person did with the follow-ups your AI Agent wrote",
+     "cfg": {"subject": "followups", "f": "fby|is|ai", "g1": "fassigned", "g2": "fstatus", "view": "summary", "chart": "stacked", "period": "30", "datef": "fset"}},
+    {"key": "fu_moves", "set": "both", "label": "What happened next", "desc": "What happened after your AI Agent's follow-ups",
+     "cfg": {"subject": "followups", "f": "fby|is|ai", "g1": "fnext", "view": "summary", "chart": "pie", "period": "30", "datef": "fset"}},
+    {"key": "fu_waiting", "set": "both", "label": "Waiting to be approved", "desc": "Follow-ups your AI Agent wrote that no one has approved yet",
+     "cfg": {"subject": "followups", "f": ["fby|is|ai", "fstatus|is|waiting"], "col": ["fset", "fcust", "fassigned", "fstep", "fnum", "fchannel"],
+             "cols_set": "1", "sort": "fset", "dir": "asc", "period": "all", "chart": "table"}},
     {"key": "followups", "set": "both", "label": "Follow-ups by status", "desc": "Done, overdue and coming up",
      "cfg": {"subject": "followups", "g1": "fstatus", "view": "summary", "chart": "pie", "period": "30"}},
+    {"key": "ch_enquiries", "set": "both", "label": "Enquiries by channel", "desc": "New enquiries per channel they came in on",
+     "cfg": {"subject": "channels", "g1": "hch", "view": "summary", "chart": "table", "period": "30"}},
+    {"key": "ch_opps", "set": "both", "label": "Opportunities by channel", "desc": "Opportunities and won per channel",
+     "cfg": {"subject": "channels", "g1": "hch", "m": "n_opp", "view": "summary", "chart": "bar", "period": "90"}},
+    {"key": "ch_ai_alone", "set": "both", "label": "AI Agent alone or to your team", "desc": "How much your AI Agent handled alone on each channel",
+     "cfg": {"subject": "channels", "g1": "hch", "g2": "hhand", "view": "summary", "chart": "stacked", "period": "30"}},
+    {"key": "ch_replies", "set": "both", "label": "Follow-up replies by channel", "desc": "Reply rate to follow-ups per channel",
+     "cfg": {"subject": "channels", "f": "hfus|gte|1", "g1": "hch", "view": "summary", "chart": "table", "period": "90"}},
     {"key": "team_activity", "set": "both", "label": "Team activity", "desc": "What each person did",
      "cfg": {"subject": "activity", "g1": "awho", "m": "sum_qty", "view": "summary", "chart": "hbar", "period": "30"}},
     {"key": "ai_usage", "set": "both", "label": "AI Agent usage", "desc": "AI Agent replies per week",
@@ -571,8 +832,8 @@ RB.READY = [
      "cfg": {"subject": "orders", "g1": "odate@week", "m": "sum_tot", "view": "summary", "chart": "combo", "period": "90"}},
     {"key": "orders_status", "set": "b2c", "label": "Orders by status", "desc": "Awaiting payment, paid, dispatched, delivered",
      "cfg": {"subject": "orders", "g1": "ost", "view": "summary", "chart": "pie", "period": "90"}},
-    {"key": "top_products", "set": "b2c", "label": "Top products sold", "desc": "Quantity sold per product",
-     "cfg": {"subject": "products", "g1": "pname", "m": "sum_qty", "view": "summary", "chart": "hbar", "period": "90"}},
+    {"key": "top_products", "set": "both", "label": "Top products and services", "desc": "Asked for, quoted and won or ordered, per product or service",
+     "cfg": {"subject": "products", "g1": "pname", "view": "summary", "chart": "table", "period": "90"}},
     {"key": "discount_codes", "set": "b2c", "label": "Discount codes from chats", "desc": "Given vs used",
      "cfg": {"subject": "discounts", "g1": "dused", "view": "summary", "chart": "donut", "period": "90"}},
     {"key": "cart_recovery", "set": "b2c", "label": "Cart recovery", "desc": "Carts left, reminders shown and clicked",

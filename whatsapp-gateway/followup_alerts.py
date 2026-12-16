@@ -5,7 +5,8 @@ Each lead has a next follow-up date (portal lead_followups.py). At 08:00 on
 working days, in each business's own time zone:
 
   each salesperson      their follow-ups due today + any overdue (email,
-                        WhatsApp, phone notification, by their alert settings)
+                        phone notification in the PhiXtra app; no WhatsApp
+                        since 8 Dec 2026)
   owner + line manager  follow-ups that are overdue (the date has passed and
                         nobody contacted the lead), per person; the owner
                         also gets unassigned leads
@@ -22,7 +23,6 @@ import psycopg2.extras
 
 import push_notify
 from wa_db import get_db_connection
-from staff_alerts import _send_whatsapp
 from demo_alerts import _email, _merge, _member, _tz, _PORTAL
 
 REMIND_HOUR = 8
@@ -92,17 +92,12 @@ def _person(cur, tenant_id: int, key: str):
 
 async def _deliver(tenant_id: int, people: list, *, title: str, line: str, rows: list,
                    url: str, button: str, footer: str, subject: str, tag: str) -> None:
-    """Email + WhatsApp + phone notification to each person (no SMS)."""
+    """Email + phone notification to each person (no WhatsApp since 8 Dec 2026, no SMS)."""
     link = _PORTAL + url
     for p in people:
         if p.get("email"):
             await asyncio.to_thread(_email, p["email"], subject, title, rows, (button, link), footer, "Follow-ups")
-        if p.get("phone"):
-            text = f"*{title}*\n" + "\n".join(f"• {v}" for _, v in rows[:10]) + f"\n\n👉 {link}"
-            try:
-                await _send_whatsapp(p["phone"], "staff_followup_alert", [title, line, link], text)
-            except Exception as e:
-                print(f"⚠️ [FOLLOW-UP ALERT] WhatsApp to member {p.get('id')} failed: {e}")
+        # 8 Dec 2026 (user): PhiXtra sends no WhatsApp alerts. Email + app only.
     member_ids = [p["id"] for p in people if p["kind"] == "member" and p.get("id")]
     include_owner = any(p["kind"] == "owner" for p in people)
     try:
@@ -183,6 +178,10 @@ async def _send_tenant(cur, tid, tz, today):
 
 
 async def run_followup_alerts():
+    # 8 Dec 2026: replaced by the portal's daily follow-up list
+    # (api-key-manager/followup_list.py): each person picks their own time
+    # and days, instead of 8am for everyone. Nothing is sent from here.
+    return
     conn = get_db_connection()
     if not conn:
         return

@@ -190,6 +190,7 @@ def connect():
         return redirect(url_for("mailbox.page"))
     state = secrets.token_urlsafe(24)
     session["ms_oauth_state"] = state
+    session.pop("ms_oauth_purpose", None)   # an unfinished Bookings / Channels › Email sign-in
     # AI outreach drafts pilot (2026-11-04): those businesses also allow saving drafts.
     import outreach_drafts
     scopes = M.DRAFT_SCOPES if outreach_drafts.pilot(int(customer["tenant_id"])) else M.SCOPES
@@ -207,6 +208,9 @@ def callback():
     if session.get("ms_oauth_purpose") == "bookings":   # Microsoft Bookings sign-in (bookings_routes.py)
         from bookings_routes import finish_connect
         return finish_connect()
+    if session.get("ms_oauth_purpose") == "email_channel":   # Channels › Email (email_channel_routes.py, 6 Dec 2026)
+        from email_channel_routes import finish_connect as _email_finish
+        return _email_finish()
     r = _require_login()
     if r:
         return r

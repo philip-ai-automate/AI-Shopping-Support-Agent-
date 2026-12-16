@@ -42,6 +42,8 @@ def create_app():
     from upload_design_routes import upload_bp
     from social_calendar_routes import socialcal_bp
     from mailbox_routes import mailbox_bp
+    from email_channel_routes import email_channel_bp   # Channels › Email (6 Dec 2026)
+    from stage_followups_routes import sfu_bp            # AI Agent follow-up guides (8 Dec 2026)
     from bookings_routes import bookings_bp
     from school_routes import school_bp
     from portal_routes_estate import estate_bp
@@ -63,6 +65,8 @@ def create_app():
     flask_app.register_blueprint(upload_bp)
     flask_app.register_blueprint(socialcal_bp)
     flask_app.register_blueprint(mailbox_bp)
+    flask_app.register_blueprint(email_channel_bp)
+    flask_app.register_blueprint(sfu_bp)
     from ask_phixtra import ask_bp            # Ask PhiXtra help panel (2026-11-18)
     flask_app.register_blueprint(ask_bp)
     from xero_routes import xero_bp           # Integration › Xero (2026-11-10)
@@ -75,6 +79,10 @@ def create_app():
     flask_app.register_blueprint(reports_bp)
     from about_business_routes import about_bp     # AI Agent › About your business (2026-11-22)
     flask_app.register_blueprint(about_bp)
+    from contact_names import contact_names_bp     # who wrote the email (2026-12-10)
+    flask_app.register_blueprint(contact_names_bp)
+    from guardrail_inbox_routes import guardrail_inbox_bp   # Inbox › AI Agent hand-over box + saved answers (2026-12-10)
+    flask_app.register_blueprint(guardrail_inbox_bp)
     # AI outreach drafts in Outlook (2026-11-04, PhiXtra pilot): CRM › AI Email Drafts.
     import outreach_drafts
     flask_app.register_blueprint(outreach_drafts.outreach_bp)
@@ -94,6 +102,11 @@ def create_app():
     # B2B fair use (2026-10-31): warn PhiXtra when a B2B business passes 80% of its AI replies.
     import fair_use
     fair_use.start()
+    # AI message alerts the owner chooses on Buy Credits (7 Dec 2026).
+    import ai_alerts
+    ai_alerts.start()
+    import i2q_billing
+    i2q_billing.start()      # Image to Quotation unread-photos reminder (14 Dec 2026)
     # Website "Add to quote" + quote list (2026-10-31, Quotations Phase 4): public, own checks.
     from quote_public import quote_public_bp
     flask_app.register_blueprint(quote_public_bp)
@@ -315,6 +328,13 @@ def create_app():
         from feature_access import route_access, TEAM, TEAM_ANY
 
         def staff_can_open(endpoint):
+            # Shop-only (B2C) pages: hidden for every business (16 Dec 2026).
+            try:
+                from portal_routes import B2C_HIDDEN_ENDPOINTS
+                if endpoint in B2C_HIDDEN_ENDPOINTS:
+                    return False
+            except Exception:
+                pass
             # A page whose ticks are all still waiting for plans (plan_catalog)
             # is hidden from every business; PhiXtra staff opening the
             # account from Admin still see it, to try it out.
@@ -346,6 +366,12 @@ def create_app():
         def plan_hidden(feature_key):
             """True while a plan tick is still waiting for plans (plan_catalog):
             templates hide the item completely — no link, no padlock."""
+            try:
+                from portal_routes import B2C_HIDDEN_KEYS
+                if feature_key in B2C_HIDDEN_KEYS:
+                    return True
+            except Exception:
+                pass
             if session.get("impersonate_customer_id"):
                 return False
             try:
@@ -566,6 +592,18 @@ def create_app():
                     cur.execute("SELECT COALESCE(is_b2b, FALSE) FROM company_profiles WHERE tenant_id=%s", (tenant_id,))
                     _b2b = cur.fetchone()
                     _g._cached_is_b2b = bool(_b2b and _b2b[0])
+                    # Discounts in Chat menu (9 Dec 2026): only when a store can
+                    # really make the codes: the PhiXtra Shopify app is installed,
+                    # or the PhiXtra WooCommerce plugin is connected (it has told
+                    # PhiXtra its shop). A WordPress site without the plugin: hidden.
+                    disc_ok = bool(shop_on)
+                    if not disc_ok:
+                        cur.execute("SELECT to_regclass('woo_shops') IS NOT NULL")
+                        if cur.fetchone()[0]:
+                            cur.execute("""SELECT 1 FROM woo_shops s JOIN api_keys ak ON ak.id = s.api_key_id
+                                            WHERE s.tenant_id=%s AND ak.is_active LIMIT 1""", (tenant_id,))
+                            disc_ok = cur.fetchone() is not None
+                    _g._cached_discounts_menu = disc_ok
                     _g._cached_has_woocommerce = platform == "woocommerce"
                     cur.close(); conn.close()
             except Exception as e:
@@ -575,6 +613,7 @@ def create_app():
                 "_has_site": getattr(_g, "_cached_has_site", False),
                 "_store_platform": getattr(_g, "_cached_store_platform", "none"),
                 "_is_b2b": getattr(_g, "_cached_is_b2b", False),
+                "_discounts_menu": getattr(_g, "_cached_discounts_menu", False),
                 "_excel_products_ok": getattr(_g, "_cached_excel_ok", True)}
 
     @flask_app.context_processor

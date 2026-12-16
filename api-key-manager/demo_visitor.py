@@ -47,7 +47,7 @@ _BLOCKED_GET_PREFIXES = (
     "/woo-sync", "/store-info/website/connect", "/connect", "/wa-login",
     "/onboard-wa", "/onboarding", "/integrations", "/plugins", "/deletion",
     "/impersonate", "/stop-impersonate", "/admin", "/reset", "/forgot",
-    "/verified-specs-settings", "/discount-settings", "/reports/billing",
+    "/discount-settings", "/reports/billing",
     "/reports/usage", "/whatsapp/message-templates", "/channels",
     "/modules", "/inactive-accounts", "/accounts", "/lead-finder",
     # Would list other visitors' names / numbers (private space per visitor).

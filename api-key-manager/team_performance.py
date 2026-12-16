@@ -573,6 +573,8 @@ ACTION_WORDS = {
     "leads_assigned": "Assigned leads", "linkedin": "LinkedIn step",
     "wa_logged": "WhatsApp (logged by hand)", "email_logged": "Email (logged by hand)", "meeting_logged": "Meeting",
     "label_added": "Label added", "label_removed": "Label removed",
+    "followup_approved": "Approved an AI Agent follow-up", "followup_rejected": "Rejected an AI Agent follow-up",
+    "followup_done": "AI Agent follow-up",
 }
 ACTION_ICONS = {"call": "CL", "wa_sent": "WA", "messenger_sent": "FB", "webchat_sent": "WC", "email_sent": "EM",
                 "seq_added": "SQ", "note_added": "NT", "lead_created": "LD", "lead_edited": "ED",
@@ -580,7 +582,8 @@ ACTION_ICONS = {"call": "CL", "wa_sent": "WA", "messenger_sent": "FB", "webchat_
                 "reopened": "RO", "stage_moved": "ST", "chat_claimed": "CH", "reply_logged": "RE",
                 "contact_created": "CT", "contact_edited": "CT", "company_created": "CO", "leads_assigned": "AS", "linkedin": "IN",
                 "wa_logged": "WA", "email_logged": "EM", "meeting_logged": "MT",
-                "label_added": "LB", "label_removed": "LB"}
+                "label_added": "LB", "label_removed": "LB",
+                "followup_approved": "FU", "followup_rejected": "FU", "followup_done": "FU"}
 
 
 def person_day(tenant_id: int, actor_key: str, day) -> dict:

@@ -1,0 +1,226 @@
+{% extends "portal/base.html" %}
+{% block title %}Channels › Email — PhiXtra Portal{% endblock %}
+{% block content %}
+{% include "portal/_website_styles.html" %}
+{# Channels › Email: Microsoft 365 (6 Dec 2026, mock-up board 10). #}
+<style>
+.em-card{border:1px solid var(--line);border-radius:14px;background:#fff;padding:20px 22px;margin-bottom:18px;max-width:860px}
+.em-h{font-size:16px;font-weight:800;color:#0B1D40;margin:0 0 6px}
+.em-p{font-size:14px;color:#111E2D;margin:0 0 10px;line-height:1.6}
+.em-muted{font-size:13px;color:#4A5B78;line-height:1.5}
+.em-btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:10px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;border:1px solid #0B1D40;background:#0B1D40;color:#fff;text-decoration:none}
+.em-btn.big{min-height:46px;padding:0 20px;font-size:15px}
+.em-btn.line{background:#fff;color:#0B1D40;border-color:#9DB8E8}
+.em-btn:hover{text-decoration:none;opacity:.92}
+.em-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.em-ok{background:#E8EEF8;color:#0B1D40;border-radius:10px;padding:10px 12px;font-weight:600;font-size:14px;margin-bottom:14px;max-width:860px}
+.em-warn{background:#FFFAEB;border:1px solid #FEC84B;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.55;margin-bottom:18px;max-width:860px}
+.em-shared{background:#F7F8FA;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:12px}
+.em-input{width:100%;max-width:420px;min-height:40px;border:1px solid #9DB8E8;border-radius:8px;padding:0 12px;font:inherit;font-size:14px;box-sizing:border-box;margin:6px 0}
+.em-opt{display:block;width:100%;text-align:left;border:1.5px solid rgba(17,30,45,.15);border-radius:12px;padding:12px 14px;margin:0 0 10px;background:#fff;font:inherit;font-size:14px;line-height:1.45;cursor:pointer;color:#111E2D}
+.em-opt[aria-checked="true"]{border-color:#0B1D40;background:#F5F8FD}
+.em-opt b{display:block;color:#0B1D40}
+.em-tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:#0B1D40;color:#fff;white-space:nowrap}
+.em-tag.off{background:#E8EEF8;color:#0B1D40}
+.em-seg{display:flex;border:1px solid #9DB8E8;border-radius:10px;overflow:hidden;max-width:520px}
+.em-seg button{flex:1;padding:10px;border:0;background:#fff;color:#0B1D40;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.em-seg button[aria-checked="true"]{background:#0B1D40;color:#fff}
+.em-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.em-saved{font-size:13px;color:#027A48;font-weight:700;margin-left:8px}
+</style>
+
+<div class="si-header">
+  <div class="si-title">Channels › Email</div>
+</div>
+
+{# Connected emails (8 Dec 2026, mock-up board 9): one per person; each person sees only their own emails. #}
+{% if all_channels %}
+<div class="em-card" style="margin-bottom:16px">
+  <div class="em-h" title="Every email connected for your business. Each one is used by the person who connected it.">Connected emails</div>
+  <table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:8px">
+    <thead><tr>
+      <th scope="col" style="text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)">Email</th>
+      <th scope="col" style="text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)" title="The person whose customers write to this email. Their follow-ups go through it, and only they see its emails.">Used by</th>
+      <th scope="col" style="text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)"></th>
+    </tr></thead>
+    <tbody>{% for c in all_channels %}
+      <tr>
+        <td style="padding:8px 6px;border-bottom:1px solid #F1F5F9">{{ c.email }}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #F1F5F9">{{ c.connected_by or '' }}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #F1F5F9;font-weight:700;color:{{ '#067647' if c.status == 'active' else '#B42318' }}" title="{{ 'Working' if c.status == 'active' else 'Microsoft signed it out. The person who uses it must connect it again.' }}">{{ 'Connected' if c.status == 'active' else 'Needs connecting again' }}</td>
+      </tr>{% endfor %}
+    </tbody>
+  </table>
+  <div class="em-muted" style="margin-top:8px">PhiXtra reads only the emails connected here. Google (Gmail) email: coming later.</div>
+</div>
+{% endif %}
+
+{% if ai_state == 'plan' %}
+<div class="em-warn" style="background:#F5F8FD;border-color:#C9D3E6" role="status">
+  Your plan has no AI Agent, so your team answers customer emails from the Inbox.
+</div>
+{% endif %}
+
+{% if needs_consent and (not ch or ch.status != 'active') %}
+  <div class="em-warn" role="alert">
+    <b>Your company's IT needs to approve AI Sales Agent</b><br>
+    Your Microsoft account lets only IT approve new apps. Send them this link; once they approve, press Connect again.
+    <div class="em-row">
+      <button type="button" class="em-btn" id="emCopyIt" data-link="{{ it_link }}">Copy the link for IT</button>
+      <a class="em-btn line" href="mailto:?subject={{ 'Please approve AI Sales Agent for our mailbox'|urlencode }}&body={{ ('Hello,\n\nPlease approve the app AI Sales Agent for our Microsoft 365 so our enquiries mailbox can be connected. Open this link and press Accept:\n\n' ~ it_link ~ '\n\nThank you')|urlencode }}">Email it to IT</a>
+      <button type="submit" form="emConnect" class="em-btn line">Connect again</button>
+    </div>
+  </div>
+{% endif %}
+
+{% if not ch %}
+
+  <div class="em-card">
+    <div class="em-h" style="font-size:18px">{% if all_channels %}Connect the email you use for your customers{% else %}Never miss an enquiry that comes by email{% endif %}</div>
+    <div class="em-p">• Customer emails arrive in your Inbox, next to WhatsApp and Web Chat<br>
+      • Your AI Agent replies from your own address, day and night<br>
+      • Every enquiry is followed up until it becomes an order</div>
+    {% if can_manage %}
+    <form method="POST" action="{{ url_for('email_channel.connect') }}" id="emConnect">
+      {# 10 Dec 2026: user found the box read as "type your email". Own email = no typing. #}
+      <div class="em-p" style="margin-top:14px"><b>To connect your own email:</b> leave the box below empty, press <b>Connect Microsoft 365</b> and sign in. We connect the email you sign in with, so there's nothing to type.</div>
+      <div class="em-shared">
+        <label for="emShared" style="display:block;font-weight:700;font-size:14px;color:#101828" title="Only for a mailbox several people share, like sales@ or info@. Leave it empty to connect your own email.">Shared mailbox address <span class="em-muted" style="font-weight:500">(only if you use one)</span></label>
+        <input class="em-input" type="email" id="emShared" name="shared_address" value="{{ shared_typed }}"
+               placeholder="e.g. sales@yourcompany.co.uk" autocomplete="off">
+        <div class="em-muted">Leave empty for your own email. Fill it in only to connect a mailbox your team shares, like sales@ or info@. You still sign in as yourself, and your Microsoft account must already open that mailbox in Outlook.</div>
+      </div>
+      <div class="em-row"><button type="submit" class="em-btn big">Connect Microsoft 365</button></div>
+    </form>
+    {% else %}
+    <div class="em-muted" style="margin-top:10px">Ask the account owner to connect Email.</div>
+    {% endif %}
+    <p class="em-muted" style="margin:12px 0 0">Only emails that arrive from now on come in; older emails stay in Outlook.</p>
+  </div>
+
+{% elif ch.status != 'active' %}
+  <div class="em-warn" role="alert">
+    <b>Customer emails have stopped arriving</b><br>
+    Microsoft has signed your mailbox out (for example after a password change). Reconnect to start receiving them again. Nothing is lost: emails that arrived meanwhile come in once you reconnect.
+    {% if can_manage %}
+    <form method="POST" action="{{ url_for('email_channel.connect') }}" class="em-row" id="emConnect">
+      <input type="hidden" name="use_saved_shared" value="1">
+      <button type="submit" class="em-btn">Reconnect Microsoft 365</button>
+    </form>
+    {% else %}<div class="em-muted" style="margin-top:8px">Ask the account owner to reconnect Email.</div>{% endif %}
+  </div>
+  <div class="em-card">
+    <div class="em-head"><div><div class="em-h" style="margin:0">{{ ch.email }}</div>
+      <div class="em-muted">Microsoft 365{% if ch.shared %} · shared mailbox{% endif %}</div></div>
+      <span class="em-tag" style="background:#FEC84B;color:#111E2D">Reconnect</span></div>
+  </div>
+
+{% elif not ch.setup_done_at %}
+  {# Just connected: the reply choice and a test email (step 3 on the mock-up). #}
+  <div class="em-ok">✓ {{ ch.email }} is connected</div>
+  <div class="em-card">
+    <div class="em-h">How should your AI Agent reply?</div>
+    <div role="radiogroup" aria-label="How should your AI Agent reply?" class="em-mode" data-url="{{ url_for('email_channel.reply_mode') }}">
+      <button type="button" role="radio" class="em-opt" data-mode="approve" aria-checked="{{ 'true' if ch.reply_mode != 'auto' else 'false' }}" {% if not can_manage %}disabled{% endif %}>
+        <b>Your AI Agent writes, you approve</b>
+        <span class="em-muted">Each reply waits in your Inbox until you press Send. Best while you get to know your AI Agent.</span><br>
+        <span class="em-tag off" style="margin-top:6px">Recommended to start</span>
+      </button>
+      <button type="button" role="radio" class="em-opt" data-mode="auto" aria-checked="{{ 'true' if ch.reply_mode == 'auto' else 'false' }}" {% if not can_manage %}disabled{% endif %}>
+        <b>Your AI Agent replies</b>
+        <span class="em-muted">Replies go out straight away, day and night. You can still take over any email.</span>
+      </button>
+    </div>
+    <span class="em-saved" id="emSaved" hidden>Saved</span>
+    <div class="em-shared" style="margin-top:14px">
+      <div class="em-h" style="font-size:15px">Send yourself a test email</div>
+      <div class="em-p" style="margin:0 0 6px">From your personal email, write to <b>{{ ch.email }}</b> as if you were a customer. It shows up in your Inbox within a minute.</div>
+      <div id="emTest" data-url="{{ url_for('email_channel.status') }}" data-inbox="{{ url_for('portal.my_inbox') }}">
+        {% if ch.test_received_at %}<div class="em-ok" style="margin:0">✓ Your test email arrived. <a href="{{ url_for('portal.my_inbox', em='all') }}" style="color:#0B1D40;font-weight:700">Open it in your Inbox →</a></div>
+        {% else %}<div class="em-muted">⏳ Waiting for your test email…</div>{% endif %}
+      </div>
+    </div>
+    <form method="POST" action="{{ url_for('email_channel.done') }}" class="em-row">
+      <button type="submit" class="em-btn">Done</button>
+    </form>
+  </div>
+
+{% else %}
+  <div class="em-card">
+    <div class="em-head">
+      <div><div class="em-h" style="margin:0">{{ ch.email }}</div>
+        <div class="em-muted">Microsoft 365{% if ch.shared %} · shared mailbox{% endif %} · connected {{ ch.connected_at.strftime('%-d %b %Y') }}{% if last_ago %} · last customer email {{ last_ago }}{% endif %}</div></div>
+      <span class="em-tag">Connected</span>
+    </div>
+  </div>
+  <div class="em-card">
+    <div class="em-h">How your AI Agent replies</div>
+    <div class="em-seg em-mode" role="radiogroup" aria-label="How your AI Agent replies" data-url="{{ url_for('email_channel.reply_mode') }}">
+      <button type="button" role="radio" data-mode="approve" aria-checked="{{ 'true' if ch.reply_mode != 'auto' else 'false' }}" {% if not can_manage %}disabled{% endif %}>Writes, you approve</button>
+      <button type="button" role="radio" data-mode="auto" aria-checked="{{ 'true' if ch.reply_mode == 'auto' else 'false' }}" {% if not can_manage %}disabled{% endif %}>Replies straight away</button>
+    </div>
+    <p class="em-muted" style="margin:10px 0 0">Saved as soon as you choose.<span class="em-saved" id="emSaved" hidden>Saved</span>
+      {% set _ap = waiting.get('approve', 0) %}
+      {% if _ap %} {{ _ap }} repl{{ 'y is' if _ap == 1 else 'ies are' }} waiting for you. <a href="{{ url_for('portal.my_inbox', em='approve') }}" style="color:#0B1D40;font-weight:700">Open {{ 'it' if _ap == 1 else 'them' }} →</a>{% endif %}
+    </p>
+  </div>
+  <div class="em-card">
+    <div class="em-h">What comes into your Inbox</div>
+    <p class="em-p">Emails sent to this mailbox from outside your company. Newsletters, automatic replies, your colleagues' emails and Junk stay out.</p>
+    <p class="em-p">Each email thread is one conversation. Every customer who emails is added to All Contacts and the Sales Pipeline as a lead, or joined to the contact, lead and company you already have for them.</p>
+    <p class="em-p" style="margin:0">With Quotes &amp; RFQ, an emailed request for a quote becomes a request to quote, with the email's attachments (PDF, Word, Excel, photos) saved on it.</p>
+  </div>
+  <div class="em-card">
+    <div class="em-h">When you reply yourself</div>
+    <p class="em-p" style="margin:0">Reply from the Inbox or straight from Outlook: your AI Agent stops on that thread. Replies go from your own address and show in your Outlook Sent Items.</p>
+  </div>
+  <div class="em-card">
+    <div class="em-h">Email signature</div>
+    <p class="em-p" style="margin:0">Added under every follow-up email your AI Agent writes, once staff approve it. <a href="{{ url_for('sfu.signature_page') }}" title="Set your email signature: an image or HTML" style="color:#0B1D40;font-weight:700">Set your signature →</a></p>
+  </div>
+  {% if can_delete %}
+  <form method="POST" action="{{ url_for('email_channel.disconnect') }}" class="em-row" style="max-width:860px"
+        onsubmit="return confirm('Disconnect this mailbox? New customer emails will stop coming into your Inbox. Emails already in your Inbox stay.')">
+    <button type="submit" class="em-btn line">Disconnect</button>
+    <span class="em-muted">Emails already in your Inbox stay.</span>
+  </form>
+  {% endif %}
+{% endif %}
+
+<script>
+(function(){
+  var copy=document.getElementById('emCopyIt');
+  if(copy){copy.addEventListener('click',function(){
+    var t=copy.getAttribute('data-link');
+    (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){copy.textContent='Copied';},function(){window.prompt('Copy this link for IT:',t);});
+  });}
+  document.querySelectorAll('.em-mode').forEach(function(group){
+    group.querySelectorAll('[data-mode]').forEach(function(btn){
+      btn.addEventListener('click',function(){
+        if(btn.disabled) return;
+        var mode=btn.getAttribute('data-mode'), before=group.querySelector('[aria-checked="true"]');
+        group.querySelectorAll('[data-mode]').forEach(function(b){b.setAttribute('aria-checked', b===btn?'true':'false');});
+        var fd=new FormData(); fd.append('mode',mode);
+        fetch(group.getAttribute('data-url'),{method:'POST',body:fd,credentials:'same-origin'})
+          .then(function(r){return r.json();}).then(function(d){
+            var s=document.getElementById('emSaved');
+            if(d.ok){ if(s){s.hidden=false; s.textContent='Saved'; setTimeout(function(){s.hidden=true;},2000);} }
+            else { group.querySelectorAll('[data-mode]').forEach(function(b){b.setAttribute('aria-checked', b===before?'true':'false');}); alert(d.error||'Couldn\'t save. Please try again.'); }
+          }).catch(function(){ group.querySelectorAll('[data-mode]').forEach(function(b){b.setAttribute('aria-checked', b===before?'true':'false');}); alert('Couldn\'t save. Please try again.'); });
+      });
+    });
+  });
+  var test=document.getElementById('emTest');
+  if(test && test.textContent.indexOf('Waiting')>-1){
+    var tick=setInterval(function(){
+      fetch(test.getAttribute('data-url'),{credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){
+        if(d.ok && d.test_received){
+          clearInterval(tick);
+          test.innerHTML='<div class="em-ok" style="margin:0">✓ Your test email arrived. <a href="'+test.getAttribute('data-inbox')+'?em=all" style="color:#0B1D40;font-weight:700">Open it in your Inbox →</a></div>';
+        }
+      }).catch(function(){});
+    },5000);
+  }
+})();
+</script>
+{% endblock %}

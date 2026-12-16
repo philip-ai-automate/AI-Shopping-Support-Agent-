@@ -1,9 +1,20 @@
 {% extends "portal/base.html" %}
+{% from "portal/_ch_icon.html" import ch_icon, ch_css %}
 {% from "portal/_phone_box.html" import phone_box, phone_flag with context %}
 {% block title %}Team — PhiXtra Portal{% endblock %}
 
 {% block head %}
 <style>
+{{ ch_css() }}
+/* Channel access, board 19 design (10 Dec 2026) */
+.chx .tm-group{padding:10px 16px 8px}
+.chx .tm-g-title .tm-ico{display:none}
+.chx .tm-item{justify-content:flex-start;gap:11px;padding:9px 10px;border:1px solid #EAECF0;border-radius:10px;margin-bottom:6px;background:#fff}
+.chx .tm-item+.tm-item{border-top:1px solid #EAECF0}
+.chx .tm-item-main{flex:1}
+.chx .tm-item-main b{font-size:13.5px;font-weight:700}
+.chx .wa-mode{margin-left:6px}
+
 /* ── KPI tiles — same system as the Dashboard (dashboard.html), reused
      verbatim so Team reads as part of the same product, not a bolt-on ── */
 .kpi-grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
@@ -128,6 +139,16 @@
             text-transform:uppercase;color:var(--muted);padding:10px 0 2px}
 .tm-g-title .tm-ico{color:#0B1D40}
 .tm-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0}
+.tm-fl-when{display:flex;flex-direction:column;gap:6px;padding:9px 0}
+.tm-fl-time{max-width:130px;padding:7px 10px;border:1.5px solid var(--line);border-radius:9px;font:inherit;background:#fff}
+.tm-fl-days{display:flex;gap:6px;flex-wrap:wrap}
+.tm-fl-days label{position:relative;cursor:pointer}
+.tm-fl-days input{position:absolute;opacity:0;width:1px;height:1px}
+.tm-fl-days span{display:inline-block;border:1px solid #CBD5E1;border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:600;color:var(--ink);background:#fff}
+.tm-fl-days input:checked+span{background:#030C18;border-color:#030C18;color:#fff}
+.tm-fl-days input:focus-visible+span{outline:2px solid #1D4ED8;outline-offset:2px}
+.tm-fl-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 0}
+.tm-fl-out{font-size:12.5px;color:var(--muted)}
 .tm-item+.tm-item{border-top:1px dashed #EEF1F5}
 .tm-item-main{min-width:0}
 .tm-item-main b{font-size:13px;font-weight:600;color:var(--ink)}
@@ -224,11 +245,57 @@
     ⚠️ Your current plan doesn't include team seats.
     <a href="{{ url_for('portal.billing_plans') }}" style="color:#B42318;font-weight:700;margin-left:4px">Upgrade to add staff →</a>
   </div>
-  {% elif active_count >= staff_limit %}
+  {% elif staff_limit != -1 and active_count >= staff_limit %}
   <div class="limit-banner">
+    {% if seat_price and not seat_shop_billed %}
+    ⚠️ You've used all {{ staff_limit }} team seats on your plan. Add a seat for {{ seat_ccy_sign }}{{ '{:,.0f}'.format(seat_price) }} a month, or move up a plan.
+    {% if seat_is_owner %}
+    <a href="#addSeat" onclick="document.getElementById('addSeatPanel').style.display='block'" style="color:#B42318;font-weight:700;margin-left:4px">Add a seat →</a>
+    {% else %}
+    <span style="margin-left:4px;font-weight:600">Ask the account owner to add a seat.</span>
+    {% endif %}
+    {% else %}
     ⚠️ You've used all {{ staff_limit }} team seats on your plan.
     <a href="{{ url_for('portal.billing_plans') }}" style="color:#B42318;font-weight:700;margin-left:4px">Upgrade to add more →</a>
+    {% endif %}
   </div>
+  {% endif %}
+
+  {% if seat_price and not seat_shop_billed and staff_limit != -1 %}
+  <div id="addSeat" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+       border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-bottom:16px;background:#fff;font-size:14px">
+    <div>
+      <strong>Team seats:</strong> {{ staff_limit - extra_seats }} on your plan{% if extra_seats %} + {{ extra_seats }} extra{% endif %}
+      <span style="color:var(--muted)">· Extra seat {{ seat_ccy_sign }}{{ '{:,.0f}'.format(seat_price) }} a month</span>
+      {% if extra_seats_ending %}<div style="font-size:12px;color:var(--muted)">{{ extra_seats_ending }} extra seat{{ 's' if extra_seats_ending != 1 }} end{{ 's' if extra_seats_ending == 1 }} at the end of this month.</div>{% endif %}
+    </div>
+    {% if seat_is_owner %}
+    <div style="display:flex;gap:8px;align-items:center">
+      {% if extra_seats > extra_seats_ending %}
+      <form method="POST" action="{{ url_for('portal.billing_seats_remove') }}" onsubmit="return confirm('Remove one extra seat? It stays until the end of this month.')">
+        <button type="submit" class="btn btn-ghost btn-sm" style="font-size:13px">Remove a seat</button>
+      </form>
+      {% endif %}
+      <button type="button" class="btn btn-primary btn-sm" style="font-size:13px"
+              onclick="var p=document.getElementById('addSeatPanel');p.style.display=p.style.display==='block'?'none':'block'">+ Add a seat</button>
+    </div>
+    {% else %}
+    <span style="font-size:13px;color:var(--muted)">Ask the account owner to add a seat.</span>
+    {% endif %}
+  </div>
+  {% if seat_is_owner %}
+  <div id="addSeatPanel" style="display:none;border:1.5px solid var(--line);border-radius:12px;padding:16px;margin:-8px 0 16px;background:#F9FAFB">
+    <form method="POST" action="{{ url_for('portal.billing_seats_add') }}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px">
+      <label>How many seats?
+        <input type="number" name="seats" value="1" min="1" max="50" id="seatQty"
+               oninput="document.getElementById('seatTotal').textContent='{{ seat_ccy_sign }}'+((parseInt(this.value)||1)*{{ seat_price }}).toLocaleString()"
+               style="width:70px;margin-left:6px;padding:6px 8px;border:1px solid var(--line);border-radius:8px">
+      </label>
+      <span>= <strong id="seatTotal">{{ seat_ccy_sign }}{{ '{:,.0f}'.format(seat_price) }}</strong> a month, added to your bill</span>
+      <button type="submit" class="btn btn-primary btn-sm">Add seats</button>
+    </form>
+  </div>
+  {% endif %}
   {% endif %}
 
   <div class="kpi-grid-4">
@@ -306,6 +373,42 @@
           {%- endif -%}
         {%- endmacro %}
         
+        {# Daily follow-up list (8 Dec 2026, mock-up screen 7): each person's own time and days, email + app. #}
+        {% macro fl_card(key, first, email) -%}
+        {%- set pr = fl_prefs.get(key) or fl_default -%}
+        {%- set dev = fl_app.get('owner' if key.startswith('owner:') else key) -%}
+        <div class="tm-card tm-fl" data-key="{{ key }}">
+          <div class="tm-card-h"><h3>Daily follow-up list</h3><span title="Next time {{ first }}'s list goes, in your business's time zone">Next: {{ fl_next.get(key, '') }}</span></div>
+          <div class="tm-group">
+            <div class="tm-item">
+              <div class="tm-item-main"><b>Send {{ first }} a daily list of follow-ups</b><small>One numbered list, late first. Nothing is sent on a day with no follow-ups.</small></div>
+              <label class="tm-sw"><input type="checkbox" name="fl_on" value="1" {% if pr.on %}checked{% endif %} aria-label="Daily follow-up list for {{ first }}"><span></span></label>
+            </div>
+            <div class="tm-field tm-fl-when">
+              <label for="flTime{{ key|replace(':', '') }}" title="When the list arrives, in your business's time zone">Time</label>
+              <select name="fl_time" id="flTime{{ key|replace(':', '') }}" class="tm-fl-time">
+                {% for t in fl_times %}<option value="{{ t }}" {% if t == pr.time %}selected{% endif %}>{{ t }}</option>{% endfor %}
+              </select>
+              <div class="tm-fl-days" role="group" aria-label="Days {{ first }} gets the list" title="Tick the days {{ first }} works. A follow-up due on a day off comes on the next list, at the top.">
+                {% for d, n in fl_day_names %}<label><input type="checkbox" name="fl_days" value="{{ d }}" {% if d in pr.days %}checked{% endif %}><span>{{ n }}</span></label>{% endfor %}
+              </div>
+            </div>
+            <div class="tm-item">
+              <div class="tm-item-main"><b>By email</b><small>{{ email or 'No email address' }}</small></div>
+              <label class="tm-sw"><input type="checkbox" name="fl_email" value="1" {% if pr.email %}checked{% endif %} aria-label="Daily list by email"><span></span></label>
+            </div>
+            <div class="tm-item">
+              <div class="tm-item-main"><b>In the PhiXtra app</b><small>{{ ('Installed on ' ~ ('their ' if not key.startswith('owner:') else 'your ') ~ dev ~ ', notifications on') if dev else 'Not installed yet' }}</small></div>
+              <label class="tm-sw"><input type="checkbox" name="fl_app" value="1" {% if pr.app %}checked{% endif %} aria-label="Daily list in the PhiXtra app"><span></span></label>
+            </div>
+            <div class="tm-fl-acts">
+              <button type="button" class="btn-edit" onclick="tmFl(this, 'test')" data-key="{{ key }}" title="Sends {{ first }}'s list as it is right now, to {{ first }} only">Send a test now</button>
+              {% if not dev and (android_app_url() or ios_app_url()) %}<button type="button" class="btn-edit" onclick="tmFl(this, 'app')" data-key="{{ key }}" title="Emails {{ first }} the links to install the PhiXtra app on iPhone or Android">Send the app link</button>{% endif %}
+              <span class="tm-fl-out" aria-live="polite"></span>
+            </div>
+          </div>
+        </div>
+        {%- endmacro %}
         {# Account owner — owner's own view only (team members see only the company name, never the owner — user 2026-09-27). Always first, read-only: the owner isn't a team_members row, so it can't be edited or removed here. #}
         {% if not session.get('team_member_id') %}
         {% set _owner_name = ((customer.first_name or '') ~ ' ' ~ (customer.last_name or ''))|trim %}
@@ -328,7 +431,23 @@
           <td><span class="tm-meta-sub">—</span></td>
           <td><span class="tm-meta-sub">—</span></td>
           <td><span class="tm-pill active">Active</span></td>
-          <td style="text-align:right"><span class="tm-meta-sub">Full access · can't be changed or removed</span></td>
+          <td style="text-align:right"><button type="button" class="btn-edit tm-access-btn" aria-expanded="false" aria-controls="tmAccessOwner"
+                      onclick="tmToggleAccess('Owner')" title="Your own daily follow-up list">Daily list</button></td>
+        </tr>
+        {% set _okey = 'owner:' ~ customer.id %}
+        <tr class="tm-manage-row" id="tmAccessOwner" hidden>
+          <td colspan="6">
+            <form method="POST" action="{{ url_for('portal.team_owner_followup_list') }}" class="tm-access-form">
+              <div class="tm-cols">{{ fl_card(_okey, (customer.first_name or 'You'), customer.email) }}<div></div></div>
+              <div class="tm-foot">
+                <div class="tm-status"><span class="tm-dot"></span><span class="tm-status-text">All changes saved</span></div>
+                <div class="tm-foot-btns">
+                  <button type="button" class="btn-edit tm-cancel" disabled>Cancel</button>
+                  <button type="submit" class="tm-save" disabled>Save changes</button>
+                </div>
+              </div>
+            </form>
+          </td>
         </tr>
         {% endif %}
         {% for m in members %}
@@ -450,13 +569,13 @@
             <form method="POST" action="{{ url_for('portal.team_update_access', member_id=m.id) }}" class="tm-access-form">
               <div class="tm-cols">
                 {% if _ca or _cm or _cw %}
-                <div class="tm-card">
-                  <div class="tm-card-h"><h3>Channel access</h3><span>Which conversations {{ _first }} can open and answer</span></div>
+                <div class="tm-card chx">
+                  <div class="tm-card-h"><h3 title="Which conversations this person can open and answer. Changes save when you press Save changes.">Channel access</h3><span>Which conversations {{ _first }} can open and answer</span></div>
                   {% if _ca %}
                   <div class="tm-group">
                     <div class="tm-g-title"><svg class="tm-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 13.5l.9-2.9A5.5 5.5 0 1 1 5.6 12.7z"/></svg>WhatsApp numbers</div>
                     {% for n in wa_numbers %}
-                    <div class="tm-item">
+                    <div class="tm-item">{{ ch_icon('wa') }}
                       <div class="tm-item-main">
                         <b class="tm-num">{{ n.display|with_plus }}</b><span class="wa-mode{{ '' if n.ai_on else ' staff' }}">{{ 'AI replies' if n.ai_on else 'Staff only' }}</span>
                         {% if n.label %}<small>{{ n.label }}</small>{% endif %}
@@ -470,27 +589,31 @@
                     {% endfor %}
                   </div>
                   {% endif %}
-                  {% if _cw or _cm %}
+                  {# 10 Dec 2026 (board 19): one switch per Facebook Page, like WhatsApp numbers #}
+                  {% if _cm %}
                   <div class="tm-group">
-                    <div class="tm-g-title"><svg class="tm-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="3" width="12" height="9" rx="1.5"/><path d="M5 14h6"/></svg>Website &amp; social</div>
-                    {% if _cw %}
-                    <div class="tm-item">
-                      <div class="tm-item-main"><b>Web Chat</b><small>Chats handed over from the website AI</small></div>
-                      <label class="tm-sw"><input type="checkbox" name="webchat_access" {% if m.webchat_access %}checked{% endif %}
-                             aria-label="{{ _first }} can answer Web Chat"><span></span></label>
+                    <div class="tm-g-title" title="One switch per connected Facebook Page. They see Messenger chats only from the Pages switched on here, and get hand-overs only from those Pages."><svg class="tm-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 1.8c-3.5 0-6.2 2.6-6.2 6 0 1.8.8 3.4 2.1 4.5v2.1l2-1.1c.7.2 1.3.3 2.1.3 3.5 0 6.2-2.6 6.2-6S11.5 1.8 8 1.8z"/></svg>Facebook Pages</div>
+                    {% if fb_pages %}<input type="hidden" name="has_messenger" value="1">{% endif %}
+                    {% for pg in fb_pages %}
+                    <div class="tm-item">{{ ch_icon('fb') }}
+                      <div class="tm-item-main"><b>{{ pg.page_name }}</b><small>Messenger chats from this Page</small></div>
+                      <label class="tm-sw" title="{{ _first }} sees and answers this Page's Messenger chats"><input type="checkbox" name="fb_pages" value="{{ pg.page_id }}"
+                             {% if pg.page_id in m.fb_page_ids %}checked{% endif %}
+                             aria-label="{{ _first }} can answer {{ pg.page_name }}"><span></span></label>
                     </div>
-                    {% endif %}
-                    {% if _cm %}
-                    <div class="tm-item">
-                      <div class="tm-item-main"><b>Facebook Messenger</b>
-                        <small>{{ 'Chats from your Facebook Page' if messenger_connected else 'Available once a Facebook Page is connected' }}</small></div>
-                      {% if messenger_connected %}<input type="hidden" name="has_messenger" value="1">{% endif %}
-                      <label class="tm-sw"><input type="checkbox" name="messenger_access"
-                             {% if messenger_connected and m.messenger_access %}checked{% endif %}
-                             {% if not messenger_connected %}disabled{% endif %}
-                             aria-label="{{ _first }} can answer Facebook Messenger"><span></span></label>
+                    {% else %}
+                    <div class="tm-empty-line">No Facebook Page connected yet.</div>
+                    {% endfor %}
+                  </div>
+                  {% endif %}
+                  {% if _cw %}
+                  <div class="tm-group">
+                    <div class="tm-g-title"><svg class="tm-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="3" width="12" height="9" rx="1.5"/><path d="M5 14h6"/></svg>Website</div>
+                    <div class="tm-item">{{ ch_icon('web') }}
+                      <div class="tm-item-main"><b>Website chat</b><small>Chats handed over from your website chat box</small></div>
+                      <label class="tm-sw" title="{{ _first }} sees and answers website chats handed over by your AI Agent"><input type="checkbox" name="webchat_access" {% if m.webchat_access %}checked{% endif %}
+                             aria-label="{{ _first }} can answer Website chat"><span></span></label>
                     </div>
-                    {% endif %}
                   </div>
                   {% endif %}
                 </div>
@@ -510,14 +633,13 @@
                              aria-label="10-minute reminder for {{ _first }}"><span></span></label>
                     </div>
                     <div class="tm-field">
-                      {% if staff_wa_alerts_on() %}
-                      <label for="tmAlertPhone{{ m.id }}">Personal WhatsApp for alerts</label>
+                      <label for="tmAlertPhone{{ m.id }}" title="Shown as {{ _first }}'s phone number on quotations they send. Not used for alerts.">Work phone (shown on quotations)</label>
                       {{ phone_box('alert_phone', m.alert_phone, cls='', id='tmAlertPhone' ~ m.id, own=True) }}
-                      {% endif %}
-                      <small>Email alerts go to {{ m.email }}</small>
+                      <small>Alerts go to {{ m.email }} and the PhiXtra app on {{ _first }}'s phone</small>
                     </div>
                   </div>
                 </div>
+                {{ fl_card('team:' ~ m.id, _first, m.email) }}
                 {% endif %}
               </div>
               <div class="tm-foot">
@@ -563,6 +685,16 @@ function tmFilter(){
 }
 
 /* Access & alerts panel (2026-10-01) */
+function tmFl(btn, what){
+  var out = btn.parentNode.querySelector('.tm-fl-out'), key = btn.getAttribute('data-key');
+  btn.disabled = true; out.textContent = 'Sending…';
+  fetch(what === 'test' ? '{{ url_for("portal.team_followup_list_test") }}' : '{{ url_for("portal.team_followup_list_app_link") }}',
+        {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify({key: key})})
+    .then(function(r){ return r.json(); })
+    .then(function(r){ out.textContent = r.message || r.error || (r.ok ? 'Sent.' : "Didn't send."); })
+    .catch(function(){ out.textContent = "Didn't send. Try again."; })
+    .then(function(){ btn.disabled = false; });
+}
 function tmToggleAccess(id, forceOpen){
   var row = document.getElementById('tmAccess' + id);
   var btn = document.querySelector('[aria-controls="tmAccess' + id + '"]');
@@ -594,6 +726,7 @@ document.querySelectorAll('.tm-access-form').forEach(function(form){
     return Array.prototype.some.call(form.elements, function(el){
       if (el.type === 'checkbox') return el.checked !== el.defaultChecked;
       if (el.type === 'tel' || el.type === 'text') return el.value !== el.defaultValue;
+      if (el.tagName === 'SELECT') return Array.prototype.some.call(el.options, function(o){ return o.selected !== o.defaultSelected; });
       return false;
     });
   }

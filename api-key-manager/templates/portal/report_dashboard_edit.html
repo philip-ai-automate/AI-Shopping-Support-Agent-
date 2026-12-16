@@ -1,6 +1,6 @@
 {% extends "portal/base.html" %}
 {% import "portal/_date_picker.html" as dp %}
-{# ask: Reports › Dashboards › "Edit dashboard" (Growth and Scale plans). A dashboard is a grid of widgets. Drag a widget by its ⠿ handle to move it, pull its ◢ corner to resize it (or focus the handle and use the arrow keys to move, Shift + arrow keys to resize). Every change saves itself ("All changes saved"). "+ Add a widget here" in any empty space adds one exactly there: pick a type — Number tile (one big number: quotes won, quotes sent, new enquiries, chats waiting, follow-ups overdue, open deals), Chart or table (a ready-made question or one of your saved reports), Action list (follow-ups due today, chats waiting for our reply, quotes waiting on the buyer, deals gone quiet — click a row to open it), Leaderboard (team ranked by won quote value, deals won, calls made or chats answered) or Heading (a title for a section) — then press Add. Each widget has "Settings" (change what it shows; "Follow the dashboard's filters") and "Remove". At the top: the dashboard name, which filters viewers get (Time, Team member) and "Delete this dashboard". Press "Done editing" to see it. On a phone the widgets stack one under another. #}
+{# ask: Settings › Dashboard › Custom › "Edit dashboard" (Growth and Scale plans). A dashboard is a grid of widgets. Drag a widget by its ⠿ handle to move it, pull its ◢ corner to resize it (or focus the handle and use the arrow keys to move, Shift + arrow keys to resize). Every change saves itself ("All changes saved"). "+ Add a widget here" in any empty space adds one exactly there: pick a type — Number tile (one big number: quotes won, quotes sent, new enquiries, chats waiting, follow-ups overdue, open deals), Chart or table (a ready-made question or one of your saved reports), Action list (follow-ups due today, chats waiting for our reply, quotes waiting on the buyer, deals gone quiet — click a row to open it), Leaderboard (team ranked by won quote value, deals won, calls made or chats answered) or Heading (a title for a section) — then press Add. Each widget has "Settings" (change what it shows; "Follow the dashboard's filters") and "Remove". At the top: the dashboard name, whether viewers get the Time filter and "Delete this dashboard". Press "Done editing" to see it. On a phone the widgets stack one under another. #}
 {% block title %}Edit {{ dash.name }} — Reports — PhiXtra Portal{% endblock %}
 
 {% block head %}
@@ -126,6 +126,7 @@
     {% endif %}
   </div>
 
+  <div id="geBoxNote" hidden style="background:#FEF3C7;color:#92400E;border-radius:12px;padding:12px 14px;font-size:14px;margin:0 0 12px">{{ max_widgets }} boxes is the most for one dashboard. Start another dashboard for more.</div>
   <div class="ge-grid" id="geGrid" aria-label="Dashboard widgets"></div>
   <p class="ge-note">Widgets snap to the grid. Focus a widget's ⠿ handle and use the arrow keys to move it, or Shift + arrow keys to resize. On a phone the widgets stack one under another.</p>
 </div>
@@ -134,13 +135,20 @@
   <div class="ge-dh"><h2 id="geAddT">Add a widget</h2><button type="button" class="ge-x" data-close aria-label="Close">✕</button></div>
   <div data-step="type" class="ge-types">
     {% for k, name, icon, desc in types %}
+      {% if k in self_kinds %}{# Phase 2 boxes: nothing to choose, added straight away #}
+      <form method="POST" action="{{ url_for('reports.dashboard_add', dash_id=dash.id) }}" data-place style="display:contents">
+        <input type="hidden" name="kind" value="{{ k }}">
+        <button type="submit" class="ge-type"><i aria-hidden="true">{{ icon }}</i><span><b>{{ name }}</b><span>{{ desc }}</span></span></button>
+      </form>
+      {% else %}
       <button type="button" class="ge-type" data-type="{{ k }}"><i aria-hidden="true">{{ icon }}</i><span><b>{{ name }}</b><span>{{ desc }}</span></span></button>
+      {% endif %}
     {% endfor %}
   </div>
   {% for k in ('number', 'list', 'board') %}
   <div data-step="{{ k }}" hidden>
     <button type="button" class="ge-back" data-back>‹ Other widget types</button>
-    <p class="ge-note" style="margin-bottom:12px">{{ {'number': 'Pick the number. It follows the dashboard’s Time and Team member filters (numbers marked “Right now” ignore Time).', 'list': 'Pick the list. Each row opens the record so you can act on it.', 'board': 'Rank your team by:'}[k] }}</p>
+    <p class="ge-note" style="margin-bottom:12px">{{ {'number': 'Pick the number. It follows the dashboard’s Time filter (numbers marked “Right now” ignore Time).', 'list': 'Pick the list. Each row opens the record so you can act on it.', 'board': 'Rank your team by:'}[k] }}</p>
     <div class="ge-picks">
       {% for p in picks[k] %}
         <form method="POST" action="{{ url_for('reports.dashboard_add', dash_id=dash.id) }}" class="ge-pick" data-place>
@@ -239,7 +247,7 @@
         <fieldset class="gs-f" data-f="member">
           <legend>Team member</legend>
           <span class="gs-radios">
-            <label class="gs-r"><input type="radio" name="member" value="dash"> Same as the dashboard’s Team member filter</label>
+            <label class="gs-r"><input type="radio" name="member" value="dash"> Everyone</label>
             <label class="gs-r"><input type="radio" name="member" value="own"> Always
               <select name="member_key" id="gsMemberKey" class="ge-in" style="min-height:38px;font-size:14px">
                 <option value="">Everyone</option>
@@ -278,6 +286,7 @@
 <script>
 (function () {
   var W = {{ widgets | tojson }}, COLS = 12, ROW = 64, GAP = 12, MINS = {{ mins | tojson }};
+  var MAXW = {{ max_widgets | tojson }};   // plan limit "Widgets per dashboard" (Admin › Plans); -1 = no limit
   var LAYOUT = '{{ url_for("reports.dashboard_layout", dash_id=dash.id) }}';
   var BOX = '{{ url_for("reports.dashboard_box", dash_id=dash.id, box_id=0) }}'.replace(/0$/, '');
   var SETTINGS = '{{ url_for("reports.dashboard_widget_settings", dash_id=dash.id, box_id=0) }}'.replace(/0\/settings$/, '');
@@ -353,6 +362,9 @@
   function slot(s, cls) {
     var b = document.createElement('button'); b.type = 'button'; b.className = 'ge-slot ' + cls;
     b.textContent = W.length ? '+ Add a widget here' : '+ Add your first widget';
+    var full = MAXW >= 0 && W.length >= MAXW;
+    document.getElementById('geBoxNote').hidden = !full;
+    if (full) { b.disabled = true; b.textContent = 'Add a widget'; b.style.opacity = '.45'; }
     if (!narrow()) { var p = px(s); b.style.left = p.left + 'px'; b.style.top = p.top + 'px'; b.style.width = p.width + 'px'; b.style.height = p.height + 'px'; }
     b.addEventListener('click', function () { openAdd(s); });
     grid.appendChild(b);

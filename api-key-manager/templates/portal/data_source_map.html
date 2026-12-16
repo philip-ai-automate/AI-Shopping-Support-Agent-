@@ -73,6 +73,7 @@
       {{ col_select("description", "Description") }}
       {{ col_select("stock",       "Stock Qty") }}
       {{ col_select("image_url",   "Image URL") }}
+      {% if fit_columns_on %}<p class="muted" style="font-size:12.5px;line-height:1.5;margin:10px 0 0">Your other columns, for example Size, Length or Thread pitch, are saved as each product&#39;s Fit details. Your AI Agent uses them to confirm a photo enquiry item fits before quoting. Prices, stock and links are left out.</p>{% endif %}
 
       <div style="margin-top:20px">
         <button class="btn btn-primary" type="submit">

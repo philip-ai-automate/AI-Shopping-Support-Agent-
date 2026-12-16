@@ -78,7 +78,7 @@
 
   {% set _xc = xero_card() if not mailbox_only else none %}
   {% if _xc %}
-  <!-- Xero (2026-11-10, B2B plans) — accepted quotations become draft invoices -->
+  <!-- Xero (2026-11-10, B2B plans) — accepted quotations become accepted Xero quotes (25 Nov 2026) -->
   <div class="channel-card">
     <div class="channel-card-top">
       <div class="channel-logo" style="background:#13B5EA;color:#fff;font-weight:800;font-size:20px">x</div>
@@ -86,7 +86,7 @@
         <div class="channel-name">Xero</div>
         {% if _xc.link and _xc.link.status == 'active' %}<div class="channel-status on">🟢 {{ _xc.link.org_name }}</div>
         {% elif _xc.link %}<div class="channel-status" style="color:#B54708;font-weight:600">🟠 Needs reconnecting</div>
-        {% else %}<div class="channel-status">Not connected. Accepted quotations become draft invoices in Xero.</div>{% endif %}
+        {% else %}<div class="channel-status">Not connected. Accepted quotations go to Xero as accepted quotes.</div>{% endif %}
       </div>
     </div>
     <div class="channel-card-foot">
@@ -239,7 +239,9 @@
   </div>
   {% endif %}
 
-  <!-- Buffer (2026-09-25) — the business's own Buffer account, for Social Media -->
+  <!-- Buffer (2026-09-25) — the business's own Buffer account, for Social Media.
+       PhiXtra's own account only (decision D, Dec 2026). -->
+  {% if marketing_tools_on %}
   <div class="channel-card">
     <div class="channel-card-top">
       <div class="channel-logo" style="background:#1B1B1B">
@@ -269,6 +271,7 @@
       {% endif %}
     </div>
   </div>
+  {% endif %}
 
   <!-- Instagram -->
   <div class="channel-card locked">

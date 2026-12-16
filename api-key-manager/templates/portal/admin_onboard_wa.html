@@ -42,12 +42,12 @@
   <ol style="margin:10px 0 0 16px;font-size:13px;line-height:2">
     <li>Tenant + portal account created instantly</li>
     <li>14-day free trial API key generated (auto-managed)</li>
-    <li>Merchant can log in at <strong>portal.phixtra.com/wa-login</strong> using their WhatsApp number</li>
+    <li>Merchant logs in at <strong>portal.phixtra.com/login</strong> with their email and password</li>
     <li>They receive a 6-digit OTP on WhatsApp to verify and log in</li>
   </ol>
   <div style="margin-top:12px;font-size:12px;color:var(--muted)">
     📋 After provisioning, share this with the merchant:<br>
-    <strong>portal.phixtra.com/wa-login</strong> — log in with your WhatsApp number
+    <strong>portal.phixtra.com/login</strong> — log in with your email and password
   </div>
 </div>
 
@@ -112,7 +112,7 @@
             </a>
             {% if m.phone_number %}
             <a class="btn btn-sm"
-               href="https://wa.me/{{ m.phone_number.lstrip('+') }}?text={{ ('Log in to your PhiXtra dashboard: portal.phixtra.com/wa-login — use your WhatsApp number ' ~ m.phone_number ~ ' to log in.')|urlencode }}"
+               href="https://wa.me/{{ m.phone_number.lstrip('+') }}?text={{ ('Log in to your PhiXtra dashboard: portal.phixtra.com/login — use your email and password.')|urlencode }}"
                target="_blank" rel="noopener"
                style="border-color:rgba(37,211,102,0.35);color:#1a7a3c">
               📱 Send link
