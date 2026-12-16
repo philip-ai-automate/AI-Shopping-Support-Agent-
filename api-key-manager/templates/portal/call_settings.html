@@ -17,7 +17,7 @@
     display:grid;grid-template-columns:260px minmax(0,1fr);gap:22px;align-items:start;color:var(--cx-ink);padding-bottom:90px}
 .cx *{box-sizing:border-box}
 /* numbers rail */
-.cx-rail{background:#fff;border:1px solid var(--cx-line);border-radius:16px;overflow:hidden;position:sticky;top:16px}
+.cx-rail{background:#fff;border:1px solid var(--cx-line);border-radius:16px;overflow:hidden;position:sticky;top:calc(var(--topbar-h,0px) + 16px)}
 .cx-rail h3{margin:0;padding:14px 16px 10px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--cx-muted)}
 .cx-num{display:flex;gap:10px;align-items:center;padding:11px 16px;text-decoration:none;color:var(--cx-ink);border-left:3px solid transparent;border-top:1px solid var(--cx-line)}
 .cx-num:hover{background:var(--cx-soft)}

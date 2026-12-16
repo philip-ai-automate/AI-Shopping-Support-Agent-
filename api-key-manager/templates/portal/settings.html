@@ -12,7 +12,7 @@
   }
   @media(max-width:700px) { .settings-layout { grid-template-columns: 1fr; } }
 
-  .s-nav { display: flex; flex-direction: column; gap: 3px; position: sticky; top: 28px; }
+  .s-nav { display: flex; flex-direction: column; gap: 3px; position: sticky; top: calc(var(--topbar-h,0px) + 28px); }
   .s-tab {
     display: flex; align-items: center; gap: 10px;
     padding: 10px 14px; border-radius: 11px;

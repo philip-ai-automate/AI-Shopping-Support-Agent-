@@ -46,7 +46,7 @@
 /* Quotation editor layout + AI Agent marks (2026-11-10) */
 .qe-cols{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
 .qe-main{flex:999 1 620px;min-width:0;display:grid;gap:14px}
-.qe-side{flex:1 1 320px;min-width:0;display:grid;gap:14px;position:sticky;top:12px}
+.qe-side{flex:1 1 320px;min-width:0;display:grid;gap:14px;position:sticky;top:calc(var(--topbar-h,0px) + 12px)}
 @media (max-width:1000px){.qe-side{position:static}}
 .qe-sec{scroll-margin-top:12px}
 .qe-chip{font-size:12px;font-weight:600;color:#344054;background:#F2F4F7;border-radius:999px;padding:3px 10px}

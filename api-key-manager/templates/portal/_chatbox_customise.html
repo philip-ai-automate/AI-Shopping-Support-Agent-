@@ -22,7 +22,7 @@ textarea.cz-in{resize:vertical;min-height:70px}
 .cz-tick{display:flex;gap:8px;align-items:center;font-size:14px;color:#111E2D}
 .cz-tick input{width:auto;min-width:0;flex:none;margin:0;height:auto}
 #customise [hidden]{display:none!important}
-@media (min-width:981px){.cz-wrap>div:last-child{position:sticky;top:16px}}
+@media (min-width:981px){.cz-wrap>div:last-child{position:sticky;top:calc(var(--topbar-h,0px) + 16px)}}
 .cz-btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .cz-act{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;padding-top:14px;border-top:1px solid #E3E8F0}
 /* preview */

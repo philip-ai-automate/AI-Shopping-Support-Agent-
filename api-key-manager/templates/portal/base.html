@@ -328,6 +328,34 @@
        MAIN CONTENT AREA
     ═══════════════════════════════════════════════════════════ */
     .site-main{margin-left:var(--sidebar-w); min-height:100vh}
+    /* Top bar across the full width (16 Dec 2026): Ask PhiXtra lives here, and the
+       side menu and every page start below it, so nothing on a page is covered.
+       On phones it is the existing dark top bar, with Ask PhiXtra on the right. */
+    :root{--topbar-h:0px}
+    .tb-ask{margin-left:auto; display:flex; align-items:center; gap:8px; flex-shrink:0;
+      background:#0B1A33; color:#fff; border:1px solid rgba(255,255,255,0.35); border-radius:999px;
+      padding:6px 14px 6px 6px; min-height:38px; font:700 14px/1 inherit; font-family:inherit; cursor:pointer; white-space:nowrap}
+    .tb-ask:hover{background:#13294D}
+    .tb-ask:focus-visible{outline:2px solid #9DB8E8; outline-offset:2px}
+    .tb-ask img{width:26px; height:26px; border-radius:999px; background:#fff; object-fit:contain; padding:2px; box-sizing:border-box}
+    .tb-ask[aria-expanded="true"]{background:#13294D}
+    @media(min-width:861px){
+      body:not(.no-sidebar):has(#sbMobileTopbar){--topbar-h:52px}
+      body:not(.no-sidebar) .sb-mobile-topbar{display:flex; height:52px; padding:0 20px; background:#fff;
+        border-bottom:1px solid var(--line); box-shadow:none; z-index:150}
+      body:not(.no-sidebar) .sb-mobile-topbar .sb-mobile-toggle,
+      body:not(.no-sidebar) .sb-mobile-topbar .sb-mobile-logo{display:none}
+      body:not(.no-sidebar):has(#sbMobileTopbar) .sidebar{top:52px}
+      body:not(.no-sidebar):has(#sbMobileTopbar) .site-main{padding-top:52px}
+      body:not(.no-sidebar):has(#sbMobileTopbar) .impersonate-bar,
+      body:not(.no-sidebar):has(#sbMobileTopbar) .demo-bar{top:52px}
+      body:not(.no-sidebar):has(#sbMobileTopbar):has(.demo-bar) .impersonate-bar{top:90px}
+      body:not(.no-sidebar):has(#sbMobileTopbar):has(.dv-bar) .site-main{padding-top:90px}
+    }
+    @media(max-width:360px){ .tb-ask{padding:6px} .tb-ask span{display:none} }
+    body.no-sidebar .tb-ask{display:none}
+    /* Jumps to a section (#sec-products) stop below the bar, not under it */
+    html:has(body:not(.no-sidebar) #sbMobileTopbar){scroll-padding-top:64px}
 
     /* ── LAYOUT ── */
     .page{max-width:1100px;margin:0 auto;padding:32px 28px 60px}
@@ -690,13 +718,6 @@
     <!-- Collapse/expand toggle (desktop only) — sits directly above the
          search box now, not floating on the sidebar's outer edge. -->
     <div class="sb-toggle-row">
-      {% if _logged_in %}
-      <button type="button" class="sb-ask" id="apxBtn" aria-controls="apxPanel" aria-expanded="false"
-              title="Not sure how to do something? Ask PhiXtra and it takes you straight there.">
-        <img src="{{ url_for('static', filename='portal/phixtra-icon.png') }}" alt="">
-        <span class="sb-ask-label">Ask PhiXtra</span>
-      </button>
-      {% endif %}
       <button class="sb-toggle" id="sbCollapseToggle" type="button" aria-label="Collapse menu" title="Collapse menu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><line x1="9.5" y1="4" x2="9.5" y2="20"></line></svg>
       </button>
@@ -1675,6 +1696,11 @@
 <div class="sb-mobile-topbar" id="sbMobileTopbar">
   <button class="sb-mobile-toggle" id="sbMobileToggle" aria-label="Open menu">&#9776;</button>
   <img src="{{ url_for('static', filename='portal/phixtra-logo.png') }}" alt="PhiXtra" class="sb-mobile-logo">
+  <button type="button" class="tb-ask" id="apxBtn" aria-controls="apxPanel" aria-expanded="false"
+          title="Not sure how to do something? Ask PhiXtra and it takes you straight there.">
+    <img src="{{ url_for('static', filename='portal/phixtra-icon.png') }}" alt="">
+    <span>Ask PhiXtra</span>
+  </button>
 </div>
 
 <!-- Overlay backdrop -->
@@ -1991,7 +2017,7 @@
     { sel: '[data-tour="nav-settings"]', pos: 'right',
       title: 'Settings',
       body:  'Your business details, team and roles, integrations like Shopify and Xero, your dashboard, and Credits & Billing for your plan and AI messages.' },
-    { sel: '#apxBtn', pos: 'right',
+    { sel: '#apxBtn', pos: 'bottom',
       title: 'Ask PhiXtra',
       body:  'Not sure how to do something? Ask PhiXtra and it takes you straight there.' },
     { sel: null, pos: 'center', last: true,

@@ -39,7 +39,7 @@
 .mt-row > *{flex:1;min-width:140px}
 .mt-btnrow{display:grid;grid-template-columns:150px 1fr 1fr;gap:8px;margin-bottom:8px}
 @media(max-width:600px){.mt-btnrow{grid-template-columns:1fr}}
-.mt-preview{background:#f1f5f9;border-radius:14px;padding:14px;position:sticky;top:16px}
+.mt-preview{background:#f1f5f9;border-radius:14px;padding:14px;position:sticky;top:calc(var(--topbar-h,0px) + 16px)}
 .mt-bubble{background:#fff;border-radius:10px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;font-size:13px;box-shadow:0 1px 2px rgba(3,12,24,.08)}
 .mt-top{font-weight:700;margin-bottom:6px}
 .mt-foot{color:#64748b;font-size:12px;margin-top:6px}
