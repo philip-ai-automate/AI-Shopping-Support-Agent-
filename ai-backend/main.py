@@ -1361,6 +1361,13 @@ def _chat(req: ChatRequest):
     # ─────────────────────────────────────────────────────────────────────────
 
     answer = _drop_general_page_links(answer, req.message)
+    # Ask for the email is "Always followed" (16 Dec 2026): if the AI skipped it, the code adds it.
+    if not _gr_held:
+        try:
+            import ask_email as _ae2
+            answer = _ae2.ensure_asked(int(tenant_id), str(session_id), req.message or "", answer, req.visitor)
+        except Exception as _ae2_err:
+            print("⚠️ ask_email ensure:", _ae2_err)
     add_message(session_id, tenant_id, "assistant", answer)
 
     # ── Parse and strip product recommendation tag ───────────────────────────

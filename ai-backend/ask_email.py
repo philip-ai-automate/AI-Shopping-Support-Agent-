@@ -148,3 +148,60 @@ def after_reply(tenant_id: int, session_id: str, answer: str) -> str:
     except Exception as e:
         print("⚠️ ask_email.after_reply:", e)
     return clean
+
+
+# ── Code check (16 Dec 2026): asking for the email is an "Always followed" rule.
+# If the AI was told to ask in this reply and didn't (no mark), and the reply
+# asks nothing else, the code adds the line itself, in the customer's language.
+LINES = {
+    "en": LINE,
+    "fr": "Au cas où nous perdrions la connexion, puis-je avoir votre adresse e-mail pour pouvoir vous recontacter ?",
+    "es": "Por si perdemos la conexión, ¿me podría dar su correo electrónico para poder volver a contactarle?",
+    "pt": "Caso percamos a ligação, pode dar-me o seu email para que eu possa voltar a contactá-lo?",
+    "ar": "في حال انقطع الاتصال، هل يمكنني الحصول على بريدك الإلكتروني حتى أتمكن من التواصل معك لاحقًا؟",
+}
+_TAGS = re.compile(r"<<<.*?>>>", re.S)
+
+
+def ensure_asked(tenant_id: int, session_id: str, message: str, answer: str, visitor: dict = None) -> str:
+    """The reply, with the email line added when the AI skipped its first ask. Never raises."""
+    session_id = str(session_id or "")
+    if not answer or not session_id or session_id.startswith(SKIP_PREFIXES):
+        return answer
+    visible = _TAGS.sub("", answer).strip()
+    if not visible or any(q in visible for q in ("?", "\u061f", "\uff1f")):
+        return answer       # nothing to add to, or it asks something else: the AI asks next time
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return answer
+        try:
+            cur = conn.cursor()
+            ensure_table(cur)
+            cur.execute("SELECT asks, given_at FROM chat_email_asks WHERE tenant_id=%s AND session_id=%s",
+                        (tenant_id, session_id))
+            row = cur.fetchone()
+            asks, given = (int(row[0] or 0), row[1]) if row else (0, None)
+            if asks or given or has_email(message) or has_email((visitor or {}).get("email") if isinstance(visitor, dict) else "") \
+                    or _known_email(cur, tenant_id, session_id):
+                return answer
+            import reply_language
+            lang = reply_language.detect(message or "")
+            letters = [c for c in visible if c.isalpha()]
+            if lang == "en" and letters and sum(1 for c in letters if ord(c) > 0x24F) / len(letters) > 0.3:
+                return answer   # a language we have no line for: never force English into it
+            line = LINES.get(lang) or LINE
+            cut = answer.find("<<<")
+            answer = (answer[:cut].rstrip() + "\n\n" + line + "\n" + answer[cut:]) if cut >= 0 \
+                else (answer.rstrip() + "\n\n" + line)
+            cur.execute("""INSERT INTO chat_email_asks (tenant_id, session_id, asks, last_ask_at) VALUES (%s,%s,1,NOW())
+                           ON CONFLICT (tenant_id, session_id) DO UPDATE SET asks=chat_email_asks.asks+1, last_ask_at=NOW()
+                           WHERE chat_email_asks.given_at IS NULL""", (tenant_id, session_id))
+            conn.commit()
+            cur.close()
+            print(f"   📧 ask_email: the AI skipped the ask; the code added it (tenant {tenant_id}, {lang})")
+        finally:
+            conn.close()
+    except Exception as e:
+        print("⚠️ ask_email.ensure_asked:", e)
+    return answer
