@@ -869,6 +869,16 @@ def _chat(req: ChatRequest):
         "Whenever relevant, let customers know about current promotions, discounts, or special deals available in the store.",
     ):
         system_prompt = system_prompt.replace(_b2c_line, "")
+    # One AI Agent instruction (16 Dec 2026): PhiXtra's standard instruction + the
+    # business's own rules, the same on every channel, once the business is switched over.
+    _one_oi = None
+    try:
+        import one_instruction as _one
+        _one_oi = _one.compose(int(tenant_id), tenant.get("name"))
+    except Exception as _one_err:
+        print("⚠️ one instruction:", _one_err)
+    if _one_oi:
+        system_prompt = _one_oi["prompt"]
 
     # Businesses not on naira: their selling currency overrides any naira
     # wording in their instruction (2026-10-11). Empty for naira businesses.
@@ -876,6 +886,8 @@ def _chat(req: ChatRequest):
     # what it does; PhiXtra's standard instruction is not.
     _gr_biz_instruction = "" if system_prompt.strip() == default_instruction(
         tenant.get("name"), tenant.get("selling_currency")).strip() else system_prompt
+    if _one_oi:
+        _gr_biz_instruction = _one_oi["own_rules"]   # only the business's own words are evidence
     system_prompt += _sc.pricing_override(int(tenant_id))
     _gr_about = _ab_block(int(tenant_id))
     system_prompt += _gr_about   # AI Agent › About your business (22 Nov 2026)
@@ -1249,6 +1261,8 @@ def _chat(req: ChatRequest):
     for _c, _d in zip(context_chunks or [], raw_docs or []):
         _chunk_doc.setdefault(_c, _d)
     _gen_docs = [_chunk_doc[_c] for _c in (gen_chunks or []) if _c in _chunk_doc]
+    if _one_oi:
+        system_prompt += _one_oi["always"]   # "Always followed" goes last and wins
     answer, needs_handoff, usage = ask_llm(
         system_prompt, req.message, gen_chunks, history=history, structured_handoff=True,
         max_output_tokens=_max_out,

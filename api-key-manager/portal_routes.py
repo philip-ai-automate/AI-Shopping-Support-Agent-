@@ -9711,6 +9711,9 @@ def ai_agents():
     _gate = _require_plan_sub_feature(customer, "ai.agent_profiles_view", "AI Agent Profiles")
     if _gate: return _gate
     tenant_id = int(customer["tenant_id"])
+    import one_instruction as _OI   # 16 Dec 2026: profiles replaced by one instruction
+    if _OI.tenant_state(tenant_id)[0]:
+        return redirect(url_for("about.page") + "#sec-instr")
     agents = _get_agents_for_tenant(tenant_id)
     limit  = _get_ai_agents_limit(tenant_id)
     return render_template(
@@ -10113,8 +10116,8 @@ def _whatsapp_numbers_for_instruction(tenant_id: int) -> list:
 def ai_instruction_whatsapp():
     r = _require_login()
     if r: return r
-    if request.method == "GET":   # 22 Nov 2026: this page moved into AI Agent › About your business
-        return redirect(url_for("about.page"))
+    if request.method == "GET":   # 22 Nov 2026: moved into AI Agent › About your business; 16 Dec: its instructions step
+        return redirect(url_for("about.page") + "#sec-instr")
     _rperm = _require_team_permission(
         "ai.instructions_edit" if request.method == "POST" else "ai.instructions_view")
     if _rperm: return _rperm
@@ -10126,8 +10129,8 @@ def ai_instruction_whatsapp():
 def ai_instruction_website():
     r = _require_login()
     if r: return r
-    if request.method == "GET":   # 22 Nov 2026: this page moved into AI Agent › About your business
-        return redirect(url_for("about.page"))
+    if request.method == "GET":   # 22 Nov 2026: moved into AI Agent › About your business; 16 Dec: its instructions step
+        return redirect(url_for("about.page") + "#sec-instr")
     _rperm = _require_team_permission(
         "ai.instructions_edit" if request.method == "POST" else "ai.instructions_view")
     if _rperm: return _rperm
@@ -10141,8 +10144,8 @@ def ai_instruction():
     page. A save from a tab left open on the old page still works."""
     r = _require_login()
     if r: return r
-    if request.method == "GET":   # 22 Nov 2026: this page moved into AI Agent › About your business
-        return redirect(url_for("about.page"))
+    if request.method == "GET":   # 22 Nov 2026: moved into AI Agent › About your business; 16 Dec: its instructions step
+        return redirect(url_for("about.page") + "#sec-instr")
     _rperm = _require_team_permission(
         "ai.instructions_edit" if request.method == "POST" else "ai.instructions_view")
     if _rperm: return _rperm

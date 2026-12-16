@@ -7168,3 +7168,31 @@ def admin_plans_pricing_feature():
     finally:
         cur.close(); conn.close()
     return _pricing_done(tbl, msg)
+
+
+@portal_admin_bp.route("/settings/ai-instruction", methods=["GET", "POST"])
+def ai_instruction():
+    """One AI Agent instruction (16 Dec 2026): PhiXtra's standard text and the
+    "Always followed" rules, used by every business on every channel."""
+    r = _require_owner()
+    if r: return r
+    import one_instruction as OI
+    from db import get_db_connection as _gdc
+    _c = _gdc(); _cur = _c.cursor(); OI.ensure_tables(_cur); _c.commit()
+    _cur.execute("SELECT COUNT(*) FROM tenants WHERE ai_one_instruction_at IS NOT NULL")
+    _n = _cur.fetchone(); _n = (list(_n.values())[0] if isinstance(_n, dict) else _n[0]) if _n else 0
+    _cur.close(); _c.close()
+    if request.method == "POST":
+        try:
+            OI.save_standard(request.form.get("body"), request.form.get("always"), _admin_user())
+            try:
+                insert_audit_log(admin_username=_admin_user(), action="ai_standard_instruction_saved", details={})
+            except Exception:
+                pass
+            flash("Saved. Every business uses it from the next message.", "success")
+        except ValueError as e:
+            flash(str(e), "error")
+        return redirect(url_for("portal_admin.ai_instruction"))
+    std = OI.standard(fresh=True)
+    return render_template("portal/admin_ai_instruction.html", body=std["body"], always=std["always"],
+                           token=OI.NAME_TOKEN, switched=_n)

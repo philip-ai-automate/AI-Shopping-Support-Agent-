@@ -281,6 +281,22 @@
     </div>{% endif %}
     <div class="ab-hint">What the customer is told while they wait: step "Anything else". It uses your team's hours.</div>
 
+{% elif s.key == 'instr' and one %}
+    <div class="ab-hint" style="margin:0;color:#475569">Used on every channel: WhatsApp, website chat, email and Messenger.</div>
+    <details class="ab-item" style="background:#F5F3FF;border-color:#DDD6FE" title="PhiXtra's standard instruction, filled in with your business name">
+      <summary style="cursor:pointer;font-weight:700;color:#4C1D95;font-size:13.5px">Standard instruction from PhiXtra · show the full text</summary>
+      <div class="ab-hint" style="margin:6px 0">Your AI Agent already follows this. What you entered on this page is added after it, so you don't need to write anything.</div>
+      <pre style="white-space:pre-wrap;font-family:inherit;font-size:12.5px;line-height:1.55;margin:0;background:#fff;border:1px solid #E9E5FF;border-radius:10px;padding:10px 12px;color:#1E293B">{{ one.body }}</pre>
+    </details>
+    <div><label class="ab-l" for="f-ownrules">Your own rules <span style="font-weight:400;color:#64748B">· optional</span></label>
+      <input type="hidden" name="own_rules_shown" value="1">
+      <textarea class="ab-ta" id="f-ownrules" name="ai_own_rules" maxlength="20000" style="min-height:120px" placeholder="For example: Ask for the customer's company name before preparing a quotation." title="Write one rule per line, in your own words. Where a rule differs from the standard instruction, your rule wins.">{{ one.own }}</textarea>
+      <div class="ab-hint">Write one rule per line, in your own words.</div></div>
+    <div class="ab-item" style="background:#F8FAFC" title="Set by PhiXtra to protect your business and your customers. They can't be removed.">
+      <b style="font-size:13.5px;color:#0B1D40">Always followed</b>
+      <ul style="margin:2px 0 0;padding-left:18px;font-size:13px;color:#334155">{% for l in one.always %}<li>{{ l }}</li>{% endfor %}<li>If one of your own rules goes against these, these win.</li></ul>
+    </div>
+
 {% elif s.key == 'else' %}
     <div><label class="ab-l" for="f-else">Write it the way you would tell a new member of staff</label>
       <textarea class="ab-ta" id="f-else" name="else_text" maxlength="20000" style="min-height:100px" placeholder="{{ 'For example: We only supply businesses. Custom printed boxes need artwork before we can quote.' if b2b else ('For example: We don\'t give tax advice by chat; offer a call with an accountant instead.' if svc else 'For example: We don\'t ship outside the UK. Gift wrapping is free on request.') }}">{{ p.else_text }}</textarea></div>

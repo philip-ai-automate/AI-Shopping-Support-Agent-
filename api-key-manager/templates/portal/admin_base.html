@@ -374,6 +374,7 @@
     <div class="asb-sub {% if _st_group %}open{% endif %}">
       <a href="{{ url_for('portal_admin.admin_settings') }}" class="{% if _st_general %}active{% endif %}">General</a>
       <a href="{{ url_for('portal_admin.am_support_alerts') }}" class="{% if _st_ep == 'portal_admin.am_support_alerts' %}active{% endif %}">Support alerts</a>
+      {% if session.get('portal_admin_role','owner') == 'owner' %}<a href="{{ url_for('portal_admin.ai_instruction') }}" class="{% if _st_ep == 'portal_admin.ai_instruction' %}active{% endif %}" title="PhiXtra's standard AI Agent instruction and the Always followed rules">AI Agent instruction</a>{% endif %}
       {% if session.get('portal_admin_role','owner') == 'owner' %}
       <a href="{{ url_for('portal_admin.admin_team') }}" class="{% if _st_ep.startswith('portal_admin.admin_team') %}active{% endif %}">Team</a>
       <a href="{{ url_for('portal_admin.access_log') }}" class="{% if _st_ep.startswith('portal_admin.access_log') %}active{% endif %}">Access log</a>

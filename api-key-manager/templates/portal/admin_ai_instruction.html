@@ -1,0 +1,21 @@
+{% extends "portal/admin_base.html" %}
+{% block title %}AI Agent instruction — PhiXtra Admin{% endblock %}
+{% block content %}
+<div style="max-width:860px">
+  <h1 style="font-size:22px;font-weight:800;margin-bottom:6px">AI Agent standard instruction</h1>
+  <p class="muted" style="margin-bottom:20px">Used by every business, on every channel ({{ switched }} businesses switched over). Each business's own rules are added after it, and "Always followed" is added last.</p>
+  <form method="post" class="card" style="display:flex;flex-direction:column;gap:14px">
+    {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+    <div>
+      <label for="body" style="font-weight:700;display:block;margin-bottom:4px" title="{{ token }} is filled in with each business's name">Instruction text <span class="muted" style="font-weight:400">· {{ token }} is filled in with each business's name</span></label>
+      <textarea id="body" name="body" rows="12" style="width:100%;font-family:inherit;font-size:13.5px;line-height:1.5;padding:10px;border:1px solid var(--line);border-radius:10px">{{ body }}</textarea>
+    </div>
+    <div>
+      <label for="always" style="font-weight:700;display:block;margin-bottom:4px" title="Shown locked to businesses. They win over every other instruction, including a business's own rules.">Always followed <span class="muted" style="font-weight:400">· one rule per line, shown locked to businesses</span></label>
+      <textarea id="always" name="always" rows="7" style="width:100%;font-family:inherit;font-size:13.5px;line-height:1.5;padding:10px;border:1px solid var(--line);border-radius:10px">{{ always }}</textarea>
+    </div>
+    <div><button type="submit" class="btn btn-primary" title="Every business uses it from the next message">Save</button></div>
+    <p class="muted" style="font-size:13px;margin:0">Saving changes it for every business from the next message. Each business's own rules stay as they are.</p>
+  </form>
+</div>
+{% endblock %}

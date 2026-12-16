@@ -402,6 +402,8 @@ def sections(info: dict, p: dict, prod: dict, web: dict | None, can_web: bool) -
     add("languages", "Languages", "Your AI Agent answers in the customer's language")
     add("handover", "Hand-over rules", "When your AI Agent hands a customer to your team",
         [(bool(info.get("handover_on")), "At least one rule switched on")], group="handover")
+    if info.get("one_instr"):   # One AI Agent instruction (16 Dec 2026)
+        add("instr", "Your AI Agent's instructions", "How your AI Agent answers, on every channel", auto=True)
     add("else", "Anything else your AI Agent should know",
         "Your own instructions, and what customers are told when it doesn't know", group="else")
     # Fixed order by group (11 Dec 2026: Set up your AI Agent), numbered in that order.

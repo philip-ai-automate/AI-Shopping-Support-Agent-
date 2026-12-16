@@ -97,7 +97,10 @@ def page():
         web = AB.website_info(cur, tenant_id)
         p, first = AB.load(cur, tenant_id, info, prod)
         can_web = _plan_has(tenant_id, "store.website_connect")
-        owns = AB.own_instructions(info, _has_active_agent(cur, tenant_id))
+        import one_instruction as OI
+        info["one_instr"], _own_rules = OI.tenant_state(tenant_id)
+        # Switched over to one instruction: the old own instructions now live in "Your own rules".
+        owns = [] if info["one_instr"] else AB.own_instructions(info, _has_active_agent(cur, tenant_id))
 
         if request.method == "POST":
             from portal_routes import _store_info_actor, _kick_reembed, sync_all_to_meta, _WIZARD_MARKER, insert_audit_log
@@ -144,6 +147,10 @@ def page():
                         flash("WhatsApp didn't take the starter questions for " + "; ".join(bad)
                               + ". The website chat box and the buttons still work.", "warning")
             forget_count(tenant_id)
+            if info.get("one_instr") and request.form.get("own_rules_shown") == "1":
+                if OI.save_own_rules(tenant_id, request.form.get("ai_own_rules") or "", actor["audit_username"]):
+                    insert_audit_log(admin_username=actor["audit_username"], action="ai_own_rules_saved",
+                                     tenant_id=tenant_id, details={})
             prompt_changed = None
             for o in owns:
                 if o["field"] not in request.form:
@@ -193,6 +200,8 @@ def page():
         return render_template(
             "portal/about_business.html", customer=customer, info=info, p=p, first=first, secs=secs,
             sec={x["key"]: x for x in secs}, prod=prod, web=web, can_web=can_web, owns=owns,
+            one=({"body": OI.filled_body(info.get("name")), "own": _own_rules, "always": OI.always_lines()}
+                 if info.get("one_instr") else None),
             tasks=TASKS[group], if_not=IF_NOT, pay_opts=pay_options(p.get("sells") or "products"),
             days=DAYS, fixes=AB.corrections(cur, tenant_id), docs=AB.documents(cur, tenant_id),
             payment_terms=_payment_terms(tenant_id) if info["model"] == "b2b" else "",
