@@ -66,6 +66,12 @@ LIMIT_FIELDS = {
     "data_sources_limit": ("Excel product files", "num"),
     "i2q_allowance": ("Image to Quotation enquiries / month", "num"),
     "custom_connections": ("Custom app connections (✓ when 1 or more)", "tick"),
+    # 17 Dec 2026: pricing page v2
+    "ai_agents_limit": ("AI Agents you can set up", "num"),
+    "dashboards_limit": ("Custom dashboards", "num"),
+    "custom_reports_limit": ("Custom reports", "num"),
+    "has_ai_messages": ("Has AI Agent replies (✓ when 1 or more)", "tick"),
+    "has_i2q": ("Has Image to Quotation (✓ when 1 or more)", "tick"),
 }
 
 
@@ -80,7 +86,7 @@ _SEED = {
         ("Win more enquiries", [
             ("Never Miss an Enquiry", "enquiry-management-software", "ticks", ["inbox.page"], None, None, [Y, Y, Y]),
             ("Turn Website Visitors into Buyers", "ai-website-sales-agent", "ticks", ["store.website_connect"], None, None, [Y, Y, Y]),
-            ("Sell in Their Language", "multilingual-sales-chat", "ticks", ["inbox.translate"], None, None, [N, Y, Y]),
+            ("Reply in Their Language", "multilingual-sales-chat", "ticks", ["inbox.translate"], None, None, [N, Y, Y]),
             ("Win Back Abandoned Carts", "abandoned-cart-recovery", "ticks", ["woo.cart_recovery"], None, None, [N, Y, Y]),
             ("AI agent replies", "", "limit", [], "ai_messages_limit", None, ["Unlimited (fair use)"] * 3),
         ]),
@@ -267,6 +273,10 @@ def ensure_tables(cur):
     cur.execute("ALTER TABLE pricing_lines ADD COLUMN IF NOT EXISTS tip TEXT NOT NULL DEFAULT ''")
     cur.execute("ALTER TABLE pricing_lines ADD COLUMN IF NOT EXISTS on_card BOOLEAN NOT NULL DEFAULT FALSE")
     cur.execute("ALTER TABLE pricing_lines ADD COLUMN IF NOT EXISTS suffix TEXT NOT NULL DEFAULT ''")
+    # 17 Dec 2026 (pricing page v2): wording on the website's plan cards ('' = not on them;
+    # {v} = the plan's value), and lines shown on phixtra.com only, not in the portal's plan cards
+    cur.execute("ALTER TABLE pricing_lines ADD COLUMN IF NOT EXISTS site_card TEXT NOT NULL DEFAULT ''")
+    cur.execute("ALTER TABLE pricing_lines ADD COLUMN IF NOT EXISTS site_only BOOLEAN NOT NULL DEFAULT FALSE")
     cur.execute("SELECT COUNT(*) FROM pricing_lines WHERE tbl='one'")
     if cur.fetchone()[0] == 0:
         sort = 0
@@ -299,7 +309,7 @@ def _plans(cur):
     cur.execute("""SELECT id, slug, name, price_ngn, price_usd, price_dollars, annual_discount_pct,
                           ai_messages_limit, staff_limit, broadcasts_limit, products_limit,
                           photos_per_product, ai_designs_limit, data_sources_limit, support_line,
-                          i2q_allowance, custom_connections,
+                          i2q_allowance, custom_connections, ai_agents_limit, dashboards_limit, custom_reports_limit,
                           feat_advanced_ai, feat_broadcasts, feat_email_campaigns, feat_visual_match,
                           feat_fw_checkout, is_recommended
                    FROM plans""")
@@ -309,6 +319,8 @@ def _plans(cur):
     for slug, key in cur.fetchall():
         plans[slug].setdefault("_keys", set()).add(key)
     for p in plans.values():
+        p["has_ai_messages"] = p.get("ai_messages_limit")
+        p["has_i2q"] = p.get("i2q_allowance")
         keys = p.setdefault("_keys", set())
         for col in ("feat_advanced_ai", "feat_broadcasts", "feat_email_campaigns", "feat_visual_match", "feat_fw_checkout"):
             if p.get(col):
@@ -365,7 +377,8 @@ def _norm_site(tbl, site):
 def _lines(cur, tbl=None):
     ensure_tables(cur)
     q = """SELECT id, tbl, heading, text, link, kind, ticks, limit_field, requires_key,
-                  site_vals, review_note, hidden, sort, updated_at, updated_by, tip, on_card, suffix
+                  site_vals, review_note, hidden, sort, updated_at, updated_by, tip, on_card, suffix,
+                  site_card, site_only
            FROM pricing_lines {} ORDER BY tbl, sort, id"""
     if tbl:
         cur.execute(q.format("WHERE tbl=%s"), (tbl,))
@@ -383,6 +396,9 @@ def table_view(cur, tbl, pending=frozenset(), removed=frozenset()):
     for ln in _lines(cur, tbl):
         computed = {c: [_value(ln, plans.get(slugs[c])) for _n, slugs in T["columns"]] for c in T["channels"]}
         site = _norm_site(tbl, ln["site_vals"]) if ln["site_vals"] is not None else None
+        if ln["kind"] == "fixed":   # 17 Dec 2026: values typed in Admin, one per plan
+            computed = site or {c: [N] * len(T["columns"]) for c in T["channels"]}
+            site = None
         differs = site is not None and site != computed
         issues = []
         if ln["review_note"]:
@@ -453,7 +469,8 @@ def feed():
                     rows.append({"heading": r["heading"]})
                     last = r["heading"]
                 rows.append({"text": r["text"], "link": r["link"] or "", "values": r["shown"],
-                             "tip": r.get("tip") or "", "on_card": bool(r.get("on_card"))})
+                             "tip": r.get("tip") or "", "on_card": bool(r.get("on_card")),
+                             "site_card": r.get("site_card") or ""})
             out["tables"][tbl] = {"columns": v["columns"], "channels": v["channels"], "prices": v["prices"], "rows": rows}
         # Extras for the one plan set (14 Dec 2026): per extra enquiry and per extra team member a month
         cur.execute("SELECT key, price_gbp, price_usd, price_ngn FROM billing_extras WHERE key IN ('i2q_extra', 'extra_seat')")
@@ -518,7 +535,7 @@ def portal_plan_lines(cur):
     except Exception:
         B2C_HIDDEN_KEYS = frozenset()
     for r in v["rows"]:
-        if r["hidden"]:
+        if r["hidden"] or r.get("site_only"):
             continue
         _t = [k for k in (r.get("ticks") or []) if k]
         if _t and all(k in B2C_HIDDEN_KEYS for k in _t):

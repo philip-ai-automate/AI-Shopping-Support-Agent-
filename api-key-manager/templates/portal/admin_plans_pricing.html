@@ -129,6 +129,7 @@
           <td class="pp-src">
             {% if r.kind == 'ticks' %}<b>Ticks:</b> {{ r.ticks_named|join(', ') }}
             {% elif r.kind == 'limit' %}<b>Limit:</b> {{ r.limit_named }}
+            {% elif r.kind == 'fixed' %}<b>Typed values</b>
             {% else %}<b>Text:</b> each plan's support line{% endif %}
             {% if r.requires_key %}<br><b>Only if:</b> {{ r.requires_named }}{% endif %}
           </td>
@@ -166,6 +167,7 @@
                     <option value="ticks" {% if r.kind == 'ticks' %}selected{% endif %}>Plan ticks (✓ when the plan has all of them)</option>
                     <option value="limit" {% if r.kind == 'limit' %}selected{% endif %}>A plan limit (a number)</option>
                     <option value="support" {% if r.kind == 'support' %}selected{% endif %}>Each plan's support line</option>
+                    <option value="fixed" {% if r.kind == 'fixed' %}selected{% endif %}>Values I type for each plan</option>
                   </select></label>
                 <label class="pp-f" data-for="limit" {% if r.kind != 'limit' %}hidden{% endif %}>Plan limit
                   <select name="limit_field">{% for f, lab in limit_fields.items() %}<option value="{{ f }}" {% if f == r.limit_field %}selected{% endif %}>{{ lab[0] }}</option>{% endfor %}</select></label>
@@ -173,6 +175,14 @@
                   <select name="requires_key"><option value="">— always —</option>
                     {% for g, k, lab in tick_choices %}<option value="{{ k }}" {% if k == r.requires_key %}selected{% endif %}>{{ lab }}</option>{% endfor %}
                   </select></label>
+              </div>
+              <div class="pp-grid" data-for="fixed" style="margin-top:12px" {% if r.kind != 'fixed' %}hidden{% endif %}>
+                {% for c in view.columns %}<label class="pp-f">{{ c }}<input type="text" name="fixed_val" value="{{ r.computed[ch][loop.index0] if r.kind == 'fixed' else '' }}" maxlength="40" placeholder="✓ or — or text"></label>{% endfor %}
+              </div>
+              <div class="pp-grid" style="margin-top:12px">
+                <label class="pp-f" title="Shown on the plan cards on phixtra.com/pricing, for each plan where this line first appears or its value changes. {v} becomes the plan's value. Leave empty to keep it off the cards.">Wording on the website plan cards ⓘ<input type="text" name="site_card" value="{{ r.site_card }}" maxlength="120" placeholder="e.g. {v} AI Agent replies a month"></label>
+                <label class="pp-f" style="flex-direction:row;align-items:center;gap:8px" title="Shown on phixtra.com/pricing only, not on the plan cards in the portal.">
+                  <input type="checkbox" name="site_only" value="1" style="width:auto" {% if r.site_only %}checked{% endif %}> Website only ⓘ</label>
               </div>
               <div class="pp-f" data-for="ticks" style="margin-top:12px" {% if r.kind != 'ticks' %}hidden{% endif %}>Plan ticks
                 <div class="pp-ticks">

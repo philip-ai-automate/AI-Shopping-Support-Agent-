@@ -324,10 +324,11 @@
     {% endfor %}
   </ul>
   <div class="plan-amounts">
-    {% for ln in plan_lines[plan.slug] if ln.text in ('Image to Quotation', '24/7 Enquiry Desk', 'Team members included') %}
+    {# 17 Dec 2026: amounts come from the "Usage each month" lines (pricing page v2) #}
+    {% for ln in plan_lines[plan.slug] if ln.text in ('Image to Quotation enquiries', 'AI Agent replies', 'Team members') %}
     {% if ln.value != '—' %}
-    <div>{% if ln.text == 'Image to Quotation' %}<b>{{ ln.value|replace(' a month', '') }}</b> Image to Quotation enquiries a month
-      {% elif ln.text == '24/7 Enquiry Desk' %}<b>{{ ln.value|replace(' replies a month', '') }}</b> AI Agent replies a month
+    <div>{% if ln.text == 'Image to Quotation enquiries' %}<b>{{ ln.value }}</b> Image to Quotation enquiries a month
+      {% elif ln.text == 'AI Agent replies' %}<b>{{ ln.value }}</b> AI Agent replies a month
       {% else %}<b>{{ ln.value }}</b> team member{{ '' if ln.value == '1' else 's' }}{% endif %}</div>
     {% endif %}
     {% endfor %}
@@ -350,10 +351,7 @@
     {% for on, label in _yes %}{% if on %}<li><span class="feat-yes">✓</span><span class="feat-lbl">{{ label|safe }}</span></li>{% endif %}{% endfor %}
     {% if 'inbox.translate' in f %}<li><span class="feat-yes">✓</span><span class="feat-lbl">Multilingual Enquiries</span></li>
     {% else %}<li><span class="feat-no">✗</span><span class="feat-lbl muted">Multilingual Enquiries</span></li>{% endif %}
-    {% if _has_woocommerce and not b2c_features_hidden %}
-    {% if 'woo.cart_recovery' in f %}<li><span class="feat-yes">✓</span><span class="feat-lbl">Order Recovery</span></li>
-    {% else %}<li><span class="feat-no">✗</span><span class="feat-lbl muted">Order Recovery</span></li>{% endif %}
-    {% endif %}
+    {# 17 Dec 2026 (user): Order Recovery is not offered, so it is not listed. #}
     {% for on, label in [
         (plan.channel_mode == 'dual', '<strong>WhatsApp + Website</strong> AI Agent'),
         ('voice.calls' in f, 'WhatsApp calls'),

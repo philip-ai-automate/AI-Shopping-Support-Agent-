@@ -7066,7 +7066,7 @@ def admin_plans_pricing_line(line_id):
             if not new_text:
                 flash("The wording can't be empty.", "danger")
                 return redirect(url_for("portal_admin.admin_plans_pricing", tbl=tbl, open=line_id))
-            kind = request.form.get("kind") if request.form.get("kind") in ("ticks", "limit", "support") else "ticks"
+            kind = request.form.get("kind") if request.form.get("kind") in ("ticks", "limit", "support", "fixed") else "ticks"
             ticks = [k for k in request.form.getlist("ticks") if k][:12] if kind == "ticks" else []
             if kind == "ticks" and not ticks:
                 flash("Choose at least one tick, or pick a limit or the support line.", "danger")
@@ -7082,6 +7082,12 @@ def admin_plans_pricing_line(line_id):
                         ((request.form.get("tip") or "").strip()[:400],
                          (request.form.get("suffix") or "")[:40] if kind == "limit" else "",
                          request.form.get("on_card") == "1", line_id))
+            # 17 Dec 2026 (pricing page v2): website card wording, website-only lines, typed values
+            cur.execute("UPDATE pricing_lines SET site_card=%s, site_only=%s WHERE id=%s",
+                        ((request.form.get("site_card") or "").strip()[:120], request.form.get("site_only") == "1", line_id))
+            if kind == "fixed":
+                vals = [((v or "").strip()[:40] or "—") for v in request.form.getlist("fixed_val")]
+                cur.execute("UPDATE pricing_lines SET site_vals=%s WHERE id=%s", (_json.dumps(vals), line_id))
             cur.execute("""UPDATE pricing_lines SET text=%s, link=%s, heading=%s, kind=%s, ticks=%s, limit_field=%s,
                            requires_key=%s, review_note=CASE WHEN text<>%s OR ticks<>%s THEN NULL ELSE review_note END,
                            updated_at=NOW(), updated_by=%s WHERE id=%s""",
