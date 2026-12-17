@@ -11,6 +11,7 @@ channels). Never WhatsApp. Never raises.
 """
 import os
 import threading
+import time
 from urllib.parse import quote
 
 import psycopg2.extras
@@ -91,7 +92,9 @@ def _send(tenant_id: int, person: dict, thread_id: int, kind: str, who: str, rem
         requests.post(os.getenv("WA_GATEWAY_INTERNAL_URL", "http://127.0.0.1:8001") + "/internal/push-send",
                       json={"tenant_id": int(tenant_id), "team_member_ids": person.get("member_ids") or [],
                             "include_owner": bool(person.get("owner")), "title": title[:120], "body": body[:180],
-                            "url": url, "tag": f"email-wait-{thread_id}"},
+                            "url": url,
+                            # 17 Dec 2026 (user): each alert shows separately on the phone
+                            "tag": f"email-wait-{thread_id}" + ("" if reminder else f"-{int(time.time() * 1000)}")},
                       headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")}, timeout=15)
     except Exception as e:
         print("⚠️ email wait alert (app):", e)

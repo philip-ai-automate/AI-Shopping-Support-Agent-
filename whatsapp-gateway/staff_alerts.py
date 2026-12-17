@@ -38,6 +38,21 @@ from data_crypto import enc as _enc, dec as _dec   # visitor details + previews 
 from meta_sender import send_text, send_template
 
 NEW_CHAT_WINDOW = timedelta(hours=2)   # one alert per chat per 2 hours
+
+# 17 Dec 2026 (user): every AI hand-over is its own record and its own alert,
+# on every channel, and each shows separately on the phone (no stacking).
+# The 2-hour window above still applies to "new chat" alerts only.
+def _alert_tag(base: str, reason: str, alert_id) -> str:
+    return f"{base}-h{alert_id}" if reason == "handoff" and alert_id else base
+
+
+def _one_reminder_per_chat(cur, tenant_id: int, channel: str, chat_key: str) -> None:
+    """A new hand-over alert restarts the chat's 10-minute reminder clock:
+    earlier alerts of the same chat send no reminder of their own."""
+    cur.execute("""UPDATE chat_alerts SET reminder_sent_at = NOW()
+                    WHERE tenant_id=%s AND channel=%s AND chat_key=%s
+                      AND reminder_sent_at IS NULL AND replied_at IS NULL""",
+                (tenant_id, channel, chat_key))
 REMINDER_AFTER  = timedelta(minutes=10)
 _PORTAL = os.getenv("PORTAL_BASE_URL", "https://portal.phixtra.com").rstrip("/")
 _WAT = timezone(timedelta(hours=1))
@@ -450,13 +465,15 @@ async def alert_chat_needs_reply(tenant_id: int, phone_number_id: str, customer_
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
         _ensure_schema(cur)
-        cur.execute("""
-            SELECT recipients FROM chat_alerts
-             WHERE tenant_id=%s AND channel='whatsapp' AND chat_key=%s
-               AND first_alert_at > NOW() - %s
-             LIMIT 1
-        """, (tenant_id, _digits(customer_phone), NEW_CHAT_WINDOW))
-        _prev = cur.fetchone()
+        _prev = None
+        if reason != "handoff":        # every hand-over alerts (17 Dec 2026)
+            cur.execute("""
+                SELECT recipients FROM chat_alerts
+                 WHERE tenant_id=%s AND channel='whatsapp' AND chat_key=%s
+                   AND first_alert_at > NOW() - %s
+                 LIMIT 1
+            """, (tenant_id, _digits(customer_phone), NEW_CHAT_WINDOW))
+            _prev = cur.fetchone()
         if _prev:
             conn.commit()
             # Already alerted for this chat: whoever took it over hears about
@@ -479,12 +496,15 @@ async def alert_chat_needs_reply(tenant_id: int, phone_number_id: str, customer_
         cur.execute("SELECT name FROM tenants WHERE id=%s", (tenant_id,))
         account = ((cur.fetchone() or {}).get("name") or "Your business").strip()
         label = _customer_label(cur, phone_number_id, customer_phone, profile_name)
+        if reason == "handoff":
+            _one_reminder_per_chat(cur, tenant_id, "whatsapp", _digits(customer_phone))
         cur.execute("""
             INSERT INTO chat_alerts (tenant_id, channel, chat_key, phone_number_id, reason,
                                      customer_label, preview, recipients)
-            VALUES (%s, 'whatsapp', %s, %s, %s, %s, %s, %s)
+            VALUES (%s, 'whatsapp', %s, %s, %s, %s, %s, %s) RETURNING id
         """, (tenant_id, _digits(customer_phone), phone_number_id, reason, _enc(label),
               _enc((text or "")[:500]), psycopg2.extras.Json(recips)))
+        _aid = (cur.fetchone() or {}).get("id")
         conn.commit()
     except Exception as e:
         conn.rollback()
@@ -495,7 +515,7 @@ async def alert_chat_needs_reply(tenant_id: int, phone_number_id: str, customer_
     when = datetime.now(_WAT).strftime("%-d %b, %H:%M WAT")
     await _deliver(recips, account=account, label=label, preview=text, when=when, reminder=False,
                    tenant_id=tenant_id, url=push_notify.chat_url("whatsapp", _digits(customer_phone)),
-                   tag=f"chat-{tenant_id}-{_digits(customer_phone)}", reason=reason)
+                   tag=_alert_tag(f"chat-{tenant_id}-{_digits(customer_phone)}", reason, _aid), reason=reason)
     print(f"✅ [STAFF ALERT] tenant={tenant_id} chat={_digits(customer_phone)} → {len(recips)} recipient(s) ({reason})")
     return alerted
 
@@ -513,13 +533,14 @@ async def alert_messenger_needs_reply(tenant_id: int, chat_key: str, text: str,
     label = "Facebook contact ····" + chat_key.rsplit(":", 1)[-1][-4:]
     try:
         _ensure_schema(cur)
-        cur.execute("""SELECT 1 FROM chat_alerts
-                        WHERE tenant_id=%s AND channel='messenger' AND chat_key=%s
-                          AND first_alert_at > NOW() - %s AND reason = %s LIMIT 1""",
-                    (tenant_id, chat_key, NEW_CHAT_WINDOW, reason))
-        if cur.fetchone():
-            conn.commit()
-            return False
+        if reason != "handoff":        # every hand-over alerts (17 Dec 2026)
+            cur.execute("""SELECT 1 FROM chat_alerts
+                            WHERE tenant_id=%s AND channel='messenger' AND chat_key=%s
+                              AND first_alert_at > NOW() - %s AND reason = %s LIMIT 1""",
+                        (tenant_id, chat_key, NEW_CHAT_WINDOW, reason))
+            if cur.fetchone():
+                conn.commit()
+                return False
         # 10 Dec 2026 (board 19): only people ticked for THIS Page (team_member_fb_pages).
         _page = chat_key.split(":")[1] if chat_key.count(":") >= 2 else ""
         cur.execute("""SELECT tm.id, tm.name, tm.email, tm.alert_phone, tm.alert_reminder
@@ -538,12 +559,15 @@ async def alert_messenger_needs_reply(tenant_id: int, chat_key: str, text: str,
             return False
         cur.execute("SELECT name FROM tenants WHERE id=%s", (tenant_id,))
         account = ((cur.fetchone() or {}).get("name") or "Your business").strip()
+        if reason == "handoff":
+            _one_reminder_per_chat(cur, tenant_id, "messenger", chat_key)
         cur.execute("""
             INSERT INTO chat_alerts (tenant_id, channel, chat_key, phone_number_id, reason,
                                      customer_label, preview, recipients)
-            VALUES (%s, 'messenger', %s, NULL, %s, %s, %s, %s)
+            VALUES (%s, 'messenger', %s, NULL, %s, %s, %s, %s) RETURNING id
         """, (tenant_id, chat_key, reason, _enc(label), _enc((text or "")[:500]),
               psycopg2.extras.Json(recips)))
+        _aid = (cur.fetchone() or {}).get("id")
         conn.commit()
     except Exception as e:
         conn.rollback()
@@ -555,7 +579,7 @@ async def alert_messenger_needs_reply(tenant_id: int, chat_key: str, text: str,
     await _deliver(recips, account=account, label=label, preview=text, when=when, reminder=False,
                    channel="Messenger", tenant_id=tenant_id,
                    url=push_notify.chat_url("messenger", chat_key),
-                   tag=f"chat-{tenant_id}-{chat_key}", reason=reason)
+                   tag=_alert_tag(f"chat-{tenant_id}-{chat_key}", reason, _aid), reason=reason)
     print(f"✅ [STAFF ALERT] tenant={tenant_id} messenger chat → {len(recips)} recipient(s) ({reason})")
     return True
 
@@ -751,16 +775,18 @@ async def process_web_chat_alerts() -> int:
         seen = set()
         for q in sorted(cur.fetchall() or [], key=lambda r: r["id"]):
             q["label"], q["preview"] = _dec(q["label"]), _dec(q["preview"])
+            _ho = q.get("reason") == "handoff"     # every hand-over alerts (17 Dec 2026)
             k = (q["tenant_id"], q["session_id"])
-            if k in seen:
-                continue
-            seen.add(k)
-            cur.execute("""SELECT 1 FROM chat_alerts WHERE tenant_id=%s AND channel='web' AND chat_key=%s
-                             AND first_alert_at > NOW() - %s LIMIT 1""",
-                        (q["tenant_id"], q["session_id"], NEW_CHAT_WINDOW))
-            if cur.fetchone():
-                replied.append(q)
-                continue
+            if not _ho:
+                if k in seen:
+                    continue
+                seen.add(k)
+                cur.execute("""SELECT 1 FROM chat_alerts WHERE tenant_id=%s AND channel='web' AND chat_key=%s
+                                 AND first_alert_at > NOW() - %s LIMIT 1""",
+                            (q["tenant_id"], q["session_id"], NEW_CHAT_WINDOW))
+                if cur.fetchone():
+                    replied.append(q)
+                    continue
             _wn, _we = _web_identity(cur, q["tenant_id"], q["session_id"])
             recips = _only_who_may_see(cur, q["tenant_id"], _web_recipients(cur, q["tenant_id"]),
                                        _wn, _we, "web:" + q["session_id"])
@@ -771,11 +797,14 @@ async def process_web_chat_alerts() -> int:
                 continue
             cur.execute("SELECT name FROM tenants WHERE id=%s", (q["tenant_id"],))
             account = ((cur.fetchone() or {}).get("name") or "Your business").strip()
+            if _ho:
+                _one_reminder_per_chat(cur, q["tenant_id"], "web", q["session_id"])
             cur.execute("""
                 INSERT INTO chat_alerts (tenant_id, channel, chat_key, reason, customer_label, preview, recipients)
-                VALUES (%s, 'web', %s, %s, %s, %s, %s)
+                VALUES (%s, 'web', %s, %s, %s, %s, %s) RETURNING id
             """, (q["tenant_id"], q["session_id"], q["reason"], _enc(q["label"]), _enc(q["preview"]),
                   psycopg2.extras.Json(recips)))
+            q["alert_id"] = (cur.fetchone() or {}).get("id")
             todo.append((recips, account, q))
         cur.execute("DELETE FROM web_chat_alert_queue WHERE processed_at < NOW() - INTERVAL '7 days'")
         conn.commit()
@@ -793,7 +822,8 @@ async def process_web_chat_alerts() -> int:
         await _deliver(recips, account=account, label=q["label"] or "Website visitor",
                        preview=q["preview"] or "", when=when, reminder=False, channel="Website chat",
                        tenant_id=q["tenant_id"], url=push_notify.chat_url("web", q["session_id"]),
-                       tag=f"chat-{q['tenant_id']}-{q['session_id']}")
+                       tag=_alert_tag(f"chat-{q['tenant_id']}-{q['session_id']}", q.get("reason"), q.get("alert_id")),
+                       reason=q.get("reason") or "new_chat")
         print(f"✅ [STAFF ALERT] tenant={q['tenant_id']} web chat={q['session_id']} → {len(recips)} recipient(s) ({q['reason']})")
     return len(todo)
 
