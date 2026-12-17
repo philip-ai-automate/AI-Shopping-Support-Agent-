@@ -156,7 +156,7 @@
         {% if current.is_trial %}
           {% if current.is_wa_ai_trial %}2-week free AI trial
           &nbsp;·&nbsp; Last day {{ current.trial_last_day.strftime('%-d %b %Y') if current.trial_last_day }}
-          {% else %}Free 30-day Pro trial
+          {% else %}Free 30-day Scale trial
           &nbsp;·&nbsp; Ends {{ current.trial_ends_at.strftime('%-d %b %Y') if current.trial_ends_at }}{% endif %}
         {% else %}
           {{ current.billing_cycle | capitalize }} billing
@@ -190,7 +190,7 @@
     {% set fair = (current.plan_slug or '').startswith('b2b') %}{# B2B plans: unlimited, fair use (2026-10-31) #}
     <div class="usage-counts">
       <span class="usage-num">{{ current.messages_used }}</span>
-      <span class="usage-denom">{% if fair %} AI replies this month · Unlimited (fair use){% else %} / {{ current.ai_messages_limit if current.ai_messages_limit != -1 else '∞' }} AI messages{% endif %}</span>
+      <span class="usage-denom">{% if fair %} AI replies this month · Unlimited (fair use){% else %} / {{ current.ai_messages_limit if current.ai_messages_limit != -1 else '∞' }} AI Agent replies{% endif %}</span>
     </div>
   </div>
 
@@ -219,9 +219,9 @@
   {% elif current.is_trial and current.trial_days_left <= 7 %}
   <div style="background:#FDF4FF;border:1px solid #E9D5FF;border-radius:10px;
               padding:12px 16px;font-size:13px;color:#6D28D9;margin-top:14px">
-    ⏳ Your free Pro trial ends in <strong>{{ current.trial_days_left }} day{{ 's' if current.trial_days_left != 1 }}</strong>.
-    After that your account moves to the Free plan (100 AI messages/mo).
-    Upgrade now to keep Pro features.
+    ⏳ Your free Scale trial ends in <strong>{{ current.trial_days_left }} day{{ 's' if current.trial_days_left != 1 }}</strong>.
+    After that your account moves to the Free plan ({{ current.free_plan_name }}), which has no AI Agent replies.
+    Upgrade now to keep Scale features.
   </div>
   {% endif %}
 
@@ -239,7 +239,7 @@
   {% elif pct >= 80 %}
   <div style="background:#FFFAEB;border:1px solid #FEC84B;border-radius:10px;
               padding:10px 14px;font-size:13px;color:#B54708;margin-top:14px">
-    ⚠️ You've used {{ pct }}% of your monthly AI messages. Consider upgrading before you run out.
+    ⚠️ You've used {{ pct }}% of your monthly AI Agent replies. Consider upgrading before you run out.
   </div>
   {% endif %}
 </div>
@@ -381,7 +381,7 @@
       <span class="feat-lbl">
         {% if (plan.slug or '').startswith('b2b') %}<strong>Unlimited</strong> AI replies (fair use){% else %}
         <strong>{{ plan.ai_messages_limit if plan.ai_messages_limit != -1 else 'Unlimited' }}</strong>
-        AI messages/mo{% endif %}
+        AI Agent replies/mo{% endif %}
       </span>
     </li>
     <li>
@@ -519,7 +519,7 @@
     <div style="flex:1;min-width:220px"><strong>Extra team seat</strong> · {{ ccy_sign }}{{ '{:,.0f}'.format(seat_price) }} a month<br>
       <a href="/team" style="font-size:13px">Add a seat on the Team page →</a></div>
     {% endif %}
-    <div style="flex:1;min-width:220px"><strong>More AI messages</strong>{% if ai_pack_from %} · from {{ ('₦' ~ "{:,}".format(ai_pack_from.price_ngn)) if (plan_ccy == 'NGN' and ai_pack_from.price_ngn) else ('£' ~ "%.0f"|format(ai_pack_from.price_pence / 100)) }} for {{ "{:,}".format(ai_pack_from.credits) }}{% endif %}<br>
+    <div style="flex:1;min-width:220px"><strong>More AI Agent replies</strong>{% if ai_pack_from %} · from {{ ('₦' ~ "{:,}".format(ai_pack_from.price_ngn)) if (plan_ccy == 'NGN' and ai_pack_from.price_ngn) else (('$' if (ai_pack_from.currency or '')|upper == 'USD' else '£') ~ "%.0f"|format(ai_pack_from.price_pence / 100)) }} for {{ "{:,}".format(ai_pack_from.credits) }}{% endif %}<br>
       <a href="/billing" style="font-size:13px">Buy on Buy Credits →</a></div>
   </div>
 </div>

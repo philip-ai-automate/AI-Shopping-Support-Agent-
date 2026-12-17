@@ -165,17 +165,17 @@ def dismiss(tenant_id: int) -> None:
 # ── The check ────────────────────────────────────────────────────────────────
 def _wording(kind: str, used: int, limit: int, extra: int, renew: date, level: int = 0) -> dict:
     if kind == "level":
-        return {"title": f"{level}% of this month's AI messages used",
+        return {"title": f"{level}% of this month's AI Agent replies used",
                 "body": f"{used:,} of {limit:,}. Top up so your AI Agent keeps answering every enquiry."}
     if kind == "using_extra":
-        return {"title": "This month's AI messages are all used",
-                "body": f"Your AI Agent is now using your extra AI messages: {extra:,} left."}
+        return {"title": "This month's AI Agent replies are all used",
+                "body": f"Your AI Agent is now using your extra replies: {extra:,} left."}
     if kind == "stopped":
-        return {"title": "This month's AI messages are all used",
+        return {"title": "This month's AI Agent replies are all used",
                 "body": f"Your AI Agent has stopped replying until {_fmt_date(renew)}. "
-                        "Buy AI messages to turn it back on now."}
+                        "Buy more AI Agent replies to turn it back on now."}
     # extra low
-    return {"title": f"Only {extra:,} extra AI messages left",
+    return {"title": f"Only {extra:,} extra AI Agent replies left",
             "body": "Top up so your AI Agent keeps answering."}
 
 

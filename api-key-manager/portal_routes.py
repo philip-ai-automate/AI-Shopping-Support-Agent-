@@ -8603,8 +8603,8 @@ def billing_checkout():
                 "product_data": ({"name": f"{credits} extra AI designs",
                                   "description": "For the AI Post Designer. One-time, doesn't renew."}
                                  if pkg.get("package_type") == "design_topup" else
-                                 {"name": f"{credits:,} extra AI messages",
-                                  "description": "Used after your plan's monthly AI messages. One-time, never expires."}
+                                 {"name": f"{credits:,} extra AI Agent replies",
+                                  "description": "Used after your plan's monthly AI Agent replies. One-time, never expires."}
                                  if pkg.get("package_type") == "ai_messages" else
                                  {"name": f"{credits:,} extra Image to Quotation enquiries",
                                   "description": "Used after your plan's monthly Image to Quotation enquiries. One-time, never expires."}
@@ -8696,7 +8696,7 @@ def billing_checkout_ngn():
                              "name": f"{customer.get('first_name','')} {customer.get('last_name','')}".strip()},
                 "customizations": {"title": "PhiXtra top-up",
                                    "description": (f"{pkg['credits']} extra AI designs" if is_designs else
-                                                   f"{int(pkg['credits']):,} extra AI messages" if pkg.get("package_type") == "ai_messages"
+                                                   f"{int(pkg['credits']):,} extra AI Agent replies" if pkg.get("package_type") == "ai_messages"
                                                    else f"{int(pkg['credits']):,} extra Image to Quotation enquiries" if pkg.get("package_type") == "i2q"
                                                    else f"{pkg['credits']} PhiXtra credits")},
                 "meta": {"invoice_id": str(invoice_id), "tenant_id": str(tenant_id)},
@@ -9071,7 +9071,7 @@ def _fulfil_topup_invoice(invoice_id: int, provider: str, paid_ref: str) -> bool
     conn.commit()
     cur2.close()
     if is_ai_msgs_pack:
-        _plan_set.timeline(tenant_id, f"Bought {credits:,} extra AI messages")
+        _plan_set.timeline(tenant_id, f"Bought {credits:,} extra AI Agent replies")
     if is_i2q_pack:
         _plan_set.timeline(tenant_id, f"Bought {credits:,} extra Image to Quotation enquiries")
 
@@ -9109,7 +9109,7 @@ def _fulfil_topup_invoice(invoice_id: int, provider: str, paid_ref: str) -> bool
               <h2 style="color:{BRAND}">{headline}</h2>
               <p>Hi {name},</p>
               {extra_para}
-              <p>We received your payment for <b>{credits:,} {'extra AI designs' if is_design_pack else ('extra AI messages' if is_ai_msgs_pack else 'credits')}</b>.</p>
+              <p>We received your payment for <b>{credits:,} {'extra AI designs' if is_design_pack else ('extra AI Agent replies' if is_ai_msgs_pack else 'credits')}</b>.</p>
               <p>Total: <b>{money_fmt(total, inv.get('currency') or 'gbp')}</b></p>
               <p><a href="{_PORTAL_BASE_URL}/invoices"
                  style="background:{BRAND};color:#fff;padding:10px 18px;border-radius:12px;text-decoration:none;display:inline-block">
@@ -19065,6 +19065,8 @@ def _tenant_country(tenant_id) -> str:
 PLAN_CURRENCY_SIGN = {"NGN": "₦", "GBP": "£", "USD": "$"}
 PLAN_CURRENCY_NAME = {"NGN": "Nigerian naira (₦)", "GBP": "British pounds (£)", "USD": "US dollars ($)"}
 _PLAN_PRICE_COL = {"NGN": "price_ngn", "GBP": "price_usd", "USD": "price_dollars"}
+# 17 Dec 2026 (user): one currency for all businesses, US dollars. None = by country again.
+ONE_CURRENCY = "USD"
 
 
 def _country_from_phone(number) -> str | None:
@@ -19082,7 +19084,13 @@ def _country_from_phone(number) -> str | None:
 def _plan_currency(customer) -> str | None:
     """'NGN', 'GBP' or 'USD' for this business's plan prices. No country
     saved → the country of its phone or WhatsApp number (only when written
-    with a country code); still unknown → None, and the Plans page asks."""
+    with a country code); still unknown → None, and the Plans page asks.
+
+    17 Dec 2026 (user): ONE currency for every business, US dollars, "for
+    now". Every plan, seat and pack is shown and paid in $. The country rule
+    below is kept for when more currencies come back."""
+    if ONE_CURRENCY:
+        return ONE_CURRENCY
     tenant_id = int(customer["tenant_id"])
     country = _tenant_country(tenant_id)
     if not country:
@@ -37934,7 +37942,7 @@ def billing_plans():
     ai_pack_from = None
     try:
         _c = get_db_connection(); _k = _c.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        _k.execute("""SELECT credits, price_pence, price_ngn FROM credit_packages
+        _k.execute("""SELECT credits, price_pence, price_ngn, currency FROM credit_packages
                        WHERE package_type='ai_messages' AND is_active ORDER BY credits LIMIT 1""")
         ai_pack_from = _k.fetchone(); _k.close(); _c.close()
     except Exception as e:

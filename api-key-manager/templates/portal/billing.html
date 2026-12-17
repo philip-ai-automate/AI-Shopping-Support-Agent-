@@ -1,6 +1,8 @@
 {% extends "portal/base.html" %}
 {% block title %}Buy Credits — PhiXtra Portal{% endblock %}
 {% block content %}
+{# 17 Dec 2026: a pack's price in its own currency (credit_packages.currency); $ for every business now #}
+{% macro pk_amt(pkg, dec=0) %}{{ '$' if (pkg.currency or '')|upper == 'USD' else '£' }}{{ ("%." ~ dec ~ "f")|format(pkg.price_pence / 100) }}{% endmacro %}
 
 <div class="page-header">
   <div>
@@ -60,15 +62,15 @@
   {# AI messages this month (6 Dec 2026): replaces the old Credit Balance box. #}
   <div class="card" style="padding:20px;">
     <div style="font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;
-                letter-spacing:0.07em;margin-bottom:8px;">AI messages this month</div>
+                letter-spacing:0.07em;margin-bottom:8px;">AI Agent replies this month</div>
     <div style="font-size:38px;font-weight:900;letter-spacing:-1.5px;color:var(--ink);line-height:1;">
       {{ "{:,}".format(plan_now.messages_used or 0) }}<span style="font-size:16px;color:var(--muted);font-weight:600;letter-spacing:0">
       / {% if plan_now.ai_messages_limit == -1 %}Unlimited{% else %}{{ "{:,}".format(plan_now.ai_messages_limit or 0) }}{% endif %}</span>
     </div>
     <div class="muted" style="margin-top:4px;font-size:13px;">on your {{ plan_now.plan_name or 'plan' }} plan</div>
     <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);">
-      Extra AI messages: <b style="color:var(--ink)">{{ "{:,}".format(extra_ai_messages) }}</b>
-      · used only after your plan's monthly AI messages run out. They never expire.
+      Extra AI Agent replies: <b style="color:var(--ink)">{{ "{:,}".format(extra_ai_messages) }}</b>
+      · used only after your plan's monthly replies run out. They never expire.
     </div>
   </div>
 
@@ -118,11 +120,11 @@
 {# ══ AI MESSAGE ALERTS (7 Dec 2026): the owner chooses; nothing ticked until then ══ #}
 {% if ai_alerts %}
 <div class="card" id="ai-alerts" style="margin-bottom:18px;padding:20px;border:2px solid #0B1D40">
-  <div style="font-weight:800;font-size:16px;color:var(--ink)">AI message alerts</div>
+  <div style="font-weight:800;font-size:16px;color:var(--ink)">AI Agent reply alerts</div>
   <div class="muted" style="font-size:13px">Choose when you want to know, so your AI Agent never stops answering enquiries.</div>
   <form method="POST" action="{{ url_for('portal.billing_ai_alerts_save') }}" style="margin-top:14px;display:flex;flex-direction:column;gap:16px">
     <fieldset style="border:0;margin:0;padding:0">
-      <legend style="font-weight:700;font-size:14px;color:var(--ink);padding:0;margin-bottom:8px">Tell me when this month's AI messages reach</legend>
+      <legend style="font-weight:700;font-size:14px;color:var(--ink);padding:0;margin-bottom:8px">Tell me when this month's AI Agent replies reach</legend>
       <div style="display:flex;flex-wrap:wrap;gap:8px">
         {% for l in ai_alerts.all_levels %}
         <label style="display:flex;align-items:center;gap:7px;border:1px solid {{ '#0B1D40' if l in ai_alerts.levels else 'var(--line)' }};background:{{ '#E8EEF8' if l in ai_alerts.levels else '#fff' }};border-radius:10px;padding:10px 12px;min-height:44px;box-sizing:border-box;cursor:pointer;font-size:14px;margin:0">
@@ -136,8 +138,8 @@
 
     <label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;cursor:pointer;margin:0">
       <input type="checkbox" name="extra_on" value="1" style="width:auto;margin:0" {% if ai_alerts.extra_on %}checked{% endif %}/>
-      Also tell me when my extra AI messages drop below
-      <input type="number" name="extra_below" min="1" max="1000000" value="{{ ai_alerts.extra_below }}" aria-label="Extra AI messages alert level" style="width:100px;padding:8px 10px;font-size:14px"/>
+      Also tell me when my extra AI Agent replies drop below
+      <input type="number" name="extra_below" min="1" max="1000000" value="{{ ai_alerts.extra_below }}" aria-label="Extra AI Agent replies alert level" style="width:100px;padding:8px 10px;font-size:14px"/>
     </label>
 
     <fieldset style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px">
@@ -161,7 +163,7 @@
     </fieldset>
 
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-      <span class="muted" style="font-size:13px">Each alert comes once a month. They start again when your AI messages renew.</span>
+      <span class="muted" style="font-size:13px">Each alert comes once a month. They start again when your AI Agent replies renew.</span>
       <button type="submit" class="btn" style="background:#0B1D40;color:#fff;border-color:#0B1D40">Save alerts</button>
     </div>
   </form>
@@ -203,10 +205,10 @@
       {% elif stripe_ready %}
       <form method="POST" action="{{ url_for('portal.billing_checkout') }}">
         <input type="hidden" name="package_id" value="{{ pkg.id }}"/>
-        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Pay £{{ "%.0f"|format(pkg.price_pence / 100) }}</button>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Pay {{ pk_amt(pkg) }}</button>
       </form>
       {% else %}
-      <div class="muted" style="font-size:13px">£{{ "%.0f"|format(pkg.price_pence / 100) }} — contact support to buy</div>
+      <div class="muted" style="font-size:13px">{{ pk_amt(pkg) }} — contact support to buy</div>
       {% endif %}
     </div>
     {% endfor %}
@@ -218,15 +220,15 @@
 {# ══ AI MESSAGE PACKS (6 Dec 2026) ══ #}
 {% if ai_packs %}
 <div class="card" id="ai-messages" style="margin-bottom:18px">
-  <div style="font-weight:800;font-size:16px;color:var(--ink)">More AI messages</div>
-  <div class="muted" style="font-size:13px">Keep your AI Agent answering every enquiry when your plan's monthly AI messages run out. One-time, never renews, never expires.</div>
+  <div style="font-weight:800;font-size:16px;color:var(--ink)">More AI Agent replies</div>
+  <div class="muted" style="font-size:13px">Keep your AI Agent answering every enquiry when your plan's monthly replies run out. One-time, never renews, never expires.</div>
   <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:14px">
     {% set _ai_off = plan_now.ai_messages_limit == 0 %}
     {% for pkg in ai_packs %}
     <div style="border:1px solid var(--line);border-radius:14px;padding:16px;min-width:220px;flex:1;display:flex;flex-direction:column;gap:8px">
-      <div style="font-size:18px;font-weight:800">{{ "{:,}".format(pkg.credits) }} AI messages</div>
+      <div style="font-size:18px;font-weight:800">{{ "{:,}".format(pkg.credits) }} AI Agent replies</div>
       {% if _ai_off %}
-      <div class="muted" style="font-size:13px">{{ '₦' ~ "{:,}".format(pkg.price_ngn) if (pkg.price_ngn and fw_ready) else '£' ~ "%.0f"|format(pkg.price_pence / 100) }} · Your plan has no AI Agent. <a href="{{ url_for('portal.billing_plans') }}">Choose a plan</a> first.</div>
+      <div class="muted" style="font-size:13px">{{ '₦' ~ "{:,}".format(pkg.price_ngn) if (pkg.price_ngn and fw_ready) else pk_amt(pkg) }} · Your plan has no AI Agent. <a href="{{ url_for('portal.billing_plans') }}">Choose a plan</a> first.</div>
       {% elif pkg.price_ngn and fw_ready %}
       <form method="POST" action="{{ url_for('portal.billing_checkout_ngn') }}">
         <input type="hidden" name="package_id" value="{{ pkg.id }}"/>
@@ -235,10 +237,10 @@
       {% elif stripe_ready %}
       <form method="POST" action="{{ url_for('portal.billing_checkout') }}">
         <input type="hidden" name="package_id" value="{{ pkg.id }}"/>
-        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Pay £{{ "%.0f"|format(pkg.price_pence / 100) }}</button>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Pay {{ pk_amt(pkg) }}</button>
       </form>
       {% else %}
-      <div class="muted" style="font-size:13px">£{{ "%.0f"|format(pkg.price_pence / 100) }} — contact support to buy</div>
+      <div class="muted" style="font-size:13px">{{ pk_amt(pkg) }} — contact support to buy</div>
       {% endif %}
     </div>
     {% endfor %}
@@ -270,7 +272,7 @@
       {% if stripe_ready and not (pkg.price_ngn and fw_ready) %}
       <form method="POST" action="{{ url_for('portal.billing_checkout') }}">
         <input type="hidden" name="package_id" value="{{ pkg.id }}"/>
-        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Pay £{{ "%.2f"|format(pkg.price_pence / 100) }} <span style="font-weight:500;opacity:.8">· by card</span></button>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Pay {{ pk_amt(pkg, 2) }} <span style="font-weight:500;opacity:.8">· by card</span></button>
       </form>
       {% endif %}
       {% if not stripe_ready and not (pkg.price_ngn and fw_ready) %}
@@ -299,7 +301,7 @@
       {# Price — hero #}
       <div style="display:flex;align-items:baseline;gap:4px;margin-bottom:4px;">
         <span style="font-size:32px;font-weight:900;letter-spacing:-1px;color:var(--ink);">
-          £{{ "%.2f"|format(pkg.price_pence / 100) }}
+          {{ pk_amt(pkg, 2) }}
         </span>
         <span class="muted" style="font-size:13px;">one-time</span>
       </div>
@@ -387,7 +389,7 @@
       </form>
       {% else %}
       <div class="muted" style="font-size:13px;text-align:center;">
-        £{{ "%.2f"|format(pkg.price_pence / 100) }} — contact support to purchase
+        {{ pk_amt(pkg, 2) }} — contact support to purchase
       </div>
       {% endif %}
     </div>

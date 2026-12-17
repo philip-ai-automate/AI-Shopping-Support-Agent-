@@ -2499,8 +2499,8 @@ def credit_packages():
         else:
             cur2 = conn.cursor()
             cur2.execute("""
-                INSERT INTO credit_packages (name, credits, price_pence, price_ngn, vat_rate, is_active, sort_order, features, package_type, billing_period)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                INSERT INTO credit_packages (name, credits, price_pence, price_ngn, vat_rate, is_active, sort_order, features, package_type, billing_period, currency)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'USD')""",
                 (name, credits, price_pence, price_ngn, vat_rate, is_active, sort_order, features_json, package_type, billing_period))
             conn.commit()
             cur2.close()

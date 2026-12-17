@@ -71,7 +71,7 @@ def generate_invoice_pdf(
     if kind == "designs":
         c.drawString(40, y, f"AI designs top-up: {credits} extra AI designs (AI Post Designer)")
     elif kind == "ai_messages":
-        c.drawString(40, y, f"AI messages top-up: {credits:,} extra AI messages")
+        c.drawString(40, y, f"AI Agent replies top-up: {credits:,} extra AI Agent replies")
     elif kind == "i2q":
         c.drawString(40, y, f"Image to Quotation top-up: {credits:,} extra enquiries")
     else:
