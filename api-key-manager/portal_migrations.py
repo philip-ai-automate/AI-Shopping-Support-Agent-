@@ -4247,6 +4247,10 @@ def ensure_portal_tables():
         cur.execute("ALTER TABLE website_sources ALTER COLUMN frequency SET DEFAULT 'manual'")
         cur.execute("ALTER TABLE website_sources ADD COLUMN IF NOT EXISTS site_title TEXT")
         cur.execute("ALTER TABLE website_sources ADD COLUMN IF NOT EXISTS pages_found INTEGER")
+        # Sync Website progress bar (17 Dec 2026): step, about how many pages, page being read, finish time
+        for _col, _typ in (("stage", "VARCHAR(12)"), ("pages_expected", "INTEGER"),
+                           ("now_reading", "TEXT"), ("finished_at", "TIMESTAMPTZ")):
+            cur.execute(f"ALTER TABLE website_sources ADD COLUMN IF NOT EXISTS {_col} {_typ}")
         # The business can let Sync website read its product pages too (2026-10-18),
         # for websites without a shop plugin or product list. Off by default.
         if not _column_exists(cur, "website_sources", "read_products"):

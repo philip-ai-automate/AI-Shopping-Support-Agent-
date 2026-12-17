@@ -37,4 +37,19 @@
   .ws-reading{display:flex;gap:10px;align-items:center;background:#FFF8E6;border:1px solid #F5D27A;border-radius:12px;padding:12px 16px;font-size:13.5px;margin-bottom:16px}
   .ws-spin{width:16px;height:16px;border:2px solid #E0B341;border-top-color:transparent;border-radius:50%;animation:wsspin 1s linear infinite;flex-shrink:0}
   @keyframes wsspin{to{transform:rotate(360deg)}}
+  /* Sync progress bar (17 Dec 2026) */
+  .ws-prog{display:flex;flex-direction:column;gap:10px;background:#FFF8E6;border:1px solid #F5D27A;border-radius:12px;padding:16px 18px;margin-bottom:16px}
+  .ws-prog-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .ws-prog-msg{font-size:14.5px}
+  .ws-prog-side{font-size:13px;color:#4A5568}
+  .ws-prog-track{height:10px;background:#F3E2B3;border-radius:999px;overflow:hidden}
+  .ws-prog-fill{height:10px;background:#0B1D40;border-radius:999px;transition:width .6s ease}
+  .ws-prog-steps{display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;color:#4A5568}
+  .ws-prog-steps .is-now{color:#030C18;font-weight:700}
+  .ws-prog-note{font-size:12.5px;color:#4A5568;word-break:break-word}
+  .ws-prog.done{background:#E7F6EE;border-color:#9FD8B7;color:#0F3D26}
+  .ws-prog.done .ws-prog-track{background:#C8EBD6}
+  .ws-prog.done .ws-prog-fill{background:#1E7A4C}
+  .ws-prog.done .ws-prog-side,.ws-prog.done .ws-prog-steps{color:#0F3D26}
+  @media (prefers-reduced-motion: reduce){.ws-prog-fill{transition:none}}
 </style>

@@ -2,7 +2,7 @@
 {% block title %}Sync Website — PhiXtra Portal{% endblock %}
 {% block content %}
 {% include "portal/_website_styles.html" %}
-{% if source and source.status in ('pending', 'reading') %}<meta http-equiv="refresh" content="8">{% endif %}
+{% if source and source.status in ('pending', 'reading') %}<noscript><meta http-equiv="refresh" content="8"></noscript>{% endif %}
 
 <div class="si-header">
   <div class="si-title">🔄 Sync Website</div>
@@ -15,8 +15,66 @@
 </div>
 {% else %}
 
-{% if source.status in ('pending', 'reading') %}
-<div class="ws-reading" role="status"><div class="ws-spin"></div><div><strong>Reading your website…</strong> {{ source.pages_read or 0 }} page{{ 's' if (source.pages_read or 0) != 1 }} read so far. This page updates by itself.</div></div>
+{% if source.status in ('pending', 'reading') or (just_done and source.status == 'done') %}
+{# Sync progress bar (17 Dec 2026): 1 finding pages, 2 reading pages, 3 updating your AI Agent, then completed.
+   static/JS below asks /store-info/website/sync/status every 3 seconds. #}
+{% set p = progress %}
+<div id="wsProg" class="ws-prog{% if p.step == 4 %} done{% endif %}" role="status" aria-live="polite"
+     data-url="{{ url_for('portal.store_info_website_sync_status') }}" data-step="{{ p.step }}">
+  <div class="ws-prog-top">
+    <div class="ws-prog-msg" id="wsProgMsg">
+      {%- if p.step == 4 %}<strong>Completed.</strong> {{ source.pages_read or 0 }} page{{ 's' if (source.pages_read or 0) != 1 }} read. Your AI Agent is now using them.
+      {%- elif p.step == 3 %}<strong>Updating your AI Agent…</strong> {{ p.read }} page{{ 's' if p.read != 1 }} read. Your AI Agent is learning them now.
+      {%- elif p.step == 2 %}<strong>Reading your website…</strong> {{ p.read }} of about {{ p.expected or p.read }} pages read.
+      {%- else %}<strong>Reading your website…</strong> Finding your pages.{% endif -%}
+    </div>
+    <div class="ws-prog-side" id="wsProgSide">{{ p.pct }}%{% if p.eta %} · {{ p.eta }}{% endif %}{% if p.step == 4 and p.finished %} · finished {{ p.finished }}{% endif %}</div>
+  </div>
+  <div class="ws-prog-track" role="progressbar" aria-label="Sync progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ p.pct }}" id="wsProgTrack">
+    <div class="ws-prog-fill" id="wsProgFill" style="width:{{ p.pct }}%"></div>
+  </div>
+  <div class="ws-prog-steps" id="wsProgSteps">
+    {% for n, label in [(1, 'Finding pages'), (2, 'Reading pages'), (3, 'Updating your AI Agent')] %}
+    <span class="{% if p.step > n %}is-done{% elif p.step == n %}is-now{% endif %}">{% if p.step > n %}✓{% elif p.step == n %}●{% else %}○{% endif %} {{ label }}</span>
+    {% endfor %}
+  </div>
+  <div class="ws-prog-note" id="wsProgNote"{% if p.step == 4 %} hidden{% endif %}>{% if p.now %}Now reading: {{ p.now }} · {% endif %}You can leave this page; the sync carries on.</div>
+</div>
+<script>
+(function(){
+  var box = document.getElementById('wsProg'); if (!box || box.dataset.step === '4') return;
+  var url = box.dataset.url, steps = ['Finding pages', 'Reading pages', 'Updating your AI Agent'];
+  function esc(s){ var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+  function plural(n){ return n === 1 ? 'page' : 'pages'; }
+  function paint(p){
+    var msg;
+    if (p.step === 3) msg = '<strong>Updating your AI Agent…</strong> ' + p.read + ' ' + plural(p.read) + ' read. Your AI Agent is learning them now.';
+    else if (p.step === 2) msg = '<strong>Reading your website…</strong> ' + p.read + ' of about ' + (p.expected || p.read) + ' pages read.';
+    else msg = '<strong>Reading your website…</strong> Finding your pages.';
+    document.getElementById('wsProgMsg').innerHTML = msg;
+    document.getElementById('wsProgSide').textContent = p.pct + '%' + (p.eta ? ' · ' + p.eta : '');
+    document.getElementById('wsProgFill').style.width = p.pct + '%';
+    document.getElementById('wsProgTrack').setAttribute('aria-valuenow', p.pct);
+    document.getElementById('wsProgSteps').innerHTML = steps.map(function(l, i){
+      var n = i + 1, cls = p.step > n ? 'is-done' : (p.step === n ? 'is-now' : '');
+      return '<span class="' + cls + '">' + (p.step > n ? '✓' : (p.step === n ? '●' : '○')) + ' ' + esc(l) + '</span>';
+    }).join('');
+    document.getElementById('wsProgNote').textContent = (p.now ? 'Now reading: ' + p.now + ' · ' : '') + 'You can leave this page; the sync carries on.';
+  }
+  function tick(){
+    fetch(url, {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(p){
+        if (!p || !p.ok) { setTimeout(tick, 6000); return; }
+        if (p.status === 'done') { location.href = location.pathname + '?done=1'; return; }
+        if (p.status !== 'reading' && p.status !== 'pending') { location.href = location.pathname; return; }
+        paint(p); setTimeout(tick, 3000);
+      })
+      .catch(function(){ setTimeout(tick, 6000); });
+  }
+  setTimeout(tick, 3000);
+})();
+</script>
 {% elif source.status == 'connected' %}
 <div class="ws-note" role="status"><div style="font-size:18px;line-height:1">🔗</div>
   <div><strong>Connected — not synced yet.</strong> Your AI isn't using any pages from this website yet. Click <strong>Sync now</strong> to read it{% if source.pages_found %} (we found about {{ source.pages_found }} page{{ 's' if source.pages_found != 1 }}){% endif %}.</div></div>

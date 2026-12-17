@@ -494,6 +494,13 @@ def read_site(tenant_id: int, start_url: str, removed: set, progress, read_produ
     max_looked = MAX_CANDIDATES_PRODUCTS if read_products else MAX_CANDIDATES
     max_pages = MAX_PAGES + (MAX_PRODUCT_PAGES if read_products else 0)
 
+    def expected_now(j):
+        """About how many pages this sync will read (17 Dec 2026, progress bar):
+        pages read so far + addresses still waiting that look readable."""
+        left = sum(1 for u in candidates[j:] if u not in removed and not skip_reason_for_url(u, read_products))
+        return min(max_pages, len(pages) + left)
+
+    progress(0, expected=expected_now(0), stage="reading")
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         ctx = browser.new_context(user_agent=UA, ignore_https_errors=False, locale="en-GB",
@@ -517,6 +524,7 @@ def read_site(tenant_id: int, start_url: str, removed: set, progress, read_produ
             if not host_is_public(urlparse(url).hostname):
                 continue
             looked += 1
+            progress(now_url=url)
             try:
                 resp = page.goto(url, timeout=PAGE_TIMEOUT_MS, wait_until="domcontentloaded")
                 try:
@@ -570,13 +578,13 @@ def read_site(tenant_id: int, start_url: str, removed: set, progress, read_produ
                 n_info += 1
             pages.append({"url": final, "title": (data.get("title") or data.get("h1") or final)[:250], "text": text,
                           "kind": kind, "offer": data.get("offer") if kind == "product" else None})
-            progress(len(pages))
             # follow links that stay on this website
             for link in data.get("links") or []:
                 cu = clean_url(link)
                 if cu and cu not in queued and same_site(urlparse(cu).hostname, host) and len(candidates) < MAX_CANDIDATES:
                     queued.add(cu)
                     candidates.append(cu)
+            progress(len(pages), expected=expected_now(i))
             time.sleep(0.4)   # be gentle with the business's website
         browser.close()
 
@@ -837,6 +845,19 @@ def _save_doc(cur, did, tenant_id, p, title, text, site_url, price, currency, in
           price, price, currency, in_stock))
 
 
+def _progress_columns(cur) -> None:
+    """Sync Website progress bar columns (17 Dec 2026); the portal adds them too."""
+    try:
+        cur.execute("SET LOCAL lock_timeout = '5s'")
+        for col, typ in (("stage", "VARCHAR(12)"), ("pages_expected", "INTEGER"),
+                         ("now_reading", "TEXT"), ("finished_at", "TIMESTAMPTZ")):
+            cur.execute(f"ALTER TABLE website_sources ADD COLUMN IF NOT EXISTS {col} {typ}")
+        cur.connection.commit()
+    except Exception as e:
+        cur.connection.rollback()
+        print(f"progress columns: {e}", flush=True)
+
+
 def run_tenant(tenant_id: int) -> None:
     conn = db()
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
@@ -848,15 +869,24 @@ def run_tenant(tenant_id: int) -> None:
     if src["status"] == "reading" and src["started_at"] and now() - src["started_at"] < STALE_READING:
         print(f"tenant {tenant_id}: already reading")
         return
-    cur.execute("UPDATE website_sources SET status='reading', status_detail=NULL, pages_read=0, started_at=NOW() WHERE tenant_id=%s",
-                (tenant_id,))
+    _progress_columns(cur)
+    cur.execute("""UPDATE website_sources SET status='reading', status_detail=NULL, pages_read=0, started_at=NOW(),
+                   stage='finding', pages_expected=NULL, now_reading=NULL WHERE tenant_id=%s""", (tenant_id,))
     conn.commit()
     cur.execute("SELECT url FROM website_pages WHERE tenant_id=%s AND status='removed'", (tenant_id,))
     removed = {r["url"] for r in cur.fetchall()}
 
-    def progress(n):
+    def progress(n=None, expected=None, now_url=None, stage=None):
+        """Sync Website progress bar (17 Dec 2026): pages read, about how many
+        in all, the page being read and the step (finding / reading / learning)."""
+        sets, vals = [], []
+        for col, v in (("pages_read", n), ("pages_expected", expected), ("now_reading", now_url), ("stage", stage)):
+            if v is not None:
+                sets.append(f"{col}=%s"); vals.append(v)
+        if not sets:
+            return
         c2 = conn.cursor()
-        c2.execute("UPDATE website_sources SET pages_read=%s WHERE tenant_id=%s", (n, tenant_id))
+        c2.execute(f"UPDATE website_sources SET {', '.join(sets)} WHERE tenant_id=%s", (*vals, tenant_id))
         conn.commit()
         c2.close()
 
@@ -869,7 +899,7 @@ def run_tenant(tenant_id: int) -> None:
         try:
             r = requests.get(normalise_start(src["url"]), headers={"User-Agent": UA}, timeout=20, allow_redirects=True)
             if urlparse(r.url).path.rstrip("/").endswith("/password"):
-                cur.execute("""UPDATE website_sources SET status='error', status_detail=%s,
+                cur.execute("""UPDATE website_sources SET status='error', status_detail=%s, stage=NULL, finished_at=NOW(),
                                next_read_at=NOW() + INTERVAL '1 day' WHERE tenant_id=%s""", (SHOPIFY_PROTECTED, tenant_id))
                 conn.commit(); conn.close()
                 print(f"tenant {tenant_id}: Shopify store password-protected, retry tomorrow", flush=True)
@@ -886,13 +916,14 @@ def run_tenant(tenant_id: int) -> None:
         msg = str(e) if isinstance(e, ValueError) else \
             f"We could not open your website. Technical detail: {type(e).__name__}: {(str(e).splitlines() or [''])[0][:300]}"
         print(f"tenant {tenant_id}: failed: {e}", flush=True)
-        cur.execute("""UPDATE website_sources SET status='error', status_detail=%s,
-                       next_read_at=NOW() + (%s || ' days')::interval WHERE tenant_id=%s""",
+        cur.execute("""UPDATE website_sources SET status='error', status_detail=%s, stage=NULL, now_reading=NULL,
+                       finished_at=NOW(), next_read_at=NOW() + (%s || ' days')::interval WHERE tenant_id=%s""",
                     (msg, retry_days, tenant_id))
         conn.commit()
         conn.close()
         return
 
+    progress(stage="learning", now_url="")
     site = urlparse(normalise_start(src["url"]))
     site_url = f"{site.scheme}://{site.netloc}"
     keep_ids = set()
@@ -940,16 +971,28 @@ def run_tenant(tenant_id: int) -> None:
     detail = None if pages else "We could not find any readable pages on your website." + (
         f" Your home page: {start_reason}." if start_reason else "")
     n_products = sum(1 for p in pages if p.get("kind") == "product")
+    # 17 Dec 2026: with pages read, the sync stays 'reading' (step 3, "Updating
+    # your AI Agent") until the AI Agent has learned them; only then 'done'.
     cur.execute("""UPDATE website_sources SET status=%s, status_detail=%s, pages_read=%s, last_read_at=NOW(),
+                   stage=%s, now_reading=NULL, finished_at=CASE WHEN %s THEN NULL ELSE NOW() END,
                    next_read_at=NOW() + (%s || ' days')::interval WHERE tenant_id=%s""",
-                ("done" if pages else "error", detail, len(pages) - n_products,
+                ("reading" if pages else "error", detail, len(pages) - n_products,
+                 "learning" if pages else None, bool(pages),
                  _next_days(tenant_id, src["frequency"]) if pages else retry_days, tenant_id))
     conn.commit()
-    conn.close()
     print(f"tenant {tenant_id}: {len(pages) - n_products} pages read, {n_products} products, {len(skipped)} skipped, {len(gone)} removed", flush=True)
     # Index the new/changed pages for the AI now (re_embed_worker handles rows with no embedding).
-    subprocess.run("cd /root/phixtra-app/phixtra-data-sync && ./venv/bin/python re_embed_worker.py >> /var/log/re_embed_worker.log 2>&1",
-                   shell=True, timeout=900)
+    try:
+        subprocess.run("cd /root/phixtra-app/phixtra-data-sync && ./venv/bin/python re_embed_worker.py >> /var/log/re_embed_worker.log 2>&1",
+                       shell=True, timeout=900)
+    except Exception as e:
+        print(f"tenant {tenant_id}: AI update step: {type(e).__name__}: {e}", flush=True)
+    finally:
+        if pages:
+            cur.execute("""UPDATE website_sources SET status='done', stage=NULL, finished_at=NOW()
+                           WHERE tenant_id=%s AND status='reading'""", (tenant_id,))
+            conn.commit()
+        conn.close()
 
 
 def run_due() -> None:

@@ -14017,7 +14017,9 @@ def store_info_website_sync():
             if source["status"] == "reading":
                 flash("We're already reading your website.", "success")
             else:
-                cur.execute("UPDATE website_sources SET status='pending', status_detail=NULL WHERE tenant_id=%s", (tenant_id,))
+                cur.execute("""UPDATE website_sources SET status='pending', status_detail=NULL, stage='finding',
+                               pages_read=0, pages_expected=NULL, now_reading=NULL, finished_at=NULL
+                               WHERE tenant_id=%s""", (tenant_id,))
                 conn.commit()
                 _start_website_reader(tenant_id)
                 insert_audit_log(admin_username=actor["audit_username"], action="website_sync_now", tenant_id=tenant_id)
@@ -14077,10 +14079,73 @@ def store_info_website_sync():
         cur.close(); conn.close()
     schedule_ok = _website_schedule_allowed(tenant_id)
     return render_template("portal/store_info_website_sync.html", customer=customer, source=source,
+                           progress=_website_progress(tenant_id, source),
+                           just_done=request.args.get("done") == "1",
                            pages_read=pages_read, pages_skipped=pages_skipped, pages_removed=pages_removed,
                            frequencies=WEBSITE_FREQUENCIES, max_pages=100, schedule_ok=schedule_ok,
                            schedule_plan=None if schedule_ok else _min_plan_for_feature(
                                "store.website_schedule", _merchant_plan_mode(customer)))
+
+
+def _website_progress(tenant_id: int, source) -> dict:
+    """Sync Website progress bar (17 Dec 2026). Steps: 1 finding pages,
+    2 reading pages (most of the bar), 3 updating your AI Agent (its pages are
+    learned when they have an embedding), then done. Never raises."""
+    out = {"status": (source or {}).get("status"), "stage": None, "step": 0, "pct": 0, "read": 0,
+           "expected": None, "now": "", "eta": "", "finished": ""}
+    if not source:
+        return out
+    try:
+        from datetime import datetime as _dt, timezone as _tz
+        st = source.get("status")
+        stage = source.get("stage") or ("finding" if st in ("pending", "reading") else None)
+        read = int(source.get("pages_read") or 0)
+        exp = source.get("pages_expected")
+        exp = max(int(exp), read) if exp else None
+        out.update(stage=stage, read=read, expected=exp)
+        if source.get("finished_at"):
+            out["finished"] = source["finished_at"].strftime("%H:%M")
+        if st == "done":
+            out.update(step=4, pct=100)
+        elif st == "pending" or stage == "finding":
+            out.update(step=1, pct=3)
+        elif stage == "reading":
+            out.update(step=2, pct=5 + int(85 * read / max(exp or read or 1, 1)))
+            now = (source.get("now_reading") or "").split("://", 1)[-1]
+            out["now"] = now[:90]
+            started = source.get("started_at")
+            if started and exp and read >= 3 and exp > read:
+                secs = (_dt.now(_tz.utc) - started).total_seconds() / read * (exp - read) + 15
+                mins = -(-int(secs) // 60)
+                out["eta"] = "less than a minute left" if secs < 60 else (
+                    "about 1 minute left" if mins == 1 else f"about {mins} minutes left")
+        elif stage == "learning":
+            conn = get_db_connection(); cur = conn.cursor()
+            cur.execute("""SELECT count(*), count(*) FILTER (WHERE embedding IS NOT NULL) FROM documents
+                            WHERE tenant_id=%s AND id LIKE %s""", (tenant_id, f"site-{int(tenant_id)}-%"))
+            total, learned = cur.fetchone()
+            cur.close(); conn.close()
+            out.update(step=3, pct=90 + int(9 * learned / total) if total else 95)
+        out["pct"] = max(0, min(100, out["pct"]))
+    except Exception as e:
+        print("⚠️ _website_progress:", e)
+    return out
+
+
+@portal_bp.route("/store-info/website/sync/status")
+def store_info_website_sync_status():
+    """The progress bar asks this every few seconds (17 Dec 2026)."""
+    r = _require_login()
+    if r: return jsonify({"ok": False}), 401
+    customer = _get_customer(_customer_id())
+    tenant_id = int(customer["tenant_id"])
+    if _require_team_permission("store.info"):
+        return jsonify({"ok": False}), 403
+    source = _website_source(tenant_id)
+    out = _website_progress(tenant_id, source)
+    out["ok"] = True
+    out["detail"] = (source or {}).get("status_detail") or ""
+    return jsonify(out)
 
 
 @portal_bp.route("/store-info/website/delete", methods=["GET", "POST"])
