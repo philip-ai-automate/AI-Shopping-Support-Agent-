@@ -7,7 +7,7 @@
   <div class="qt-top">
     <div>
       <h1>Requests to quote</h1>
-      <div class="qt-sub">Buyers waiting for a quotation. Once it is sent, follow the deal in <a href="{{ url_for('portal.sales_pipeline') }}">Sales Pipeline</a>. {% if s.maker == 'phixtra' %}Open a request and click <b>Make quotation</b>: PhiXtra makes it, you set the prices and send it.{% else %}Make the quotation in your own software, send it, then click <b>Quote sent</b> here.{% endif %}
+      <div class="qt-sub">Buyers waiting for a quotation. Once it is sent, follow the deal in <a href="{{ url_for('portal.sales_pipeline') }}">Sales Pipeline</a>. Your AI Agent drafts a quote for each request: click a request to check and approve it, and your AI Agent sends it.
         Target: {{ target_words[s.target]|lower }} (working hours).</div>
     </div>
     <a class="qt-btn dark" href="{{ url_for('portal.quotes_request_new') }}">+ New request</a>
@@ -35,8 +35,8 @@
       <b style="font-size:14px">To quote · {{ counts.to_quote }}</b>
       <form method="get" class="qt-btns" style="margin:0">
         <input type="hidden" name="status" value="{{ status }}">
-        <input type="search" name="q" value="{{ q }}" placeholder="Buyer, email, R-1001 or quote no." aria-label="Search requests"
-               style="font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-height:38px;width:250px;max-width:100%;margin:0">
+        <span style="position:relative;display:inline-block;max-width:100%"><input type="search" id="rqQ" name="q" value="{{ q }}" placeholder="Buyer, email, R-1001 or quote no." aria-label="Search requests"
+               style="font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-height:38px;width:250px;max-width:100%;margin:0"></span>
       </form>
     </div>
 
@@ -46,11 +46,12 @@
         {% if status == 'to_quote' %}<th class="r">Estimate</th><th>Time left</th>
         {% elif status == 'quote_sent' %}<th class="r">Quote</th><th>Sent</th><th>Valid until</th>
         {% else %}<th class="r">Value</th><th>Result</th>{% endif %}
-        <th>Salesperson</th></tr></thead>
+        <th>Salesperson</th>{% if status == 'to_quote' %}<th>Action</th>{% endif %}</tr></thead>
       <tbody>
       {% for r in rows %}
-        <tr class="link" onclick="location.href='{{ url_for('portal.quotes_request_detail', request_id=r.id) }}'">
-          <td><a class="rowlink" href="{{ url_for('portal.quotes_request_detail', request_id=r.id) }}">R-{{ r.ref_no }}</a>
+        {% set _open = url_for('portal.quotes_quotation', qid=r.draft_qid) if r.draft_qid else url_for('portal.quotes_request_detail', request_id=r.id) %}
+        <tr class="link" onclick="location.href='{{ _open }}'">
+          <td><a class="rowlink" href="{{ _open }}" title="{{ 'Open the draft quote to check and approve it' if r.draft_qid else 'Open the request' }}">R-{{ r.ref_no }}</a>
             <span class="s">{{ r.lines|length }} line{{ 's' if r.lines|length != 1 }}</span></td>
           <td><b>{{ r.buyer_company or r.buyer_name or '—' }}</b>
             <span class="s">{% if r.buyer_company and r.buyer_name %}{{ r.buyer_name }}{% endif %}{% if r.buyer_country %}{{ ' · ' if r.buyer_company and r.buyer_name }}{{ address_country_name(r.buyer_country) }}{% endif %}</span></td>
@@ -68,6 +69,13 @@
             <span class="s">{{ (r.close_reason or '').split(': ', 1)[1] if ': ' in (r.close_reason or '') else '' }}</span>{% endif %}</td>
           {% endif %}
           <td>{{ r.assigned_to|who(r.assigned_key) if r.assigned_to else '—' }}</td>
+          {% if status == 'to_quote' %}<td onclick="event.stopPropagation()">{% if r.draft_qid %}
+            <form method="post" action="{{ url_for('portal.quotes_quotation', qid=r.draft_qid) }}" style="margin:0"
+                  onsubmit="return confirm('Delete the draft quote for R-{{ r.ref_no }}? Nothing is sent to the buyer, and its number is not used again.');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+              <input type="hidden" name="action" value="delete"><input type="hidden" name="back" value="list">
+              <button type="submit" class="qt-btn sm bad" title="Delete the AI Agent's draft quote. Nothing is sent to the buyer." style="white-space:nowrap">Delete draft</button>
+            </form>{% else %}—{% endif %}</td>{% endif %}
         </tr>
       {% endfor %}
       </tbody></table></div>
@@ -81,4 +89,5 @@
     {% endif %}
   </div>
 </div>
+{% set ss_kind = "requests" %}{% set ss_input = "rqQ" %}{% set ss_align = "right" %}{% include "portal/_search_suggest.html" %}
 {% endblock %}

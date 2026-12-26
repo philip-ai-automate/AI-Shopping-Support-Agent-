@@ -265,6 +265,7 @@
       {% if c.balance_credits is not none %}<div class="cc-field"><span>Balance</span><span><strong>{{ "%.1f"|format(c.balance_credits) }}</strong> cr</span></div>{% endif %}
       <div class="cc-field"><span>Plan</span><span>{{ c.plan_name }}{% if c.billed == 'shopify' %} <span class="shop-tag">Shopify</span>{% endif %}</span></div>
       <div class="cc-field"><span>Heard about us</span><span>{{ c.heard }}</span></div>
+      {% if c.signup in ('google', 'microsoft') %}<div class="cc-field"><span>Signed up with</span><span>{{ 'Microsoft' if c.signup == 'microsoft' else 'Google' }}</span></div>{% endif %}
       {% if c.link_source %}<div class="cc-field"><span>Came from (link)</span><span>{{ c.link_source }}</span></div>{% endif %}
       <div class="cc-field"><span>Signed up</span><span>{{ c.created_at.strftime('%Y-%m-%d') if c.created_at else '—' }}</span></div>
     </div>

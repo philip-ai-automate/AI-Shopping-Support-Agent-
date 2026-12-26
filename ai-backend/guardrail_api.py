@@ -37,6 +37,45 @@ def _products_and_currency(tenant_id: int):
         conn.close()
 
 
+class _HoldReq(BaseModel):
+    tenant_id: int
+    text: str = ""
+
+
+@router.post("/guardrail/hold-message")
+def guardrail_hold_message(req: _HoldReq, authorization: str = Header(default="")):
+    """The business's own hand-over message for now (team hours), in the customer's
+    language: for a chat the AI Agent couldn't answer (23 Dec 2026)."""
+    expected = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
+    if not expected or authorization.removeprefix("Bearer ").strip() != expected:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    from main import _cb_settings
+    return {"message": G.holding_message(req.text, _cb_settings(int(req.tenant_id)), tenant_id=int(req.tenant_id))}
+
+
+class _NoAiReq(BaseModel):
+    tenant_id: int
+    channel: str                # whatsapp | messenger | email
+    chat_key: str
+    text: str = ""
+    plan_only: bool = False     # AI switched off: only when the plan itself has no AI replies
+
+
+@router.post("/guardrail/no-ai-message")
+def guardrail_no_ai_message(req: _NoAiReq, authorization: str = Header(default="")):
+    """No AI replies on the plan, or they have run out: the message to send now,
+    or "" when this chat already had it (no_ai_notice.py, 23 Dec 2026)."""
+    expected = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
+    if not expected or authorization.removeprefix("Bearer ").strip() != expected:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    if req.channel not in ("whatsapp", "messenger", "email"):
+        raise HTTPException(status_code=400, detail="Unknown channel")
+    import no_ai_notice as N
+    if req.plan_only and not N.plan_has_no_ai(req.tenant_id):
+        return {"message": "", "applies": False}
+    return {"message": N.message(req.tenant_id, req.channel, req.chat_key[:400], req.text), "applies": True}
+
+
 @router.post("/guardrail/check")
 def guardrail_check(req: _CheckReq, authorization: str = Header(default="")):
     expected = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
@@ -299,58 +338,3 @@ def about_draft(req: _DraftReq, authorization: str = Header(default="")):
             drafts["hours"] = [{"on": bool(d.get("on")), "from": d.get("from") if d.get("on") else "09:00",
                                 "to": d.get("to") if d.get("on") else "17:30"} for d in days]
     return {"drafts": drafts}
-
-
-# ── Learning from the team's answers (11 Dec 2026, Set up your AI Agent) ─────
-class _LearnReq(BaseModel):
-    tenant_id: int
-    question: str
-    answer: str
-
-
-@router.post("/about/learn")
-def about_learn(req: _LearnReq, authorization: str = Header(default="")):
-    """Is a team's Inbox answer true for EVERY customer? 'yes' = add to Common
-    questions; 'unsure' = a draft for the business to check; 'no' = keep nothing.
-    Never keeps one customer's price, order, delivery date or personal details."""
-    expected = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
-    if not expected or authorization.removeprefix("Bearer ").strip() != expected:
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    __import__("ai_models").set_tenant(req.tenant_id)  # cache key + usage log (12 Dec 2026)
-    schema = {"name": "about_learn", "strict": True, "schema": {
-        "type": "object", "additionalProperties": False, "required": ["keep", "q", "a"],
-        "properties": {"keep": {"type": "string", "enum": ["yes", "unsure", "no"]},
-                       "q": {"type": "string"}, "a": {"type": "string"}}}}
-    prompt = (
-        "A business's team answered a customer's question in a chat. Decide if the answer can be reused for EVERY "
-        "future customer who asks the same thing.\n"
-        "keep='no' when the answer is only about this customer: their order, quote, account, delivery date, a price "
-        "or discount agreed for them, stock held for them, or anything personal (names, emails, phone numbers, "
-        "addresses). Also 'no' for greetings, thanks or replies with no real information.\n"
-        "keep='yes' only when the answer is clearly a general fact about the business (what it offers, its "
-        "policies, terms, areas, how things work) and contains nothing about this customer.\n"
-        "keep='unsure' when it might be general but could depend on the customer.\n"
-        "For yes/unsure: q = the question as any customer would ask it (general, no names), a = the answer written "
-        "for any customer, with every detail about this customer taken out. Same language as the team's answer. "
-        "For no: q='' and a=''.\n\n"
-        f"CUSTOMER'S QUESTION:\n{(req.question or '')[:1500]}\n\nTEAM'S ANSWER:\n{(req.answer or '')[:2500]}")
-    try:
-        resp = G._client().chat.completions.create(**__import__("ai_models").cache_args("about_learn"),
-            model=G._model("about_learn"), messages=[{"role": "user", "content": prompt}], max_completion_tokens=800,
-            reasoning_effort=os.getenv("GUARDRAIL_REASONING_EFFORT", "low"),
-            response_format={"type": "json_schema", "json_schema": schema})
-        __import__("ai_models").log_call("about_learn", resp)
-        import json as _json
-        out = _json.loads(resp.choices[0].message.content or "{}")
-    except Exception as e:
-        print("⚠️ about learn:", e)
-        return {"keep": "no", "error": "learn failed"}
-    keep = out.get("keep") if out.get("keep") in ("yes", "unsure") else "no"
-    q, a = (out.get("q") or "").strip()[:300], (out.get("a") or "").strip()[:1200]
-    if keep != "no" and (not q or not a):
-        keep = "no"
-    # Safety net in code too: an email address or phone number is never kept.
-    import re as _re
-    if keep == "yes" and _re.search(r"[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d\s().-]{8,}\d", a):
-        keep = "unsure"
-    return {"keep": keep, "q": q if keep != "no" else "", "a": a if keep != "no" else ""}

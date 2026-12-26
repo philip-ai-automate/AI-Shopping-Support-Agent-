@@ -121,6 +121,9 @@
 .ab-from span{font-size:11px;color:#5d6b82}
 .ab-from b{color:#0B1D40;font-weight:700}
 .ab-from .nf b{color:#991B1B}
+.ab-rfq{margin-top:6px;border-top:1px dashed #c4b5fd;padding-top:5px;font-size:11px;color:#5d6b82;white-space:normal;display:flex;flex-direction:column;gap:2px}
+.ab-rfq b{color:#5B21B6}.ab-rfq table{border-collapse:collapse;margin-top:2px}.ab-rfq td{padding:1px 0}.ab-rfq td+td{text-align:right;padding-left:10px;font-weight:700;color:#0B1D40;white-space:nowrap}
+.ab-rfq .tot td{border-top:1px solid #c4b5fd;font-weight:800;color:#0B1D40}
 .ab-from button,.ab-from a{font:inherit;font-size:11px;font-weight:700;color:#2563EB;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
 .web .ab-m.out .ab-from{border-top-color:#d5dce6}
 .sq-list{display:flex;flex-direction:column;gap:8px}
@@ -187,7 +190,7 @@
   </div>
 </form>
 
-<aside class="ab-chat" aria-label="Test chat">
+<aside class="ab-chat" id="testChat" aria-label="Test chat">
   <div class="ab-chat-h"><b>Try a test chat</b><small>Ask what your customers ask. Only you see this chat. Your AI Agent answers with what is saved, so press Save first after a change. Under each answer you can see where it came from.</small></div>
   <div class="ab-ph {{ 'wa' if k == 'wa' else 'web' }}">
     <div class="ab-phh"><span class="ab-av">{{ (p.business_name or info.name or 'AI')[:2]|upper }}</span><span><b>{{ p.business_name or info.name }}</b><small>{{ 'WhatsApp · test chat' if k == 'wa' else 'Chat box · test chat' }}</small></span></div>
@@ -363,6 +366,8 @@
     var t=e.target.closest('[data-rule-toggle]');if(t){if(!leaveUnsaved()){t.checked=!t.checked;return}var f3=document.getElementById('ruleTog');f3.action='/handoff-rules/'+t.dataset.ruleToggle+'/toggle';dirty=false;f3.submit()}
   });
   ['ruleAdd'].concat(Array.prototype.map.call(document.querySelectorAll('form[id^="ruleEdit"]'),function(f){return f.id})).forEach(function(id){var f=document.getElementById(id);if(f)f.addEventListener('submit',function(ev){if(!leaveUnsaved()){ev.preventDefault();return}dirty=false})});
+  // #sec-terms = the step that has the Payment terms box (Trade terms or How customers can pay).
+  if(location.hash==='#sec-terms'){var pt=document.getElementById('f-pay'),ps=pt&&pt.closest('[id^="sec-"]');if(ps){history.replaceState(null,'','#'+ps.id);setTimeout(function(){pt.scrollIntoView({block:'center'});pt.focus()},50)}}
   // Open the step named in the address (#sec-handover etc.) after a save.
   if(location.hash&&/^#sec-/.test(location.hash)){var key=location.hash.slice(5),b5=document.getElementById('b-'+key);if(b5&&b5.hidden){b5.hidden=false;var h5=document.querySelector('[data-tog="b-'+key+'"]');if(h5)h5.setAttribute('aria-expanded','true')}}
 
@@ -380,10 +385,12 @@
 
   // ── Test chat ──
   var msgs=document.getElementById('abMsgs'),sid=Math.random().toString(36).slice(2,14);
+  // Links and bold shown the same way as the website chat (16 Dec 2026).
+  function fmt(t){var s=String(t).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]});s=s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');s=s.replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?'])/g,'$1<a href="$2" target="_blank" rel="noopener">$2</a>');return s.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')}
   function add(cls,text,who,note){
     var d=document.createElement('div');d.className='ab-m '+cls;
     if(who){var w=document.createElement('span');w.className='who';w.textContent=who;d.appendChild(w)}
-    d.appendChild(document.createTextNode(text));
+    if(cls==='out'){var sp=document.createElement('span');sp.innerHTML=fmt(text);d.appendChild(sp)}else d.appendChild(document.createTextNode(text));
     if(note){var s=document.createElement('span');s.className='src';s.textContent=note;d.appendChild(s)}
     msgs.appendChild(d);msgs.scrollTop=msgs.scrollHeight;return d;
   }
@@ -424,6 +431,38 @@
     }
     d.appendChild(box);msgs.scrollTop=msgs.scrollHeight;
   }
+  // RFQ Agent (board 2a): what your AI Agent has collected and the price from your price rules
+  function addRfq(m,list){
+    (list||[]).forEach(function(r){
+      var box=document.createElement('div');box.className='ab-rfq';
+      function line(label,text){var s=document.createElement('span');var b=document.createElement('b');b.textContent=label+' ';s.appendChild(b);s.appendChild(document.createTextNode(text));box.appendChild(s)}
+      line('Product:',r.product);
+      if(r.got&&r.got.length)line('✓ Collected:',r.got.join(' · '));
+      if(r.need&&r.need.length)line('Still needed:',r.need.join(', '));
+      if(r.lines&&r.lines.length){
+        var h=document.createElement('span');var hb=document.createElement('b');hb.textContent='Price from your price rules ';h.appendChild(hb);
+        var a=document.createElement('a');a.href='{{ url_for("rfq.price_rules") }}';a.target='_blank';a.rel='noopener';a.textContent='(Price rules)';h.appendChild(a);box.appendChild(h);
+        var tb=document.createElement('table');
+        r.lines.forEach(function(l){var tr=tb.insertRow();tr.insertCell().textContent=l.a;tr.insertCell().textContent=l.b});
+        var tt=tb.insertRow();tt.className='tot';tt.insertCell().textContent='Total (excl. VAT)';tt.insertCell().textContent=r.total;
+        box.appendChild(tb);
+        line('Quotation:',r.ai_send?'your AI Agent sends it when the customer confirms the details and price.':'waits for your staff to approve it, then your AI Agent sends it (RFQ Agent › Settings).');
+      }
+      m.appendChild(box);
+    });
+    msgs.scrollTop=msgs.scrollHeight;
+  }
+  // AI sends made-to-order quotations (18 Dec 2026): show the quotation message when it comes (up to 90 s)
+  var seen=0;
+  function later(n,shown){
+    if(n>30)return;
+    setTimeout(function(){
+      fetch('{{ url_for("about.test_chat_later") }}?sid='+sid+'&after='+seen).then(function(r){return r.json()}).then(function(d){
+        var got=0;(d.msgs||[]).forEach(function(x){seen=Math.max(seen,x.id);add('out',x.text,x.who);got++});
+        if(!got&&!shown)later(n+1,0);
+      }).catch(function(){later(n+1,shown)});
+    },3000);
+  }
   add('sys','Send a message to see how your AI Agent answers.');
   document.getElementById('abSend').addEventListener('submit',function(e){
     e.preventDefault();
@@ -434,7 +473,7 @@
         wait.remove();
         if(d.ok){var shown=(d.sources&&d.sources.length)||d.not_found;
           var m=add('out',d.reply,'AI Agent',(d.handed_over&&!shown)?'Your AI Agent passed this to your team. Add the answer to this page so it can answer next time.':null);
-          addFrom(m,d.sources,d.not_found,t)}
+          addFrom(m,d.sources,d.not_found,t);addRfq(m,d.rfq);if(d.rfq_sending)later(0,0)}
         else add('sys',d.error||'Something went wrong. Please try again.');
       }).catch(function(){wait.remove();add('sys','Something went wrong. Please try again.')})
       .finally(function(){go.disabled=false;q.focus()});

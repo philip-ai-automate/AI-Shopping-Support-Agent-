@@ -856,6 +856,15 @@
       </div>
     </div>
 
+    <!-- ── Integrations (19 Dec 2026, mock-up KH2EqZgmvVc4D6AQsWyhS6): HubSpot, Xero,
+         Sage, QuickBooks and Microsoft Bookings, moved off the Channels page. -->
+    {% if staff_can_open('hubspot.integrations_page') %}
+    <a class="sb-link {% if request.endpoint in ('hubspot.integrations_page', 'hubspot.page', 'xero.page', 'xero.release_note', 'sage.page', 'qbo.page', 'bookings.page') %}active{% endif %}"
+       href="{{ url_for('hubspot.integrations_page') }}" data-tour="nav-integrations">
+      <span class="sb-icon">🧩</span> Integrations
+    </a>
+    {% endif %}
+
     <!-- ── Outreach group (2026-10-24, was "Campaigns"): WhatsApp and Email
          campaigns, Calls and Social Media under one menu, each its own
          sub-menu (only the one you're on opens by itself). Only the menu changed: same pages, same
@@ -1179,7 +1188,7 @@
         <a href="{{ url_for('portal.quotes_requests') }}"
            class="{% if request.endpoint in ('portal.quotes_requests', 'portal.quotes_request_new') or _qreq %}active{% endif %}">
           Requests to quote
-          {% if _qmc.get('to_quote') %}<span class="sb-count plain" title="{{ _qmc.to_quote }} waiting to be quoted">{{ _qmc.to_quote }}</span>{% endif %}
+          {# 22 Dec 2026 (user): no "waiting to be quoted" count: your AI Agent drafts every quote straight away. #}
           {% set _qta = quotes_to_approve() %}{% if _qta %}<span class="sb-count" title="{{ _qta }} waiting for your approval" aria-label="{{ _qta }} waiting for your approval">{{ _qta }}</span>{% endif %}
         </a>
         <a href="{{ url_for('portal.quotes_design') }}"
@@ -1190,6 +1199,35 @@
            class="{% if request.endpoint == 'portal.quotes_settings' %}active{% endif %}">
           Quotation settings
         </a>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Autonomous RFQ Agent (17 Dec 2026): its own menu after Quotations. Products
+         opens My Products & Services (one place for products), Made to order filter. -->
+    {% if rfq_on() and staff_can_open('rfq.rfq_requests') %}
+    {% set _rfq_group = request.endpoint in ('rfq.rfq_requests', 'rfq.price_rules', 'rfq.rfq_settings') %}
+    {% set _rmc = rfq_menu_counts() %}
+    <div class="sb-group">
+      <div class="sb-group-toggle {% if _rfq_group %}open{% endif %}" data-tour="nav-rfq" onclick="sbToggle(this)">
+        <span class="sb-gtitle">
+          <span class="sb-icon">🤖</span> RFQ Agent
+        </span>
+        <span class="sb-arrow">▾</span>
+      </div>
+      <div class="sb-sub {% if _rfq_group %}open{% endif %}">
+        <a href="{{ url_for('rfq.rfq_requests') }}" class="{% if request.endpoint == 'rfq.rfq_requests' %}active{% endif %}">
+          Requests
+          {% if _rmc.get('team') %}<span class="sb-count" title="{{ _rmc.team }} need your team">{{ _rmc.team }}</span>{% endif %}
+        </a>
+        {% if rfq_price_rules_on() %}
+        <a href="{{ url_for('rfq.price_rules') }}" class="{% if request.endpoint == 'rfq.price_rules' %}active{% endif %}">
+          Price rules
+        </a>
+        <a href="{{ url_for('rfq.rfq_settings') }}" class="{% if request.endpoint == 'rfq.rfq_settings' %}active{% endif %}">
+          Settings
+        </a>
+        {% endif %}
       </div>
     </div>
     {% endif %}
@@ -1266,7 +1304,8 @@
       <div class="sb-sub sb-sub-tall {% if _commerce_group %}open{% endif %}">
         {# 11 Dec 2026: these moved into Set up your AI Agent; kept here only for people who can't open that page. #}
         {% set _no_setup = setup_page_open is defined and not setup_page_open() %}
-        {% if _no_setup and staff_can_open('portal.products') %}
+        {# 19 Dec 2026 (user): My Products & Services always shows here (moved from RFQ Agent > Products). #}
+        {% if staff_can_open('portal.products') %}
         <a href="{{ url_for('portal.products') }}"
            class="{% if request.endpoint in ('portal.products','portal.product_add','portal.product_edit') %}active{% endif %}">
           My Products &amp; Services
@@ -1526,7 +1565,7 @@
         {% if staff_can_open('portal.channels_page') %}
         <a href="{{ url_for('portal.channels_page') }}"
            class="{% if request.endpoint in ('portal.channels_page', 'buffer.connect', 'mailbox.page') %}active{% endif %}">
-          Integration
+          Channels
           {% if 'channels.page' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         </a>
         {% endif %}
@@ -1999,6 +2038,9 @@
     { sel: '[data-tour="nav-quotes"]', pos: 'right',
       title: 'Quotations',
       body:  'Your AI Agent sends you a request to quote when a customer is ready. Make the quotation, approve it and send it.{% if tour_photos_on() %} Customers can also send a photo, and your AI Agent finds the matching products and services and shows why they fit.{% endif %}' },
+    { sel: '[data-tour="nav-rfq"]', pos: 'right',
+      title: 'RFQ Agent',
+      body:  'For products you make to the customer\'s size or design. Your AI Agent replies to every request for quotation, collects every detail it must ask, reads photos and sketches, and drafts the quotation. A manager approves it before it is sent.' },
     { sel: '[data-tour="nav-contacts"]', pos: 'right',
       title: 'CRM',
       body:  'Every contact and company, with the full history. The Pipeline shows each enquiry move from Lead to Quote requested, Quote sent and Won. In Follow-ups your AI Agent writes each follow-up and your team approves it before it is sent.' },
@@ -2016,7 +2058,7 @@
       body:  'See enquiries, leads, quotations and orders, by person and by period. Growth and Scale plans can also build custom reports.' },
     { sel: '[data-tour="nav-settings"]', pos: 'right',
       title: 'Settings',
-      body:  'Your business details, team and roles, integrations like Shopify and Xero, your dashboard, and Credits & Billing for your plan and AI messages.' },
+      body:  'Your business details, team and roles, your channels page, your dashboard, and Credits & Billing for your plan and AI messages.' },
     { sel: '#apxBtn', pos: 'bottom',
       title: 'Ask PhiXtra',
       body:  'Not sure how to do something? Ask PhiXtra and it takes you straight there.' },

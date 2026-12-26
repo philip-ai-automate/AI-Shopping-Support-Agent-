@@ -17,6 +17,8 @@
 .qe .short{display:block;font-size:11.5px;color:#B42318;font-weight:700;margin-top:2px}   /* more than in stock: flag only */
 .qe td.qty input.over{border-color:#B42318;box-shadow:inset 0 0 0 1px #B42318}
 .qe .rm,#qePlan .rm{border:0;background:none;color:#B42318;font-size:12px;text-decoration:underline;cursor:pointer;padding:0}
+.qe-rules{margin-top:8px;font-size:12.5px;color:#5B21B6;background:#F4F3FF;border-radius:9px;padding:8px 11px}.qe-rules a{color:#5B21B6;font-weight:700}
+.qe-rules-warn{margin-top:6px;color:#B54708;background:#FFFAEB;border-radius:8px;padding:7px 10px;font-weight:600}
 .qe-tot{display:grid;grid-template-columns:1fr auto;gap:4px 18px;font-size:13.5px;font-variant-numeric:tabular-nums;min-width:260px;justify-self:end}
 .qe-tot .k{color:var(--muted)} .qe-tot .v{text-align:right}
 .qe-tot .g{font-weight:700;color:var(--navy);font-size:16px;border-top:1px solid var(--line);padding-top:6px}
@@ -125,13 +127,13 @@
 <div class="qt" id="qeWrap">
   <div class="qt-top">
     <div style="display:grid;gap:4px">
-      <div class="qt-sub"><a href="{{ url_for('portal.quotes_request_detail', request_id=req.id) }}">← Request R-{{ req.ref_no }}</a></div>
+      <div class="qt-sub">{% if draft %}<a href="{{ url_for('portal.quotes_requests') }}">← Requests to quote</a>{% else %}<a href="{{ url_for('portal.quotes_request_detail', request_id=req.id) }}">← Request R-{{ req.ref_no }}</a>{% endif %}</div>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <h1>Quotation {{ qq.full_number(q) }}</h1>
-        <span class="qe-chip">{{ 'Draft' if draft else 'Sent' }}</span>
+        <span class="qe-chip"{% if draft and q.data.auto_ai %} title="Your AI Agent drafted this quotation from the customer's request"{% endif %}>{{ ('Drafted by your AI Agent' if q.data.auto_ai else 'Draft') if draft else ('Sent by your AI Agent' if q.data.ai_sent else 'Sent') }}</span>
       </div>
       <div class="qt-sub" style="font-size:13.5px">For <b style="color:#101828">{{ req.buyer_company or req.buyer_name }}</b>{% if req.buyer_name and req.buyer_company %} · {{ req.buyer_name }}{% endif %}{% if req.needed_by %} · needs it by {{ req.needed_by.strftime('%d %b %Y') }}{% endif %}
-        {% if not draft %}<br>Sent {{ q.sent_at.strftime('%d %b %Y, %H:%M') }} by {{ 'email' if q.sent_via == 'email' else 'WhatsApp' }} to {{ q.sent_to }} · can't be changed{% endif %}</div>
+        {% if not draft %}<br>Sent {{ q.sent_at.strftime('%d %b %Y, %H:%M') }} by {{ {'email': 'email', 'chat': 'website chat'}.get(q.sent_via, 'WhatsApp') }} to {{ q.sent_to }} · can't be changed{% endif %}</div>
     </div>
     <div class="qt-btns">
       <a class="qt-btn" href="{{ url_for('portal.quotes_quotation_pdf', qid=q.id, v=(q.updated_at.strftime('%Y%m%d%H%M%S%f') if q.updated_at else '')) }}" target="_blank" rel="noopener">{{ 'Preview PDF' if draft else 'Open PDF' }}</a>
@@ -156,7 +158,7 @@
     <div class="qa-lines">
       {% for ln in doc.lines %}
       <div class="qa-l"><b>{{ ln.name }}</b><span class="qa-amt">{{ qr.money(ln.amount, doc.currency) }}</span>
-        <span>{{ '%g'|format(ln.qty|float) }}{{ ' ' ~ ln.unit if ln.unit }} × {{ qr.money(ln.price, doc.currency) }}{% if ln.disc %} · {{ '%g'|format(ln.disc|float) }}% off{% endif %}</span></div>
+        <span>{{ '%g'|format(ln.qty|float) }}{{ ' ' ~ ln.unit if ln.unit }} × {{ qr.unit_money(ln.price, doc.currency) }}{% if ln.disc %} · {{ '%g'|format(ln.disc|float) }}% off{% endif %}</span></div>
       {% endfor %}
       {% for c in doc.charges %}
       <div class="qa-l"><b>{{ c.name }}</b><span class="qa-amt">{{ qr.money(c.amount, doc.currency) }}</span><span>Charge</span></div>
@@ -164,26 +166,12 @@
     </div>
     <div class="qa-tot"><span>Total{{ ' incl. ' ~ doc.tax.label.split(' ')[0] if doc.tax_amount }}</span><span>{{ qr.money(doc.total, doc.currency) }}</span></div>
     <a class="qa-full" href="#secProducts">See the full quotation</a>
-    <label class="qa-note" id="qaNoteWrap" hidden>What should they change? <textarea name="note" id="qaNote" rows="2" maxlength="500" placeholder="e.g. Drop the table discount to 10% and ask again."></textarea></label>
+    {% if ai_dest and ai_dest.via %}<span class="qa-k">Goes to {{ ai_dest.label }}, with the PDF{{ ' and an online link to accept' if qr.settings(q.tenant_id).get('online_link') }}.</span>{% endif %}
     <div class="qa-bar">
-      <button type="submit" class="qt-btn" id="qaBack">Send back</button>
-      <button type="submit" class="qt-btn ok" id="qaApprove">Approve</button>
+      {# Core flow (22 Dec 2026): one click; it submits the quotation form below, so a line the approver changed is approved with it. #}
+      <button type="submit" form="qeForm" class="qt-btn ok" id="qaApprove" data-act="approve_send" title="Approve: your AI Agent sends it to the buyer straight away">Approve · AI Agent sends it now</button>
     </div>
   </form>
-  <script>
-  (function(){
-    var f = document.getElementById('qaTop'), act = document.getElementById('qaAction'),
-        wrap = document.getElementById('qaNoteWrap'), note = document.getElementById('qaNote');
-    document.getElementById('qaApprove').addEventListener('click', function(){ act.value = 'appr_approve'; });
-    document.getElementById('qaBack').addEventListener('click', function(e){
-      act.value = 'appr_back';
-      if (wrap.hidden || !note.value.trim()) {     // first tap opens the note; it's needed to send back
-        e.preventDefault(); wrap.hidden = false; note.focus();
-        this.textContent = 'Send back with this note';
-      }
-    });
-  })();
-  </script>
   {% endif %}
 
   {% if has_ai %}
@@ -200,6 +188,7 @@
   {% if changes and draft %}<div class="qt-ai"><b>New version of {{ q.number }}</b>Copied from {{ changes.label }}, which the buyer has. Lines you change are marked in orange with what {{ changes.label }} said.</div>{% endif %}
   <form method="post" id="qeForm" class="qt" style="gap:14px">
     <input type="hidden" name="data_json" id="qeData">
+    <input type="hidden" name="loaded_at" value="{{ q.updated_at.isoformat() if q.updated_at else '' }}">
     <input type="hidden" name="action" id="qeAction" value="save">
     {% set ss = q.data.shopify_site %}
     {% if ss %}
@@ -220,6 +209,12 @@
             <tbody id="qeLines"></tbody>
             <tbody id="qeCharges"></tbody>
           </table></div>
+          {# Autonomous RFQ Agent, Part 2 (17 Dec 2026): priced from the price rules; the team may
+             change it, with a note when the customer was already given the price in the chat #}
+          <div class="qe-rules" id="qeRules" hidden>
+            <div>Worked out from your <a href="{{ url_for('rfq.price_rules') }}">price rules</a>. You can change any line before you approve.</div>
+            <div class="qe-rules-warn" id="qeRulesWarn" hidden></div>
+          </div>
           {% if draft %}<div class="qt-btns"><button type="button" class="qt-btn sm" id="addLine">+ Add a product</button><button type="button" class="qt-btn sm" id="addCharge">+ Delivery or other charge</button></div>{% endif %}
           <datalist id="prodList">{% for p in products_json %}<option value="{{ p.name }}">{% endfor %}</datalist>
         </section>
@@ -274,46 +269,49 @@
             <div class="chk" style="margin-top:6px">{% for level, text in warn %}<div><span class="warn">!</span><span>{{ text }}{% if text.startswith('Fix the quantities') %}<br><button class="qt-btn sm dark" data-act="save" style="margin-top:6px">Fix quantities</button>{% endif %}</span></div>{% endfor %}</div></details>{% endif %}
           <div class="qt-small">Checks update when you save.</div>
           {% set _ast = appr.get('status') %}
-          {% set _approver_here = can_approve and _ast == 'asked' and (me_key in (appr.approvers or [])|map(attribute='key')|list or me_key.startswith('owner:')) %}
           {% set _needs = appr_why and not can_approve and _ast != 'approved' %}
-          {% if _ast == 'asked' %}
-            {% if _approver_here %}
-            <div class="qe-appr" style="border:1.5px solid var(--navy);border-radius:10px;padding:12px;display:grid;gap:6px">
-              <b style="color:var(--navy)">{{ appr.asked_by }} asks for your approval</b>
-              <a href="#qaTop" class="qt-small" style="font-weight:700">Approve or send back at the top of the page ↑</a>
-            </div>
-            {% else %}
-            <div class="qe-appr" style="background:#F2F4F7;border-radius:10px;padding:12px;font-size:13.5px"><b>Waiting for approval from {{ (appr.approvers or [])|map(attribute='label')|join(', ') }}</b>
-              <span class="qt-small" style="display:block">Asked {{ (appr.asked_at or '')[11:16] }} · {{ appr.reasons|join('; ') }}. The draft is locked while waiting.</span></div>
-            <button class="qt-btn" data-act="appr_withdraw" style="justify-self:start">Withdraw request</button>
-            {% endif %}
-          {% elif _ast == 'approved' %}
+          {% if may_approve_send %}
+            {# Core flow (user design 22 Dec 2026): your AI Agent drafted it; the approver's one click sends it. #}
+            {% if _ast == 'asked' %}
+            <div class="qe-appr" style="border:1.5px solid var(--navy);border-radius:10px;padding:12px;font-size:13.5px"><b style="color:var(--navy)">{{ appr.asked_by }} asks for your approval</b>
+              <span class="qt-small" style="display:block">{{ (appr.reasons or [])|join('; ')|capitalize }}. You can change any line first.</span></div>
+            {% elif _ast == 'approved' %}
             <div style="background:#ECFDF3;border:1px solid #ABEFC6;color:#054F31;border-radius:10px;padding:12px;font-size:13.5px"><b>✓ Approved by {{ appr.by_label }}</b>
-              <span class="qt-small" style="display:block;color:#054F31">Changing a price, quantity, line or discount removes the approval.</span></div>
-          {% elif _ast == 'sent_back' and _needs %}
+              <span class="qt-small" style="display:block;color:#054F31">Not sent yet. Press the button to have your AI Agent send it.</span></div>
+            {% endif %}
+            <div style="display:grid;gap:8px">
+              {% if ai_dest and ai_dest.via %}
+              <span class="qt-small" style="font-size:13px">Goes to <b>{{ ai_dest.label }}</b>, with the PDF{{ ' and an online link to accept' if qr.settings(q.tenant_id).get('online_link') }}.</span>
+              {% elif ai_dest %}
+              <div style="background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E;border-radius:10px;padding:10px 12px;font-size:13px"><b>Your AI Agent can't send it yet.</b> {{ ai_dest.why }}</div>
+              {% endif %}
+              <button class="qt-btn dark" data-act="approve_send" id="sendNext" title="Approve: your AI Agent sends it to the buyer straight away">Approve · AI Agent sends it now</button>
+              <div class="qt-btns" style="justify-content:space-between"><button class="qt-btn sm" data-act="save">Save draft</button><button class="qt-btn sm" data-act="preview">Save and preview PDF</button></div>
+              <span class="qt-small" id="qeState"></span>
+            </div>
+          {% elif _ast == 'asked' %}
+            <div class="qe-appr" style="background:#F2F4F7;border-radius:10px;padding:12px;font-size:13.5px"><b>Waiting for approval from {{ (appr.approvers or [])|map(attribute='label')|join(', ') }}</b>
+              <span class="qt-small" style="display:block">Asked {{ (appr.asked_at or '')[11:16] }} · {{ appr.reasons|join('; ') }}. Once approved, your AI Agent sends it.</span></div>
+            {% if appr.asked_key != 'ai' %}<button class="qt-btn" data-act="appr_withdraw" style="justify-self:start">Withdraw request</button>{% endif %}
+            <span id="qeState" hidden></span>
+          {% else %}
+            {% if _ast == 'sent_back' and _needs %}
             <div style="background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E;border-radius:10px;padding:12px;font-size:13.5px"><b>Sent back by {{ appr.by_label }}</b>
               <span style="display:block;margin-top:4px">“{{ appr.note }}”</span><span class="qt-small" style="display:block">Make the change, then ask again.</span></div>
-          {% elif _ast == 'changed' and _needs %}
+            {% elif _ast == 'changed' and _needs %}
             <div style="background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E;border-radius:10px;padding:12px;font-size:13.5px"><b>Changed after approval</b>
               <span class="qt-small" style="display:block">{{ appr.by_label }}'s approval no longer counts. Ask again.</span></div>
-          {% endif %}
-          {% if _needs and _ast in (none, '', 'sent_back', 'changed') %}
-            <div style="background:#F5F8FF;border:1px solid #C7D7FE;border-radius:10px;padding:10px 12px;font-size:13px"><b>Needs approval:</b> {{ appr_why|join('; ') }}</div>
-          {% endif %}
-          <div style="display:grid;gap:8px">
-            {% if _ast == 'asked' %}
-            {% elif _needs %}
-            <button class="qt-btn dark" data-act="appr_ask" id="sendNext">Ask for approval</button>
-            <span class="qt-small">Goes to {{ appr_to|join(', ') or 'the account owner' }}.</span>
-            {% else %}
-            <button class="qt-btn dark" data-act="send" id="sendNext">Next: send…</button>
             {% endif %}
-            {% if _ast != 'asked' %}
-            <div class="qt-btns" style="justify-content:space-between"><button class="qt-btn sm" data-act="save">Save draft</button><button class="qt-btn sm" data-act="preview">Save and preview PDF</button></div>
-            <span class="qt-small" id="qeState"></span>
-            <button type="button" class="qe-link bad" id="delBtn">Delete draft</button>
-            {% else %}<span id="qeState" hidden></span>{% endif %}
-          </div>
+            {% if _needs %}
+            <div style="background:#F5F8FF;border:1px solid #C7D7FE;border-radius:10px;padding:10px 12px;font-size:13px"><b>Needs approval:</b> {{ appr_why|join('; ') }}</div>
+            {% endif %}
+            <div style="display:grid;gap:8px">
+              <button class="qt-btn dark" data-act="appr_ask" id="sendNext">Ask for approval</button>
+              <span class="qt-small">Goes to {{ appr_to|join(', ') or 'the account owner' }}. Once approved, your AI Agent sends it.</span>
+              <div class="qt-btns" style="justify-content:space-between"><button class="qt-btn sm" data-act="save">Save draft</button><button class="qt-btn sm" data-act="preview">Save and preview PDF</button></div>
+              <span class="qt-small" id="qeState"></span>
+            </div>
+          {% endif %}
           {% else %}
           <div class="chk">{% for level, text in checks %}<div><span class="{{ level }}">{{ '✓' if level == 'ok' else ('✗' if level == 'bad' else '!') }}</span><span>{{ text }}</span></div>{% endfor %}</div>
           {% endif %}
@@ -343,10 +341,11 @@
   var PRODUCTS = {{ products_json|tojson }};
   var CUR = {{ cur_sign(cur)|tojson }};
   var PREV = {{ (changes or {})|tojson }};
-  var LOCKED = {{ 'true' if (appr or {}).get('status') == 'asked' else 'false' }};   // waiting for approval
+  var LOCKED = {{ 'true' if (appr or {}).get('status') == 'asked' and not may_approve_send else 'false' }};   // waiting for approval (the approver may still change lines)
   if (LOCKED) { DRAFT = false; }
   var byName = {}, byId = {};
   PRODUCTS.forEach(function (p) { byName[p.name.toLowerCase()] = p; byId[p.id] = p; });
+  function unitPrice(v) { return CUR + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 10 }); }
   function money(v) { return CUR + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function el(t, a) { var e = document.createElement(t); for (var k in (a || {})) { e.setAttribute(k, a[k]); } return e; }
   function input(v, a) { var i = el('input', a); i.value = (v === null || v === undefined) ? '' : v; if (!DRAFT) { i.disabled = true; } return i; }
@@ -420,7 +419,7 @@
         var t = name.value.trim().toLowerCase(), all = PRODUCTS;
         var hit = byName[t] ? all : all.filter(function (p) { return !t || p.name.toLowerCase().indexOf(t) >= 0 || (p.sku && p.sku.toLowerCase().indexOf(t) >= 0); });
         pxPicker(name, hit.map(function (p) {
-          var sub = []; if (p.price !== null) { sub.push('List ' + money(p.price)); } if (p.sku) { sub.push('SKU ' + p.sku); }
+          var sub = []; if (p.price !== null) { sub.push('List ' + unitPrice(p.price)); } if (p.sku) { sub.push('SKU ' + p.sku); }
           if (p.stock === 0) { sub.push('Out of stock'); } else if (p.stock !== null && p.stock !== undefined) { sub.push(p.stock + ' in stock'); }
           return { label: p.name, sub: sub.join(' · '), p: p, cur: p.id === tr._pid };
         }), function (it) { name.value = it.p.name; name.dispatchEvent(new Event('change')); dirty = true; });
@@ -439,7 +438,7 @@
     tr._pid = ln.product_id || null; tr._list = (ln.list_price === undefined) ? null : ln.list_price; tr._code = ln.code || ''; tr._note = ln.note || '';
     tr._ai = (ln.ai && ln.ai.price) ? ln.ai : null; tr._sug = (ln.ai_suggest && ln.ai_suggest.length && !ln.product_id) ? ln.ai_suggest : null; tr._sugWhy = ln.ai_suggest_why || '';
     // Image to Quotation phase 5: Option A / B from the customer's photos (Option B is not in the total)
-    tr._fit = ln.fit || null; tr._opt = (ln.option === 'A' || ln.option === 'B') ? ln.option : null; tr._pn = (ln.photo_n === undefined) ? null : ln.photo_n;
+    tr._fit = ln.fit || null; tr._opt = (ln.option === 'A' || ln.option === 'B') ? ln.option : null; tr._pn = (ln.photo_n === undefined) ? null : ln.photo_n; tr._mto = !!ln.mto; tr._det = ln.details || null; tr._pb = ln.price_by || null;
     if (tr._opt) { setTimeout(function () { var b = el('span', { 'class': 'qt-pill p-grey', title: tr._opt === 'B' ? 'From the customer\u2019s photos: the alternative to Option A. Shown on the quotation with its price, not counted in the total.' : 'From the customer\u2019s photos: the customer will confirm which option before ordering. Counted in the total; Option B is the alternative.' }); b.textContent = 'Option ' + tr._opt; b.style.marginLeft = '6px'; if (name.parentNode) name.parentNode.appendChild(b); }, 0); }
     if (tr._ai) { aiMark(price, true); price.title = tr._ai.price.why || 'Filled in by AI Agent'; }
     price.addEventListener('input', function () { if (tr._ai) { aiDrop('price', name.value); tr._ai = null; aiMark(price, false); price.title = ''; } });
@@ -470,7 +469,7 @@
     if (SH && SH.variants.length > 1) {
       vsel = el('select', { 'aria-label': 'Variant', style: 'margin-top:4px;max-width:100%;font:inherit;font-size:12.5px' });
       var o0 = el('option', { value: '' }); o0.textContent = 'Choose the variant…'; vsel.appendChild(o0);
-      SH.variants.forEach(function (v) { var o = el('option', { value: v.id }); o.textContent = v.title + (v.price !== null ? ' · ' + money(v.price) : ''); if (v.id === tr._vid) { o.selected = true; } vsel.appendChild(o); });
+      SH.variants.forEach(function (v) { var o = el('option', { value: v.id }); o.textContent = v.title + (v.price !== null ? ' · ' + unitPrice(v.price) : ''); if (v.id === tr._vid) { o.selected = true; } vsel.appendChild(o); });
       if (!DRAFT) { vsel.disabled = true; }
       vsel.addEventListener('change', function () {
         tr._vid = vsel.value || null; var v = vOf();
@@ -482,10 +481,10 @@
         var vbtn = el('button', { type: 'button', 'class': 'pxv', 'aria-label': 'Variant' });
         var vlab = el('span'), vcar = el('span'); vcar.textContent = '▾'; vbtn.appendChild(vlab); vbtn.appendChild(vcar);
         if (!DRAFT) { vbtn.disabled = true; }
-        var vShow = function () { var v = vOf(); vlab.textContent = v ? v.title + (v.price !== null ? ' · ' + money(v.price) : '') : 'Choose the variant…'; vbtn.classList.toggle('need', !v); };
+        var vShow = function () { var v = vOf(); vlab.textContent = v ? v.title + (v.price !== null ? ' · ' + unitPrice(v.price) : '') : 'Choose the variant…'; vbtn.classList.toggle('need', !v); };
         var vRule = function (v) {
           var b = [];
-          if (v.price !== null) { b.push('Their price ' + money(v.price)); }
+          if (v.price !== null) { b.push('Their price ' + unitPrice(v.price)); }
           (v.breaks || []).forEach(function (k) { b.push(money(k[1]) + ' from ' + k[0]); });
           if (v.min && v.min > 1) { b.push('min ' + v.min); } if (v.max) { b.push('max ' + v.max); } if (v.step && v.step > 1) { b.push('steps of ' + v.step); }
           if (v.sku) { b.push('SKU ' + v.sku); }
@@ -512,7 +511,7 @@
         if (!SH.published) { bits.push('Not in their Shopify catalogue'); }
         if (v) {
           var r = vPrice(v);
-          bits.push('Their Shopify price ' + money(r[0]) + (r[1] ? ' (volume price from ' + r[1] + ')' : ''));
+          bits.push('Their Shopify price ' + unitPrice(r[0]) + (r[1] ? ' (volume price from ' + r[1] + ')' : ''));
           var rl = []; if (v.min && v.min > 1) { rl.push('Min ' + v.min); } if (v.max) { rl.push('max ' + v.max); } if (v.step && v.step > 1) { rl.push('in steps of ' + v.step); }
           if (rl.length) { bits.push(rl.join(' · ')); }
         } else if (SH.variants.length > 1) { bits.push('Choose the variant'); }
@@ -531,7 +530,7 @@
         var o = PREV.lines[tr._pid || name.value.trim().toLowerCase()];
         if (!o) { was.textContent = 'New in this version'; }
         else if (parseFloat(qty.value) !== Number(o.qty) || parseFloat(price.value) !== Number(o.price) || (parseFloat(disc.value) || 0) !== Number(o.disc || 0)) {
-          was.textContent = PREV.label + ': ' + Number(o.qty) + ' × ' + money(o.price || 0) + (Number(o.disc) ? ', ' + Number(o.disc) + '% off' : '');
+          was.textContent = PREV.label + ': ' + Number(o.qty) + ' × ' + unitPrice(o.price || 0) + (Number(o.disc) ? ', ' + Number(o.disc) + '% off' : '');
         }
       }
     }
@@ -563,7 +562,7 @@
     var c7 = el('td');
     if (DRAFT) { var rm = el('button', { type: 'button', 'class': 'rm' }); rm.textContent = 'Remove'; rm.addEventListener('click', function () { if (tr._sugRow) { tr._sugRow.remove(); } if (tr._ai) { aiDrop('price', name.value); } tr.remove(); total(); dirty = true; }); c7.appendChild(rm); }
     [c1, c2, c3, c4, c5, amt, c7].forEach(function (c) { tr.appendChild(c); });
-    tr._get = function () { return { product_id: tr._pid, name: name.value, code: tr._code, qty: qty.value, unit: unit.value, list_price: tr._list, price: price.value, disc: disc.value, note: tr._note, variant_id: tr._vid, qty_fixed: fixd.textContent, ai: tr._ai, ai_suggest: tr._sug, ai_suggest_why: tr._sugWhy, fit: tr._fit, option: tr._opt, photo_n: tr._pn }; };
+    tr._get = function () { return { product_id: tr._pid, name: name.value, code: tr._code, qty: qty.value, unit: unit.value, list_price: tr._list, price: price.value, disc: disc.value, note: tr._note, variant_id: tr._vid, qty_fixed: fixd.textContent, ai: tr._ai, ai_suggest: tr._sug, ai_suggest_why: tr._sugWhy, fit: tr._fit, option: tr._opt, photo_n: tr._pn, mto: tr._mto, details: tr._det, price_by: tr._pb }; };
     tr._amount = function () { var p = parseFloat(price.value), q = parseFloat(qty.value), d = parseFloat(disc.value) || 0; return (isNaN(p) || isNaN(q)) ? 0 : Math.round(p * (1 - d / 100) * q * 100) / 100; };
     tr._amt = amt;
     describe();
@@ -578,7 +577,7 @@
       function closeSug() { sr.remove(); tr._sug = null; dirty = true; }
       tr._sug.forEach(function (p) {
         var b = el('button', { type: 'button', 'class': 'sug-b ai-v' }), bb = el('b'); bb.textContent = p.name; b.appendChild(bb);
-        var sb = el('span', { 'class': 's' }); sb.textContent = 'Suggested by AI Agent' + (p.price !== null && p.price !== undefined ? ' \u00b7 list ' + money(p.price) : ''); b.appendChild(sb);
+        var sb = el('span', { 'class': 's' }); sb.textContent = 'Suggested by AI Agent' + (p.price !== null && p.price !== undefined ? ' \u00b7 list ' + unitPrice(p.price) : ''); b.appendChild(sb);
         b.addEventListener('click', function () { name.value = p.name; name.dispatchEvent(new Event('change')); closeSug(); });
         bx.appendChild(b);
       });
@@ -613,7 +612,9 @@
     var c7 = el('td');
     if (DRAFT) { var rm = el('button', { type: 'button', 'class': 'rm' }); rm.textContent = 'Remove'; rm.addEventListener('click', function () { tr.remove(); total(); dirty = true; }); c7.appendChild(rm); }
     [c1, c2, el('td'), c4, el('td'), amt, c7].forEach(function (c) { tr.appendChild(c); });
-    tr._get = function () { return { name: name.value, qty: qty.value, price: price.value, ai: tr._ai }; };
+    tr._rules = c.rules === true;
+    if (tr._rules) { m.textContent = 'Charge \u00b7 from your price rules'; }
+    tr._get = function () { return { name: name.value, qty: qty.value, price: price.value, ai: tr._ai, rules: tr._rules }; };
     tr._amount = function () { var p = parseFloat(price.value), q = parseFloat(qty.value) || 1; return isNaN(p) ? 0 : Math.round(p * q * 100) / 100; };
     tr._amt = amt;
     charges.appendChild(tr); return tr;
@@ -642,12 +643,22 @@
     document.getElementById('qeStockList').textContent = short.join('; ') + (short.length ? '.' : '');
     box.hidden = !short.length;
   }
+  function rulesNote(sub) {
+    var box = document.getElementById('qeRules'); if (!box) { return; }
+    var any = Array.prototype.some.call(lines.children, function (tr) { return tr._pb === 'rules'; });
+    box.hidden = !any;
+    var w = document.getElementById('qeRulesWarn'), told = (D.rules_total === undefined || D.rules_total === null) ? null : +D.rules_total;
+    var show = any && told !== null && Math.abs(sub - told) > 0.004 && {{ 'true' if rfq_told_in_chat else 'false' }};
+    w.hidden = !show;
+    if (show) { w.textContent = 'Your AI Agent gave the customer ' + money(told) + ' (excl. VAT) in the chat, worked out from your price rules. This quotation is now ' + money(sub) + '. You can still send it: tell the customer why the price changed.'; }
+  }
   function total() {
     var prod = 0, ch = 0;
     Array.prototype.forEach.call(lines.children, function (tr) { var a = tr._amount(); if (tr._opt !== 'B') { prod += a; } tr._amt.textContent = tr._opt === 'B' ? '(' + money(a) + ')' : money(a); });
     stockBox();
     Array.prototype.forEach.call(charges.children, function (tr) { var a = tr._amount(); ch += a; tr._amt.textContent = money(a); });
     var sub = Math.round((prod + ch) * 100) / 100, rate = parseFloat(document.getElementById('taxRate').value) || 0;
+    rulesNote(sub);
     var tax = Math.round(sub * rate) / 100, tot = Math.round((sub + tax) * 100) / 100;
     var t = document.getElementById('qeTot'); t.innerHTML = '';
     [['Products', prod], ['Charges', ch], [(document.getElementById('taxName').value || 'Tax') + ' ' + rate + '%', tax], ['Total', tot]].forEach(function (r, i) {
@@ -688,9 +699,10 @@
   var form = document.getElementById('qeForm');
   form.addEventListener('input', function () { dirty = true; document.getElementById('qeState').textContent = 'Not saved yet.'; });
   document.querySelectorAll('[data-act]').forEach(function (b) { b.addEventListener('click', function () { document.getElementById('qeAction').value = b.getAttribute('data-act'); }); });
-  document.getElementById('delBtn').addEventListener('click', function () {
+  var del = document.getElementById('delBtn');      // Delete draft moved to Requests to quote (22 Dec 2026)
+  if (del) { del.addEventListener('click', function () {
     if (confirm('Delete this draft? Its number is not used again.')) { document.getElementById('qeAction').value = 'delete'; dirty = false; form.submit(); }
-  });
+  }); }
   form.addEventListener('submit', function () {
     dirty = false;
     var get = function (box) { return box ? Array.prototype.filter.call(box.children, function (r) { return r._get; }).map(function (r) { return r._get(); }) : []; };

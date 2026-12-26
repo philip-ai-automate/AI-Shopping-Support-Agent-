@@ -1,0 +1,268 @@
+{# Autonomous RFQ Agent, Part 1 (17 Dec 2026): "This is made to order" on the
+   product form (board 1b). Included twice: part="box" (under "This is a service")
+   and part="section" (before the Save button). rfq_on only. #}
+{% if mto_allowed %}
+{% set _mto_is = (mto is not none) or mto_default %}
+{% if part == 'box' %}
+<div class="svc-box mto-box">
+  <input type="checkbox" id="made_to_order" name="made_to_order" value="1" {% if _mto_is %}checked{% endif %}>
+  <div>
+    <label for="made_to_order">This is made to order</label>
+    <div class="svc-hint">For things you make to the customer's size or design. Your Autonomous RFQ Agent collects the details below from the customer and works out the price.</div>
+  </div>
+</div>
+{% else %}
+<style>
+  .mto-box{margin-top:-6px}
+  .mto-sec{display:flex;flex-direction:column;gap:16px}
+  .mto-sec[hidden]{display:none}
+  .mto-how{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .mto-how li{background:#F9FAFB;border-radius:12px;padding:12px 14px;font-size:13px;color:#344054;line-height:1.45}
+  .mto-how b{display:block;color:#0B1D40;font-size:14px;margin-bottom:4px}
+  .mto-must{font-size:12px;font-weight:700;color:#B42318;margin-left:6px}
+  .mto-opt{font-size:12px;font-weight:700;color:#475467;margin-left:6px}
+  .mto-title{font-weight:800;color:#0B1D40;font-size:16px}
+  .mto-sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .mto-head{margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+  .mto-label{font-weight:700;font-size:13.5px;color:#0B1D40;display:flex;align-items:center;gap:6px}
+  .mto-count{font-size:12.5px;color:var(--muted);margin:4px 0 10px}
+  .req{color:#D92D20;font-weight:800}
+  .mto-list{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+  .mto-card{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff}
+  .mto-card:has(.mto-edit){display:block;border-color:#0B1D40}
+  .mto-num{flex:none;width:24px;height:24px;border-radius:50%;background:#E8EEF8;color:#0B1D40;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}
+  .mto-main{flex:1;min-width:0}
+  .mto-name{font-weight:700;font-size:14px}
+  .mto-sum{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .mto-act{display:flex;gap:6px;align-items:center}
+  .mto-ic{border:1px solid var(--line);background:#fff;border-radius:8px;width:30px;height:30px;cursor:pointer;color:var(--muted);font-size:15px}
+  .mto-ic:hover{color:#0B1D40;border-color:#0B1D40}
+  .mto-check{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-top:8px}
+  .mto-check input{width:17px;height:17px;accent-color:#0B1D40;margin:0}
+  .mto-opts{display:flex;flex-wrap:wrap;gap:6px}
+  .mto-chip{display:inline-flex;align-items:center;gap:4px;background:#E8EEF8;border-radius:999px;padding:4px 6px 4px 10px;font-size:12.5px;font-weight:600}
+  .mto-chip button{border:0;background:none;cursor:pointer;color:var(--muted);font-size:14px;line-height:1}
+  .mto-note{font-size:12.5px;color:var(--muted);margin-bottom:10px}
+  .mto-price{font-size:13px;border:1px dashed #C9D3E6;border-radius:10px;padding:11px 12px;background:#F5F7FB;margin-top:6px}
+  .mto-pm{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .mto-pm label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff;cursor:pointer;font-weight:400}
+  .mto-pm label:has(input:checked){border-color:#0B1D40;box-shadow:0 0 0 1px #0B1D40}
+  .mto-pm label.off{opacity:.55;cursor:not-allowed}
+  .mto-pm input{margin-top:3px;accent-color:#0B1D40;width:18px;height:18px;flex:none;padding:0}
+  .mto-pm label > div{flex:1;min-width:0;text-align:left}
+  .mto-pm b{font-size:13.5px;color:#0B1D40}
+  .mto-pm .pm-t{font-size:12.5px;color:var(--muted);margin-top:1px}
+  .mto-pm .pm-plan{margin-left:auto;flex:none;font-size:11.5px;font-weight:700;color:#6941C6;background:#F4F3FF;border-radius:999px;padding:3px 9px;white-space:nowrap}
+  .mto-badge{display:inline-block;font-size:11px;font-weight:700;color:#6941C6;background:#F4F3FF;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:1px}
+  .tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#E8EEF8;color:#0B1D40;font-size:10.5px;font-weight:800;cursor:help;font-style:normal}
+  .tip-box{display:none;position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:260px;background:#0B1D40;color:#fff;font-size:12px;font-weight:500;line-height:1.45;padding:9px 11px;border-radius:9px;z-index:20;text-align:left}
+  .tip:hover .tip-box,.tip:focus .tip-box{display:block}
+</style>
+<div id="mtoSection" class="mto-sec" {% if not _mto_is %}hidden{% endif %}>
+  <section class="pf-card" style="border-color:#C7D7FE" aria-labelledby="mtoHowH">
+    <div class="pf-h" id="mtoHowH">Made to order: how it works<span class="pf-tip" tabindex="0" aria-label="Your Autonomous RFQ Agent handles made-to-order requests. These four steps happen for every customer who asks for this product.">i<span class="pf-tipbox" role="tooltip">Your Autonomous RFQ Agent handles made-to-order requests. These four steps happen for every customer who asks for this product.</span></span></div>
+    <ol class="mto-how">
+      <li><b>1. You list the questions</b>Below, in Step 1.</li>
+      <li><b>2. Your AI Agent asks them</b>In the chat, one or two at a time.</li>
+      <li><b>3. The price is worked out</b>As you choose in Step 2.</li>
+      <li><b>4. A manager approves</b>In RFQ Agent › Requests, before the customer gets the quotation.</li>
+    </ol>
+  </section>
+
+  <section class="pf-card" aria-labelledby="mtoS1H">
+  <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">
+    <div class="pf-h" id="mtoS1H">Step 1. What your AI Agent must ask<span class="pf-tip" tabindex="0" aria-label="Add each question your AI Agent must ask. The type tells it how to ask and how to check the answer. It asks only for what is missing, one or two questions at a time, and the request goes to your team once every must-answer question has an answer.">i<span class="pf-tipbox" role="tooltip">Add each question your AI Agent must ask. The type tells it how to ask and how to check the answer. It asks only for what is missing, one or two questions at a time, and the request goes to your team once every must-answer question has an answer.</span></span></div>
+    <span class="mto-count" id="mtoCount" style="margin:0"></span>
+  </div>
+  <div id="mtoList" class="mto-list" style="margin:0"></div>
+  <button type="button" class="btn btn-sm" id="mtoAdd" style="align-self:flex-start;border-style:dashed">+ Add a question</button>
+  <input type="hidden" name="mto_details" id="mtoDetails" value="{{ (mto.details if mto else [])|tojson|forceescape }}">
+
+  </section>
+
+  {% set _pm = (mto.price_method if mto and mto.price_method == 'rules' and price_rules_ok else 'team') %}
+  <section class="pf-card" aria-labelledby="mtoS2H">
+  <div class="pf-h" id="mtoS2H">Step 2. How the price is worked out<span class="pf-tip" tabindex="0" aria-label="Your AI Agent never guesses a price. It comes from your price rules or from a team member. A manager approves every quotation before it goes.">i<span class="pf-tipbox" role="tooltip">Your AI Agent never guesses a price. It comes from your price rules or from a team member. A manager approves every quotation before it goes.</span></span></div>
+  <input type="hidden" name="mto_price_method" id="mtoPriceMethod" value="{{ _pm }}">
+  <div class="mto-pm" role="radiogroup" aria-label="How the price is worked out" style="margin:0">
+    <label class="{% if not price_rules_ok %}off{% endif %}" {% if not price_rules_ok %}title="On the Growth and Scale plans"{% endif %}>
+      <input type="radio" name="mto_pm_pick" value="rules" {% if _pm == 'rules' %}checked{% endif %} {% if not price_rules_ok %}disabled{% endif %}>
+      <div><b>Price rules</b><div class="pm-t">You set your charges once. The customer gets the price in the chat straight away.</div></div>
+      <span class="pm-plan">Growth and Scale</span>
+    </label>
+    <label>
+      <input type="radio" name="mto_pm_pick" value="team" {% if _pm == 'team' %}checked{% endif %}>
+      <div><b>Your team types it</b><div class="pm-t">Your AI Agent collects every answer. A team member types the price.</div></div>
+      <span class="pm-plan">All paid plans</span>
+    </label>
+  </div>
+  <div class="mto-price" id="mtoRulesNote" {% if _pm != 'rules' %}hidden{% endif %}>
+    {% if mto and mto.product_id %}
+      {% set _n = rp.count(mto.rules or {}) %}
+      {{ _n }} price rule{{ '' if _n == 1 else 's' }} set · use the details marked “Changes the price”
+      · <a href="{{ url_for('rfq.price_rules', product=mto.product_id) }}" style="font-weight:700">Set price rules</a>
+      <div style="color:var(--muted);margin-top:3px">Press Save first if you changed the details.</div>
+    {% else %}
+      Save the product first, then set its price rules in RFQ Agent › Price rules.
+    {% endif %}
+  </div>
+
+  </section>
+
+  <section class="pf-card" aria-labelledby="mtoS3H">
+  <div class="pf-h" id="mtoS3H">Step 3. Order limits <span class="pf-opt" style="font-size:13px">(optional)</span><span class="pf-tip" tabindex="0" aria-label="Both are optional. Leave them empty if you have no limit.">i<span class="pf-tipbox" role="tooltip">Both are optional. Leave them empty if you have no limit.</span></span></div>
+  <div class="pf-grid">
+    <div>
+      <label for="mto_min_qty" class="pf-l">Minimum quantity<span class="pf-tip" tabindex="0" aria-label="The smallest order you take. If a customer wants fewer, your AI Agent tells them politely.">i<span class="pf-tipbox" role="tooltip">The smallest order you take. If a customer wants fewer, your AI Agent tells them politely.</span></span></label>
+      <input type="number" id="mto_min_qty" name="mto_min_qty" min="0" step="any" value="{{ ('%g' % mto.min_qty) if mto and mto.min_qty is not none else '' }}" placeholder="e.g. 20">
+    </div>
+    <div>
+      <label for="mto_lead_days" class="pf-l">Lead time in days<span class="pf-tip" tabindex="0" aria-label="How many days you need to make it. Your AI Agent doesn't promise an earlier date: it says your team will check.">i<span class="pf-tipbox" role="tooltip">How many days you need to make it. Your AI Agent doesn't promise an earlier date: it says your team will check.</span></span></label>
+      <input type="number" id="mto_lead_days" name="mto_lead_days" min="0" max="365" value="{{ mto.lead_days if mto and mto.lead_days is not none else '' }}" placeholder="e.g. 21">
+    </div>
+  </div>
+  </section>
+</div>
+
+<template id="mtoEditTpl">
+  <div class="mto-edit">
+    <div class="form-row">
+      <div class="form-group"><label>Question *</label><input type="text" data-k="name" maxlength="80" placeholder="e.g. Leather"></div>
+      <div class="form-group"><label>Type
+        <span class="tip" tabindex="0" aria-label="Help">i<span class="tip-box">The kind of answer your AI Agent collects. It decides how it asks and what it checks, for example a size within your limits or a file the customer must send.</span></span></label>
+        <select data-k="type">{% for k, w in rfq.TYPES %}<option value="{{ k }}">{{ w }}</option>{% endfor %}</select>
+      </div>
+    </div>
+    <div data-for="list">
+      <label>Choices</label>
+      <div class="mto-opts" data-k="options"></div>
+      <div style="display:flex;gap:8px;margin-top:6px"><input type="text" class="mto-opt-in" maxlength="80" placeholder="Add a choice"><button type="button" class="btn btn-sm mto-opt-add">Add</button></div>
+      <label class="mto-check"><input type="checkbox" data-k="multi"> The customer can pick more than one</label>
+    </div>
+    <div data-for="number" class="form-row">
+      <div class="form-group"><label>Smallest</label><input type="number" step="any" data-k="min"></div>
+      <div class="form-group"><label>Largest</label><input type="number" step="any" data-k="max"></div>
+      <div class="form-group"><label>Unit</label><input type="text" data-k="unit" maxlength="20" placeholder="e.g. kg"></div>
+    </div>
+    <div data-for="size">
+      <div class="form-row">
+        <div class="form-group"><label>Measures</label><select data-k="measure">{% for k, w in rfq.MEASURES %}<option value="{{ k }}">{{ w }}</option>{% endfor %}</select></div>
+        <div class="form-group"><label>Unit</label><select data-k="unit_size">{% for u in rfq.UNITS %}<option value="{{ u }}">{{ u }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Smallest side</label><input type="number" step="any" data-k="min_size"></div>
+        <div class="form-group"><label>Largest side</label><input type="number" step="any" data-k="max_size"></div>
+      </div>
+      <label class="mto-check"><input type="checkbox" data-k="from_photo"> Read the size from a photo or sketch, then check it with the customer</label>
+    </div>
+    <div data-for="split" class="form-row">
+      <div class="form-group"><label>Split the quantity by</label><input type="text" data-k="by" maxlength="60" placeholder="e.g. Colour"></div>
+      <div class="form-group"><label>Smallest total</label><input type="number" step="any" data-k="min_total"></div>
+    </div>
+    <div data-for="text" class="form-group"><label>Longest answer (characters)</label><input type="number" min="1" max="2000" data-k="max_len"></div>
+    <div data-for="file" class="form-group"><label>What the customer sends</label><input type="text" data-k="what" maxlength="160" placeholder="e.g. Your logo as a PDF or PNG"></div>
+    <div data-for="date" class="mto-note">Your AI Agent checks the date is after your lead time.</div>
+    <div data-for="place" class="form-group"><label>Ask for</label><select data-k="ask">{% for k, w in rfq.PLACE_ASK %}<option value="{{ k }}">{{ w }}</option>{% endfor %}</select></div>
+    <div class="form-group"><label>How your AI Agent asks <span style="font-weight:400;color:var(--muted)">(optional)</span></label><input type="text" data-k="hint" maxlength="300" placeholder="e.g. Ask which laptop model it is for, then work out the size"></div>
+    <label class="mto-check"><input type="checkbox" data-k="must"> Must answer
+      <span class="tip" tabindex="0" aria-label="Help">i<span class="tip-box">The request goes to your team only once your AI Agent has this answer.</span></span></label>
+    {% if price_rules_ok %}
+    <label class="mto-check" data-price-ok><input type="checkbox" data-k="price"> Changes the price
+      <span class="tip" tabindex="0" aria-label="Help">i<span class="tip-box">This detail can be used in your price rules, for example: Leather is Suede, add £6 a bag.</span></span></label>
+    {% endif %}
+    <div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn btn-primary btn-sm mto-done">Done</button><button type="button" class="btn btn-sm mto-cancel">Cancel</button></div>
+  </div>
+</template>
+
+<script>
+(function(){
+  // 21 Dec 2026: the form's "What is it?" choice (Made to order) or, on a connected-app product, the tick box.
+  var box = document.getElementById('kind_mto') || document.getElementById('made_to_order'), sec = document.getElementById('mtoSection');
+  var hidden = document.getElementById('mtoDetails'), list = document.getElementById('mtoList');
+  var tpl = document.getElementById('mtoEditTpl'), countEl = document.getElementById('mtoCount');
+  var details = []; try { details = JSON.parse(hidden.value || '[]') || []; } catch (e) { details = []; }
+  var editing = -1;
+  var TYPES = {{ rfq.TYPES|tojson }}, MEAS = {{ rfq.MEASURES|tojson }}, PLACE = {{ rfq.PLACE_ASK|tojson }};
+  var PRICE_TYPES = ['list', 'number', 'size', 'file', 'text'];
+  document.querySelectorAll('input[name=mto_pm_pick]').forEach(function(r){ r.addEventListener('change', function(){
+    document.getElementById('mtoPriceMethod').value = r.value;
+    document.getElementById('mtoRulesNote').hidden = r.value !== 'rules'; }); });
+  function word(arr, k){ for (var i = 0; i < arr.length; i++) if (arr[i][0] === k) return arr[i][1]; return ''; }
+  function g(x){ return (x === null || x === undefined || x === '') ? '' : String(+x); }
+  function summary(d){
+    var k = d.type;
+    if (k === 'list'){ var o = d.options || []; return (o.slice(0,4).join(', ') + (o.length > 4 ? ' + ' + (o.length-4) + ' more' : '') || 'No choices yet') + (d.multi ? ' · more than one allowed' : ''); }
+    if (k === 'number') return ['Number', (g(d.min) && g(d.max)) ? g(d.min) + '–' + g(d.max) : '', d.unit || ''].filter(Boolean).join(' ');
+    if (k === 'size') return word(MEAS, d.measure || 'wh') + ' in ' + (d.unit || 'cm') + ((g(d.min) && g(d.max)) ? ' · ' + g(d.min) + '–' + g(d.max) + ' ' + (d.unit || 'cm') : '') + (d.from_photo ? ' · read from a photo or sketch' : '');
+    if (k === 'split') return 'Quantity split by ' + (d.by || 'choice') + (g(d.min_total) ? ' · at least ' + g(d.min_total) + ' in all' : '');
+    if (k === 'text') return 'Text' + (d.max_len ? ' · up to ' + d.max_len + ' characters' : '');
+    if (k === 'file') return 'Photo or file' + (d.what ? ': ' + d.what : '');
+    if (k === 'date') return 'Date · checked against your lead time';
+    if (k === 'place') return 'Delivery place · ' + word(PLACE, d.ask || 'address').toLowerCase();
+    return '';
+  }
+  function save(){ hidden.value = JSON.stringify(details); }
+  function esc(t){ var d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; }
+  function render(){
+    var must = details.filter(function(d){ return d.must; }).length;
+    countEl.textContent = details.length ? details.length + ' question' + (details.length === 1 ? '' : 's') + ' · ' + must + ' must be answered' : 'No questions yet. Add the first thing your AI Agent must ask.';
+    list.innerHTML = '';
+    details.forEach(function(d, i){
+      var card = document.createElement('div'); card.className = 'mto-card';
+      if (i === editing){ card.appendChild(editor(d, i)); list.appendChild(card); return; }
+      card.innerHTML = '<span class="mto-num">' + (i+1) + '</span><div class="mto-main"><div class="mto-name">' + esc(d.name) + (d.must ? '<span class="mto-must" title="The request goes to your team only once your AI Agent has this answer">Must answer</span>' : '<span class="mto-opt" title="Your AI Agent asks, but the request can go to your team without it">If they want one</span>') + (d.price && PRICE_TYPES.indexOf(d.type) >= 0 ? '<span class="mto-badge">Changes the price</span>' : '') + '</div><div class="mto-sum">' + esc(summary(d)) + '</div></div>'
+        + '<div class="mto-act">' + (i > 0 ? '<button type="button" class="mto-ic" data-a="up" aria-label="Move up" title="Move up">↑</button>' : '')
+        + '<button type="button" class="btn btn-sm" data-a="edit">Edit</button><button type="button" class="mto-ic" data-a="del" aria-label="Remove ' + esc(d.name) + '" title="Remove">×</button></div>';
+      card.querySelector('[data-a=edit]').onclick = function(){ editing = i; render(); };
+      card.querySelector('[data-a=del]').onclick = function(){ if (confirm('Remove "' + d.name + '"?')) { details.splice(i, 1); editing = -1; save(); render(); } };
+      var up = card.querySelector('[data-a=up]'); if (up) up.onclick = function(){ var t = details[i-1]; details[i-1] = details[i]; details[i] = t; save(); render(); };
+      list.appendChild(card);
+    });
+  }
+  function editor(d, i){
+    var el = tpl.content.firstElementChild.cloneNode(true), q = function(k){ return el.querySelector('[data-k=' + k + ']'); };
+    var opts = (d.options || []).slice();
+    q('name').value = d.name || ''; q('type').value = d.type || 'text'; q('multi').checked = !!d.multi;
+    q('min').value = d.type === 'number' ? g(d.min) : ''; q('max').value = d.type === 'number' ? g(d.max) : ''; q('unit').value = d.type === 'number' ? (d.unit || '') : '';
+    q('measure').value = d.measure || 'wh'; q('unit_size').value = d.type === 'size' ? (d.unit || 'cm') : 'cm';
+    q('min_size').value = d.type === 'size' ? g(d.min) : ''; q('max_size').value = d.type === 'size' ? g(d.max) : ''; q('from_photo').checked = !!d.from_photo;
+    q('by').value = d.by || ''; q('min_total').value = g(d.min_total); q('max_len').value = d.max_len || ''; q('what').value = d.what || '';
+    q('ask').value = d.ask || 'address'; q('hint').value = d.hint || ''; q('must').checked = !!d.must;
+    if (q('price')) q('price').checked = !!d.price;
+    function showType(){ el.querySelectorAll('[data-for]').forEach(function(x){ x.hidden = x.getAttribute('data-for') !== q('type').value; });
+      var po = el.querySelector('[data-price-ok]'); if (po) po.hidden = PRICE_TYPES.indexOf(q('type').value) < 0; }
+    function drawOpts(){ var w = q('options'); w.innerHTML = ''; opts.forEach(function(o, j){ var c = document.createElement('span'); c.className = 'mto-chip'; c.innerHTML = esc(o) + ' <button type="button" aria-label="Remove ' + esc(o) + '">×</button>'; c.querySelector('button').onclick = function(){ opts.splice(j, 1); drawOpts(); }; w.appendChild(c); }); }
+    var oin = el.querySelector('.mto-opt-in');
+    function addOpt(){ var v = oin.value.trim(); if (v && opts.map(function(x){return x.toLowerCase();}).indexOf(v.toLowerCase()) < 0) opts.push(v); oin.value = ''; drawOpts(); oin.focus(); }
+    el.querySelector('.mto-opt-add').onclick = addOpt;
+    oin.addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); addOpt(); } });
+    q('type').onchange = showType; showType(); drawOpts();
+    el.querySelector('.mto-done').onclick = function(){
+      var name = q('name').value.trim(); if (!name){ q('name').focus(); return; }
+      var t = q('type').value, n = {name: name, type: t, must: q('must').checked, hint: q('hint').value.trim()};
+      if (q('price') && q('price').checked && PRICE_TYPES.indexOf(t) >= 0) n.price = true;
+      if (t === 'list'){ n.options = opts; n.multi = q('multi').checked; }
+      if (t === 'number'){ n.min = q('min').value === '' ? null : +q('min').value; n.max = q('max').value === '' ? null : +q('max').value; n.unit = q('unit').value.trim(); }
+      if (t === 'size'){ n.measure = q('measure').value; n.unit = q('unit_size').value; n.min = q('min_size').value === '' ? null : +q('min_size').value; n.max = q('max_size').value === '' ? null : +q('max_size').value; n.from_photo = q('from_photo').checked; }
+      if (t === 'split'){ n.by = q('by').value.trim(); n.min_total = q('min_total').value === '' ? null : +q('min_total').value; }
+      if (t === 'text'){ n.max_len = q('max_len').value === '' ? null : +q('max_len').value; }
+      if (t === 'file'){ n.what = q('what').value.trim(); }
+      if (t === 'place'){ n.ask = q('ask').value; }
+      details[i] = n; editing = -1; save(); render();
+    };
+    el.querySelector('.mto-cancel').onclick = function(){ if (!details[i].name) details.splice(i, 1); editing = -1; save(); render(); };
+    setTimeout(function(){ q('name').focus(); }, 0);
+    return el;
+  }
+  document.getElementById('mtoAdd').onclick = function(){ if (details.length >= {{ rfq.MAX_DETAILS }}) return; details.push({name: '', type: 'list', must: true}); editing = details.length - 1; render(); };
+  // Ticked: price, stock and "This is a service" don't apply (the team prices each request).
+  // Price, stock and the kind of product are handled by the form's own script.
+  function sync(){ sec.hidden = !box.checked; }
+  document.querySelectorAll('input[name=kind]').forEach(function(r){ r.addEventListener('change', sync); });
+  box.addEventListener('change', sync); render(); sync();
+  // An unfinished detail is kept as typed when the form is saved.
+  var form = box.form; if (form) form.addEventListener('submit', function(){ var b = list.querySelector('.mto-done'); if (b && box.checked) b.click(); details = details.filter(function(d){ return d.name; }); save(); });
+})();
+</script>
+{% endif %}
+{% endif %}

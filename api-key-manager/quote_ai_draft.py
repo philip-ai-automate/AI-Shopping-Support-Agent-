@@ -58,7 +58,8 @@ def _plain(v):
 
 
 def _money(v) -> float:
-    return round(float(v) + 1e-9, 2)
+    import selling_currency
+    return selling_currency.exact_sum(v)              # every decimal (25 Dec 2026)
 
 
 def _dmy(d) -> str:
@@ -227,8 +228,8 @@ def prepare(tenant_id: int, qid: int, req: dict) -> dict:
     if not shopify:
         for ln in d["lines"]:
             pid = ln.get("product_id")
-            if not pid:
-                continue
+            if not pid or ln.get("mto"):
+                continue        # RFQ Agent: a made-to-order line is priced by the team, never from history
             was = ln.get("price")
             new, why = None, None
             for h in history:
@@ -244,9 +245,9 @@ def prepare(tenant_id: int, qid: int, req: dict) -> dict:
                 lp = float(ln["list_price"])
                 new = _money(lp * (1 - val / 100)) if kind == "percent" else _money(max(lp - val, 0))
                 why = f"{'%g' % val}% discount set in My Products" if kind == "percent" else f"Discount set in My Products"
-            if new is not None and new >= 0 and (was is None or abs(float(was) - new) > 0.004):
+            if new is not None and new >= 0 and (was is None or abs(float(was) - new) > 1e-9):
                 if ln.get("list_price") is not None:
-                    why += f" (list {qr.money(ln['list_price'], q.get('currency'))})"
+                    why += f" (list {qr.unit_money(ln['list_price'], q.get('currency'))})"
                 ln["price"] = new
                 ln["ai"] = {"price": {"was": was, "why": why}}
                 changes.append({"kind": "price", "target": ln["name"], "value": new, "why": why})

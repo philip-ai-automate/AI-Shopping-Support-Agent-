@@ -1,0 +1,66 @@
+{% extends "portal/base.html" %}
+{% block title %}HubSpot sync status — PhiXtra Portal{% endblock %}
+{# Mock-up RA61fryKxXadgPGVomHxU7, approved by the owner 25 Dec 2026. hubspot_routes.sync_page. #}
+{% block head %}
+<style>
+.hy-page{max-width:1040px;color:#0B1D40;font-size:16px;line-height:1.55}.hy-page *{box-sizing:border-box;min-width:0}
+.hy-page>h1{font-size:30px;line-height:1.1;font-weight:800;letter-spacing:-.01em;margin:6px 0 18px}
+.hy h2,.hy h3,.hy-big{font-weight:800;letter-spacing:-.01em}
+.hy-back{font-size:14px;font-weight:600;color:#1F4FD1}
+.hy-go{display:inline-flex;align-items:center;cursor:pointer}.hy-go:disabled{opacity:.75;cursor:default}.hy-go:focus-visible{outline:3px solid #7DA2FF;outline-offset:2px}
+.hy-hero{border-radius:22px;padding:30px;color:#fff;background:var(--a);display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:32px;align-items:center;position:relative;overflow:hidden;transition:background .3s}
+.hy-hero::after{content:"";position:absolute;right:-120px;top:-150px;width:460px;height:460px;border-radius:50%;background:#ffffff12;pointer-events:none}
+.hy-hero>*{position:relative;z-index:1}
+.hy-chip{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;background:#ffffff26;border-radius:999px;padding:5px 14px}
+.hy-chip::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dot)}
+.hy-hero h2{font-size:clamp(26px,4vw,36px);line-height:1.08;margin:14px 0 10px;text-wrap:balance}
+.hy-hero p{margin:0 0 22px;max-width:48ch;color:#ffffffe6}
+.hy-go{min-height:48px;border:0;border-radius:12px;background:#fff;color:#0B1D40;padding:0 24px;font-weight:700;font-size:16px}
+.hy-link{display:flex;align-items:center}
+.hy-node{width:104px;flex:none;text-align:center;font-weight:700;font-size:15px}
+.hy-node i{display:grid;place-items:center;width:84px;height:84px;margin:0 auto 10px;border-radius:24px;font-weight:800;font-size:34px;box-shadow:0 14px 30px #0003}
+.hy-node i{font-style:normal}.hy-node.hs i{background:#FF7A59;color:#fff}.hy-node.px i{background:#fff;color:#0B1D40;font-size:26px}
+.hy-wire{flex:1;height:84px;margin-bottom:34px}.hy-wire svg{width:100%;height:100%;display:block}
+.hy-flow{stroke-dasharray:3 13;stroke-linecap:round;animation:hyf 1s linear infinite}@keyframes hyf{to{stroke-dashoffset:-16}}
+@media(prefers-reduced-motion:reduce){.hy-flow{animation:none}}
+.hy-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:18px;margin-top:18px}
+.hy-card{background:#fff;border-radius:18px;padding:24px;box-shadow:0 1px 2px #0b1d4012,0 8px 24px #0b1d400d}
+.hy-lab{font-size:14px;color:#51607A;margin:0}.hy-big{font-size:30px;line-height:1.15;margin:2px 0 0}
+.hy-scale{position:relative;margin:36px 0 0;display:grid;grid-template-columns:1fr 1.6fr 1fr;gap:4px}
+.hy-scale div{height:14px;background:#DCE3EE}.hy-scale div:first-child{border-radius:9px 0 0 9px}.hy-scale div:nth-child(3){border-radius:0 9px 9px 0}
+.hy-scale .on{background:var(--a)}
+.hy-pin{position:absolute;top:-10px;width:34px;height:34px;margin-left:-17px;border-radius:50%;background:#fff;border:8px solid var(--a);box-shadow:0 3px 10px #0b1d4040;transition:left .5s}
+.hy-keys{display:grid;grid-template-columns:1fr 1.6fr 1fr;gap:4px;margin-top:16px;font-size:14px;line-height:1.35}.hy-keys b{display:block}.hy-keys span{color:#51607A}
+.hy-count{display:flex;flex-direction:column;justify-content:space-between;gap:16px;background:#FFE9E2}
+.hy-count .hy-big{font-size:46px}.hy-count .hy-lab{color:#6B3526}
+.hy h3{font-size:20px;margin:0 0 14px}
+.hy-err{margin:0;padding:0;list-style:none}.hy-err li{display:grid;grid-template-columns:132px minmax(0,1fr);gap:16px;padding:14px 0;border-top:1px solid #E3E8F0}.hy-err li:first-child{border:0;padding-top:0}.hy-err time{color:#51607A;font-size:15px}.hy-err b{font-weight:500}
+.hy-none{display:flex;align-items:center;gap:14px;margin:0;font-weight:500}.hy-none svg{flex:none}
+@media(max-width:760px){.hy-hero{grid-template-columns:minmax(0,1fr);padding:24px 20px;gap:26px}.hy-link{order:-1}.hy-node{width:88px}.hy-node i{width:68px;height:68px;border-radius:20px;font-size:28px}.hy-node.px i{font-size:22px}.hy-wire{height:68px}.hy-row{grid-template-columns:minmax(0,1fr)}.hy-err li{grid-template-columns:minmax(0,1fr);gap:2px}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="hy-page"><a class="hy-back" href="{{ url_for('hubspot.page') }}">← HubSpot</a>
+<h1>HubSpot sync status</h1>
+<div id="hyPanel" data-part="{{ url_for('hubspot.sync_page', part=1) }}" data-sync="{{ url_for('hubspot.read_now') }}" data-progress="{{ url_for('hubspot.sync_status') }}">{% include "portal/_hubspot_sync_panel.html" %}</div>
+<input type="hidden" id="hyCsrf" value="{{ csrf_token() if csrf_token is defined else '' }}">
+</div>
+<script>
+(function(){
+  var box=document.getElementById('hyPanel'), busy=false, RUN=['starting','reading','saving','learning'];
+  function refresh(){return fetch(box.dataset.part,{credentials:'same-origin'}).then(function(r){return r.ok&&!r.redirected?r.text():null;}).then(function(h){if(h&&h.indexOf('class="hy"')>0)box.innerHTML=h;}).catch(function(){});}
+  function button(t){var b=document.getElementById('hySync');if(b){b.disabled=!!t;b.textContent=t||'Sync now';}}
+  function follow(){fetch(box.dataset.progress,{credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){
+      var s=(d&&d.sync)||{};
+      if(RUN.indexOf(s.stage)>=0){button(s.stage==='reading'&&s.read?'Checking '+s.read.toLocaleString()+' products…':'Syncing…');setTimeout(follow,1500);return;}
+      busy=false;refresh();
+    }).catch(function(){busy=false;refresh();});}
+  box.addEventListener('click',function(e){
+    if(e.target.id!=='hySync'||busy)return; busy=true;button('Syncing…');
+    var f=new FormData();f.append('csrf_token',document.getElementById('hyCsrf').value);
+    fetch(box.dataset.sync,{method:'POST',body:f,credentials:'same-origin',headers:{'X-Requested-With':'fetch','Accept':'application/json'}}).then(function(){setTimeout(follow,800);}).catch(function(){busy=false;refresh();});
+  });
+  setInterval(function(){if(!busy&&!document.hidden)refresh();},15000);
+})();
+</script>
+{% endblock %}

@@ -1,5 +1,7 @@
 {% extends "portal/base.html" %}
 {% block title %}Xero — PhiXtra Portal{% endblock %}
+{# Xero (20 Dec 2026): HubSpot page = the template for every integration. From mock-up RKKEfY3v2ofb4BKBdiD3yc.
+   Same Xero settings as before; adds Sync products now + bar and Open Xero. xero_routes.page. #}
 {% block head %}
 <style>
   .xr-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;margin-bottom:16px;max-width:820px}
@@ -10,23 +12,99 @@
   .xr-note{font-size:13px;line-height:1.55;border-radius:12px;padding:12px 14px}
   .xr-note.warn{background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E} .xr-note.info{background:#F5F8FF;border:1px solid #D1E0FF;color:#1D2939}
   .xr-acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center} .xr-acts form{margin:0}
-  .xr-how{margin:0;padding-left:18px;font-size:13px;line-height:1.7}
+  .xr-how{margin:0;padding-left:20px;font-size:13.5px;line-height:1.75;color:#344054}
   .xr-form{display:grid;gap:14px;margin:0}
+  /* Sync products now + progress bar (19 Dec 2026) */
+  .xr-sync{border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:grid;gap:10px}
+  .xr-bar{height:10px;background:#EEF2F6;border-radius:999px;overflow:hidden}
+  .xr-bar>div{height:100%;width:0;background:#1F4FD1;border-radius:999px;transition:width .5s}
+  .xr-bar.done>div{background:#12B76A} .xr-bar.err>div{background:#F04438}
+  .xr-sync-line{font-size:13px;color:#344054;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+
   .xr-form label{font-size:12.5px;font-weight:700;display:block;margin-bottom:5px}
-  .xr-form input[type=text],.xr-form select{max-width:360px;width:100%}
-  .xr-radio{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;font-weight:400 !important}
+  .xr-form select{max-width:360px;width:100%}
+  .xr-tip{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#EEF2F6;color:#475467;font-size:11px;font-weight:700;cursor:help;margin-left:4px;vertical-align:middle}
+  .xr-radio{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;font-weight:400 !important;line-height:1.5}
   .xr-radio input{width:18px;height:18px;margin:2px 0 0}
+  .xr-i2q{background:#F0FDFA;border:1px solid #99F6E4;border-radius:16px;padding:18px 20px;margin:0 0 18px;max-width:1040px}
+  .xr-i2q .k{font-size:12px;font-weight:800;letter-spacing:.06em;color:#0F766E}
+  .xr-i2q .h{font-size:18px;font-weight:800;color:#0B1D40;margin:4px 0 12px}
+  .xr-steps{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+  .xr-step{flex:1;min-width:180px;background:#fff;border:1px solid #E4E7EC;border-radius:12px;padding:12px 14px}
+  .xr-step .n{font-size:11px;font-weight:800;letter-spacing:.06em;color:#0F766E}
+  .xr-step .t{font-weight:800;font-size:14px;margin-top:2px}
+  .xr-step .d{font-size:12.5px;color:#475467;margin-top:6px;line-height:1.45}
+  .xr-arrow{align-self:center;color:#0F766E;font-weight:800;font-size:20px}
+  .xr-tbl{width:100%;border-collapse:collapse;font-size:13px;border:1px solid #EAECF0;border-radius:10px;overflow:hidden}
+  .xr-tbl th{background:#F9FAFB;font-size:11.5px;font-weight:700;color:#475467;text-align:left;padding:9px 12px}
+  .xr-tbl td{padding:10px 12px;border-top:1px solid #EAECF0}
+  .xr-chip{font-size:11px;font-weight:700;color:#9A3412;background:#FFEDD5;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  /* ── Look (19 Dec 2026, user: "add a bit of design, improve the UX"). Same content and wording. ── */
+  .xr-page{max-width:1040px}
+  .xr-page .xr-card,.xr-page .xr-i2q{max-width:none}
+  .xr-head{display:flex;gap:16px;align-items:flex-start;margin:4px 0 20px}
+  .xr-logo.lg{width:52px;height:52px;font-size:22px;border-radius:14px;box-shadow:0 4px 12px rgba(19,181,234,.35)}
+  .xr-h1{font-size:26px;font-weight:800;color:#0B1D40;margin:0 0 4px;letter-spacing:-.01em}
+  .xr-lead{font-size:14px;color:#475467;line-height:1.55;max-width:760px}
+  .xr-card{box-shadow:0 1px 2px rgba(16,24,40,.05);padding:20px 22px}
+  .xr-ok{display:inline-flex;align-items:center;gap:6px;background:#ECFDF3;color:#027A48;border:1px solid #ABEFC6;border-radius:999px;padding:2px 10px;font-size:12px}
+  .xr-ok:before{content:"";width:7px;height:7px;border-radius:50%;background:#12B76A}
+  .xr-warn{display:inline-flex;background:#FFFAEB;border:1px solid #FEDF89;border-radius:999px;padding:2px 10px;font-size:12px}
+  .xr-cardhead{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid #F2F4F7}
+  .xr-form fieldset{opacity:1}
+  .xr-form fieldset > div + div,.xr-form fieldset > .xr-2col{border-top:1px solid #F2F4F7;padding-top:16px}
+  .xr-form fieldset > div > label:first-child,.xr-2col > div > label:first-child{font-size:14px;font-weight:800;color:#0B1D40;margin-bottom:10px}
+  .xr-radio{border:1px solid #E4E7EC;border-radius:12px;padding:12px 14px;margin-bottom:8px;cursor:pointer;background:#fff;color:#475467;transition:border-color .15s,background .15s}
+  .xr-radio:hover{border-color:#98A2B3}
+  .xr-radio b{color:#0B1D40}
+  .xr-radio input{accent-color:#1F4FD1}
+  .xr-radio:has(input:checked){border-color:#1F4FD1;background:#F5F8FF;box-shadow:0 0 0 1px #1F4FD1}
+  fieldset[disabled] .xr-radio{cursor:default}
+  fieldset[disabled] .xr-radio:hover{border-color:#E4E7EC}
+  fieldset[disabled] .xr-radio:has(input:checked):hover{border-color:#1F4FD1}
+  fieldset[disabled] select{color:#0B1D40;background:#F9FAFB;opacity:1}
+  .xr-2col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .xr-2col select{max-width:none}
+  @media (max-width:760px){.xr-2col{grid-template-columns:1fr}.xr-head{flex-direction:column}}
+  .xr-sync{background:#F9FAFB;border:1px solid #EAECF0;padding:16px 18px}
+  .xr-sync-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+  .xr-sync-head .c{font-size:13.5px;color:#344054}
+  .xr-sync-head .c b{font-size:15px;color:#0B1D40}
+  .xr-how{list-style:none;padding:0;counter-reset:xr;display:grid;gap:10px}
+  .xr-how li{counter-increment:xr;position:relative;padding-left:36px;line-height:1.55;min-height:24px}
+  .xr-how li:before{content:counter(xr);position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:#EEF4FF;color:#1F4FD1;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+  .xr-form .xr-radio{display:flex;gap:10px;align-items:flex-start}
+  .xr-form .xr-radio input{flex:none;margin:3px 0 0}
+  .xr-3col{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .xr-3col label{font-size:12.5px !important;font-weight:700 !important;color:#344054 !important;margin-bottom:5px !important}
+  .xr-3col select,.xr-3col input{max-width:none}
+  @media (max-width:760px){.xr-3col{grid-template-columns:1fr}}
 </style>
 {% endblock %}
 {% block content %}
-<div class="wizard-header"><div>
-  <div class="wizard-title">Xero</div>
-  <div class="wizard-sub">Accepted quotations go to your Xero as accepted quotes; you turn them into invoices there, and paid or overdue shows on the deal. Part of the AI Sales Agent for B2B plan. <a href="{{ url_for('xero.release_note') }}">What's new in Xero →</a></div>
+<div class="xr-page">
+<div class="xr-head"><div class="xr-logo lg" aria-hidden="true">x</div><div>
+  <h1 class="xr-h1">Xero</h1>
+  <div class="xr-lead">Image to Quotation with your Xero items. A customer sends a photo, your AI Agent matches it to your Xero items and prices, and the quote goes into Xero for the buyer&rsquo;s Xero contact.</div>
 </div></div>
+
+<section class="xr-i2q" aria-label="Image to Quotation with Xero">
+  <div class="k">IMAGE TO QUOTATION WITH XERO</div>
+  <div class="h">A customer sends a photo. The quote is ready for your approval in minutes.</div>
+  <div class="xr-steps">
+    <div class="xr-step"><div class="n">STEP 1</div><div class="t">Customer sends a photo</div><div class="d">On WhatsApp, email, Messenger or your website chat.</div></div>
+    <div class="xr-arrow" aria-hidden="true">→</div>
+    <div class="xr-step"><div class="n">STEP 2</div><div class="t">Matched to your Xero items</div><div class="d">Your AI Agent confirms the details (size, model, quantity) with the customer before quoting.</div></div>
+    <div class="xr-arrow" aria-hidden="true">→</div>
+    <div class="xr-step"><div class="n">STEP 3</div><div class="t">Quote drafted for approval</div><div class="d">Your salesperson approves it, and it goes into Xero as a quote with your Xero branding.</div></div>
+    <div class="xr-arrow" aria-hidden="true">→</div>
+    <div class="xr-step"><div class="n">STEP 4</div><div class="t">Followed up until paid</div><div class="d">Your AI Agent follows up. Your salesperson confirms the buyer&rsquo;s yes, the quote is Accepted in Xero, and paid or overdue shows on the deal.</div></div>
+  </div>
+</section>
 
 <div class="xr-card">
   <div class="xr-row">
-    <div class="xr-logo">x</div>
+    <div class="xr-logo" aria-hidden="true">x</div>
     <div>
       <div class="xr-title">{% if link %}{{ link.org_name or 'Your Xero organisation' }}{% else %}Not connected{% endif %}</div>
       <div class="xr-sub">
@@ -46,13 +124,18 @@
     {% if link and settings.setup_done and not request.args.get('edit') %}
     <a class="btn" href="{{ url_for('xero.page', edit=1) }}#settings">Xero settings</a>
     {% endif %}
+    {% if portal_url %}<a class="btn" href="{{ portal_url }}" target="_blank" rel="noopener" title="Opens Xero in a new tab">Open Xero</a>{% endif %}
     {% if link %}
-    <form method="post" action="{{ url_for('xero.disconnect') }}"><button class="btn" type="submit">Disconnect</button></form>
+    <form method="post" action="{{ url_for('xero.disconnect') }}"
+          onsubmit="return confirm('Disconnect Xero? Your AI Agent stops using your Xero items. Quotes and contacts already in Xero stay there.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+      <button class="btn" type="submit" title="Your AI Agent stops using your Xero items. Quotes and contacts already in Xero stay there.">Disconnect</button></form>
     {% endif %}
   </div>
 </div>
 
-{% if link and (not settings.setup_done or request.args.get('edit')) %}
+{% if link %}
+{% set _editing = not settings.setup_done or request.args.get('edit') %}
 {% set L = lists or {} %}
 {% set shop_label = shop_name or 'online shop (WooCommerce or Shopify)' %}
 {% macro tax_select(name, current, empty_label, rates) -%}
@@ -63,7 +146,8 @@
 </select>
 {%- endmacro %}
 <div class="xr-card" id="settings">
-  <div class="xr-title">Xero settings</div>
+  <div class="xr-cardhead"><div class="xr-title" style="font-size:16px">Xero settings</div>
+    {% if not _editing %}<a class="btn btn-sm" href="{{ url_for('xero.page', edit=1) }}#settings">Edit</a>{% endif %}</div>
   {% if not settings.setup_done %}
   <div class="xr-note info"><b>Finish setting up Xero.</b> Answer each question once and press Save. You can change any of them here later; a change applies to the next quote, never to one already sent.</div>
   {% endif %}
@@ -72,40 +156,37 @@
     {% if configured %}<div style="margin-top:8px"><a class="btn btn-primary" href="{{ url_for('xero.connect') }}">Connect Xero again →</a></div>{% endif %}</div>
   {% endif %}
   <form method="post" action="{{ url_for('xero.settings') }}" class="xr-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <fieldset {% if not _editing %}disabled{% endif %} style="border:0;margin:0;padding:0;display:grid;gap:14px;min-width:0">
     {% if link.orgs and link.orgs|length > 1 %}
-    <div><label for="xrOrg">Xero organisation</label>
-      <select id="xrOrg" name="org">{% for o in link.orgs %}<option value="{{ o.id }}" {% if o.id == link.xero_tenant_id %}selected{% endif %}>{{ o.name }}</option>{% endfor %}</select>
-      <div class="xr-sub">The organisation PhiXtra works with. Changing it means choosing its account, tax rates and branding again.</div></div>
+    <div><label for="xrOrg">Xero organisation <span class="xr-tip" title="The organisation PhiXtra works with. Changing it means choosing its account, tax rates and branding again.">?</span></label>
+      <select id="xrOrg" name="org">{% for o in link.orgs %}<option value="{{ o.id }}" {% if o.id == link.xero_tenant_id %}selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></div>
     {% endif %}
 
-    <div><label>Where do you make your quotes?</label>
-      <label class="xr-radio"><input type="radio" name="quotes_in" value="phixtra" required {% if settings.quotes_in == 'phixtra' %}checked{% endif %}>
-        <span><b>In PhiXtra.</b> The AI Agent builds the quote, your salesperson approves and sends it. When the buyer accepts, it goes into Xero.</span></label>
-      <label class="xr-radio"><input type="radio" name="quotes_in" value="xero" required {% if settings.quotes_in == 'xero' %}checked{% endif %}>
-        <span><b>In Xero.</b> Your team keeps quoting in Xero; PhiXtra follows up with the buyer and marks the deal Won when the quote is accepted in Xero.</span></label></div>
-
-    {% if has_shop %}
-    <div><label>Does your {{ shop_label }} already send its orders to Xero?</label>
-      <div class="xr-sub" style="margin-bottom:6px">For example through Xero's Shopify app, A2X or a WooCommerce plugin.</div>
-      <label class="xr-radio"><input type="radio" name="shop_sends_orders" value="yes" required {% if settings.shop_sends_orders == 'yes' %}checked{% endif %}>
-        <span><b>Yes.</b> A won quote becomes an order in your shop only, and your shop's link puts it in Xero. PhiXtra puts nothing into Xero itself.</span></label>
-      <label class="xr-radio"><input type="radio" name="shop_sends_orders" value="no" required {% if settings.shop_sends_orders == 'no' %}checked{% endif %}>
-        <span><b>No.</b> A won quote goes into Xero, and no shop order is made from it.</span></label>
-      <div class="xr-sub">One place only, so the same sale is never invoiced twice.</div></div>
-    {% endif %}
-
-    {# M5 (27 Nov 2026): Xero items as the business's products. A business with a shop keeps its shop's products. #}
-    {% if not has_shop %}
-    <div><label>Are your products and prices in Xero?</label>
+    {# M5 (27 Nov 2026): Xero items as the business's products. Always asked (23 Dec 2026); the other products are kept. #}
+    {% set _o = others or {} %}
+    {% set _kept = [] %}
+    {% if _o.list %}{% set _ = _kept.append('your uploaded list (' ~ _o.list ~ ' product' ~ ('s' if _o.list != 1 else '') ~ ')') %}{% endif %}
+    {% if _o.shop %}{% set _ = _kept.append('your ' ~ (shop_name or 'shop') ~ ' products (' ~ _o.shop ~ ')') %}{% endif %}
+    {% if _o.site %}{% set _ = _kept.append("your website's product pages (" ~ _o.site ~ ')') %}{% endif %}
+    <div><label>Are your products and prices in Xero? <span class="xr-tip" title="Choose Yes to use your Xero items as your products. Only your Xero items then show in My Products &amp; Services. Your other products are switched off and kept, and come back if you choose No.">?</span></label>
       <label class="xr-radio"><input type="radio" name="products_from" value="xero" required {% if settings.products_from == 'xero' %}checked{% endif %}>
-        <span><b>Yes, use my Xero items.</b> Every item you sell in Xero becomes a product in PhiXtra, with its price, and stays up to date. Your AI Agent answers product and price questions from them. While this is on, products added by hand and your website's product pages aren't used.</span></label>
+        <span><b>Yes, use my Xero items.</b> Every item in Xero becomes a product in PhiXtra, with its price, and stays up to date. Image to Quotation matches customer photos to them and quotes their prices.</span></label>
       <label class="xr-radio"><input type="radio" name="products_from" value="no" required {% if settings.products_from != 'xero' and settings.setup_done %}checked{% endif %}>
         <span><b>No.</b> Your products come from where you set them up in <a href="{{ url_for('portal.products') }}#product-source">My Products &amp; Services</a>.</span></label>
-      {% if settings.products_from == 'xero' %}<div class="xr-sub">{% if settings.items_synced_at %}{{ settings.items_count or 0 }} item{{ 's' if settings.items_count != 1 }} from Xero, read again every 5 minutes.{% else %}Reading your Xero items now: they appear in My Products &amp; Services within a minute.{% endif %}</div>{% endif %}
+      {% if _kept %}<div class="xr-sub">{% if settings.products_from == 'xero' %}Switched off and kept: {{ _kept|join(', ') }}. Choose No to use them again.{% else %}Choosing Yes switches off {{ _kept|join(', ') }}. They are kept, so choosing No later brings them back.{% endif %}</div>{% endif %}
     </div>
-    {% endif %}
 
-    <div><label for="account_code">Sales account</label>
+    {# Core flow (user design 22 Dec 2026): your AI Agent drafts, staff approve in PhiXtra, your AI Agent sends. #}
+    <div><label>Where does your AI Agent make the draft quote? <span class="xr-tip" title="You approve in PhiXtra either way. Your AI Agent sends it once approved.">?</span></label>
+      <label class="xr-radio"><input type="radio" name="draft_in" value="phixtra" required {% if settings.draft_in != 'xero' %}checked{% endif %}>
+        <span><b>Quote prepared in PhiXtra</b> <span class="xr-tip" title="Your AI Agent prepares the quote in PhiXtra">?</span></span></label>
+      <label class="xr-radio"><input type="radio" name="draft_in" value="xero" required {% if settings.draft_in == 'xero' %}checked{% endif %}>
+        <span><b>Quote prepared in Xero</b> <span class="xr-tip" title="Your AI Agent prepares the draft quote in Xero and, once approved, sends the Xero quote to the customer">?</span></span></label></div>
+
+
+    <div class="xr-2col">
+    <div><label for="account_code">Sales account <span class="xr-tip" title="The Xero account for quote lines that don&rsquo;t match one of your Xero items, for example delivery. Matched lines use the item&rsquo;s own account.">?</span></label>
       {% if L.accounts %}
       <select id="account_code" name="account_code" required>
         <option value="">Choose an account</option>
@@ -114,48 +195,100 @@
       </select>
       {% else %}
       <input type="text" id="account_code" name="account_code" value="{{ settings.account_code or '' }}" placeholder="e.g. 200" maxlength="20">
-      {% endif %}
-      <div class="xr-sub">The Xero account for quote lines that don't match one of your Xero items (for example delivery). Matched lines use the item's own account.</div></div>
-
-    <div><label for="tax_default">Default tax rate</label>
+      {% endif %}</div>
+    <div><label for="tax_default">Default tax rate <span class="xr-tip" title="Used for a line whose product has no tax class.">?</span></label>
       {% if L.tax_rates %}{{ tax_select('tax_default', settings.tax_default, 'Choose a tax rate', L.tax_rates) }}
-      {% else %}<input type="text" id="tax_default" name="tax_default" value="{{ settings.tax_default or '' }}" placeholder="Xero tax type, e.g. OUTPUT2" maxlength="50">{% endif %}
-      <div class="xr-sub">Used for a line whose product has no tax class.</div></div>
+      {% else %}<input type="text" id="tax_default" name="tax_default" value="{{ settings.tax_default or '' }}" placeholder="Xero tax type, e.g. OUTPUT2" maxlength="50">{% endif %}</div>
+    </div>
 
-    <div><label>Tax classes</label>
-      <div class="xr-sub" style="margin-bottom:6px">Products from your website, shop or Excel list can have a tax class. Choose the Xero tax rate for each, so a zero-rated product never goes in at the standard rate.</div>
-      <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center">
+    <div><label>Tax classes <span class="xr-tip" title="Products from your website, shop or Excel list can have a tax class. Choose the Xero tax rate for each, so a zero-rated product never goes in at the standard rate.">?</span></label>
+      <div class="xr-3col">
       {% for k, name in tax_classes or [('standard', 'Standard'), ('reduced', 'Reduced'), ('zero', 'Zero')] %}
-        <label for="tax_class_{{ k }}" style="margin:0;font-weight:400">{{ name }}</label>
-        <div>{% if L.tax_rates %}{{ tax_select('tax_class_' ~ k, (settings.tax_classes or {}).get(k), 'Use the default tax rate', L.tax_rates) }}
+        <div><label for="tax_class_{{ k }}">{{ name }}</label>
+        {% if L.tax_rates %}{{ tax_select('tax_class_' ~ k, (settings.tax_classes or {}).get(k), 'Use the default tax rate', L.tax_rates) }}
         {% else %}<input type="text" id="tax_class_{{ k }}" name="tax_class_{{ k }}" value="{{ (settings.tax_classes or {}).get(k) or '' }}" maxlength="50">{% endif %}</div>
       {% endfor %}
       </div></div>
 
-    <div><label for="branding_theme">Quote branding</label>
+    <div><label for="branding_theme">Quote branding <span class="xr-tip" title="The look of quotes PhiXtra puts into Xero and sends to buyers on WhatsApp.">?</span></label>
       {% if L.themes %}
       <select id="branding_theme" name="branding_theme">
         <option value="">Your Xero default</option>
         {% for t in L.themes %}<option value="{{ t.id }}" {% if t.id == settings.branding_theme %}selected{% endif %}>{{ t.name }}</option>{% endfor %}
       </select>
-      {% else %}<input type="hidden" name="branding_theme" value="{{ settings.branding_theme or '' }}"><div class="xr-sub">Your Xero branding themes show here once PhiXtra can read them.</div>{% endif %}
-      <div class="xr-sub">The look of quotes PhiXtra puts into Xero and sends to buyers on WhatsApp.</div></div>
-
+      {% else %}<input type="hidden" name="branding_theme" value="{{ settings.branding_theme or '' }}"><div class="xr-sub">Your Xero branding themes show here once PhiXtra can read them.</div>{% endif %}</div>
+    </fieldset>
+    {% if _editing %}
     <div class="xr-acts"><button class="btn btn-primary" type="submit">Save</button>
       {% if settings.setup_done %}<a class="btn" href="{{ url_for('xero.page') }}">Cancel</a>{% endif %}</div>
+    {% endif %}
   </form>
+  {% if settings.products_from == 'xero' %}
+  {# Sync products now + progress bar (20 Dec 2026, as HubSpot). The 5-minute read carries on. #}
+  {% set _sy = settings.sync or {} %}
+  <div class="xr-sync" id="xr-sync" data-status="{{ url_for('xero.sync_status') }}">
+    <div class="xr-sync-head">
+      <div class="c" id="xrCount">{% if settings.items_synced_at %}<b>{{ settings.items_count or 0 }} item{{ 's' if settings.items_count != 1 }}</b> from Xero, read again every 5 minutes.
+        {% else %}Reading your Xero items now: they appear in My Products &amp; Services within a minute.{% endif %}</div>
+      <form method="post" action="{{ url_for('xero.read_now') }}" style="margin:0" id="xrSyncForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+        <button class="btn btn-primary" type="submit" id="xrSyncBtn" title="Sync your Xero items now">Sync products now</button>
+      </form>
+    </div>
+    <div id="xrSyncBox" {% if not _sy.stage %}hidden{% endif %}>
+      <div class="xr-bar" id="xrBar"><div></div></div>
+      <div class="xr-sync-line" style="margin-top:8px"><span id="xrSyncText"></span><b id="xrSyncPct"></b></div>
+    </div>
+  </div>
+  <script>
+  (function(){
+    var box=document.getElementById('xr-sync'); if(!box) return;
+    var url=box.getAttribute('data-status'), btn=document.getElementById('xrSyncBtn'), form=document.getElementById('xrSyncForm');
+    var wrap=document.getElementById('xrSyncBox'), bar=document.getElementById('xrBar'), txt=document.getElementById('xrSyncText'),
+        pct=document.getElementById('xrSyncPct'), RUN=['starting','reading','saving','learning'], timer=null;
+    function draw(s){
+      if(!s||!s.stage){wrap.hidden=true;return;}
+      wrap.hidden=false;
+      var st=s.stage, p=0, t='Syncing products…';
+      if(st==='reading'&&s.total){p=Math.round(45*(s.read||0)/Math.max(s.total,1));}
+      else if(st==='saving'){p=45+Math.round(40*(s.saved||0)/Math.max(s.total||1,1));}
+      else if(st==='learning'){p=90;}
+      else if(st==='done'){p=100;var n=(s.result||{}).total||0;t='Completed: '+n.toLocaleString()+' product'+(n===1?'':'s')+' synced';
+        var c=document.getElementById('xrCount'); if(c) c.innerHTML='<b>'+n.toLocaleString()+' product'+(n===1?'':'s')+'</b> from Xero, read again every 5 minutes.';}
+      else if(st==='error'){p=100;t='Sync didn\'t finish: '+(s.error||'please try again.');}
+      bar.className='xr-bar'+(st==='done'?' done':st==='error'?' err':'');
+      bar.firstElementChild.style.width=p+'%';
+      txt.textContent=t; pct.textContent=st==='error'?'':p+'%';
+      var running=RUN.indexOf(st)>=0;
+      btn.disabled=running; btn.textContent=running?'Syncing…':'Sync products now';
+      if(running&&!timer){timer=setInterval(poll,2000);} if(!running&&timer){clearInterval(timer);timer=null;}
+    }
+    function poll(){fetch(url,{credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){return r.json();}).then(function(d){if(d&&d.ok)draw(d.sync);}).catch(function(){});}
+    form.addEventListener('submit',function(e){
+      e.preventDefault(); draw({stage:'starting'});
+      fetch(form.action,{method:'POST',body:new FormData(form),credentials:'same-origin',headers:{'X-Requested-With':'fetch','Accept':'application/json'}})
+        .then(function(r){return r.json();}).then(function(d){ if(d&&d.sync) draw(d.sync); if(!timer) timer=setInterval(poll,2000); })
+        .catch(function(){ form.submit(); });
+    });
+    poll();
+  })();
+  </script>
+  {% endif %}
 </div>
 {% endif %}
 
 <div class="xr-card">
-  <div class="xr-title">How it works</div>
+  <div class="xr-title" style="font-size:16px">How it works</div>
   <ol class="xr-how">
-    <li>A buyer accepts a quotation (online, by reply, or you mark the deal Won).</li>
-    <li>On the deal or the quotation request, press <b>Send to Xero</b> (once; it can't be sent twice).</li>
-    <li>PhiXtra puts it in Xero as an <b>accepted quote</b> with the quoted items, prices, discounts and tax, for the buyer's Xero contact (found by email or name, or made new).</li>
-    <li>In Xero, open the quote and choose <b>Create invoice</b>. Xero sends the invoice and chases payment as usual.</li>
-    <li>The deal shows the invoice: awaiting payment, paid or overdue.</li>
-    <li>If your online shop already sends its orders to Xero, the quotation becomes a shop order instead and nothing goes to Xero from PhiXtra, so the sale is never invoiced twice.</li>
+    <li>Connect Xero once for the whole business, with your Xero sign-in, and choose your organisation.</li>
+    <li>PhiXtra reads your Xero <b>Items</b>: name, code, description, price and, for tracked items, stock.</li>
+    <li>A customer sends a photo. Your AI Agent matches it to your Xero items and confirms the details (size, model, quantity) with the customer.</li>
+    <li><b>Your AI Agent drafts the quote and asks your staff to approve.</b> With Quote prepared in Xero, it is also a draft quote in Xero for the buyer&rsquo;s Xero contact (found by email or name, or made new).</li>
+    <li>Change an item or price in Xero and PhiXtra has it within 5 minutes.</li>
+    <li><b>Once approved, your AI Agent sends it to the customer straight away.</b> With Quote prepared in PhiXtra, the customer gets the PhiXtra quote with its online link. With Quote prepared in Xero, the customer gets the Xero quote with your Xero branding, and it is marked Sent in Xero.</li>
+    <li>When the buyer accepts, the quote is marked Accepted in Xero, so Xero always shows where every quote stands.</li>
+    <li>Xero stays in charge of your items: PhiXtra reads them, creates only quotes and contacts, and never deletes anything in Xero.</li>
   </ol>
+</div>
 </div>
 {% endblock %}

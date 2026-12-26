@@ -3,6 +3,13 @@
 
 {% block head %}
 <style>
+  .mto-sw-form{display:inline-flex;align-items:center;gap:6px;margin-right:4px}
+  .mto-sw{position:relative;width:34px;height:20px;border-radius:999px;border:0;background:#D0D5DD;cursor:pointer;padding:0;flex:none}
+  .mto-sw.on{background:#0B1D40}
+  .mto-sw-knob{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+  .mto-sw.on .mto-sw-knob{left:16px}
+  .mto-sw-l{font-size:12.5px;font-weight:600;white-space:nowrap}
+  .src-chip{display:inline-block;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap}
   .prod-filters {
     display:flex; gap:10px; align-items:center; flex-wrap:wrap;
     padding:14px 20px; border-bottom:1px solid var(--line); background:#fafafa;
@@ -71,6 +78,43 @@
   }
   .prod-pager a:hover { background:#f5f5f5 }
   .prod-pager span.current { background:var(--txt); color:#fff; border-color:var(--txt) }
+  /* ── Look (19 Dec 2026, user: "redesign with tooltips and improve the UX"). Same content and wording. ── */
+  .pp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+  .pp-h1{font-size:24px;font-weight:800;color:#0B1D40;margin:0 0 4px;letter-spacing:-.01em;display:flex;align-items:center}
+  .pp-lead{font-size:14px;color:#475467;margin:0}
+  .pp-head .btn{padding:9px 16px;font-size:13.5px}
+  .psb{max-width:none;box-shadow:0 1px 2px rgba(16,24,40,.05);border-left:4px solid #1F4FD1}
+  .prod-table-wrap{box-shadow:0 1px 2px rgba(16,24,40,.05)}
+  .prod-filters{padding:14px 18px;gap:8px;background:#F9FAFB}
+  .prod-filters input[type=text]{flex:1 1 260px;padding:10px 14px;font-size:13.5px}
+  .prod-filters select{padding:10px 30px 10px 12px}
+  .prod-filters .btn{padding:9px 14px}
+  .prod-count{font-weight:700;color:#475467;background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+  .prod-table th{padding:11px 16px;color:#475467;background:#F9FAFB}
+  .prod-table th .pp-tip{margin-left:4px}
+  .prod-table td{padding:14px 16px}
+  .prod-table tr:hover td{background:#F8FAFF}
+  .prod-name{font-size:14.5px;color:#0B1D40}
+  .prod-name-row{align-items:flex-start}
+  .prod-thumb{width:48px;height:48px;border-radius:10px}
+  .pp-chips{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 2px}
+  .pp-chips .pg-chip{margin-top:0;cursor:default}
+  .prod-desc{margin-top:3px;max-width:380px}
+  .prod-table tr.pp-unused td{background:#FFFCF5}
+  .prod-table tr.pp-unused .prod-name{color:#667085}
+  .prod-cat{background:#F2F4F7;color:#344054;border-radius:6px;padding:3px 8px}
+  .row-actions .btn{font-weight:700}
+  .empty-row .pp-empty-note{font-size:13.5px;color:#475467;margin-top:4px}
+  #product-source.psb{max-width:none;box-shadow:0 1px 2px rgba(16,24,40,.05);border-left:4px solid #1F4FD1}
+  .prod-filters input[type=text]{width:auto;min-width:0}
+  .prod-filters select{width:auto;flex:0 0 220px;max-width:100%}
+  .prod-table th{white-space:nowrap}
+  .prod-cat{white-space:nowrap}
+  .row-actions{flex-wrap:wrap;white-space:normal;row-gap:6px}
+  .row-actions .btn{white-space:nowrap}
+  .prod-desc{max-width:300px}
+  .prod-table td[data-mrole=foot]{min-width:290px}
+  @media(max-width:640px){.prod-filters select{flex:1 1 100%}}
 </style>
 {% include 'portal/_photo_gallery_css.html' %}
 {% endblock %}
@@ -79,26 +123,39 @@
 
 {# M5 (27 Nov 2026): which rows are Xero items (changed in Xero, not here). #}
 {% set _psx = product_source() if product_source is defined else None %}
-{% set _xero_items = (_psx.xero_items if _psx else {}) %}
-{% set _xero_on = _psx and _psx.source == 'xero' %}
-<div class="page-header" style="margin-bottom:20px">
+{# HubSpot (19 Dec 2026): the same for HubSpot products; _ext names the app. #}
+{% set _xero_items = ((_psx.ext_items or {}) if _psx else {}) %}
+{% set _xero_on = _psx and _psx.source in ('xero', 'hubspot', 'bc', 'xl', 'gs') %}
+{% set _ext = (_psx.ext_name if _psx and _psx.ext_name else 'Xero') %}
+{% macro pp_tip(t) %}<span class="pp-tip" tabindex="0" aria-label="{{ t }}">i<span class="pp-tipbox" role="tooltip">{{ t }}</span></span>{% endmacro %}
+<div class="pp-head">
   <div>
-    <div class="section-title">My Products &amp; Services</div>
-    <p class="muted">Products and services your AI Agent recommends to your customers</p>
+    <h1 class="pp-h1">My Products &amp; Services{{ pp_tip("Every product and service your AI Agent can recommend and quote, with its price. Where they come from is shown just below.") }}</h1>
+    <p class="pp-lead">Products and services your AI Agent recommends to your customers</p>
   </div>
+  {#- 21 Dec 2026 (mock-up AC6iDyPeZo3WyBYEG4TxCS): one button, for the place the products come from. -#}
   <div style="display:flex;gap:8px">
-{% if not _xero_on %}
-    {% if staff_can_open('portal.product_add') %}
-    <a href="{{ url_for('portal.product_add') }}" class="btn btn-primary btn-sm">+ Add Product</a>
-    {% endif %}
-    {% if staff_can_open('portal.data_sources') %}
-    <a href="{{ url_for('portal.data_sources') }}" class="btn btn-sm">Add products from Excel</a>
-    {% endif %}
+    {% if _psx and _psx.source == 'hubspot' and _psx.hubspot_url %}
+    <a href="{{ _psx.hubspot_url }}" target="_blank" rel="noopener" class="btn btn-sm" title="Open your HubSpot account in a new tab">Open HubSpot</a>
+    {% elif _psx and _psx.source == 'bc' and _psx.bc_url %}
+    <a href="{{ _psx.bc_url }}" target="_blank" rel="noopener" class="btn btn-sm" title="Open your Business Central company in a new tab">Open Business Central</a>
+    {% elif _psx and _psx.source == 'xl' and _psx.xl_url %}
+    <a href="{{ _psx.xl_url }}" target="_blank" rel="noopener" class="btn btn-sm" title="Open your Excel sheet in Excel for the web in a new tab">Open in Excel</a>
+    {% elif _psx and _psx.source == 'gs' and _psx.gs_url %}
+    <a href="{{ _psx.gs_url }}" target="_blank" rel="noopener" class="btn btn-sm" title="Open your Google Sheet in a new tab">Open in Google Sheets</a>
+    {% elif _psx and _psx.source == 'xero' %}
+    <a href="https://go.xero.com/" target="_blank" rel="noopener" class="btn btn-sm" title="Open Xero in a new tab">Open Xero</a>
+    {% elif _psx and _psx.source == 'list' and staff_can_open('portal.data_sources') %}
+    <a href="{{ url_for('portal.data_sources') }}" class="btn btn-sm" title="See, change or remove your uploaded list">Manage your list</a>
+    {% elif _psx and _psx.source == 'shop' and _psx.shop_kind == 'woocommerce' and _psx.wp_products_url %}
+    <a href="{{ _psx.wp_products_url }}" target="_blank" rel="noopener" class="btn btn-sm" title="Choose which shop products the plugin sends">Open the plugin's Products tab</a>
+    {% elif _psx and _psx.source == 'shop' and _psx.shop_kind == 'shopify' and staff_can_open('portal.products_store') %}
+    <a href="{{ url_for('portal.products_store') }}" class="btn btn-sm">See your Shopify products</a>
     {% endif %}
   </div>
 </div>
 
-{% with place = 'products' %}{% include "portal/_product_source_box.html" %}{% endwith %}
+{% include "portal/_product_source_card.html" %}
 
 {% if store_count %}
 <nav class="pg-tabs" aria-label="Product lists">
@@ -117,21 +174,27 @@
 <div class="prod-table-wrap">
 
   <form method="GET" action="{{ url_for('portal.products') }}" class="prod-filters">
-    <input type="text" name="q" value="{{ q }}" placeholder="🔍  Search product or description…">
-    <select name="category" onchange="this.form.submit()">
+    <input type="text" name="q" value="{{ q }}" placeholder="🔍  Search product or description…" title="Find a product by its name or description">
+    <select name="category" onchange="this.form.submit()" title="Show only the products in one category. The category is set on each product">
       <option value="">All categories</option>
       {% for cat in categories %}
       <option value="{{ cat }}" {% if cat == category %}selected{% endif %}>{{ cat }}</option>
       {% endfor %}
     </select>
-    <button type="submit" class="btn btn-sm">Search</button>
+    <button type="submit" class="btn btn-sm" title="Search for what you typed">Search</button>
     {% if photos_filter %}<input type="hidden" name="photos" value="unlabelled">{% endif %}
-    {% if q or category or photos_filter %}
-    <a href="{{ url_for('portal.products') }}" class="btn btn-sm">Clear</a>
+    {% if mto_filter %}<input type="hidden" name="mto" value="1">{% endif %}
+    {% if q or category or photos_filter or mto_filter %}
+    <a href="{{ url_for('portal.products') }}" class="btn btn-sm" title="Show all products again">Clear</a>
     {% endif %}
     {% if unlabelled_total or photos_filter %}
     <a href="{{ url_for('portal.products', photos=None if photos_filter else 'unlabelled', q=q or None, category=category or None) }}"
-       class="btn btn-sm" style="{% if photos_filter %}background:#0B1D40;color:#fff{% endif %}">Photos without a label ({{ unlabelled_total }})</a>
+       class="btn btn-sm" style="{% if photos_filter %}background:#0B1D40;color:#fff{% endif %}" title="Show only products with photos that still need a label">Photos without a label ({{ unlabelled_total }})</a>
+    {% endif %}
+    {% if mto_allowed and (mto_map or mto_filter) %}
+    <a href="{{ url_for('portal.products', mto=None if mto_filter else '1', q=q or None, category=category or None) }}"
+       class="btn btn-sm" style="{% if mto_filter %}background:#0B1D40;color:#fff{% endif %}"
+       title="Products your Autonomous RFQ Agent collects details for">Made to order ({{ mto_map|length }})</a>
     {% endif %}
     <span class="prod-count">{{ total }} product{{ 's' if total != 1 }}</span>
   </form>
@@ -140,22 +203,25 @@
     <table class="prod-table m-cards">
       <thead>
         <tr>
-          <th>Product</th>
-          <th class="col-cat">Category</th>
-          <th>Price</th>
-          <th style="text-align:center">Stock</th>
-          <th style="text-align:right">Actions</th>
+          <th>Product{{ pp_tip("The product's name and description. The small labels under the name show where it comes from and how it is set up: hover a label to see what it means.") }}</th>
+          <th class="col-cat">Category{{ pp_tip("The group the product belongs to, set on each product. Image to Quotation uses categories for what must be confirmed before quoting.") }}</th>
+          <th>Price{{ pp_tip("The price your AI Agent uses. Price on request: no price is given until your team quotes. Priced per request: a made-to-order product, priced for each request.") }}</th>
+          <th style="text-align:center">Stock{{ pp_tip("Whether the product shows as available to your AI Agent. Services and made-to-order products are always available.") }}</th>
+          <th>Comes from{{ pp_tip("Where this product and its price come from. Change it there.") }}</th>
+          <th style="text-align:right">Actions{{ pp_tip("What you can do with each product. Products from HubSpot or Xero are changed there, not here.") }}</th>
         </tr>
       </thead>
       <tbody>
         {% if not products %}
         <tr class="empty-row">
-          <td colspan="5">
+          <td colspan="6">
             <div style="font-size:32px;margin-bottom:10px;opacity:.25">📦</div>
             <div style="font-weight:700;margin-bottom:6px">
               {{ 'No products match your search' if (q or category) else 'No products yet' }}
             </div>
-            {% if not (q or category) %}
+            {% if not (q or category) and _xero_on %}
+            <div class="pp-empty-note">Add your products in {{ _ext }}: PhiXtra reads them within 5 minutes.</div>
+            {% elif not (q or category) %}
             <div style="display:flex;gap:8px;justify-content:center;margin-top:6px">
               {% if staff_can_open('portal.product_add') %}
               <a href="{{ url_for('portal.product_add') }}" class="btn btn-primary btn-sm">+ Add Product</a>
@@ -170,7 +236,7 @@
         {% endif %}
 
         {% for p in products %}
-        <tr class="m-row{% if not p.is_active %} inactive{% endif %}">
+        <tr class="m-row{% if not p.is_active %} inactive{% endif %}{% if _xero_on and p.id|string not in _xero_items %} pp-unused{% endif %}">
           <td data-mrole="main">
             <div class="prod-name-row">
               {% if p.image_url %}
@@ -178,10 +244,11 @@
               {% endif %}
               <div>
                 <div class="prod-name">{{ p.name }}</div>
-                {% if p.id|string in _xero_items %}<span class="pg-chip n" title="Change it in Xero: PhiXtra reads it again every 5 minutes">From Xero</span>
-                {% elif _xero_on %}<span class="pg-chip w" title="Your products come from Xero, so your AI Agent doesn't use this one">Not used: products come from Xero</span>{% endif %}
-                {% if p.photo_n %}<span class="pg-chip n">{{ p.photo_n }} photo{{ 's' if p.photo_n != 1 }}</span>{% endif %}
-                {% if p.photo_unl %}<a href="{{ url_for('portal.product_edit', product_id=p.id) }}#photos" class="pg-chip w" style="text-decoration:none">{{ p.photo_unl }} to label</a>{% endif %}
+                <div class="pp-chips">
+                {% if p.id|string in mto_map %}<span class="pg-chip n" title="Your Autonomous RFQ Agent collects this product's details from the customer">Made to order</span>{% endif %}
+                {% if p.photo_n %}<span class="pg-chip n" title="Photos saved on this product">{{ p.photo_n }} photo{{ 's' if p.photo_n != 1 }}</span>{% endif %}
+                {% if p.photo_unl %}<a href="{{ url_for('portal.product_edit', product_id=p.id) }}#photos" class="pg-chip w" style="text-decoration:none;cursor:pointer" title="Photos on this product that still need a label. Click to label them">{{ p.photo_unl }} to label</a>{% endif %}
+                </div>
                 {% if p.description %}<div class="prod-desc">{{ p.description }}</div>{% endif %}
               </div>
             </div>
@@ -189,9 +256,11 @@
           <td class="col-cat" data-m="Category">
             {% if p.category %}<span class="prod-cat">{{ p.category }}</span>{% else %}<span class="muted">—</span>{% endif %}
           </td>
-          <td data-m="Price">{% if p.price_on_request %}<span class="muted">Price on request</span>{% else %}{{ (p.price|float)|money(p.currency) }}{% endif %}</td>
+          <td data-m="Price">{% if p.id|string in mto_map %}<span class="muted" title="{{ 'Worked out from your price rules for each request' if mto_map[p.id|string].price_method == 'rules' else 'Your team adds the price to each quotation' }}">Priced per request</span>{% elif p.price_on_request %}<span class="muted">Price on request</span>{% else %}{{ p.price|unit_price(p.currency) }}{% endif %}</td>
           <td data-m="Stock" style="text-align:center">
-            {% if p.id|string in _xero_items and not _xero_items[p.id|string] %}
+            {% if p.id|string in mto_map %}
+            <span class="stock-badge stock-in">Made to order</span>
+            {% elif p.id|string in _xero_items and not _xero_items[p.id|string] %}
             <span class="stock-badge stock-in">Available</span>
             {% elif p.is_service %}
             <span class="stock-badge stock-in">Service</span>
@@ -201,26 +270,54 @@
             <span class="stock-badge stock-out">Out of stock</span>
             {% endif %}
           </td>
+          <td data-m="Comes from">
+            {% if p.id|string in _xero_items and _ext == 'HubSpot' %}<span class="src-chip" style="background:#FFF1EA;color:#9A3412" title="Change it in HubSpot: PhiXtra follows by itself">HubSpot</span>
+            {% elif p.id|string in _xero_items and _ext == 'Excel' %}<span class="src-chip" style="background:#E8F5EE;color:#107C41" title="Change it in your Excel sheet: PhiXtra reads it again every 5 minutes">From Excel</span>
+            {% elif p.id|string in _xero_items and _ext == 'Google Sheets' %}<span class="src-chip" style="background:#E6F4EA;color:#188038" title="Change it in your Google Sheet: PhiXtra reads it again every 5 minutes">From Google Sheets</span>
+            {% elif p.id|string in _xero_items and _ext == 'Business Central' %}<span class="src-chip" style="background:#E6F4F1;color:#00695C" title="Change it in Business Central: PhiXtra reads it again every 5 minutes">Business Central</span>
+            {% elif p.id|string in _xero_items %}<span class="src-chip" style="background:#E0F2FE;color:#075985" title="Change it in Xero: PhiXtra reads it again every 5 minutes">Xero</span>
+            {% elif p.name in list_names %}<span class="src-chip" style="background:#E8F5EC;color:#166534" title="From your uploaded Excel or CSV list">Uploaded list</span>
+            {% else %}<span class="src-chip" style="background:#F2F4F7;color:#344054" title="Added here by hand">Added here</span>{% endif %}
+          </td>
           <td data-mrole="foot">
             <div class="row-actions" style="justify-content:flex-end">
-              {% if p.id|string in _xero_items %}
-              <span class="muted" style="font-size:12.5px">Change it in Xero</span>
+              {% set _from_xero = p.id|string in _xero_items %}
+              {% if _from_xero and not (mto_allowed and staff_can_open('rfq.product_switch')) %}
+              <span class="muted" style="font-size:12.5px">Change it in {{ _ext }}</span>
               {% else %}
-              {% if staff_can_open('portal.product_edit') %}
-              <a href="{{ url_for('portal.product_edit', product_id=p.id) }}" class="btn btn-sm">Edit</a>
+              {% if mto_allowed and staff_can_open('rfq.product_switch') %}
+              {% set _m = mto_map.get(p.id|string) %}
+              <form method="POST" action="{{ url_for('rfq.product_switch', product_id=p.id) }}" class="mto-sw-form">
+                <input type="hidden" name="on" value="{{ '0' if _m else '1' }}">
+                <button type="submit" class="mto-sw{% if _m %} on{% endif %}" role="switch" aria-checked="{{ 'true' if _m else 'false' }}"
+                        title="{{ 'Switch off Made to order' if _m else 'Make this product to order: your Autonomous RFQ Agent collects its details' }}">
+                  <span class="mto-sw-knob"></span></button>
+                <span class="mto-sw-l" title="Made to order: your Autonomous RFQ Agent collects this product's size and design details from the customer">Made to order</span>
+              </form>
+              {% if _m and not _m.details and staff_can_open('portal.product_edit') %}
+              <a href="{{ url_for('portal.product_edit', product_id=p.id) }}#mtoSection" class="btn btn-sm btn-primary">Set up</a>
               {% endif %}
-              {% if staff_can_open('portal.product_toggle_stock') and not p.is_service %}
+              {% endif %}
+              {% if _from_xero %}
+              {% if _m and _m.details and staff_can_open('portal.product_edit') %}
+              <a href="{{ url_for('portal.product_edit', product_id=p.id) }}#mtoSection" class="btn btn-sm" title="Name and price come from {{ _ext }}; the made-to-order details are kept here">Made-to-order details</a>
+              {% endif %}
+              <span class="muted" style="font-size:12.5px">Change it in {{ _ext }}</span>
+              {% elif staff_can_open('portal.product_edit') %}
+              <a href="{{ url_for('portal.product_edit', product_id=p.id) }}" class="btn btn-sm" title="Change this product's name, price, category, photos and details">Edit</a>
+              {% endif %}
+              {% if staff_can_open('portal.product_toggle_stock') and not p.is_service and p.id|string not in mto_map and not _from_xero %}
               <form method="POST" action="{{ url_for('portal.product_toggle_stock', product_id=p.id) }}">
                 <input type="hidden" name="action" value="{{ 'out_of_stock' if p.stock_quantity else 'in_stock' }}">
-                <button type="submit" class="btn btn-sm">
+                <button type="submit" class="btn btn-sm" title="{{ 'Your AI Agent stops offering it as in stock' if p.stock_quantity else 'Your AI Agent offers it as in stock again' }}">
                   {{ 'Mark Out of Stock' if p.stock_quantity else 'Mark In Stock' }}
                 </button>
               </form>
               {% endif %}
-              {% if staff_can_open('portal.product_delete') %}
+              {% if staff_can_open('portal.product_delete') and not _from_xero %}
               <form method="POST" action="{{ url_for('portal.product_delete', product_id=p.id) }}"
                     onsubmit="return confirm('Remove this product from your catalogue?')">
-                <button type="submit" class="btn btn-sm btn-danger">Remove</button>
+                <button type="submit" class="btn btn-sm btn-danger" title="Remove this product from your list">Remove</button>
               </form>
               {% endif %}
               {% endif %}

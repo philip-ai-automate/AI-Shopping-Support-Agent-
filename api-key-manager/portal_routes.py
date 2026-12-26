@@ -550,6 +550,10 @@ PLAN_FEATURE_CATALOG = {
         # Quotations got its own plan tick (25 Nov 2026, plan_catalog.py); it used
         # to borrow AI Lead Qualification. quote_requests.allowed() reads it.
         ("quotes.page", "Quotations — requests to quote, quotation design and settings (plan unlock)"),
+        # Autonomous RFQ Agent (17 Dec 2026, rfq_agent.py): all paid plans; needs Quotations.
+        ("rfq.page", "Autonomous RFQ Agent — made-to-order products and RFQ requests (plan unlock)"),
+        # Part 2 (17 Dec 2026, rfq_price.py): Growth and Scale.
+        ("rfq.price_rules", "Autonomous RFQ Agent — price rules, and the price in the chat straight away (plan unlock)"),
     ],
     # Lead Finder (pilot 2026-10-19, lead_finder_routes.py): find business
     # decision-makers through Prospeo and add them to Leads. Platform business
@@ -821,6 +825,8 @@ ROLE_FORM_GRID = {
         {"label": "Team performance", "view": "leads.team_performance"},
         {"label": "Quotations: approve quotations", "other": ["quotes.approve"]},
         {"label": "Quotations (plan unlock)", "other": ["quotes.page"]},
+        {"label": "Autonomous RFQ Agent (plan unlock)", "other": ["rfq.page"]},
+        {"label": "Autonomous RFQ Agent: price rules and price in the chat (plan unlock)", "other": ["rfq.price_rules"]},
     ],
     "Lead Finder": [
         {"label": "Find New Leads", "view": "leadfinder.search", "create": "leadfinder.add"},
@@ -976,6 +982,8 @@ PLAN_ONLY_FEATURE_KEYS = {
     "quotes.approve",
     # Plan ticks of their own (25 Nov 2026): Quotations and Settings › Chat Box.
     "quotes.page", "settings.chatbox",
+    "rfq.page",          # Autonomous RFQ Agent (17 Dec 2026): a plan tick, not a team role
+    "rfq.price_rules",   # its price rules + price in the chat (Growth and Scale)
     # Saved Emails: which saved emails a team member sees (2026-10-08).
     "campaigns_email.saved_see_all",
     # Read when an email campaign sends (2026-10-08), not a page of its own.
@@ -19363,6 +19371,12 @@ def _money_exact_filter(val, code=None):
     return f"{_selling_currency.currency_label(code)['prefix']}{v:,.2f}"
 
 
+@portal_bp.app_template_filter("unit_price")
+def _unit_price_filter(val, code=None):
+    """A product's price exactly as the business set it, every decimal (25 Dec 2026)."""
+    return _selling_currency.format_price(val or 0, (code or _biz_currency() or "NGN").upper())
+
+
 def _has_other_currency_records(tenant_id=None) -> bool:
     """True when the business has deals or orders saved in a currency other
     than its current one (it changed currency). Their totals are then
@@ -31557,8 +31571,10 @@ def _get_tenant_azure_index(tenant_id: int):
         return None
 
 
-def _get_products(tenant_id, q="", category="", page=1, per_page=40, only_ids=None):
-    """Return (products, total, categories_list). only_ids: just these products."""
+def _get_products(tenant_id, q="", category="", page=1, per_page=40, only_ids=None, only_ref=None):
+    """Return (products, total, categories_list). only_ids: just these products.
+    only_ref: just products whose source_ref starts with it ('hubspot:' while HubSpot
+    is the product source, 21 Dec 2026: the others are kept but not shown)."""
     try:
         conn = get_db_connection()
         cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
@@ -31575,15 +31591,20 @@ def _get_products(tenant_id, q="", category="", page=1, per_page=40, only_ids=No
         if only_ids is not None:
             where += " AND id::text = ANY(%s)"
             params.append(list(only_ids) or [""])
+        ref_sql, ref_params = "", []
+        if only_ref:
+            ref_sql, ref_params = " AND source_ref LIKE %s", [only_ref + "%"]
+            where += ref_sql
+            params += ref_params
 
         cur.execute(f"SELECT COUNT(*) AS cnt FROM products {where}", params)
         total = int((cur.fetchone() or {}).get("cnt", 0))
 
         cur.execute(
             "SELECT DISTINCT category FROM products "
-            "WHERE tenant_id = %s AND is_active=TRUE AND category IS NOT NULL "
+            "WHERE tenant_id = %s AND is_active=TRUE AND category IS NOT NULL" + ref_sql + " "
             "ORDER BY category",
-            (tenant_id,),
+            [tenant_id] + ref_params,
         )
         categories = [r["category"] for r in (cur.fetchall() or []) if r["category"]]
 
@@ -31602,6 +31623,18 @@ def _get_products(tenant_id, q="", category="", page=1, per_page=40, only_ids=No
     except Exception as e:
         print("⚠️ _get_products error:", e)
         return [], 0, []
+
+
+def _product_source_info(product):
+    """{"name", "code"} when the product comes from a connected app (Xero), else None."""
+    ref = str((product or {}).get("source_ref") or "")
+    if not ref.startswith("xero:"):
+        return None
+    try:
+        code = (_json.loads(product.get("attributes") or "{}").get("xero_code") or "").strip()
+    except (TypeError, ValueError, AttributeError):
+        code = ""
+    return {"name": "Xero", "code": code}
 
 
 def _get_product(tenant_id, product_id):
@@ -31662,28 +31695,52 @@ def products():
         page = 1
 
     photos_filter = request.args.get("photos") == "unlabelled"
+    # Autonomous RFQ Agent (17 Dec 2026): the Made to order switch and filter.
+    import rfq_agent as _rfq
+    rfq_on = _rfq.allowed(tenant_id)
+    mto_map = {k: v for k, v in _rfq.all_for(tenant_id).items()} if rfq_on else {}
+    mto_filter = rfq_on and request.args.get("mto") == "1"
+    # 21 Dec 2026 (user): DEFAULT FOR EVERY INTEGRATION — while a connected app (HubSpot,
+    # Xero, …) is the product source, only that app's products show here (source_ref
+    # '<app>:'); the others are kept and show again when the app's products stop.
+    _app_src = _product_app_source(tenant_id)
+    _only_ref = _APP_REF.get(_app_src, _app_src.lower() + ":") if _app_src else None
     _pc = get_db_connection()
     try:
         _pcur = _pc.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         # without a label: a photo not labelled yet, or an old single photo (saved before galleries) not opened yet
         _pcur.execute("""SELECT p.id::text AS id FROM products p WHERE p.tenant_id=%s AND p.is_active AND (
                              EXISTS (SELECT 1 FROM product_photos ph WHERE ph.tenant_id=p.tenant_id AND ph.product_key='p:'||p.id::text AND ph.view_label IS NULL)
-                             OR (coalesce(p.image_url,'') <> '' AND NOT EXISTS (SELECT 1 FROM product_photos ph WHERE ph.tenant_id=p.tenant_id AND ph.product_key='p:'||p.id::text)))""",
-                      (tenant_id,))
+                             OR (coalesce(p.image_url,'') <> '' AND NOT EXISTS (SELECT 1 FROM product_photos ph WHERE ph.tenant_id=p.tenant_id AND ph.product_key='p:'||p.id::text)))
+                           AND (%s::text IS NULL OR p.source_ref LIKE %s::text || '%%')""",
+                      (tenant_id, _only_ref, _only_ref))
         _unl = {r["id"] for r in _pcur.fetchall()}
+        if _only_ref and mto_map:            # Made to order count: only the products shown
+            _pcur.execute("SELECT id::text AS id FROM products WHERE tenant_id=%s AND source_ref LIKE %s",
+                          (tenant_id, _only_ref + "%"))
+            _shown = {r["id"] for r in _pcur.fetchall()}
+            mto_map = {k: v for k, v in mto_map.items() if k in _shown}
+        # Shop products switched off while HubSpot is in use aren't counted or shown (21 Dec 2026).
         _pcur.execute("SELECT count(*) AS n FROM documents WHERE tenant_id=%s AND type IN ('product','product_off') AND id LIKE 'product-%%'", (tenant_id,))
         store_count = int(_pcur.fetchone()["n"])
         _pcur.execute("SELECT count(*) AS n FROM products WHERE tenant_id=%s AND is_active", (tenant_id,))
         own_count = int(_pcur.fetchone()["n"])
         store_label = _store_tab_label(_pcur, tenant_id)
+        # "Comes from" column (21 Dec 2026): products that came from an uploaded list.
+        _pcur.execute("""SELECT DISTINCT title FROM documents WHERE tenant_id=%s AND id LIKE %s
+                           AND type IN ('product','product_off','product_held','product_off_held')""",
+                      (tenant_id, f"xls-{tenant_id}-%"))
+        list_names = {r["title"] for r in _pcur.fetchall() if r["title"]}
     finally:
         _pc.close()
     # Store products but nothing added here (2026-11-02): open on the store's
     # products, so a Shopify / WooCommerce owner doesn't see "No products yet".
-    if store_count and not own_count and request.args.get("tab") != "own" and not (q or category or photos_filter):
+    if store_count and not _only_ref and not own_count and request.args.get("tab") != "own" and not (q or category or photos_filter or mto_filter):
         return redirect(url_for("portal.products_store"))
     product_list, total, categories = _get_products(
-        tenant_id, q=q, category=category, page=page, only_ids=_unl if photos_filter else None
+        tenant_id, q=q, category=category, page=page,
+        only_ids=(set(mto_map) if mto_filter else (_unl if photos_filter else None)),
+        only_ref=_only_ref,
     )
     _pc = get_db_connection()
     try:
@@ -31713,7 +31770,50 @@ def products():
         categories      = categories,
         has_azure_index = has_azure_index,
         wa_stats        = wa_stats,
+        mto_allowed     = rfq_on,
+        mto_map         = mto_map,
+        mto_filter      = mto_filter,
+        list_names      = list_names,
     )
+
+
+def _product_app_source(tenant_id: int):
+    """'HubSpot' or 'Xero' while that connected app is the one product source, else None (19 Dec 2026)."""
+    try:
+        import hubspot_link as _H
+        if _H.products_in_hubspot(tenant_id):
+            return "HubSpot"
+    except Exception as e:
+        print("⚠️ product source hubspot:", e)
+    try:
+        import xero_link as _X
+        if _X.products_in_xero(tenant_id):
+            return "Xero"
+    except Exception as e:
+        print("⚠️ product source xero:", e)
+    try:
+        import bc_link as _B                     # Business Central (21 Dec 2026)
+        if _B.products_in_bc(tenant_id):
+            return "Business Central"
+    except Exception as e:
+        print("⚠️ product source business central:", e)
+    try:
+        import excel_link as _XL                 # Excel on OneDrive and SharePoint (21 Dec 2026)
+        if _XL.products_in_excel(tenant_id):
+            return "Excel"
+    except Exception as e:
+        print("⚠️ product source excel:", e)
+    try:
+        import gsheets_link as _GS               # Google Sheets (21 Dec 2026)
+        if _GS.products_in_gsheets(tenant_id):
+            return "Google Sheets"
+    except Exception as e:
+        print("⚠️ product source google sheets:", e)
+    return None
+
+
+# The source_ref start of each connected app's products (21 Dec 2026: "Business Central" is 'bc:').
+_APP_REF = {"HubSpot": "hubspot:", "Xero": "xero:", "Business Central": "bc:", "Excel": "xl:", "Google Sheets": "gs:"}
 
 
 @portal_bp.route("/products/add", methods=["GET", "POST"])
@@ -31728,6 +31828,13 @@ def product_add():
     tenant_id = int(customer["tenant_id"])
     r2 = _require_plan_sub_feature(customer, "ecom.products_view", "My Products & Services")
     if r2: return r2
+    # 19 Dec 2026 (user): no adding by hand while HubSpot or Xero is the product source,
+    # also from a saved link: such a product would never be used by the AI Agent.
+    _app = _product_app_source(tenant_id)
+    if _app:
+        flash(f"Your products come from {_app}, so a product added here wouldn't be used. "
+              f"Add it in {_app}: PhiXtra reads it within 5 minutes.", "warning")
+        return redirect(url_for("portal.products"))
 
     if request.method == "POST":
         name        = (request.form.get("name") or "").strip()
@@ -31740,6 +31847,17 @@ def product_add():
         # can be "on request" (the AI then passes the question to the team).
         is_service  = request.form.get("is_service") == "1"
         on_request  = request.form.get("price_on_request") == "1"
+        # Autonomous RFQ Agent (17 Dec 2026): a made-to-order product has no set
+        # price or stock; the RFQ Agent collects its details and the team prices it.
+        import rfq_agent as _rfq
+        mto_on = request.form.get("made_to_order") == "1" and _rfq.allowed(tenant_id)
+        # 21 Dec 2026 (mock-up S9d1HVKkvuzMhPnSbaMSCG): one "What is it?" choice instead of two tick boxes.
+        _kind = request.form.get("kind")
+        if _kind in ("stock", "service", "mto"):
+            is_service = _kind == "service"
+            mto_on = _kind == "mto" and _rfq.allowed(tenant_id)
+        if mto_on:
+            on_request, price_raw, stock_raw, is_service = True, "0", "0", False
 
         if not name:
             flash("Product name is required.", "danger")
@@ -31747,8 +31865,10 @@ def product_add():
 
         try:
             price = 0.0 if on_request else float(price_raw)
+            if not abs(price) <= 1e9:             # also refuses nan and inf
+                raise ValueError
         except ValueError:
-            flash("Price must be a valid number.", "danger")
+            flash("Price must be a valid number, up to 1 billion.", "danger")
             return redirect(url_for("portal.product_add"))
         if not on_request and price <= 0:
             flash("Add a price, or tick Price on request.", "danger")
@@ -31785,6 +31905,7 @@ def product_add():
                   stock, category, image_url, is_service, on_request))
             conn.commit()
             cur.close(); conn.close()
+            _rfq.save_from_form(tenant_id, product_id, request.form, _current_actor(customer)["label"])
             # Photo gallery (2026-10-25): every photo chosen goes in; the
             # business then checks each one's label on the edit page.
             files = [f for f in request.files.getlist("photos") if f and f.filename]
@@ -31805,9 +31926,13 @@ def product_add():
             flash("Failed to save product — please try again.", "danger")
             return redirect(url_for("portal.product_add"))
 
+    import rfq_agent as _rfq
     return render_template("portal/product_form.html",
                            customer=customer, product=None, mode="add",
-                           service_default=request.args.get("service") == "1")
+                           service_default=request.args.get("service") == "1",
+                           mto_allowed=_rfq.allowed(tenant_id), mto=None, rfq=_rfq,
+                           rp=__import__("rfq_price"), price_rules_ok=__import__("rfq_price").instant_allowed(tenant_id),
+                           mto_default=request.args.get("mto") == "1")
 
 
 @portal_bp.route("/products/<product_id>/edit", methods=["GET", "POST"])
@@ -31828,6 +31953,21 @@ def product_edit(product_id: str):
         flash("Product not found.", "danger")
         return redirect(url_for("portal.products"))
 
+    # A product from Xero (board 1c, 17 Dec 2026): its name, price and description
+    # stay in step with Xero; only the made-to-order details are kept in PhiXtra.
+    _src = _product_source_info(product)
+    if _src and request.method == "POST":
+        import rfq_agent as _rfq
+        if _rfq.allowed(tenant_id):
+            _rfq.save_from_form(tenant_id, product_id, request.form, _current_actor(customer)["label"])
+            try:
+                import own_products_ai
+                own_products_ai.sync(tenant_id)
+            except Exception as _e:
+                print("⚠️ product_edit (source) → AI product list:", _e)
+            flash(f"Made-to-order details for '{product.get('name')}' saved.", "success")
+        return redirect(url_for("portal.products", mto="1", tab="own"))
+
     if request.method == "POST":
         name        = (request.form.get("name") or "").strip()
         price_raw   = (request.form.get("price") or "0").strip().replace(",", "")
@@ -31839,6 +31979,17 @@ def product_edit(product_id: str):
         # can be "on request" (the AI then passes the question to the team).
         is_service  = request.form.get("is_service") == "1"
         on_request  = request.form.get("price_on_request") == "1"
+        # Autonomous RFQ Agent (17 Dec 2026): a made-to-order product has no set
+        # price or stock; the RFQ Agent collects its details and the team prices it.
+        import rfq_agent as _rfq
+        mto_on = request.form.get("made_to_order") == "1" and _rfq.allowed(tenant_id)
+        # 21 Dec 2026 (mock-up S9d1HVKkvuzMhPnSbaMSCG): one "What is it?" choice instead of two tick boxes.
+        _kind = request.form.get("kind")
+        if _kind in ("stock", "service", "mto"):
+            is_service = _kind == "service"
+            mto_on = _kind == "mto" and _rfq.allowed(tenant_id)
+        if mto_on:
+            on_request, price_raw, stock_raw, is_service = True, "0", "0", False
 
         if not name:
             flash("Product name is required.", "danger")
@@ -31846,8 +31997,10 @@ def product_edit(product_id: str):
 
         try:
             price = 0.0 if on_request else float(price_raw)
+            if not abs(price) <= 1e9:             # also refuses nan and inf
+                raise ValueError
         except ValueError:
-            flash("Price must be a valid number.", "danger")
+            flash("Price must be a valid number, up to 1 billion.", "danger")
             return redirect(url_for("portal.product_edit", product_id=product_id))
         if not on_request and price <= 0:
             flash("Add a price, or tick Price on request.", "danger")
@@ -31880,6 +32033,7 @@ def product_edit(product_id: str):
                   image_url, is_service, on_request, product_id, tenant_id))
             conn.commit()
             cur.close(); conn.close()
+            _rfq.save_from_form(tenant_id, product_id, request.form, _current_actor(customer)["label"])
             flash(f"'{name}' updated successfully.", "success")
             return redirect(url_for("portal.products"))
         except Exception as e:
@@ -31896,8 +32050,12 @@ def product_edit(product_id: str):
         photo_limit = _pp.limit_for(_gcur, tenant_id)
     finally:
         _gc.close()
+    import rfq_agent as _rfq
     return render_template("portal/product_form.html",
                            customer=customer, product=product, mode="edit",
+                           mto_allowed=_rfq.allowed(tenant_id), mto=_rfq.get(tenant_id, product_id), rfq=_rfq,
+                           rp=__import__("rfq_price"), price_rules_ok=__import__("rfq_price").instant_allowed(tenant_id),
+                           mto_default=False, src=_src,
                            gallery=gallery, photo_limit=photo_limit, photo_views=_pp.VIEWS,
                            **_fit_context(tenant_id, f"p:{product_id}", product.get("category"),
                                           url_for("portal.product_fit_details", product_id=product_id)))
@@ -32122,6 +32280,8 @@ def products_store():
     tenant_id = int(customer["tenant_id"])
     r2 = _require_plan_sub_feature(customer, "ecom.products_view", "My Products & Services")
     if r2: return r2
+    if _product_app_source(tenant_id):       # 21 Dec 2026: only the connected app's products show
+        return redirect(url_for("portal.products"))
     q = (request.args.get("q") or "").strip()
     photos_filter = request.args.get("photos") == "unlabelled"
     off_filter = request.args.get("offer") == "off"
@@ -32159,7 +32319,8 @@ def products_store():
         for d in docs:
             has = 1 if d.get("image_url") else 0
             d["photo_n"], d["photo_unl"] = cnt.get(f"d:{d['id']}", (has, has))
-            d["off"] = d.get("type") == "product_off"
+            d["off"] = d.get("type") in ("product_off", "product_off_held")
+            d["held"] = (d.get("type") or "").endswith("_held")
             if shop:
                 import shopify_sync as _ss
                 d["shopify_url"] = _ss.admin_url(shop, d["id"].replace("product-", ""))
@@ -33332,7 +33493,7 @@ _DS_UPLOAD_DIR = _ds_os.path.join(
 )
 _ds_os.makedirs(_DS_UPLOAD_DIR, exist_ok=True)
 
-_ALLOWED_DS_EXT = {"xlsx", "xls", "csv"}
+_ALLOWED_DS_EXT = {"xlsx", "csv"}
 
 def _allowed_ds_file(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in _ALLOWED_DS_EXT
@@ -33403,14 +33564,16 @@ def _read_sheet_rows(source: dict) -> list[dict]:
     return [dict(zip(headers, row)) for row in rows[1:]]
 
 
+import price_list_read as _plr
+
+
 def _read_file_rows(source: dict) -> list[dict]:
     """Read rows from uploaded Excel or CSV file."""
     fpath = source.get("file_path", "")
     ext   = fpath.rsplit(".", 1)[-1].lower() if "." in fpath else ""
     if ext == "csv":
-        with open(fpath, newline="", encoding="utf-8-sig") as f:
-            reader = _csv_mod.DictReader(f)
-            return [{k.strip().lower(): v for k, v in row.items()} for row in reader]
+        with open(fpath, "rb") as f:
+            return _plr.read_csv(f.read())          # as Excel saves them (23 Dec 2026)
     else:
         import openpyxl as _oxl
         wb   = _oxl.load_workbook(fpath, read_only=True, data_only=True)
@@ -33422,7 +33585,7 @@ def _read_file_rows(source: dict) -> list[dict]:
         headers = [str(h).strip().lower() if h is not None else "" for h in rows[0]]
         result  = []
         for row in rows[1:]:
-            result.append({headers[i]: (str(row[i]) if row[i] is not None else "")
+            result.append({headers[i]: (str(row[i]) if i < len(row) and row[i] is not None else "")
                            for i in range(len(headers))})
         return result
 
@@ -33466,10 +33629,8 @@ def _import_rows(tenant_id: int, rows: list[dict], column_map: dict) -> tuple[in
             existing_names.add(name)
             if left is not None:
                 left -= 1
-        try:
-            price = float(_re.sub(r"[^\d.]", "", str(raw.get(price_col, "0"))) or 0)
-        except (ValueError, TypeError):
-            price = 0.0
+        price_read = _plr.read_price(raw.get(price_col))   # None = Price on request (23 Dec 2026)
+        price = price_read or 0.0
         desc_col  = column_map.get("description", "")
         cat_col   = column_map.get("category", "")
         stock_col = column_map.get("stock", "")
@@ -33485,17 +33646,18 @@ def _import_rows(tenant_id: int, rows: list[dict], column_map: dict) -> tuple[in
             stock_val = 999
         cur.execute("""
             INSERT INTO products (tenant_id, name, price, description, category,
-                                  stock_quantity, image_url, is_active)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE)
+                                  stock_quantity, image_url, price_on_request, is_active)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, TRUE)
             ON CONFLICT (tenant_id, name) DO UPDATE SET
                 price          = EXCLUDED.price,
+                price_on_request = EXCLUDED.price_on_request,
                 description    = EXCLUDED.description,
                 category       = EXCLUDED.category,
                 stock_quantity = EXCLUDED.stock_quantity,
                 image_url      = EXCLUDED.image_url,
                 is_active      = TRUE
             RETURNING id
-        """, (tenant_id, name, price, description, category, stock_val, image_url or None))
+        """, (tenant_id, name, price, description, category, stock_val, image_url or None, price_read is None))
         _pid = cur.fetchone()["id"]
         _pp.sync_links(cur, tenant_id, f"p:{_pid}", photo_items, "import", "Spreadsheet import")
         if _pe_on:
@@ -33536,17 +33698,15 @@ def _list_products_to_ai(tenant_id: int, source_id: int, rows: list[dict], colum
             if doc_id in now_ids:
                 continue
             now_ids.add(doc_id)
-            try:
-                price = float(_re.sub(r"[^\d.]", "", get(raw, "price")) or 0)
-            except ValueError:
-                price = 0.0
+            price = _plr.read_price(get(raw, "price"))
             stock_txt = get(raw, "stock").replace(",", "")
             try:
                 in_stock = int(float(stock_txt)) > 0 if stock_txt else True
             except ValueError:
                 in_stock = True
             desc, cat = get(raw, "description"), get(raw, "category")
-            content = "\n".join(x for x in (name, f"Category: {cat}" if cat else "", desc) if x)
+            content = "\n".join(x for x in (name, f"Category: {cat}" if cat else "",
+                                            "" if price else "Price: on request (the team confirms the price)", desc) if x)
             cur.execute("""
                 INSERT INTO documents (id, tenant_id, type, title, content, price_min, price_max, in_stock,
                                        categories_text, image_url, currency, updated_by, updated_at)
@@ -34280,8 +34440,12 @@ def data_source_upload():
         flash("No file selected.", "warning")
         return redirect(url_for("portal.data_sources"))
 
+    if f.filename.lower().endswith(".xls"):
+        flash("This is an old Excel file (.xls). In Excel choose File › Save As › Excel Workbook (.xlsx), "
+              "then upload it again.", "warning")
+        return redirect(url_for("portal.data_sources"))
     if not _allowed_ds_file(f.filename):
-        flash("Only .xlsx, .xls, or .csv files are supported.", "warning")
+        flash("Only Excel (.xlsx) and CSV (.csv) files can be uploaded.", "warning")
         return redirect(url_for("portal.data_sources"))
 
     from werkzeug.utils import secure_filename as _sf
@@ -34301,8 +34465,10 @@ def data_source_upload():
             return redirect(url_for("portal.data_sources"))
         headers = list(rows[0].keys())
     except Exception as e:
+        print(f"⚠️ product list not read tenant={tenant_id}: {e!r}")
         _ds_os.remove(fpath)
-        flash(f"Could not read file: {e}", "danger")
+        flash("This file can't be read. It may be damaged, password-protected or not a real Excel or CSV file. "
+              "Open it in Excel, save it again as .xlsx, then upload it.", "danger")
         return redirect(url_for("portal.data_sources"))
 
     # Store the pending source (no column_map yet — user maps next)
@@ -34341,7 +34507,7 @@ def data_source_map(source_id: int):
 
     # Load headers
     try:
-        rows    = _read_file_rows(source) if source["source_type"] in ("excel","csv","xls") \
+        rows    = _read_file_rows(source) if source["source_type"] in ("excel", "csv", "xls", "xlsx") \
                   else _read_sheet_rows(source)
         headers = list(rows[0].keys()) if rows else []
     except Exception as e:
@@ -34426,6 +34592,13 @@ def data_source_sync(source_id: int):
         """, (count, source_id, tenant_id))
         conn.commit()
         flash(f"Imported {count} products successfully. Your AI can now recommend them.", "success")
+        _nc = source["column_map"]
+        no_price = list(dict.fromkeys(n for n in (str(r.get(_nc.get("name", "")) or "").strip() for r in rows
+                                      if _plr.read_price(r.get(_nc.get("price", ""))) is None) if n))
+        if no_price:
+            flash((f"{len(no_price)} products have" if len(no_price) != 1 else "1 product has") +
+                  " no clear price, so your customers are told the price is on request: " + ", ".join(str(__import__("markupsafe").escape(n[:60])) for n in no_price[:5]) +
+                  (" and others" if len(no_price) > 5 else "") + ". To give a price, correct it in your file, remove this list here, then upload the corrected file.", "warning")
         if removed:
             flash(f"{removed} product(s) that are no longer in your list were removed.", "success")
         if shop_removed:
@@ -40066,8 +40239,13 @@ def _fu_quote_drafts(tenant_id: int, assigned) -> list:
 
 
 def _fu_upcoming_sql(assigned, scope_sql):
+    # 23 Dec 2026: the customer wrote after the date was worked out → it no longer
+    # stands and is hidden straight away (the next check works out a new one).
+    # A date a person chose stays.
+    import sfu_engine as _sfe_up
     q = f"""FROM sfu_next n JOIN merchant_pipeline_leads mpl ON mpl.id=n.lead_id AND mpl.tenant_id=n.tenant_id
-             WHERE n.tenant_id=%s AND mpl.outcome IS NULL AND mpl.dropped_at IS NULL {scope_sql}"""
+             WHERE n.tenant_id=%s AND mpl.outcome IS NULL AND mpl.dropped_at IS NULL
+               AND NOT (COALESCE(n.set_by,'ai') IN ('ai','customer') AND {_sfe_up.customer_wrote_sql('mpl', 'n.updated_at')}) {scope_sql}"""
     if assigned is not None:
         q += " AND COALESCE(mpl.assigned_key,'') = %s"
     return q
@@ -42659,6 +42837,30 @@ def _number_match_sql(cols, key: str, reply_lead_col: str = None):
     return "(" + " OR ".join(parts) + ")", params
 
 
+def _doc_number_key(search: str):
+    """A search that is a quote or request number (Q-1034, q1034, R-1038, 1034,
+    "Q-1034 v2") -> (letter or "", digits). None otherwise. (User 22 Dec 2026:
+    typing 1034 in the Pipeline found nothing.)"""
+    m = _re.fullmatch(r"\s*([qQrR])?\s*-?\s*(\d{1,9})(?:\s*v\d+)?\s*", search or "")
+    return ((m.group(1) or "").lower(), m.group(2)) if m else None
+
+
+def _doc_number_sql(key, lead_col: str = "mpl.id"):
+    """(sql, params): the lead has a quote request with that number (R-…) or a
+    quotation with that number (Q-…), on any of its requests."""
+    letter, digits = key
+    parts, params = [], []
+    if letter in ("", "r"):
+        parts.append("qrq.ref_no::text LIKE %s")          # start of the number (22 Dec 2026)
+        params.append(digits + "%")
+    if letter in ("", "q"):
+        parts.append("EXISTS (SELECT 1 FROM quotations qqn WHERE qqn.request_id = qrq.id "
+                     "AND regexp_replace(qqn.number, '\\D', '', 'g') LIKE %s)")
+        params.append(digits + "%")
+    return ("EXISTS (SELECT 1 FROM quote_requests qrq WHERE qrq.lead_id = " + lead_col
+            + " AND qrq.tenant_id = " + lead_col.split(".")[0] + ".tenant_id AND (" + " OR ".join(parts) + "))"), params
+
+
 def _contact_clause(col: str, want):
     """WHERE piece for one Contact details choice; True / '1' = has it, '0' = missing."""
     if want is True or want == "1":
@@ -42695,15 +42897,19 @@ def _pipeline_filter_clauses(tenant_id, search, stage_filter, has_phone, has_wha
         params.append(tier_filter)
     if search:
         _nk = _search_number_key(search)
+        _dk = _doc_number_key(search)            # quote / request numbers too (22 Dec 2026)
         if _nk:
             _nsql, _nparams = _number_match_sql(("mpl.phone", "mpl.whatsapp_number", "mpl.notes"), _nk, "mpl.id")
-            clauses.append(_nsql)
-            params += _nparams
         else:
-            clauses.append("(mpl.customer_name ILIKE %s OR mpl.contact_person ILIKE %s "
-                           "OR mpl.email ILIKE %s OR mpl.other_emails ILIKE %s)")
+            _nsql = ("(mpl.customer_name ILIKE %s OR mpl.contact_person ILIKE %s "
+                     "OR mpl.email ILIKE %s OR mpl.other_emails ILIKE %s)")
             like = f"%{search}%"
-            params += [like, like, like, like]
+            _nparams = [like, like, like, like]
+        if _dk:
+            _dsql, _dparams = _doc_number_sql(_dk, "mpl.id")
+            _nsql, _nparams = f"({_nsql} OR {_dsql})", _nparams + _dparams
+        clauses.append(_nsql)
+        params += _nparams
     if stage_filter != "all":
         clauses.append("mpl.stage=%s")
         params.append(stage_filter)
@@ -43181,6 +43387,148 @@ def _build_leads_tier_board(cur, tenant_id, search):
     return board_columns, tier_counts
 
 
+def _suggest_contacts(tenant_id: int, q: str) -> list:
+    """Search suggestions for All Contacts: the page's own search rule."""
+    clauses, params = ["c.tenant_id = %s"], [tenant_id]
+    nk = _search_number_key(q)
+    if nk:
+        nsql, nparams = _number_match_sql(("c.phone", "c.whatsapp_number", "c.notes"), nk)
+        clauses.append(nsql); params += nparams
+    else:
+        clauses.append("(c.phone ILIKE %s OR c.whatsapp_number ILIKE %s OR c.display_name ILIKE %s OR c.email ILIKE %s "
+                       "OR c.other_emails ILIKE %s)")
+        params += [f"%{q}%"] * 5
+    conn = get_db_connection(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT c.id, c.display_name, c.email, COALESCE(NULLIF(c.phone, ''), c.whatsapp_number), c.status "
+                    "FROM wa_contacts c WHERE " + " AND ".join(clauses)
+                    + " ORDER BY c.updated_at DESC NULLS LAST, c.id DESC LIMIT 8", params)
+        found = cur.fetchall()
+    finally:
+        cur.close(); conn.close()
+    phone_first = bool(nk) or any(ch.isdigit() for ch in q)
+    rows = []
+    for cid, name, email, phone, status in found:
+        bits = [phone, email] if phone_first else [email, phone]
+        rows.append({"name": name or phone or email or "Unnamed", "sub": " · ".join(b for b in bits if b),
+                     "stage": _contact_status_filter(status or "lead"), "stage_tip": "Contact status",
+                     "tag": "", "tag_tip": "", "url": url_for("portal.whatsapp_contact_detail", contact_id=cid)})
+    return rows
+
+
+def _suggest_requests(tenant_id: int, q: str, scope) -> list:
+    """Search suggestions for Requests (to quote): the page's own search rule."""
+    m = _re.fullmatch(r"(?i)\s*r?\s*-?\s*(\d{1,9})\s*", q)
+    rows = []
+    for r in _qr.list_requests(tenant_id, "to_quote", scope, q, limit=8):
+        num_hit = bool(m) and str(r["ref_no"]).startswith(m.group(1))
+        rows.append({"name": r.get("buyer_company") or r.get("buyer_name") or r.get("buyer_email") or "Buyer",
+                     "sub": " · ".join(x for x in (r.get("buyer_name") if r.get("buyer_company") else "", r.get("buyer_email"),
+                                                     _qr.CHANNEL_WORDS.get(r.get("channel"), "")) if x),
+                     "stage": _qr.STATUS_WORDS.get(r["status"], r["status"]), "stage_tip": "Request status",
+                     "tag": f"R-{r['ref_no']}", "tag_tip": "Request number", "tag_hit": num_hit,
+                     "url": url_for("portal.quotes_request_detail", request_id=r["id"])})
+    return rows
+
+
+def _suggest_rfq(tenant_id: int, q: str, group: str, scope) -> list:
+    """Search suggestions for RFQ Agent › Requests: the page's own search, in the tab open."""
+    import rfq_agent as RA
+    if not RA.allowed(tenant_id):
+        return []
+    group = group if group in RA.GROUP_WORDS else "all"
+    words = {"team": "Needs your team", "ai": "AI Agent working", "sent": "Quotation sent", "won": "Won"}
+    num = _re.fullmatch(r"(?i)\s*[qr]?\s*-?\s*(\d{1,9})\s*", q)
+    rows = []
+    for r in RA.requests(tenant_id, group, q.strip(), scope, limit=8):
+        summary = (r.get("rfq_summary") or "").strip()
+        if len(summary) > 90:
+            summary = summary[:87].rstrip() + "…"
+        ref_hit = bool(num) and str(r["ref_no"]).startswith(num.group(1))
+        show_q = r["group"] in ("sent", "won") and r.get("qnumber") and not ref_hit
+        rows.append({"name": r.get("buyer_company") or r.get("buyer_name") or "Buyer",
+                     "sub": " · ".join(x for x in (r.get("buyer_name") if r.get("buyer_company") else "", summary) if x),
+                     "stage": words.get(r["group"], ""), "stage_tip": "Where this request is",
+                     "tag": r["qnumber"] if show_q else f"R-{r['ref_no']}",
+                     "tag_tip": "Quotation number" if show_q else "Request number",
+                     "tag_hit": ref_hit,
+                     "url": url_for("portal.quotes_quotation", qid=r["qid"]) if r.get("qid")
+                            else url_for("portal.quotes_request_detail", request_id=r["id"])})
+    return rows
+
+
+@portal_bp.route("/search-suggest")
+@team_feature("crm.pipeline_board_view", "leads.page", "crm.contacts_view")
+def search_suggest():
+    """Suggestions under the Sales Pipeline / Leads search box (22 Dec 2026,
+    approved mock-up 69XtwANpzTGviU6zfhosNi): up to 8 matches, same rules as
+    the search itself (_pipeline_filter_clauses), with the quote or request
+    number that matched. kind=pipeline (opportunities) or leads."""
+    if not session.get("portal_logged_in"):
+        return jsonify({"rows": []}), 401
+    kind = request.args.get("kind")
+    kind = kind if kind in ("leads", "contacts", "requests", "rfq") else "pipeline"
+    perm = {"leads": "leads.page", "requests": "leads.page", "rfq": "leads.page",
+            "contacts": "crm.contacts_view"}.get(kind, "crm.pipeline_board_view")
+    if _require_team_permission(perm):
+        return jsonify({"rows": []}), 403
+    q = (request.args.get("q") or "").strip()[:100]
+    if len(q) < 2:
+        return jsonify({"rows": []})
+    customer = _get_customer(_customer_id())
+    tenant_id = int(customer["tenant_id"])
+    if kind == "contacts":            # All Contacts (22 Dec 2026): same search as the page
+        return jsonify({"rows": _suggest_contacts(tenant_id, q)})
+    if kind == "rfq":                 # RFQ Agent › Requests (22 Dec 2026): same search, same tab
+        return jsonify({"rows": _suggest_rfq(tenant_id, q, request.args.get("group"), _quotes_scope(customer))})
+    if kind == "requests":            # Requests to quote (22 Dec 2026): same search as the page
+        if not _qr.allowed(tenant_id):
+            return jsonify({"rows": []})
+        return jsonify({"rows": _suggest_requests(tenant_id, q, _quotes_scope(customer))})
+    clauses, params = _pipeline_filter_clauses(tenant_id, q, "all", None, None, None,
+                                               opportunity_only=(kind == "pipeline"))
+    conn = get_db_connection(); cur = conn.cursor()
+    try:
+        cur.execute("SELECT mpl.id, mpl.customer_name, mpl.contact_person, mpl.email, "
+                    "COALESCE(NULLIF(mpl.phone, ''), mpl.whatsapp_number), mpl.stage "
+                    "FROM merchant_pipeline_leads mpl WHERE " + " AND ".join(clauses)
+                    + " ORDER BY mpl.updated_at DESC NULLS LAST, mpl.id DESC LIMIT 8", params)
+        found = cur.fetchall()
+        docs = {}
+        dk = _doc_number_key(q)
+        if dk and found:
+            letter, digits = dk
+            ids = [r[0] for r in found]
+            if letter in ("", "q"):
+                cur.execute("SELECT qr.lead_id, qq.number FROM quotations qq JOIN quote_requests qr ON qr.id = qq.request_id "
+                            "WHERE qr.tenant_id=%s AND qr.lead_id = ANY(%s) AND regexp_replace(qq.number, '\\D', '', 'g') LIKE %s "
+                            "ORDER BY qq.id DESC", (tenant_id, ids, digits + "%"))
+                for lid, num in cur.fetchall():
+                    docs.setdefault(lid, (num, "Quote number"))
+            if letter in ("", "r"):
+                cur.execute("SELECT lead_id, ref_no FROM quote_requests WHERE tenant_id=%s AND lead_id = ANY(%s) "
+                            "AND ref_no::text LIKE %s ORDER BY id DESC", (tenant_id, ids, digits + "%"))
+                for lid, ref in cur.fetchall():
+                    docs.setdefault(lid, (f"R-{ref}", "Request number"))
+    finally:
+        cur.close(); conn.close()
+    labels = pipeline_effective_stage_labels(tenant_id) or {}
+    phone_hit = bool(_search_number_key(q)) or (q.isdigit() and len(q) >= 3)
+    rows = []
+    for lid, name, contact, email, phone, stage in found:
+        num = docs.get(lid)
+        bits = [x for x in (contact, ("phone " + phone) if (phone_hit and phone and not num) else email) if x]
+        rows.append({
+            "name": name or contact or email or "Unnamed",
+            "sub": " · ".join(bits),
+            "stage": labels.get(stage) or (stage or "").replace("_", " ").capitalize(),
+            "tag": num[0] if num else "", "tag_tip": num[1] if num else "", "tag_hit": bool(num),
+            "stage_tip": "Stage on the Pipeline",
+            "url": url_for("portal.opportunity_detail" if kind == "pipeline" else "portal.lead_detail", lead_id=lid),
+        })
+    return jsonify({"rows": rows})
+
+
 @portal_bp.route("/sales-pipeline")
 @team_feature("crm.pipeline_board_view")
 def sales_pipeline():
@@ -43577,7 +43925,7 @@ def sales_pipeline():
             _wmap = {}
         try:
             import xero_link as _xlp
-            _xmap = _xlp.invoices_for_requests(tenant_id, [v["id"] for v in dq_all.values() if v["key"] == "accepted"])
+            _xmap = {}       # 22 Dec 2026 (user): no Xero invoice shown or followed
         except Exception as e:
             print("⚠️ pipeline xero invoices:", e)
             _xmap = {}
@@ -45168,8 +45516,7 @@ def lead_detail(lead_id: int, opp_view: bool = False):
                     print("⚠️ deal woo order:", e)
                     _woo = {"state": "none"}
                 try:
-                    import xero_link as _xld
-                    _xr = _xld.for_request(tenant_id, _dqi["id"])
+                    _xr = {"state": "none"}      # 22 Dec 2026 (user): no Xero invoice box
                 except Exception as e:
                     print("⚠️ deal xero invoice:", e)
                     _xr = {"state": "none"}
@@ -46735,8 +47082,41 @@ def _inject_quotes_menu():
                 print(f"⚠️ quotes to approve: {e}")
         return g._quotes_to_approve
 
+    def rfq_on():
+        """Autonomous RFQ Agent (17 Dec 2026): plan tick rfq.page + Quotations."""
+        if "_rfq_on" not in g:
+            try:
+                import rfq_agent as _rfq
+                g._rfq_on = quotes_on() and _rfq.allowed(int(_get_customer(_customer_id())["tenant_id"]))
+            except Exception:
+                g._rfq_on = False
+        return g._rfq_on
+
+    def rfq_price_rules_on():
+        """RFQ Agent › Price rules (Part 2): Growth and Scale."""
+        if "_rfq_pr_on" not in g:
+            try:
+                import rfq_price as _rp
+                g._rfq_pr_on = rfq_on() and _rp.instant_allowed(int(_get_customer(_customer_id())["tenant_id"]))
+            except Exception:
+                g._rfq_pr_on = False
+        return g._rfq_pr_on
+
+    def rfq_menu_counts():
+        if "_rfq_menu_counts" not in g:
+            g._rfq_menu_counts = {}
+            try:
+                if rfq_on():
+                    import rfq_agent as _rfq
+                    cust = _get_customer(_customer_id())
+                    g._rfq_menu_counts = _rfq.counts(int(cust["tenant_id"]), _quotes_scope(cust))
+            except Exception as e:
+                print(f"⚠️ rfq menu counts: {e}")
+        return g._rfq_menu_counts
+
     return {"quotes_on": quotes_on, "quotes_menu_counts": quotes_menu_counts,
-            "quotes_to_approve": quotes_to_approve}
+            "quotes_to_approve": quotes_to_approve, "rfq_on": rfq_on, "rfq_menu_counts": rfq_menu_counts,
+            "rfq_price_rules_on": rfq_price_rules_on}
 
 
 def _quotes_guard():
@@ -46841,6 +47221,19 @@ def quotes_requests():
     rows = _qr.list_requests(tenant_id, status, scope, q)
     for r in rows:
         r["clock"] = _qr.time_left(r, now)
+    # Core flow (22 Dec 2026): a request opens its AI Agent draft straight away; Delete draft per row.
+    _drafts = {}
+    if rows:
+        _c = get_db_connection(); _cu = _c.cursor()
+        try:
+            _cu.execute("""SELECT DISTINCT ON (request_id) request_id, id FROM quotations
+                            WHERE tenant_id=%s AND status='draft' AND request_id = ANY(%s)
+                            ORDER BY request_id, id DESC""", (tenant_id, [r["id"] for r in rows]))
+            _drafts = {a: b for a, b in _cu.fetchall()}
+        finally:
+            _cu.close(); _c.close()
+    for r in rows:
+        r["draft_qid"] = _drafts.get(r["id"])
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     to_approve = []
     if _can_approve():
@@ -46913,6 +47306,10 @@ def quotes_request_new():
             r = _qr.create(tenant_id, d, me, s, _tp.tz_for(tenant_id))
             flash(f"Request R-{r['ref_no']} saved" + (f" and handed to {r['assigned_to']}." if r.get("assigned_to") else "."),
                   "success")
+            # Core flow (22 Dec 2026): your AI Agent drafts the quotation straight away.
+            _qid = _qr.auto_draft(tenant_id, r["id"])
+            if _qid:
+                return redirect(url_for("portal.quotes_quotation", qid=_qid))
             return redirect(url_for("portal.quotes_request_detail", request_id=r["id"]))
         flash(problem, "danger")
         form = dict(request.form)
@@ -46998,10 +47395,7 @@ def quotes_request_detail(request_id: int):
     _woo_state = {"state": "none"}
     _xero_state = {"state": "none"}
     try:
-        import xero_link as _xlr
-        _xero_state = _xlr.for_request(tenant_id, r["id"])
-        if _xlr.chosen(tenant_id) == "xero" and not (shopify_order.get("draft")):
-            shopify_order["on"] = False   # one place only: Xero instead of a Shopify draft order
+        _xero_state = {"state": "none"}   # 22 Dec 2026 (user): no Xero invoice box, no "Xero instead of a shop order"
     except Exception as e:
         print("⚠️ quote request xero:", e)
     _qbo_state = {"state": "none"}
@@ -47458,6 +47852,7 @@ def quotes_settings():
                                       "alert_manager": f.get("alert_manager") == "1",
                                       "website_on": f.get("website_on") == "1",
                                       "maker": f.get("maker"),
+                                      "draft_in": f.get("draft_in") or _qr.settings(tenant_id).get("draft_in"),
                                       "website_prices": f.get("website_prices"),
                                       "online_link": f.get("online_link") == "1",
                                       "online_accept": f.get("online_accept") == "1",
@@ -47481,7 +47876,13 @@ def quotes_settings():
         flash("Quotation settings saved. New requests use them; requests already waiting keep their time.", "success")
         return back
     _pe_on = _pe.enabled(tenant_id)
+    try:
+        import hubspot_link as _H
+        _hs_on = _H.active_link(tenant_id) is not None
+    except Exception:
+        _hs_on = False
     return render_template("portal/quotes_settings.html", s=_qr.settings(tenant_id), qr=_qr, can_edit=can_edit,
+                           hs_connected=_hs_on,
                            tzname=str(_tp.tz_for(tenant_id)), pe_on=_pe_on,
                            pe_rows=_pe.settings_rows(tenant_id) if _pe_on else [], pe_if_unknown=_pe.IF_UNKNOWN,
                            **_quote_fu_context(customer, tenant_id))
@@ -47656,6 +48057,12 @@ def quotes_design_test_pdf():
 import quote_quotes as _qq
 
 
+def _qa_is_approver(tenant_id, actor, approval) -> bool:
+    """One of the people asked to approve, or the account owner (not a team member)."""
+    import quote_approval as _qa
+    return (not actor.get("is_team")) or _qa.is_approver_key(tenant_id, actor["key"], approval)
+
+
 def _qq_load(customer, tenant_id, qid):
     """(quotation, request) the person may open, else (None, None)."""
     q = _qq.get(tenant_id, qid)
@@ -47721,8 +48128,57 @@ def quotes_quotation(qid: int):
         action = request.form.get("action") or "save"
         if action == "delete":
             ok, msg = _qq.delete_draft(tenant_id, qid, _current_actor(customer))
+            if ok:
+                try:     # "Quote prepared in HubSpot": the AI Agent's draft quote there goes too
+                    import hubspot_link as _H
+                    _H.drop_draft(tenant_id, req["id"], qid, _current_actor(customer))
+                except Exception as e:
+                    print(f"⚠️ delete draft HubSpot {qid}:", e)
+                try:     # "Quote prepared in Xero": the same for its draft quote in Xero
+                    import xero_link as _Xd
+                    _Xd.drop_draft(tenant_id, req["id"], qid, _current_actor(customer))
+                except Exception as e:
+                    print(f"⚠️ delete draft Xero {qid}:", e)
             flash(msg, "success" if ok else "warning")
+            if request.form.get("back") == "list":      # Delete draft on Requests to quote (22 Dec 2026)
+                return redirect(url_for("portal.quotes_requests"))
             return redirect(url_for("portal.quotes_request_detail", request_id=req["id"]))
+        if action == "approve_send":
+            # Core flow (user design 22 Dec 2026, mock-up H14dz3wnaAN2PN7JL73Qc9): the
+            # approver's one click; their changes on screen are saved and approved with it,
+            # then your AI Agent sends the quotation straight away.
+            import quote_approval as _qa
+            import quote_ai_send as _qas
+            actor = _current_actor(customer)
+            a = _qa.state(q)
+            may = _can_approve() or not _qa.reasons(tenant_id, q, req)
+            if may and a.get("status") == "asked" and actor.get("is_team") and not _qa.is_approver_key(tenant_id, actor["key"], a):
+                may = False
+            if not may:
+                flash("Only someone who can approve quotations can approve this one.", "warning")
+                return redirect(url_for("portal.quotes_quotation", qid=qid))
+            # 22 Dec 2026: the quotation changed after this page opened (your AI Agent added
+            # an item the customer just confirmed): nothing saved or sent, check it again.
+            _loaded = (request.form.get("loaded_at") or "").strip()
+            if _loaded and q.get("updated_at") and q["updated_at"].isoformat() != _loaded:
+                flash("This quotation changed while you had it open: your AI Agent added what the customer just "
+                      "confirmed. Check it and approve again.", "warning")
+                return redirect(url_for("portal.quotes_quotation", qid=qid))
+            try:
+                _raw = _json.loads(request.form.get("data_json") or "{}")
+            except (TypeError, ValueError):
+                _raw = {}
+            if _raw:
+                _ok, _m = _qq.save(tenant_id, qid, _raw, actor)
+                if not _ok:
+                    flash(_m, "warning")
+                    return redirect(url_for("portal.quotes_quotation", qid=qid))
+            if _qq.rule_blocked((_qq.get(tenant_id, qid) or {}).get("data") or {}):
+                flash("Fix the quantities for the buyer's Shopify rules first: press Fix quantities.", "warning")
+                return redirect(url_for("portal.quotes_quotation", qid=qid))
+            ok, msg = _qas.approve_and_send(tenant_id, qid, actor)
+            flash(msg, "success" if ok else "warning")
+            return redirect(url_for("portal.quotes_quotation", qid=qid))
         if action in ("appr_ask", "appr_withdraw", "appr_approve", "appr_back"):
             import quote_approval as _qa
             actor = _current_actor(customer)
@@ -47751,7 +48207,10 @@ def quotes_quotation(qid: int):
             flash(msg, "success" if ok else "warning")
             return redirect(url_for("portal.quotes_quotation", qid=qid))
         # Locked while waiting for approval: nothing below may change the lines.
-        if ((q.get("data") or {}).get("approval") or {}).get("status") == "asked":
+        # Core flow (22 Dec 2026): except for the people asked to approve, who may change a line first.
+        _asked = (q.get("data") or {}).get("approval") or {}
+        if _asked.get("status") == "asked" and not (
+                _can_approve() and (_qa_is_approver(tenant_id, _current_actor(customer), _asked))):
             flash("This quotation is waiting for approval. Withdraw the request to change it.", "warning")
             return redirect(url_for("portal.quotes_quotation", qid=qid))
         if action == "ai_reset":
@@ -47792,7 +48251,23 @@ def quotes_quotation(qid: int):
     # who it would go to: only needed when this person has to ask
     appr_to = ([w["label"] for w in _qa.approvers(tenant_id, _me.get("team_member_id"))]
                if appr_why and not _can_appr else [])
+    try:
+        import rfq_price as _rp     # RFQ Agent Part 2: the customer was given the rules' price in the chat
+        _told = q["data"].get("rules_total") is not None and _rp.instant_allowed(tenant_id)
+    except Exception:
+        _told = False
+    ai_dest = None
+    if q["status"] == "draft":
+        try:
+            import quote_ai_send as _qas
+            ai_dest = _qas.channel_for(tenant_id, req)
+        except Exception as e:
+            print(f"⚠️ quotation page destination {qid}:", e)
+    _ap = _qa.state(q)
     return render_template("portal/quotes_quotation.html", q=q, req=req, doc=doc, s=s, qq=_qq, qr=_qr,
+                           rfq_told_in_chat=_told, ai_dest=ai_dest,
+                           may_approve_send=(_can_appr or not appr_why) and not (
+                               _ap.get("status") == "asked" and not _qa_is_approver(tenant_id, _me, _ap)),
                            checks=_qq.checks(tenant_id, q, req),
                            products_json=_quote_products_json(products),
                            appr=_qa.state(q), appr_why=appr_why,

@@ -172,6 +172,9 @@ KEY_HOME = {
     # Quotations
     "quotes.page": "portal.quotes_requests",
     "quotes.approve": "portal.quotes_requests",
+    # Autonomous RFQ Agent (17 Dec 2026)
+    "rfq.page": "rfq.rfq_requests",
+    "rfq.price_rules": "rfq.price_rules",
     # Products & Orders
     "ecom.products_view": "portal.products",
     "ecom.products_create": "portal.products",

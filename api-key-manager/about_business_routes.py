@@ -18,6 +18,14 @@ from feature_access import team_feature
 
 about_bp = Blueprint("about", __name__)
 
+
+@about_bp.context_processor
+def _menu_plan():
+    """The menu padlocks need the plan list on every page (21 Dec 2026 fix: without it
+    every menu item showed a padlock here, even on the free trial)."""
+    from portal_routes import _inject_granted_features
+    return _inject_granted_features()
+
 _AI_URL = os.getenv("AI_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 VIEW_KEYS = ("store.info", "ai.instructions_view")
 EDIT_KEYS = ("store.info_edit", "ai.instructions_edit")
@@ -94,6 +102,7 @@ def page():
     try:
         info = AB.business_info(cur, tenant_id)
         prod = AB.product_info(cur, tenant_id)
+        prod["src"] = AB.product_source(tenant_id)
         web = AB.website_info(cur, tenant_id)
         p, first = AB.load(cur, tenant_id, info, prod)
         can_web = _plan_has(tenant_id, "store.website_connect")
@@ -127,7 +136,7 @@ def page():
                 else:
                     SX.save_hours(tenant_id, h_on, h_days, actor["audit_username"])
                     info["cb_hours"] = AB.cb_hours(tenant_id)
-            if info["model"] == "b2b" and "payment_terms" in request.form:
+            if "payment_terms" in request.form:       # every business (23 Dec 2026)
                 SX.save_payment_terms(tenant_id, request.form.get("payment_terms"), actor["audit_username"])
             if request.form.get("tr_shown") == "1" and owner_only_ok:
                 import chat_translate as _ct
@@ -135,8 +144,7 @@ def page():
                     _ct.save_settings(tenant_id, request.form.get("tr_enabled") == "on",
                                       (request.form.get("team_lang") or "en").strip().lower(),
                                       (request.form.get("reply_mode") or "translate").strip().lower(), by_label="owner")
-            if info["model"] == "b2b":
-                newp["payment_terms"] = _payment_terms(tenant_id)
+            newp["payment_terms"] = _payment_terms(tenant_id)
             AB.save(conn, tenant_id, newp, actor["audit_username"], first, keep_old=bool(first and p.get("_old_too_long")))
             if request.form.get("sq_shown") == "1" and not sq_errs:
                 new_qs = newp.get("starter_qs") or []
@@ -147,9 +155,11 @@ def page():
                         flash("WhatsApp didn't take the starter questions for " + "; ".join(bad)
                               + ". The website chat box and the buttons still work.", "warning")
             forget_count(tenant_id)
-            if info.get("one_instr") and request.form.get("own_rules_shown") == "1":
-                if OI.save_own_rules(tenant_id, request.form.get("ai_own_rules") or "", actor["audit_username"]):
-                    insert_audit_log(admin_username=actor["audit_username"], action="ai_own_rules_saved",
+            if info.get("one_instr") and request.form.get("instruction_shown") == "1":
+                # 18 Dec 2026: one editable instruction, filled in with the standard by default.
+                if OI.save_instruction(tenant_id, info.get("name"), request.form.get("ai_instruction") or "",
+                                       actor["audit_username"]):
+                    insert_audit_log(admin_username=actor["audit_username"], action="ai_instruction_saved",
                                      tenant_id=tenant_id, details={})
             prompt_changed = None
             for o in owns:
@@ -200,11 +210,14 @@ def page():
         return render_template(
             "portal/about_business.html", customer=customer, info=info, p=p, first=first, secs=secs,
             sec={x["key"]: x for x in secs}, prod=prod, web=web, can_web=can_web, owns=owns,
-            one=({"body": OI.filled_body(info.get("name")), "own": _own_rules, "always": OI.always_lines()}
+            one=({"body": OI.filled_body(info.get("name")), "own": _own_rules, "always": OI.always_lines(),
+                  "text": OI.edited_text(tenant_id) or OI.default_text(info.get("name"), _own_rules),
+                  "edited": bool(OI.edited_text(tenant_id)),
+                  **_rfq_block(tenant_id)}
                  if info.get("one_instr") else None),
             tasks=TASKS[group], if_not=IF_NOT, pay_opts=pay_options(p.get("sells") or "products"),
             days=DAYS, fixes=AB.corrections(cur, tenant_id), docs=AB.documents(cur, tenant_id),
-            payment_terms=_payment_terms(tenant_id) if info["model"] == "b2b" else "",
+            payment_terms=_payment_terms(tenant_id),
             starter=__import__("starter_questions").current(cur, tenant_id, p, info),
             complete=AB.complete(secs), ready=bool(info["ai_agent_ready"] or info["is_demo"]),
             ai_off=_ai_off_by_plan(info), can_edit=_can(EDIT_KEYS),
@@ -274,6 +287,19 @@ def _turn_on(conn, cur, tenant_id, info, secs, actor):
     return redirect(url_for("about.page"))
 
 
+def _rfq_block(tenant_id) -> dict:
+    """Step 12: "Added for the RFQ Agent" (board 2b), for businesses whose plan has it."""
+    try:
+        import rfq_agent, rfq_note, rfq_price
+        if not rfq_agent.allowed(tenant_id):
+            return {}
+        return {"rfq_lines": rfq_note.page_lines(), "rfq_products": rfq_agent.has_products(tenant_id),
+                "rfq_price_rules": rfq_price.instant_allowed(tenant_id)}
+    except Exception as e:
+        print("⚠️ instruction page RFQ block:", e)
+        return {}
+
+
 @about_bp.route("/ai-agent/about-your-business/test", methods=["POST"])
 @team_feature(*VIEW_KEYS)
 def test_chat():
@@ -323,7 +349,35 @@ def test_chat():
         return jsonify({"ok": False, "error": "Your AI Agent didn't answer. Please try again in a moment."})
     src = out.get("sources") if isinstance(out.get("sources"), dict) else {}
     return jsonify({"ok": True, "reply": reply, "handed_over": bool(out.get("handoff_triggered")),
-                    "sources": src.get("items") or [], "not_found": bool(src.get("not_found"))})
+                    "sources": src.get("items") or [], "not_found": bool(src.get("not_found")),
+                    # RFQ Agent (board 2a): product, collected, still needed, price from the price rules
+                    "rfq": out.get("rfq") if isinstance(out.get("rfq"), list) else [],
+                    # AI sends made-to-order quotations (18 Dec 2026): the quotation message follows
+                    "rfq_sending": bool(out.get("rfq_sending"))})
+
+
+@about_bp.route("/ai-agent/about-your-business/test/later", methods=["GET"])
+@team_feature(*VIEW_KEYS)
+def test_chat_later():
+    """Messages put in this test chat after the answer (the quotation your AI Agent sent)."""
+    customer, tenant_id, err = _guard(edit=False)
+    if err:
+        return jsonify({"ok": False}), 401
+    sid = re.sub(r"[^a-z0-9]", "", (request.args.get("sid") or "").lower())[:24]
+    after = request.args.get("after", type=int) or 0
+    if not sid:
+        return jsonify({"ok": False}), 400
+    import data_crypto
+    conn, cur = _db()
+    try:
+        cur.execute("""SELECT id, content, sent_by_label FROM web_chat_replies
+                        WHERE tenant_id=%s AND session_id=%s AND id > %s ORDER BY id LIMIT 5""",
+                    (tenant_id, f"playground-ab{tenant_id}-{sid}", after))
+        rows = cur.fetchall()
+    finally:
+        cur.close(); conn.close()
+    return jsonify({"ok": True, "msgs": [{"id": r["id"], "text": data_crypto.dec(r["content"]),
+                                          "who": r["sent_by_label"] or "AI Agent"} for r in rows]})
 
 
 @about_bp.route("/ai-agent/about-your-business/document", methods=["POST"])

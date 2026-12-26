@@ -1,11 +1,10 @@
 {
-  "name": "PhiXtra Portal",
+  "name": "PhiXtra – AI Agent for Image to Quotation",
   "short_name": "PhiXtra",
-  "description": "AI WhatsApp Sales & CRM — manage your AI agent, customers, and campaigns",
+  "description": "Customers send a photo or a list (handwritten, printed or typed). Your AI Agent matches it to your products and services, confirms the details and drafts a quote for you to approve, in any language.",
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
   "background_color": "#ffffff",
   "theme_color": "#030C18",
   "categories": ["business", "productivity"],

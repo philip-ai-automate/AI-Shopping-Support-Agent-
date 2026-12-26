@@ -386,9 +386,14 @@ def delete_business(tenant_id: int, by: str) -> dict:
     tenant_id = int(tenant_id)
     if tenant_id in PROTECTED_TENANT_IDS:
         raise ValueError("PhiXtra's own business can't be deleted")
+    import crm_mirror
+    import hubspot_link
+    hubspot = hubspot_link.link_for(tenant_id)
     conn, cur = _db()
     files, removed = set(), {}
     try:
+        # The copied HubSpot data is locked per business: without this line it would be left behind (25 Dec 2026).
+        crm_mirror.name_business(cur, tenant_id)
         cur.execute("SELECT (account_kind <> 'real') AS is_demo FROM tenants WHERE id=%s FOR UPDATE", (tenant_id,))
         t = cur.fetchone()
         if not t or t["is_demo"]:
@@ -440,6 +445,9 @@ def delete_business(tenant_id: int, by: str) -> dict:
         raise
     finally:
         cur.close(); conn.close()
+
+    if hubspot and hubspot["status"] != "disconnected":
+        hubspot_link.leave(hubspot)
 
     gone = 0
     for name in files:

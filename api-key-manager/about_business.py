@@ -152,6 +152,23 @@ def website_info(cur, tenant_id: int) -> dict | None:
     return dict(r) if r else None
 
 
+def product_source(tenant_id: int) -> dict:
+    """Where the products really come from (23 Dec 2026, David's tests 5.10 + 5.11): the
+    same answer as My Products & Services. woo_shop: a WooCommerce shop is really
+    connected, or has sent products; a WordPress website alone isn't a shop."""
+    try:
+        import product_source_ui
+        d = product_source_ui.for_tenant(int(tenant_id))
+        woo = d.get("shop_kind") == "woocommerce" and bool(d["counts"]["shop"] or (d.get("held") or {}).get("shop"))
+        if not woo and d.get("shop_kind") == "woocommerce":
+            import woo_orders
+            woo = bool(woo_orders.shop_for(int(tenant_id)))
+        return {"from": d.get("source"), "app": d.get("ext_name") or "", "own": d["counts"]["own"], "woo_shop": woo}
+    except Exception as e:
+        print("⚠️ about product source:", e)
+        return {"from": None, "app": "", "own": 0, "woo_shop": False}
+
+
 # ── Saved answers ────────────────────────────────────────────────────────────
 def _blank(info: dict, prod: dict) -> dict:
     model = info["model"]
@@ -362,6 +379,11 @@ def sections(info: dict, p: dict, prod: dict, web: dict | None, can_web: bool) -
     else:
         sub = {"custom": "From your website or an uploaded list", "woo": "From WooCommerce, through the PhiXtra plugin",
                "shopify": "From your Shopify store, through the PhiXtra app"}[kind]
+        _src = prod.get("src") or {}             # 23 Dec 2026: the real source, not a guess from the website type
+        if _src.get("app"):
+            sub = "From " + {"Excel": "your Excel sheet", "Google Sheets": "your Google Sheet"}.get(_src["app"], _src["app"])
+        elif kind == "woo" and _src and not _src.get("woo_shop"):
+            sub = "From an uploaded list, or added by hand"
         add("products", ptitle, sub, auto=prod["count"] > 0, group="offer")
 
     if kind == "wa" and not info.get("site_read"):
@@ -394,8 +416,10 @@ def sections(info: dict, p: dict, prod: dict, web: dict | None, can_web: bool) -
                 breq.append((s("canc"), "Cancellation rule"))
             add("bookings", "Bookings and cancellations", "How customers book" + (" and your cancellation rule" if sells == "both" or "cancellations" in do else ""),
                 breq or None)
-    if model == "b2c":
-        add("pay", "How customers can pay", "So it can answer questions about paying")
+    # Payment terms (23 Dec 2026): every business has the box. B2B: in Trade terms while that step shows.
+    if model == "b2c" or "terms" not in do:
+        add("pay", "How customers can pay", "Your payment terms, for your AI Agent and your quotations" if model == "b2b"
+            else "So it can answer questions about paying")
     add("docs", "Documents", "Price lists, brochures, spec sheets · PDF, Word, text, CSV", group="offer")
     add("faq", "Common questions", "Questions customers ask, with your answers")
     add("starter", "Starter questions", "Questions customers can tap instead of typing")
@@ -448,7 +472,8 @@ def mirror_texts(p: dict) -> dict:
             if "terms" in do else ""
         returns = ""
     else:
-        pay_text = "\n".join(x for x in [("We accept: " + pay_words) if pay_words else "", p.get("pay_other") or ""] if x)
+        pay_text = "\n".join(x for x in [("Payment terms: " + p["payment_terms"]) if (p.get("payment_terms") or "").strip() else "",
+                                         ("We accept: " + pay_words) if pay_words else "", p.get("pay_other") or ""] if x)
         # Same if/then rules as the page and the AI Agent's instructions.
         ship = sells in ("products", "both") and "delivery" in do
         book_ok = sells in ("services", "both")

@@ -1,7 +1,7 @@
 {# Guardrail in the Inbox (10 Dec 2026, decisions 7 + 8; mock-up https://claude.ai/artifact/9kfjt3Kt4vx5E7jPy6VK8w).
    A chat your AI Agent handed over opens with the details it gathered and a reply with a gap (___)
-   for the one fact only the business knows. "Save this answer for future customers" adds the answer
-   to About your business › Common questions. Uses the existing reply box; nothing here sends. #}
+   for the one fact only the business knows. "Your AI Agent can use this answer for all customers" adds the
+   answer to Common questions; the staff member decides, and can undo it (23 Dec 2026). Uses the existing reply box; nothing here sends. #}
 <style>
 .gr-ho{border:1px solid #F5C9BD;background:#FFF6F3;border-radius:10px;padding:12px 14px;margin:0 0 10px;font-size:14px;color:#0B1D40}
 .gr-ho b{font-size:14.5px}
@@ -15,6 +15,8 @@
 .gr-ho button:focus-visible{outline:2px solid #E8462A;outline-offset:2px}
 .gr-save{display:flex;align-items:center;gap:6px;font-size:13px;color:#344054;margin:6px 0 0}
 .gr-save input{width:16px !important;height:16px;margin:0}
+.gr-saved{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:0 0 8px;padding:8px 10px;border:1px solid #BBF7D0;background:#F0FDF4;border-radius:8px;font-size:13px;color:#14532D}
+.gr-saved button{flex:none;border:1px solid #0B1D40;background:#fff;color:#0B1D40;border-radius:8px;padding:5px 12px;font-size:13px;cursor:pointer}
 .gr-gap{color:#B42318;font-size:13px;margin:6px 0 0}
 </style>
 <script>
@@ -22,22 +24,37 @@
   var KEY = {{ (active_phone or '')|tojson }};
   if (!KEY) { return; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-  // 11 Dec 2026: what your AI Agent kept from your team's answer in this chat.
-  fetch('/inbox/api/learned?key=' + encodeURIComponent(KEY), {credentials: 'same-origin'})
-    .then(function (r) { return r.ok ? r.json() : {}; })
-    .then(function (l) {
-      if (!l || !l.question) { return; }
-      var ta2 = document.querySelector('form textarea[name="reply"]:not([disabled])') || document.querySelector('#emOwn textarea[name="body"]');
-      var f2 = ta2 && ta2.closest('form'); if (!f2) { return; }
-      var n = document.createElement('p');
-      n.className = 'gr-save';
-      n.style.cssText = 'margin:0 0 8px;color:#166534';
-      n.title = 'Your AI Agent only keeps answers that are true for every customer, never one customer\'s price, order or details. See them on Set up your AI Agent › Common questions.';
-      n.innerHTML = l.status === 'learned'
-        ? 'Your AI Agent added this to Common questions: <b>' + esc(l.question) + '</b>. It answers it itself next time.'
-        : 'Your AI Agent saved a draft to Common questions for you to check: <b>' + esc(l.question) + '</b>.';
-      f2.parentNode.insertBefore(n, f2);
-    }).catch(function () {});
+  // The answer saved from this chat, with Undo. Just after sending, the save may
+  // still be on its way, so it is looked for again.
+  var JUST = 'phxSaved:' + KEY, tries = 0, waitFor = false;
+  try { waitFor = sessionStorage.getItem(JUST) === '1'; sessionStorage.removeItem(JUST); } catch (e) {}
+  function saved() {
+    fetch('/inbox/api/learned?key=' + encodeURIComponent(KEY), {credentials: 'same-origin'})
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (l) {
+        if (!l || !l.id) { if (waitFor && tries++ < 4) { setTimeout(saved, 1500); } return; }
+        var ta2 = document.querySelector('form textarea[name="reply"]') || document.querySelector('#emOwn textarea[name="body"]');
+        var f2 = ta2 && ta2.closest('form'); if (!f2) { return; }
+        var n = document.createElement('div');
+        n.className = 'gr-saved'; n.setAttribute('role', 'status');
+        n.innerHTML = '<span>Your AI Agent uses this answer for all customers: <b>' + esc(l.question) + '</b> ' +
+          esc((l.answer || '').length > 160 ? l.answer.slice(0, 160) + '…' : l.answer) + '</span>' +
+          '<button type="button" title="Your AI Agent stops using this answer for other customers. The message already sent in this chat is not changed.">Undo</button>';
+        f2.parentNode.insertBefore(n, f2);
+        n.querySelector('button').addEventListener('click', function () {
+          var bt = this, fd = new FormData(); bt.disabled = true; fd.append('id', l.id);
+          fetch('/inbox/api/undo-answer', {method: 'POST', body: fd, credentials: 'same-origin'})
+            .then(function (r) { return r.json(); })
+            .then(function (o) {
+              if (!o.ok) { bt.disabled = false; n.querySelector('span').textContent = o.error || "It couldn't be undone. Try again."; return; }
+              n.innerHTML = '<span>' + (o.result === 'restored' ? 'Undone. Your AI Agent uses the earlier answer again.'
+                : o.result === 'changed' ? 'This answer was changed since on Set up your AI Agent, so it was left as it is there.'
+                : 'Undone. Your AI Agent no longer uses this answer.') + '</span>';
+            }).catch(function () { bt.disabled = false; n.querySelector('span').textContent = "It couldn't be undone. Try again."; });
+        });
+      }).catch(function () {});
+  }
+  saved();
   fetch('/inbox/api/handover?key=' + encodeURIComponent(KEY), {credentials: 'same-origin'})
     .then(function (r) { return r.ok ? r.json() : {}; })
     .then(function (h) {
@@ -72,11 +89,8 @@
       }
       var lab = document.createElement('label');
       lab.className = 'gr-save';
-      lab.title = h.can_save
-        ? 'Adds your answer to About your business › Common questions. Next time a customer asks this, your AI Agent answers it itself.'
-        : 'Your answer goes to the account owner to approve. Once approved, your AI Agent answers this itself next time.';
-      lab.innerHTML = '<input type="checkbox" class="gr-save-box"> Save this answer for future customers' + (h.can_save ? '' : ' (the owner approves it first)');
-      lab.title += ' Not ticked: your AI Agent decides by itself, and keeps the answer only if it is true for every customer.';
+      lab.title = 'Tick only if this answer is right for every customer, not for one customer\'s price, order or personal details. Your AI Agent then gives it itself next time. Not ticked: only this customer gets it. You can undo it afterwards.';
+      lab.innerHTML = '<input type="checkbox" class="gr-save-box"> Your AI Agent can use this answer for all customers';
       var gapMsg = document.createElement('p');
       gapMsg.className = 'gr-gap'; gapMsg.hidden = true;
       gapMsg.textContent = 'Fill in each ___ before sending.';
@@ -89,21 +103,13 @@
           var b = form.querySelector('button[type="submit"][disabled]'); if (b) { b.disabled = false; }
           return false;
         }
-        // 11 Dec 2026: not ticked → your AI Agent decides by itself if the answer is true for every customer.
-        if (!done && !lab.querySelector('input').checked && ta.value.trim()) {
-          done = true;
-          var fl = new FormData();
-          fl.append('question', d.question || d.item || 'Customer question');
-          fl.append('answer', ta.value.trim());
-          fl.append('key', KEY);
-          try { fetch('/inbox/api/team-answered', {method: 'POST', body: fl, credentials: 'same-origin', keepalive: true}); } catch (e) {}
-        }
         if (!done && lab.querySelector('input').checked && ta.value.trim()) {
           done = true;
           var fd = new FormData();
           fd.append('question', d.question || d.item || 'Customer question');
           fd.append('answer', ta.value.trim());
           fd.append('key', KEY);
+          try { sessionStorage.setItem('phxSaved:' + KEY, '1'); } catch (e) {}
           try { fetch('/inbox/api/save-answer', {method: 'POST', body: fd, credentials: 'same-origin', keepalive: true}); } catch (e) {}
         }
         return true;

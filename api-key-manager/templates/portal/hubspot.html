@@ -1,0 +1,358 @@
+{% extends "portal/base.html" %}
+{% block title %}HubSpot — PhiXtra Portal{% endblock %}
+{# HubSpot (19 Dec 2026), from mock-up KH2EqZgmvVc4D6AQsWyhS6 screens 1 and 2. hubspot_routes.page. #}
+{% block head %}
+<style>
+  .hs-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;margin-bottom:16px;max-width:820px}
+  .hs-row{display:flex;align-items:center;gap:12px}
+  .hs-logo{width:44px;height:44px;border-radius:50%;background:#FF7A59;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .hs-title{font-weight:800;color:var(--ink)} .hs-sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .hs-ok{color:#027A48;font-weight:700} .hs-warn{color:#B54708;font-weight:700}
+  .hs-note{font-size:13px;line-height:1.55;border-radius:12px;padding:12px 14px}
+  .hs-note.warn{background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E} .hs-note.info{background:#F5F8FF;border:1px solid #D1E0FF;color:#1D2939}
+  .hs-acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center} .hs-acts form{margin:0}
+  .hs-how{margin:0;padding-left:20px;font-size:13.5px;line-height:1.75;color:#344054}
+  .hs-form{display:grid;gap:14px;margin:0}
+  /* Sync products now + progress bar (19 Dec 2026) */
+  .hs-sync{border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:grid;gap:10px}
+  .hs-bar{height:10px;background:#EEF2F6;border-radius:999px;overflow:hidden}
+  .hs-bar>div{height:100%;width:0;background:#1F4FD1;border-radius:999px;transition:width .5s}
+  .hs-bar.done>div{background:#12B76A} .hs-bar.err>div{background:#F04438}
+  .hs-sync-line{font-size:13px;color:#344054;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+
+  .hs-form label{font-size:12.5px;font-weight:700;display:block;margin-bottom:5px}
+  .hs-form select{max-width:360px;width:100%}
+  .hs-tip{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#EEF2F6;color:#475467;font-size:11px;font-weight:700;cursor:help;margin-left:4px;vertical-align:middle}
+  .hs-radio{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;font-weight:400 !important;line-height:1.5}
+  .hs-radio input{width:18px;height:18px;margin:2px 0 0}
+  .hs-i2q{background:#F0FDFA;border:1px solid #99F6E4;border-radius:16px;padding:18px 20px;margin:0 0 18px;max-width:1040px}
+  .hs-i2q .k{font-size:12px;font-weight:800;letter-spacing:.06em;color:#0F766E}
+  .hs-i2q .h{font-size:18px;font-weight:800;color:#0B1D40;margin:4px 0 12px}
+  .hs-steps{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+  .hs-step{flex:1;min-width:180px;background:#fff;border:1px solid #E4E7EC;border-radius:12px;padding:12px 14px}
+  .hs-step .n{font-size:11px;font-weight:800;letter-spacing:.06em;color:#0F766E}
+  .hs-step .t{font-weight:800;font-size:14px;margin-top:2px}
+  .hs-step .d{font-size:12.5px;color:#475467;margin-top:6px;line-height:1.45}
+  .hs-arrow{align-self:center;color:#0F766E;font-weight:800;font-size:20px}
+  .hs-tbl{width:100%;border-collapse:collapse;font-size:13px;border:1px solid #EAECF0;border-radius:10px;overflow:hidden}
+  .hs-tbl th{background:#F9FAFB;font-size:11.5px;font-weight:700;color:#475467;text-align:left;padding:9px 12px}
+  .hs-tbl td{padding:10px 12px;border-top:1px solid #EAECF0}
+  .hs-chip{font-size:11px;font-weight:700;color:#9A3412;background:#FFEDD5;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  /* ── Look (19 Dec 2026, user: "add a bit of design, improve the UX"). Same content and wording. ── */
+  .hs-page{max-width:1040px}
+  .hs-page .hs-card,.hs-page .hs-i2q{max-width:none}
+  .hs-head{display:flex;gap:16px;align-items:flex-start;margin:4px 0 20px}
+  .hs-logo.lg{width:52px;height:52px;font-size:22px;border-radius:14px;box-shadow:0 4px 12px rgba(255,122,89,.35)}
+  .hs-h1{font-size:26px;font-weight:800;color:#0B1D40;margin:0 0 4px;letter-spacing:-.01em}
+  .hs-lead{font-size:14px;color:#475467;line-height:1.55;max-width:760px}
+  .hs-card{box-shadow:0 1px 2px rgba(16,24,40,.05);padding:20px 22px}
+  .hs-ok{display:inline-flex;align-items:center;gap:6px;background:#ECFDF3;color:#027A48;border:1px solid #ABEFC6;border-radius:999px;padding:2px 10px;font-size:12px}
+  .hs-ok:before{content:"";width:7px;height:7px;border-radius:50%;background:#12B76A}
+  .hs-warn{display:inline-flex;background:#FFFAEB;border:1px solid #FEDF89;border-radius:999px;padding:2px 10px;font-size:12px}
+  .hs-cardhead{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid #F2F4F7}
+  .hs-form fieldset{opacity:1}
+  .hs-form fieldset > div + div,.hs-form fieldset > .hs-2col{border-top:1px solid #F2F4F7;padding-top:16px}
+  .hs-form fieldset > div > label:first-child,.hs-2col > div > label:first-child{font-size:14px;font-weight:800;color:#0B1D40;margin-bottom:10px}
+  .hs-radio{border:1px solid #E4E7EC;border-radius:12px;padding:12px 14px;margin-bottom:8px;cursor:pointer;background:#fff;color:#475467;transition:border-color .15s,background .15s}
+  .hs-radio:hover{border-color:#98A2B3}
+  .hs-radio b{color:#0B1D40}
+  .hs-radio input{accent-color:#1F4FD1}
+  .hs-radio:has(input:checked){border-color:#1F4FD1;background:#F5F8FF;box-shadow:0 0 0 1px #1F4FD1}
+  fieldset[disabled] .hs-radio{cursor:default}
+  fieldset[disabled] .hs-radio:hover{border-color:#E4E7EC}
+  fieldset[disabled] .hs-radio:has(input:checked):hover{border-color:#1F4FD1}
+  fieldset[disabled] select{color:#0B1D40;background:#F9FAFB;opacity:1}
+  .hs-2col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .hs-2col select{max-width:none}
+  @media (max-width:760px){.hs-2col{grid-template-columns:1fr}.hs-head{flex-direction:column}}
+  .hs-sync{background:#F9FAFB;border:1px solid #EAECF0;padding:16px 18px}
+  .hs-sync-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+  .hs-sync-head .c{font-size:13.5px;color:#344054}
+  .hs-sync-head .c b{font-size:15px;color:#0B1D40}
+  .hs-how{list-style:none;padding:0;counter-reset:hs;display:grid;gap:10px}
+  .hs-how li{counter-increment:hs;position:relative;padding-left:36px;line-height:1.55;min-height:24px}
+  .hs-how li:before{content:counter(hs);position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:#EEF4FF;color:#1F4FD1;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+  /* Products and prices, Match your fields (25 Dec 2026) */
+  .hs-src{border:1px solid #E4E7EC;border-radius:12px;padding:16px 18px;display:grid;gap:12px;align-content:start}
+  .hs-src.on{border-color:#1F4FD1;box-shadow:0 0 0 1px #1F4FD1}
+  .hs-src-h{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#0B1D40;font-size:15px;min-height:24px}
+  .hs-src-t{font-size:13.5px;color:#475467}
+  .hs-map{width:100%;border-collapse:collapse;font-size:14px}
+  .hs-map th{font-size:12.5px;font-weight:600;color:#475467;text-align:left;padding:8px 6px}
+  .hs-map td{border-top:1px solid #EAECF0;padding:10px 6px;vertical-align:middle}
+  .hs-map label{font-weight:600;color:#0B1D40;display:inline;margin:0}
+  .hs-src .btn{justify-self:start}
+  .hs-map select{max-width:340px;width:100%}
+  .hs-st{font-size:12px;font-weight:700;border-radius:6px;padding:3px 9px;white-space:nowrap;background:#F2F4F7;color:#475467}
+  .hs-st.ok{background:#ECFDF3;color:#027A48} .hs-st.sg{background:#EEF4FF;color:#1F4FD1}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  .hs-form .hs-radio{display:flex;gap:10px;align-items:flex-start}
+  .hs-form .hs-radio input{flex:none;margin:3px 0 0}
+</style>
+{% endblock %}
+{% block content %}
+<div class="hs-page">
+<div class="hs-head"><div class="hs-logo lg" aria-hidden="true">H</div><div>
+  <h1 class="hs-h1">HubSpot</h1>
+  <div class="hs-lead">Image to Quotation with your HubSpot products. A customer sends a photo, your AI Agent matches it to your HubSpot products and prices, and the quote goes into HubSpot on the buyer&rsquo;s deal.</div>
+</div></div>
+
+<section class="hs-i2q" aria-label="Image to Quotation with HubSpot">
+  <div class="k">IMAGE TO QUOTATION WITH HUBSPOT</div>
+  <div class="h">A customer sends a photo. The quote is ready for your approval in minutes.</div>
+  <div class="hs-steps">
+    <div class="hs-step"><div class="n">STEP 1</div><div class="t">Customer sends a photo</div><div class="d">On WhatsApp, email, Messenger or your website chat.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 2</div><div class="t">Matched to your HubSpot products</div><div class="d">Your AI Agent confirms the details (size, model, quantity) with the customer before quoting.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 3</div><div class="t">AI Agent drafts the quote</div><div class="d">In HubSpot on the buyer&rsquo;s deal, or in PhiXtra. Your staff is asked to approve.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 4</div><div class="t">Approved, AI Agent sends it</div><div class="d">Straight away, then follows up until the buyer decides. The deal shows Won when they accept.</div></div>
+  </div>
+</section>
+
+<div class="hs-card">
+  <div class="hs-row">
+    <div class="hs-logo" aria-hidden="true">H</div>
+    <div>
+      <div class="hs-title">{% if link %}{{ link.hub_domain or 'Your HubSpot account' }}{% else %}Not connected{% endif %}</div>
+      <div class="hs-sub">
+        {% if link and link.status == 'active' %}<span class="hs-ok">Connected</span> by {{ link.connected_by }} on {{ link.connected_at.strftime('%d %b %Y') }}
+        {% elif link %}<span class="hs-warn">Needs reconnecting</span> — {{ link.last_error or 'HubSpot sign-in expired' }}
+        {% else %}Connect once for the whole business. PhiXtra reads your products and prices and adds your quotes; it never changes your products or deletes anything in HubSpot.{% endif %}
+      </div>
+    </div>
+  </div>
+  {% if not configured %}
+  <div class="hs-note warn">The HubSpot connection is being set up by PhiXtra and isn't available yet.</div>
+  {% endif %}
+  <div class="hs-acts">
+    {% if configured and (not link or link.status != 'active') %}
+    <a class="btn btn-primary" href="{{ url_for('hubspot.connect') }}">{{ 'Connect HubSpot again' if link else 'Connect HubSpot' }} →</a>
+    {% endif %}
+    {% if link and link.status == 'active' and settings.setup_done and not request.args.get('edit') %}
+    <a class="btn" href="{{ url_for('hubspot.page', edit=1) }}#settings">HubSpot settings</a>
+    {% endif %}
+    {% if portal_url %}<a class="btn" href="{{ portal_url }}" target="_blank" rel="noopener">Open HubSpot</a>{% endif %}
+    {% if link %}
+    <form method="post" action="{{ url_for('hubspot.disconnect') }}"
+          onsubmit="return confirm('Disconnect HubSpot? Your AI Agent stops using your HubSpot products, and PhiXtra deletes its copy of your HubSpot data straight away. Quotations you already made stay. Contacts, deals and quotes already in HubSpot stay there.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+      <button class="btn" type="submit">Disconnect</button></form>
+    {% endif %}
+  </div>
+</div>
+
+{% if link and link.status == 'active' %}
+{# Products and prices + Match your fields: the owner's process flow, page 2 (25 Dec 2026). #}
+<div class="hs-card" id="products">
+  <div><div class="hs-title" style="font-size:18px">Products and prices</div>
+    <div class="hs-sub" style="font-size:13.5px">Choose where your product list lives.</div></div>
+  <div class="hs-2col">
+    <div class="hs-src {% if setup.live %}on{% endif %}">
+      <div class="hs-src-h"><b>HubSpot</b> <span class="hs-ok">Connected</span></div>
+      <div class="hs-src-t" id="hsCount">{% if setup.ready %}{{ '{:,}'.format(setup.count) }} product{{ 's' if setup.count != 1 }}. Last synced {{ setup.ago }}.{% else %}Reading your products from HubSpot.{% endif %}</div>
+      <form method="post" action="{{ url_for('hubspot.read_now') }}" style="margin:0" id="hsSyncForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+        <button class="btn" type="submit" id="hsSyncBtn" title="PhiXtra follows HubSpot by itself. Press this to check everything now.">Sync now</button>
+        <a class="btn" href="{{ url_for('hubspot.sync_page') }}" title="See when PhiXtra last checked HubSpot, and any errors">Sync status</a>
+      </form>
+    </div>
+    <div class="hs-src {% if not setup.live %}on{% endif %}">
+      <div class="hs-src-h"><b>PhiXtra catalogue</b> {% if not setup.live %}<span class="hs-ok">In use</span>{% endif %}</div>
+      <div class="hs-src-t">Add products here or upload a spreadsheet.</div>
+      {% if setup.live %}
+      <form method="post" action="{{ url_for('hubspot.products_off') }}" style="margin:0"
+            onsubmit="return confirm('Use your PhiXtra catalogue instead? Your AI Agent stops using your HubSpot products.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+        <button class="btn" type="submit" title="Your HubSpot products stay in HubSpot. You can come back to them here.">Use this instead</button>
+      </form>
+      {% else %}
+      <a class="btn" href="{{ url_for('portal.products') }}" title="Open My Products &amp; Services">Open my products</a>
+      {% endif %}
+    </div>
+  </div>
+  <div id="hs-sync" data-status="{{ url_for('hubspot.sync_status') }}" data-ready="{{ 1 if setup.ready else 0 }}">
+    <div id="hsSyncBox" hidden>
+      <div class="hs-bar" id="hsBar"><div></div></div>
+      <div class="hs-sync-line" style="margin-top:8px"><span id="hsSyncText"></span><b id="hsSyncPct"></b></div>
+    </div>
+  </div>
+
+  {% if setup.ready %}
+  {% set _choose = not setup.confirmed or request.args.get('fields') or setup.problem %}
+  <div id="fields" style="border-top:1px solid #F2F4F7;padding-top:16px"><div class="hs-title" style="font-size:18px">Match your fields</div>
+    <div class="hs-sub" style="font-size:13.5px">{% if setup.confirmed %}PhiXtra reads these HubSpot fields for every product.{% else %}PhiXtra matched these for you. Check them once.{% endif %}</div></div>
+  {% if setup.problem %}<div class="hs-note warn">{{ setup.problem }}</div>{% endif %}
+  <form method="post" action="{{ url_for('hubspot.go_live') }}" style="margin:0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <div style="overflow-x:auto"><table class="hs-map">
+      <thead><tr><th scope="col">PhiXtra needs</th><th scope="col">Your HubSpot field</th><th scope="col"><span class="sr-only">Status</span></th></tr></thead>
+      <tbody>
+      {% for l in setup.lines %}{% if _choose or l.now %}
+        <tr><td><label for="map_{{ l.key }}">{{ l.label }}</label> <span class="hs-tip" title="{{ l.tip }}">?</span></td>
+          <td>{% if _choose %}<select id="map_{{ l.key }}" name="map_{{ l.key }}" {% if l.must %}required{% endif %} data-was="{{ l.now }}">
+              <option value="">{{ 'Choose a field' if l.must else 'Not used' }}</option>
+              {% for c in l.choices %}<option value="{{ c.name }}" {% if c.name == l.now %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+            </select>{% else %}{% for c in l.choices if c.name == l.now %}{{ c.label }}{% endfor %}{% endif %}</td>
+          <td style="text-align:right"><span class="hs-st {{ 'ok' if l.state == 'Confirmed' else ('sg' if l.state == 'Suggested' else 'no') }}">{{ l.state }}</span></td></tr>
+      {% endif %}{% endfor %}
+      </tbody>
+    </table></div>
+    <div class="hs-acts" style="justify-content:space-between;margin-top:14px">
+      <span class="hs-sub" style="font-size:13px">PhiXtra CRM is included and always on.</span>
+      {% if _choose %}<span style="display:flex;gap:10px">{% if setup.confirmed and not setup.problem %}<a class="btn" href="{{ url_for('hubspot.page') }}#products">Cancel</a>{% endif %}
+        <button class="btn btn-primary" type="submit">{{ 'Save' if setup.live and setup.confirmed else 'Confirm and go live' }}</button></span>
+      {% elif not setup.live %}<button class="btn btn-primary" type="submit" formaction="{{ url_for('hubspot.go_live') }}">Confirm and go live</button>
+        {% for l in setup.lines %}<input type="hidden" name="map_{{ l.key }}" value="{{ l.now }}">{% endfor %}
+      {% else %}<a class="btn" href="{{ url_for('hubspot.page', fields=1) }}#fields">Change fields</a>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+  <script>
+  (function(){
+    var box=document.getElementById('hs-sync'), url=box.getAttribute('data-status'), ready=box.getAttribute('data-ready')==='1';
+    var btn=document.getElementById('hsSyncBtn'), form=document.getElementById('hsSyncForm'), wrap=document.getElementById('hsSyncBox'),
+        bar=document.getElementById('hsBar'), txt=document.getElementById('hsSyncText'), pct=document.getElementById('hsSyncPct'),
+        RUN=['starting','reading','saving','learning'], timer=null, ran=false;
+    function draw(s){
+      if(!s||!s.stage){wrap.hidden=true;return;}
+      var st=s.stage, running=RUN.indexOf(st)>=0, p=5, t='Syncing products…';
+      if(running) ran=true;
+      wrap.hidden=!(running||st==='error'||ran);
+      if(st==='reading'){p=20;t='Reading your products: '+(s.read||0).toLocaleString();}
+      else if(st==='saving'){p=30+Math.round(55*(s.saved||0)/Math.max(s.total||1,1));}
+      else if(st==='learning'){p=90;}
+      else if(st==='done'){p=100;t='Completed: '+(((s.result||{}).total)||0).toLocaleString()+' products checked';}
+      else if(st==='error'){p=100;t='Sync didn\'t finish: '+(s.error||'please try again.');}
+      bar.className='hs-bar'+(st==='done'?' done':st==='error'?' err':'');
+      bar.firstElementChild.style.width=p+'%'; txt.textContent=t; pct.textContent=st==='error'?'':p+'%';
+      btn.disabled=running; btn.textContent=running?'Syncing…':'Sync now';
+      if(st==='done'&&ran){ if(!ready){location.reload();return;}
+        document.getElementById('hsCount').textContent=(((s.result||{}).total)||0).toLocaleString()+' products. Last synced just now.'; }
+      if(running&&!timer){timer=setInterval(poll,1500);} if(!running&&timer){clearInterval(timer);timer=null;}
+    }
+    function poll(){fetch(url,{credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){return r.json();}).then(function(d){if(d&&d.ok)draw(d.sync);}).catch(function(){});}
+    form.addEventListener('submit',function(e){
+      e.preventDefault(); draw({stage:'starting'});
+      fetch(form.action,{method:'POST',body:new FormData(form),credentials:'same-origin',headers:{'X-Requested-With':'fetch','Accept':'application/json'}})
+        .then(function(r){return r.json();}).then(function(d){ if(d&&d.sync) draw(d.sync); }).catch(function(){ form.submit(); });
+    });
+    document.querySelectorAll('.hs-map select').forEach(function(x){x.addEventListener('change',function(){
+      var c=x.closest('tr').querySelector('.hs-st'); c.textContent=x.value?'Chosen by you':(x.required?'Choose a field':'Not used'); c.className='hs-st '+(x.value?'sg':'no');});});
+    poll();
+  })();
+  </script>
+</div>
+
+{% set _editing = not settings.setup_done or request.args.get('edit') %}
+<div class="hs-card" id="settings">
+  <div class="hs-cardhead"><div class="hs-title" style="font-size:16px">HubSpot settings</div>
+    {% if not _editing %}<a class="btn btn-sm" href="{{ url_for('hubspot.page', edit=1) }}#settings">Edit</a>{% endif %}</div>
+  {% if not settings.setup_done %}
+  <div class="hs-note info"><b>Finish setting up HubSpot.</b> Answer each question once and press Save. You can change them here later; a change applies to the next quote, never to one already sent.</div>
+  {% endif %}
+  <form method="post" action="{{ url_for('hubspot.settings') }}" class="hs-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <fieldset {% if not _editing %}disabled{% endif %} style="border:0;margin:0;padding:0;display:grid;gap:14px;min-width:0">
+    {# Core flow (user design 22 Dec 2026): your AI Agent drafts, staff approve in PhiXtra, your AI Agent sends. #}
+    <div><label>Where does your AI Agent make the draft quote? <span class="hs-tip" title="You approve in PhiXtra either way. Your AI Agent sends it once approved.">?</span></label>
+      <label class="hs-radio"><input type="radio" name="draft_in" value="phixtra" required {% if settings.draft_in != 'hubspot' %}checked{% endif %}>
+        <span><b>Quote prepared in PhiXtra</b> <span class="hs-tip" title="Your AI Agent prepares the quote in PhiXtra">?</span></span></label>
+      <label class="hs-radio"><input type="radio" name="draft_in" value="hubspot" required {% if settings.draft_in == 'hubspot' %}checked{% endif %}>
+        <span><b>Quote prepared in HubSpot</b> <span class="hs-tip" title="Your AI Agent prepares the draft quote in HubSpot and, once approved, sends the HubSpot quote to the customer">?</span></span></label></div>
+
+    {% if quote_templates %}
+    {% set _qt = settings.quote_template or quote_templates[0].id %}
+    <div id="hsTplRow" {% if settings.draft_in != 'hubspot' %}hidden{% endif %}><label for="hsTpl">HubSpot quote template <span class="hs-tip" title="The look of the HubSpot quote your customer gets, from your HubSpot quote templates">?</span></label>
+      <select id="hsTpl" name="quote_template">{% for t in quote_templates %}<option value="{{ t.id }}" {% if t.id == _qt %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></div>
+    <script>document.querySelectorAll('input[name=draft_in]').forEach(function(r){r.addEventListener('change',function(){var x=document.getElementById('hsTplRow');if(x)x.hidden=!(document.querySelector('input[name=draft_in]:checked')||{}).value||document.querySelector('input[name=draft_in]:checked').value!=='hubspot';});});</script>
+    {% endif %}
+
+    {% if pipelines %}
+    {% set _dp = settings.deal_pipeline or pipelines[0].id %}
+    {% set _ds = settings.deal_stage or ((pipelines[0].open[0].id) if pipelines[0].open else '') %}
+    <div class="hs-2col">
+    <div><label for="hsDeal">Put new deals in <span class="hs-tip" title="When PhiXtra puts a sent quote into HubSpot and the buyer has no deal yet, it adds the deal here.">?</span></label>
+      <select id="hsDeal" name="deal_place">
+        {% for p in pipelines %}{% if p.open %}<optgroup label="{{ p.label }}">
+          {% for st in p.open %}<option value="{{ p.id }}|{{ st.id }}" data-pipe="{{ p.id }}" {% if p.id == _dp and st.id == _ds %}selected{% endif %}>{{ p.label }}: {{ st.label }}</option>{% endfor %}
+        </optgroup>{% endif %}{% endfor %}
+      </select></div>
+    <div><label for="hsWon">Stage when Won <span class="hs-tip" title="When the quote is marked Won in PhiXtra, the HubSpot deal moves to this stage.">?</span></label>
+      <select id="hsWon" name="won_stage">
+        {% for p in pipelines %}{% for st in p.closed if st.won %}<option value="{{ st.id }}" data-pipe="{{ p.id }}" {% if st.id == settings.won_stage or (not settings.won_stage and st.won and p.id == _dp) %}selected{% endif %}>{{ p.label }}: {{ st.label }}</option>{% endfor %}{% endfor %}
+      </select>
+      <div class="hs-sub">Only the stages of the pipeline chosen above are shown.</div></div>
+    </div>
+    <script>
+    (function(){
+      var d=document.getElementById('hsDeal'), w=document.getElementById('hsWon');
+      if(!d||!w) return;
+      function sync(){
+        var pipe=(d.options[d.selectedIndex]||{}).getAttribute ? d.options[d.selectedIndex].getAttribute('data-pipe') : '';
+        var keep=false, first=null;
+        for(var i=0;i<w.options.length;i++){
+          var o=w.options[i], show=o.getAttribute('data-pipe')===pipe;
+          o.hidden=!show; o.disabled=!show;
+          if(show){ if(!first) first=o; if(o.selected) keep=true; }
+        }
+        if(!keep){ var pick=first; if(pick) pick.selected=true; }
+      }
+      d.addEventListener('change', sync); sync();
+    })();
+    </script>
+    {% endif %}
+
+    </fieldset>
+
+    {% if sent.count %}
+    <div class="hs-note info">
+      {% if sent.count %}<b>{{ sent.count }} quote{{ 's' if sent.count != 1 }}</b> sent to HubSpot this month.
+        {% if sent.last %}Last one: {{ sent.last.number }} for {{ sent.last.buyer_company or sent.last.buyer_name or 'a buyer' }}, {{ sent.last.at.strftime('%d %b at %H:%M') }}.{% endif %}{% endif %}
+    </div>
+    {% endif %}
+
+    {% if _editing %}
+    <div class="hs-acts"><button class="btn btn-primary" type="submit">Save</button>
+      {% if settings.setup_done %}<a class="btn" href="{{ url_for('hubspot.page') }}">Cancel</a>{% endif %}</div>
+    {% endif %}
+  </form>
+</div>
+
+{% if settings.products_from == 'hubspot' and products %}
+<div class="hs-card">
+  <div class="hs-row" style="justify-content:space-between">
+    <div class="hs-title" style="font-size:16px">Your products from HubSpot</div>
+    <a href="{{ url_for('portal.products') }}">See all {{ settings.items_count or products|length }} in My Products &amp; Services</a>
+  </div>
+  <table class="hs-tbl">
+    <thead><tr><th scope="col">Product</th><th scope="col">SKU</th><th scope="col">Price</th><th scope="col">From</th></tr></thead>
+    <tbody>
+    {% for p in products %}
+      <tr><td style="font-weight:600">{{ p.name }}</td><td style="color:#475467">{{ p.sku or '—' }}</td>
+        <td>{% if p.price_on_request %}<span class="muted">Price on request</span>{% else %}{{ p.price|unit_price(p.currency) }}{% endif %}</td>
+        <td><span class="hs-chip">From HubSpot</span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="hs-sub">To change a product or price, change it in HubSpot.</div>
+</div>
+{% endif %}
+{% endif %}
+
+<div class="hs-card">
+  <div class="hs-title" style="font-size:16px">How it works</div>
+  <ol class="hs-how">
+    <li>Connect HubSpot once for the whole business, with your HubSpot sign-in.</li>
+    <li>PhiXtra reads your HubSpot <b>Products</b>, including your own fields. You check once that the fields are matched correctly.</li>
+    <li>A customer sends a photo. Your AI Agent matches it to your HubSpot products and confirms the details (size, model, quantity) with the customer.</li>
+    <li><b>Your AI Agent drafts the quote on the buyer's deal and asks your staff to approve.</b></li>
+    <li>Change a product or price in HubSpot and PhiXtra follows by itself, usually within a minute.</li>
+    <li><b>Once approved, your AI Agent sends it to the customer straight away.</b> It is on the buyer's deal in HubSpot, with the same items, prices and discounts.</li>
+    <li>When the buyer accepts, the HubSpot deal is updated, so HubSpot always shows where every quote stands.</li>
+    <li>HubSpot stays in charge of your products: PhiXtra reads them and never changes or deletes them.</li>
+  </ol>
+</div>
+</div>
+{% endblock %}

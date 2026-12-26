@@ -74,6 +74,10 @@
   </div>
   {% endif %}
 
+  {#- Sign-in methods (21 Dec 2026): every team member, whatever their role. -#}
+  {% set _sm %}{% include "portal/_signin_methods.html" %}{% endset %}
+  {% if _sm|trim %}<div class="me-card">{{ _sm }}</div>{% endif %}
+
   {% if staff_can('settings.password') %}
   <div class="me-card">
     <h2>🔒 My password</h2>

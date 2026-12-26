@@ -1,0 +1,39 @@
+{% extends "portal/base.html" %}
+{% block title %}Connect {{ prov_name or 'Google' }} — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-sm{% endblock %}
+{# Sign up with Google (21 Dec 2026, mock-up U3C2VqgSHKDxjag1ah3vDL tab 4): password once first. glogin.connect_existing. #}
+{% block content %}{% set N = prov_name or 'Google' %}
+<style>
+.gf-who{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:14px 0 18px;background:#F9FAFB}
+.gf-av{width:36px;height:36px;border-radius:50%;background:#C7D7FE;color:#1D2939;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+.gf-who small{display:block;color:var(--muted);font-size:12px}
+</style>
+<div class="card" style="margin-top:12px">
+  <h1 style="font-size:21px;font-weight:800;margin-bottom:6px">This email already has a PhiXtra account</h1>
+  <p class="muted" style="margin-bottom:0">{% if can_pw and not code_sent %}Log in once with your <b>PhiXtra</b> password to connect {{ N }} to it. This isn't your {{ N }} password.{% else %}Type the code we emailed you to connect {{ N }} to it.{% endif %}</p>
+  <div class="gf-who"><div class="gf-av" aria-hidden="true">{{ p.email[:2]|upper }}</div><div><b style="color:var(--ink)">{{ p.email }}</b>{% if biz %}<small>{{ biz }}</small>{% endif %}</div></div>
+  {% if can_pw and not code_sent %}
+  <form method="POST" action="{{ url_for('glogin.connect_existing', provider=prov or 'google') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <input type="hidden" name="act" value="password">
+    <div class="form-group"><label for="gcPw">Your PhiXtra password</label>
+      <input id="gcPw" type="password" name="password" required autocomplete="current-password" autofocus></div>
+    <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center" title="Check your password and connect your {{ N }} account to your PhiXtra login">Connect {{ N }}</button>
+  </form>
+  {% elif code_sent %}
+  <form method="POST" action="{{ url_for('glogin.connect_existing', provider=prov or 'google') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <input type="hidden" name="act" value="code">
+    <div class="form-group"><label for="gcCode">6-digit code</label>
+      <input id="gcCode" name="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" autofocus></div>
+    <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">Connect {{ N }}</button>
+  </form>
+  {% endif %}
+  <form method="POST" action="{{ url_for('glogin.connect_existing', provider=prov or 'google') }}" style="margin-top:12px;text-align:center">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <input type="hidden" name="act" value="send_code">
+    <button type="submit" style="background:none;border:0;color:var(--link,#1F4FD1);font:inherit;font-size:13px;cursor:pointer;text-decoration:underline" title="We email a 6-digit code to this address instead">{% if code_sent %}Email me a new code{% elif can_pw %}No password? Email me a code instead{% else %}Email me a code{% endif %}</button>
+  </form>
+  <p class="muted" style="font-size:12.5px;margin-top:14px;text-align:center"><a href="{{ url_for('portal.login') }}">Cancel</a></p>
+</div>
+{% endblock %}

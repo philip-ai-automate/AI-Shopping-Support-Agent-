@@ -14,6 +14,8 @@ import os
 STRONG = {
     # ai-backend
     "reply", "relevance", "guard_understand", "guard_check", "guard_gap_reply", "about_learn",
+    "rfq_price_read",   # RFQ Agent Part 2: reads the details for the price rules (a wrong detail = a wrong price)
+    "rfq_handoff_check",  # RFQ Agent: is a hand-over on an RFQ reply real, or only "the team checks the quotation"
     # api-key-manager
     "lead_qualify", "quote_draft", "followup", "photo_read",
 }

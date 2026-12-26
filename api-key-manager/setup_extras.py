@@ -18,7 +18,7 @@ _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[03]0$")   # same as Customise chat box
 
 # Held-reply messages (decision 7.3): the business may change the wording.
 HOLD_OPEN_STD = "Thanks, I'm checking this with the team, who'll reply here as soon as they're available."
-HOLD_CLOSED_STD = "Thanks, I'm checking this with the team. They're back at [day and time] and will reply then."
+HOLD_CLOSED_STD = "I've passed this to our sales team. They're back at [day and time] and will reply then."
 HOLD_TOKEN = "[day and time]"
 HOLD_MAX = 300
 

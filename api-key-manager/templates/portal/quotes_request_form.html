@@ -98,6 +98,7 @@
   var START = {{ (form.lines or [])|tojson }};
   var byName = {}; PRODUCTS.forEach(function(p){ byName[p.name.toLowerCase()] = p; });
   var rows = document.getElementById('lineRows');
+  function unitPrice(v){ return CUR + Number(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:10}); }
   function fmt(v){ return CUR + Number(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
   function el(tag, attrs){ var e = document.createElement(tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
   function addRow(ln){
@@ -114,7 +115,7 @@
       var p = byName[name.value.trim().toLowerCase()];
       tr._pid = p ? p.id : null;
       price.innerHTML = '';
-      if (p && p.price !== null) { price.textContent = fmt(p.price); }
+      if (p && p.price !== null) { price.textContent = unitPrice(p.price); }
       else if (p) { price.textContent = 'On request'; }
       else if (name.value.trim()) { var s = el('span', {'class':'s'}); s.textContent = 'Not on your list'; price.appendChild(s); }
       tr._stock = (p && p.stock !== null && p.stock !== undefined) ? p.stock : null;

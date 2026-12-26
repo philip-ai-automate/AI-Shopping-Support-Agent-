@@ -200,6 +200,41 @@ async def _alert(tenant_id: int, chat_key: str, text: str, reason: str) -> None:
         print("⚠️ [MESSENGER AI] staff alert:", e)
 
 
+async def _no_ai_text(tenant_id: int, chat_key: str, text: str, plan_only: bool = False) -> str:
+    """No AI replies on the plan, or run out (23 Dec 2026): the message to send
+    now, or "" when this chat already had it (ai-backend no_ai_notice.py)."""
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.post(f"{_AI_BACKEND_URL}/guardrail/no-ai-message",
+                                  json={"tenant_id": int(tenant_id), "channel": "messenger", "chat_key": chat_key,
+                                        "text": (text or "")[:2000], "plan_only": plan_only},
+                                  headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
+            r.raise_for_status()
+            return (r.json().get("message") or "").strip()
+    except Exception as e:
+        print(f"⚠️ [MESSENGER AI] no-AI message not read: {e}")
+        import reply_language
+        return "" if plan_only else reply_language.text("team_will_reply", text or "")
+
+
+def no_ai_not_sent(tenant_id: int, channel: str, chat_key: str) -> None:
+    """The one message couldn't be delivered (23 Dec 2026): forget it, so the
+    customer's next message gets it (as email does)."""
+    conn = get_db_connection()
+    if not conn:
+        return
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM no_ai_notice WHERE tenant_id=%s AND channel=%s AND chat_key=%s",
+                    (int(tenant_id), channel, chat_key))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"⚠️ no-AI message not sent, not cleared tenant={tenant_id}: {e}")
+    finally:
+        conn.close()
+
+
 _TASKS: set = set()          # strong references, so running replies aren't garbage-collected
 _LOCKS: dict = {}            # one reply at a time per chat (two quick messages → two answers in order)
 
@@ -235,6 +270,10 @@ async def handle(tenant_id: int, page_id: str, psid: str, text: str, is_file: bo
         return "handed_over"          # whoever took it over is told by alert_customer_replied
     ai_on, page, api_key = _state(tenant_id, page_id)
     if not ai_on:
+        if page and page.get("ai_mode") == "ai":     # not when the business chose to answer this Page itself
+            notice = await _no_ai_text(tenant_id, chat_key, text, plan_only=True)
+            if notice and await send(tenant_id, page, psid, notice) is False:
+                no_ai_not_sent(tenant_id, "messenger", chat_key)
         await _alert(tenant_id, chat_key, text, "new_chat")
         return "team_answers"
 
@@ -268,8 +307,9 @@ async def handle(tenant_id: int, page_id: str, psid: str, text: str, is_file: bo
         return "ai_error"
 
     if out.get("quota_exceeded"):
-        import reply_language
-        await send(tenant_id, page, psid, reply_language.text("team_will_reply", text))
+        notice = await _no_ai_text(tenant_id, chat_key, text)
+        if notice and await send(tenant_id, page, psid, notice) is False:
+            no_ai_not_sent(tenant_id, "messenger", chat_key)
         hand_over(tenant_id, chat_key, "quota")
         await _alert(tenant_id, chat_key, text, "handoff")
         return "quota"

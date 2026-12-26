@@ -48,7 +48,7 @@ def _guard():
     tenant_id = int(customer["tenant_id"])
     if not qr.allowed(tenant_id):
         flash("QuickBooks is part of the AI Sales Agent for B2B plan.", "warning")
-        return None, None, redirect(url_for("portal.channels_page"))
+        return None, None, redirect(url_for("hubspot.integrations_page"))
     return customer, tenant_id, None
 
 

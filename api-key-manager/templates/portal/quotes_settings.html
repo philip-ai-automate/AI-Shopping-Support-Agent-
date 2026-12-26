@@ -9,9 +9,14 @@
   .qs-tabs .qt-tab:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
   .qs-panel{display:grid;gap:14px}
   .qs-panel[hidden]{display:none}
+  .qs-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;border:1px solid #CBD5E1;color:#64748B;background:#fff;font-size:10px;font-weight:700;font-style:normal;margin-left:6px;cursor:help;vertical-align:middle;text-transform:none;letter-spacing:0;flex:none;line-height:1}
+  .qs-tip .qs-tipbox{display:none;position:absolute;z-index:40;top:21px;left:50%;transform:translateX(-50%);width:270px;max-width:80vw;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px;text-align:left;white-space:normal}
+  .qs-tip:hover .qs-tipbox,.qs-tip:focus .qs-tipbox{display:block}
 </style>
 {% endblock %}
 {% block content %}
+{# 19 Dec 2026 (user): a tooltip on every setting: what it does, and when to set or leave it. #}
+{% macro qs_tip(t) %}<span class="qs-tip" tabindex="0" aria-label="{{ t }}">i<span class="qs-tipbox" role="tooltip">{{ t }}</span></span>{% endmacro %}
 <div class="qt" style="max-width:820px">
   <div>
     <h1>Quotation settings</h1>
@@ -22,74 +27,63 @@
          one Save for every tab; the page reopens on the tab you were on. -->
     <input type="hidden" name="tab" id="qsTab" value="general">
     <div class="qt-tabs qs-tabs" role="tablist" aria-label="Quotation settings">
-      <button type="button" class="qt-tab" role="tab" id="qs-tab-general" aria-controls="qs-general" data-tab="general">General</button>
-      <button type="button" class="qt-tab" role="tab" id="qs-tab-response-time" aria-controls="qs-response-time" data-tab="response-time">Response time</button>
-      <button type="button" class="qt-tab" role="tab" id="qs-tab-website" aria-controls="qs-website" data-tab="website">Website</button>
-      <button type="button" class="qt-tab" role="tab" id="qs-tab-online-quotations" aria-controls="qs-online-quotations" data-tab="online-quotations">Online quotations</button>
-      <button type="button" class="qt-tab" role="tab" id="qs-tab-follow-ups" aria-controls="qs-follow-ups" data-tab="follow-ups">Follow-ups</button>
-      <button type="button" class="qt-tab" role="tab" id="qs-tab-approvals" aria-controls="qs-approvals" data-tab="approvals">Approvals</button>
+      <button type="button" class="qt-tab" role="tab" id="qs-tab-general" aria-controls="qs-general" data-tab="general" title="Who makes the quotation and where your AI Agent prepares the draft.">General</button>
+      <button type="button" class="qt-tab" role="tab" id="qs-tab-response-time" aria-controls="qs-response-time" data-tab="response-time" title="How fast each quotation should go out, your working hours, and who gets reminded.">Response time</button>
+      <button type="button" class="qt-tab" role="tab" id="qs-tab-website" aria-controls="qs-website" data-tab="website" title="An &quot;Add to quote&quot; button and quote list on your own website. Optional.">Website</button>
+      <button type="button" class="qt-tab" role="tab" id="qs-tab-online-quotations" aria-controls="qs-online-quotations" data-tab="online-quotations" title="Let buyers open a quotation from a link, and accept or decline it online.">Online quotations</button>
+      <button type="button" class="qt-tab" role="tab" id="qs-tab-follow-ups" aria-controls="qs-follow-ups" data-tab="follow-ups" title="What happens when a buyer doesn't answer a quotation.">Follow-ups</button>
+      <button type="button" class="qt-tab" role="tab" id="qs-tab-approvals" aria-controls="qs-approvals" data-tab="approvals" title="When a manager must OK a quotation before it is sent. Optional.">Approvals</button>
       {% if pe_on %}<button type="button" class="qt-tab" role="tab" id="qs-tab-photo-enquiries" aria-controls="qs-photo-enquiries" data-tab="photo-enquiries" title="What your AI Agent must confirm before a photo enquiry item goes on a quotation">Image to Quotation</button>{% endif %}
     </div>
     <fieldset {% if not can_edit %}disabled{% endif %} style="border:0;padding:0;margin:0;display:grid;gap:14px">
     <div class="qs-panel" role="tabpanel" id="qs-general" aria-labelledby="qs-tab-general" data-panel="general">
+    {# Core flow (user design 22 Dec 2026, mock-up H14dz3wnaAN2PN7JL73Qc9): no "own software" path any more. #}
+    <input type="hidden" name="maker" value="phixtra"><input type="hidden" name="ai_draft" value="1">
+    <input type="hidden" name="software" value="{{ s.software or '' }}">
     <div class="qt-card">
-      <h2>How do you make quotations?</h2>
-      <label style="display:flex;gap:10px;align-items:flex-start;font-size:13.5px">
-        <input type="radio" name="maker" value="own" {% if s.maker != 'phixtra' %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:2px 0 0">
-        <span><b>In our own software</b> (Xero, QuickBooks, Sage, Excel…). Requests give you Copy lines and Download Excel; you send the quotation and click Quote sent.</span></label>
-      <label style="display:flex;gap:10px;align-items:flex-start;font-size:13.5px">
-        <input type="radio" name="maker" value="phixtra" {% if s.maker == 'phixtra' %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:2px 0 0">
-        <span><b>In PhiXtra.</b> PhiXtra makes the quotation from the request in your own design, makes the PDF and sends it.
-          Set it up in <a href="{{ url_for('portal.quotes_design') }}">Quotation design</a>.</span></label>
+      <h2>Who makes the quotation?{{ qs_tip("Every quotation is drafted by your AI Agent. Nobody types quotes.") }}</h2>
+      <div style="font-size:13.5px;line-height:1.6;color:#344054">Your AI Agent drafts every quotation from the customer's photo or list, as soon as the details are confirmed. Your staff checks it and approves. Once approved, your AI Agent sends it to the customer straight away.</div>
     </div>
-    <div class="qt-card" id="ai-draft">
-      <h2>AI Agent</h2>
-      <label style="display:flex;gap:10px;align-items:flex-start;font-size:13.5px;font-weight:400">
-        <input type="checkbox" name="ai_draft" value="1" {% if s.ai_draft %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:2px 0 0">
-        <span><b>AI Agent prepares the draft</b><br>When you press Make quotation, the AI Agent reads the conversation and fills in prices this buyer already accepted, product discounts, answers to their questions, a delivery plan and the covering message. Everything it fills in is shown in purple. You check everything before sending.</span></label>
-      <div class="qt-small">Only for quotations made in PhiXtra. The AI Agent never sends a quotation and never invents a price.</div>
+    <div class="qt-card">
+      <h2>Where does your AI Agent make the draft?{{ qs_tip("Where the draft quotation is created. You approve it in PhiXtra either way.") }}</h2>
+      <label style="display:flex;gap:10px;align-items:center;font-size:13.5px">
+        <input type="radio" name="draft_in" value="phixtra" {% if s.draft_in != 'hubspot' or not hs_connected %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:0">
+        <b>Quote prepared in PhiXtra</b>{{ qs_tip("Your AI Agent prepares the quote in PhiXtra") }}</label>
+      {% if hs_connected %}
+      <label style="display:flex;gap:10px;align-items:center;font-size:13.5px">
+        <input type="radio" name="draft_in" value="hubspot" {% if s.draft_in == 'hubspot' %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:0">
+        <b>Quote prepared in HubSpot</b>{{ qs_tip("Your AI Agent prepares the draft quote in HubSpot") }}</label>
+      {% endif %}
     </div>
-    {# 25 Nov 2026: the same setting, asked as "invoicing software" when quotations are made in PhiXtra. #}
-    {% set _inv = s.maker == 'phixtra' %}
-    <div class="qt-card" id="qsSoftware">
-      <h2><span data-sw="own"{% if _inv %} hidden{% endif %}>Your quoting software</span><span data-sw="phixtra"{% if not _inv %} hidden{% endif %}>Your invoicing software</span></h2>
-      <div class="qt-f"><label class="wide"><span data-sw="own"{% if _inv %} hidden{% endif %}>We make quotations in</span><span data-sw="phixtra"{% if not _inv %} hidden{% endif %}>We make invoices in</span>
-        <select name="software"><option value="">—</option>{% for k, w in qr.SOFTWARE %}<option value="{{ k }}" {% if s.software == k %}selected{% endif %}>{{ w }}</option>{% endfor %}</select></label></div>
-      <div class="qt-small" data-sw="own"{% if _inv %} hidden{% endif %}>Copy lines and Download Excel work with any software. When it's Xero and Xero is connected under <a href="{{ url_for('portal.channels_page') }}">Integration</a>, PhiXtra follows the Xero quote number you type at Quote sent and marks the deal Won or Lost when the quote is answered in Xero. Connecting Xero, QuickBooks or Sage fills this in for you.</div>
-      <div class="qt-small" data-sw="phixtra"{% if not _inv %} hidden{% endif %}>Where accepted quotations are invoiced. When it's Xero, QuickBooks or Sage, connect it under <a href="{{ url_for('portal.channels_page') }}">Integration</a> and a won quotation goes there with one click.</div>
-    </div>
-    <script>(function(){function sw(){var m=document.querySelector('input[name=maker]:checked'),v=m&&m.value==='phixtra'?'phixtra':'own';
-      document.querySelectorAll('#qsSoftware [data-sw]').forEach(function(e){e.hidden=e.getAttribute('data-sw')!==v;});}
-      document.querySelectorAll('input[name=maker]').forEach(function(r){r.addEventListener('change',sw);});})();</script>
     </div>
     <div class="qs-panel" role="tabpanel" id="qs-response-time" aria-labelledby="qs-tab-response-time" data-panel="response-time">
     <div class="qt-card">
-      <h2>How fast you send quotations</h2>
+      <h2>How fast you send quotations{{ qs_tip("Your promise for how quickly a buyer gets a quotation. PhiXtra counts the time on each request and shows when it is due or late.") }}</h2>
       <div class="qt-f">
-        <label class="wide">Send each quotation within
+        <label class="wide"><span>Send each quotation within{{ qs_tip("The deadline for each quotation, counted only in your working hours, Monday to Friday. Pick a time your team can really keep to.") }}</span>
           <select name="target">{% for k, w in qr.TARGETS %}<option value="{{ k }}" {% if s.target == k %}selected{% endif %}>{{ w }}</option>{% endfor %}</select></label>
-        <label>Working hours start <input type="time" name="work_start" value="{{ s.work_start }}"></label>
-        <label>Working hours end <input type="time" name="work_end" value="{{ s.work_end }}"></label>
+        <label><span>Working hours start{{ qs_tip("When your team starts work. Time outside your working hours and at weekends doesn't count towards the deadline.") }}</span> <input type="time" name="work_start" value="{{ s.work_start }}"></label>
+        <label><span>Working hours end{{ qs_tip("When your team stops work. A request that arrives after this starts counting the next working morning.") }}</span> <input type="time" name="work_end" value="{{ s.work_end }}"></label>
       </div>
       <div class="qt-small">The clock only runs Monday to Friday in these hours ({{ tzname }}). A request that arrives at night starts counting next morning.</div>
     </div>
     <div class="qt-card">
-      <h2>Who is told</h2>
-      {% for k, w in [('alert_new', 'Email the salesperson when a request is handed to them'),
-                      ('alert_due', 'When the time is up, ask the salesperson: "Did you send it?"'),
-                      ('alert_manager', 'One hour after that, tell the account owner it is overdue')] %}
+      <h2>Who is told{{ qs_tip("Reminders so no request is forgotten. Untick any you don't want.") }}</h2>
+      {% for k, w, t in [('alert_new', 'Email the salesperson when a request is handed to them', "Lets the salesperson know there's a quotation to make. Not sent when they hand the request to themselves."),
+                      ('alert_due', 'When the time is up, ask the salesperson: "Did you send it?"', "At the deadline, the salesperson is asked whether the quotation has gone out, so late ones are caught."),
+                      ('alert_manager', 'One hour after that, tell the account owner it is overdue', "If the quotation still isn't marked as sent one hour after the deadline, the account owner is told. Untick if the owner doesn't want these.")] %}
       <label style="display:flex;gap:10px;align-items:center;font-size:13.5px">
-        <input type="checkbox" name="{{ k }}" value="1" {% if s[k] %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:0"> {{ w }}</label>
+        <input type="checkbox" name="{{ k }}" value="1" {% if s[k] %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:0"> {{ w }}{{ qs_tip(t) }}</label>
       {% endfor %}
     </div>
     </div>
     <div class="qs-panel" role="tabpanel" id="qs-website" aria-labelledby="qs-tab-website" data-panel="website">
     <div class="qt-card">
-      <h2>"Add to quote" on your website</h2>
+      <h2>"Add to quote" on your website{{ qs_tip("Lets buyers pick products on your website and send them to you as one quote request. Switch on only if you want quote requests from your website.") }}</h2>
       <label style="display:flex;gap:10px;align-items:center;font-size:13.5px">
         <input type="checkbox" name="website_on" value="1" {% if s.website_on %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:0">
-        Show "Add to quote" and a quote list on my website</label>
-      <div class="qt-f"><label class="wide">What buyers see before your quotation
+        Show "Add to quote" and a quote list on my website{{ qs_tip("On: WordPress / WooCommerce shops with the PhiXtra plugin get an \"Add to quote\" button; other websites get \"Request a quote\" in the PhiXtra chat button. Off: nothing changes on your website.") }}</label>
+      <div class="qt-f"><label class="wide"><span>What buyers see before your quotation{{ qs_tip("Which prices buyers see while making their list. List prices and an estimate: your normal prices and a total. An estimate only: a rough total. No prices: \"Price on your quotation\". Choose No prices if your price depends on each order.") }}</span>
         <select name="website_prices">{% for k, w in qr.WEBSITE_PRICES %}<option value="{{ k }}" {% if s.website_prices == k %}selected{% endif %}>{{ w }}</option>{% endfor %}</select></label></div>
       <div class="qt-small" style="color:var(--ink)"><b>WordPress / WooCommerce:</b> the PhiXtra plugin adds an "Add to quote" button on every product page.
         <b>Any other website:</b> the PhiXtra chat button gets a "Request a quote" option. Buyers send their list with their name and email; no account needed.
@@ -100,12 +94,12 @@
     <div class="qs-panel" role="tabpanel" id="qs-online-quotations" aria-labelledby="qs-tab-online-quotations" data-panel="online-quotations">
     <!-- Online quotations (Step 5, 2026-11-10): starting ON, each business decides. -->
     <div class="qt-card" id="online-quotations">
-      <h2>Online quotations</h2>
-      {% for k, w in [('online_link', 'Send a link so buyers can view the quotation online'),
-                      ('online_accept', 'Let buyers accept or decline online'),
-                      ('online_open_alert', 'Email the salesperson the first time a buyer opens a quotation')] %}
+      <h2>Online quotations{{ qs_tip("A private web link to the quotation, so buyers can open it on any phone and answer quickly.") }}</h2>
+      {% for k, w, t in [('online_link', 'Send a link so buyers can view the quotation online', "Adds a link to the quotation in the email or WhatsApp message it is sent with. Untick if you only want to send the PDF."),
+                      ('online_accept', 'Let buyers accept or decline online', "Adds Accept and Decline to the online quotation. The salesperson is told and can undo it. Untick if buyers should answer by message or email instead."),
+                      ('online_open_alert', 'Email the salesperson the first time a buyer opens a quotation', "Tells the salesperson the buyer is looking at the quotation, a good moment to call. Untick if you don't want these emails.")] %}
       <label style="display:flex;gap:10px;align-items:center;font-size:13.5px;font-weight:400">
-        <input type="checkbox" name="{{ k }}" value="1" {% if s[k] %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:0"> {{ w }}</label>
+        <input type="checkbox" name="{{ k }}" value="1" {% if s[k] %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:0"> {{ w }}{{ qs_tip(t) }}</label>
       {% endfor %}
       <div class="qt-small">The link goes in the email or WhatsApp message the quotation is sent with, and can go in follow-ups as <b>{{ '{{' }}Quote Link{{ '}}' }}</b>. It only opens that quotation, stops working when it expires, is replaced by a new version, or is Won or Lost, and is never kept by search engines. Accepting needs the buyer's name and a tick; the salesperson is told and can press Undo. If you make quotations in your own software, the link is made when you upload the PDF at Quote sent.</div>
     </div>
@@ -115,14 +109,14 @@
          Pipeline Settings › Automatic Follow-up Rules. Switch and days here; the
          rest (who, what, which follow-up) there. Nothing is fixed by PhiXtra. -->
     <div class="qt-card" id="quote-followups">
-      <h2>Quote follow-ups</h2>
+      <h2>Quote follow-ups{{ qs_tip("Two of your automatic follow-up rules for quotations: when a buyer hasn't answered, and when a quotation is about to run out. Tick and set the days here; choose who and what in Pipeline Settings.") }}</h2>
       {% for trig, r in qfu %}
       <label style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13.5px;font-weight:400">
         <input type="checkbox" name="qfu_on_{{ trig }}" value="1" {% if r and r.enabled %}checked{% endif %} {% if not r or not qfu_can_edit %}disabled{% endif %}
                style="width:18px;height:18px;min-height:0;margin:0" aria-label="Switch on">
         <input type="number" name="qfu_days_{{ trig }}" min="0" max="90" value="{{ r.days if r else 3 }}" {% if not r or not qfu_can_edit %}disabled{% endif %}
                style="width:70px" aria-label="Days">
-        <span>{% if trig == 'quote_no_reply' %}days after a quote is sent with no answer{% else %}days before a quote runs out with no answer{% endif %}
+        <span>{% if trig == 'quote_no_reply' %}days after a quote is sent with no answer{{ qs_tip("Tick to switch on. How many days to wait after a quotation is sent with no answer before the reminder or follow-up starts.") }}{% else %}days before a quote runs out with no answer{{ qs_tip("Tick to switch on. How many days before the quotation's valid-until date to remind or follow up, if the buyer still hasn't answered.") }}{% endif %}
           → {% if not r %}<i>rule deleted in Pipeline Settings</i>
           {% elif r.do_what == 'remind' %}remind {{ qfu_who(r.notify) }} to {{ qfu_actions.get(r.remind_action or 'call', 'follow up') }}
           {% else %}start the follow-up "{{ r.sequence_name or 'not chosen' }}"{% endif %}</span>
@@ -138,22 +132,22 @@
     <div class="qs-panel" role="tabpanel" id="qs-approvals" aria-labelledby="qs-tab-approvals" data-panel="approvals">
     <!-- Approvals (2026-11-10): every rule off until the business ticks it. -->
     <div class="qt-card" id="approvals">
-      <h2>When does a quotation need a manager's OK?</h2>
+      <h2>When does a quotation need a manager's OK?{{ qs_tip("Optional. Use it if some quotations should be checked by a manager before they go out. Leave everything unticked if salespeople may send every quotation themselves.") }}</h2>
       <div class="qt-small">If any ticked rule applies, the salesperson presses Ask for approval instead of Send. Nothing is ticked until you choose.</div>
       <label style="display:flex;gap:10px;align-items:flex-start;font-size:13.5px;font-weight:400">
         <input type="checkbox" name="appr_amount_on" value="1" {% if s.appr_amount_on %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:2px 0 0">
-        <span style="display:grid;gap:6px"><b>Total is more than</b>
+        <span style="display:grid;gap:6px"><b>Total is more than{{ qs_tip("Any quotation with a total above this amount needs a manager's OK first. Useful for large orders.") }}</b>
           <input type="number" name="appr_amount" min="0" step="any" value="{{ '%g'|format(s.appr_amount) if s.appr_amount is not none else '' }}" style="width:140px" aria-label="Amount"></span></label>
       <label style="display:flex;gap:10px;align-items:flex-start;font-size:13.5px;font-weight:400">
         <input type="checkbox" name="appr_disc_on" value="1" {% if s.appr_disc_on %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:2px 0 0">
-        <span style="display:grid;gap:6px"><b>A line is more than this % below its list price</b>
+        <span style="display:grid;gap:6px"><b>A line is more than this % below its list price{{ qs_tip("If any line is priced more than this % below its normal list price, a manager must OK it. Stops big discounts going out unchecked.") }}</b>
           <span style="display:flex;gap:6px;align-items:center"><input type="number" name="appr_disc" min="0" max="100" step="any" value="{{ '%g'|format(s.appr_disc) if s.appr_disc is not none else '' }}" style="width:90px" aria-label="Discount percent"> %</span></span></label>
       <label style="display:flex;gap:10px;align-items:flex-start;font-size:13.5px;font-weight:400">
         <input type="checkbox" name="appr_new_buyer" value="1" {% if s.appr_new_buyer %}checked{% endif %} style="width:18px;height:18px;min-height:0;margin:2px 0 0">
-        <span><b>First quotation to a new buyer</b><br><span class="qt-small">A buyer with no won quotation yet.</span></span></label>
+        <span><b>First quotation to a new buyer{{ qs_tip("The first quotation to a buyer who has never had a won quotation with you needs a manager's OK. Useful if new customers need a check first.") }}</b><br><span class="qt-small">A buyer with no won quotation yet.</span></span></label>
     </div>
     <div class="qt-card">
-      <h2>Who approves</h2>
+      <h2>Who approves{{ qs_tip("For information only: there is nothing to set here. Line managers are set in Settings › Team, and who may approve is set in each role.") }}</h2>
       <ol style="margin:0;padding-left:20px;font-size:13.5px;line-height:1.7">
         <li>The salesperson's line manager (set in Settings › Team), if their role can approve.</li>
         <li>Otherwise, anyone whose role has <b>Quotations: approve quotations</b>.</li>
@@ -164,11 +158,13 @@
     </div>
     {% if pe_on %}{% include "portal/_photo_enquiries_settings.html" %}{% endif %}
     </fieldset>
-    {% if can_edit %}<div><button class="qt-btn dark">Save settings</button></div>
+    {% if can_edit %}<div><button class="qt-btn dark" title="Saves the settings on every tab of this page at once">Save settings</button></div>
     {% else %}<div class="qt-small">Only people who can see all leads can change these settings.</div>{% endif %}
   </form>
 </div>
 <script>
+// A tooltip inside a label must not tick or untick the box.
+document.querySelectorAll('.qs-tip').forEach(function (t) { t.addEventListener('click', function (e) { e.preventDefault(); }); });
 (function () {
   var tabs = document.querySelectorAll('.qs-tabs [data-tab]'), panels = document.querySelectorAll('[data-panel]');
   var keys = Array.prototype.map.call(tabs, function (t) { return t.dataset.tab; });

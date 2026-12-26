@@ -929,6 +929,54 @@ def _strip_md(text: str) -> str:
     return t.strip()
 
 
+def _no_ai_reply(cur, ch, thread: dict, body: str, subject: str, name: str, token: str, plan_only: bool = False) -> None:
+    """No AI replies on the plan, or they have run out (23 Dec 2026): the
+    customer gets the fixed message once, straight away (whichever way AI
+    Agent replies are sent: this one isn't written by AI), and the team is told
+    the email needs its answer. plan_only: AI switched off; only when the plan
+    itself has no AI replies."""
+    tenant_id = ch["tenant_id"]
+    chat_key = f"{ch['id']}:{(thread.get('customer_email') or '').strip().lower()}"
+    try:
+        r = requests.post(f"{AI_URL}/guardrail/no-ai-message", timeout=20,
+                          json={"tenant_id": int(tenant_id), "channel": "email", "chat_key": chat_key,
+                                "text": (body or subject or "")[:2000], "plan_only": plan_only},
+                          headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
+        r.raise_for_status()
+        out = r.json()
+    except Exception as e:
+        print(f"⚠️ email no-AI message tenant={tenant_id}:", e)
+        out = {"message": "", "applies": not plan_only}
+    if not out.get("applies"):
+        return      # the business switched its AI Agent off: the team answers, as before
+    import email_guard_alerts as _ega
+    _ega.alert(tenant_id, ch["id"], thread["id"], "no_ai", name or thread.get("customer_email") or "")
+    msg = (out.get("message") or "").strip()
+    if not msg:
+        return      # this customer already had it
+    first = (name or "").split()[0] if (name or "").strip() and "@" not in name else ""
+    text = f"{'Hi ' + first if first else 'Hello'},\n\n{msg}\n\nKind regards,\n{_business_name(tenant_id) or 'The team'}"
+    cur.execute("""INSERT INTO email_messages (tenant_id, thread_id, direction, author, sent_by, subject, body_enc, status)
+                   VALUES (%s,%s,'out','ai','AI Agent',%s,%s,'sending') RETURNING id""",
+                (tenant_id, thread["id"], ("Re: " + subject)[:1000] if subject else None, data_crypto.enc(text)))
+    reply_id = cur.fetchone()["id"]
+    cur.connection.commit()
+    try:
+        send_reply(cur, ch, thread, reply_id, text, token, by="AI Agent", keep_waiting=True)
+    except Exception as e:
+        print(f"⚠️ email no-AI message not sent tenant={tenant_id}:", e)
+        try:
+            cur.connection.rollback()
+            cur.execute("UPDATE email_messages SET status='failed', error=%s WHERE id=%s AND status='sending'",
+                        (str(e)[:500], reply_id))
+            # Not sent, so the customer's next email may get it.
+            cur.execute("DELETE FROM no_ai_notice WHERE tenant_id=%s AND channel='email' AND chat_key=%s",
+                        (tenant_id, chat_key))
+            cur.connection.commit()
+        except Exception:
+            pass
+
+
 def _ai_answer(cur, ch, thread: dict, in_row: int, body: str, subject: str, name: str, token: str,
                photo_note: str = None) -> None:
     if thread.get("ai_stopped"):
@@ -942,7 +990,10 @@ def _ai_answer(cur, ch, thread: dict, in_row: int, body: str, subject: str, name
         import email_guard_alerts as _ega
         _ega.alert(tenant_id, ch["id"], thread["id"], "handover", name or thread.get("customer_email") or "")
         return
-    if _ai_state(tenant_id) != "on":
+    _st = _ai_state(tenant_id)
+    if _st != "on":
+        if _st == "plan":
+            _no_ai_reply(cur, ch, thread, body, subject, name, token, plan_only=True)
         return      # the team answers from the Inbox
     key = _api_key(tenant_id)
     if not key:
@@ -961,6 +1012,7 @@ def _ai_answer(cur, ch, thread: dict, in_row: int, body: str, subject: str, name
         print(f"⚠️ email AI reply tenant={tenant_id}:", e)
         return
     if out.get("quota_exceeded"):
+        _no_ai_reply(cur, ch, thread, body, subject, name, token)
         return      # out of AI messages: the team answers
     import email_guard_alerts as _ega
     _who = name or thread.get("customer_email") or ""

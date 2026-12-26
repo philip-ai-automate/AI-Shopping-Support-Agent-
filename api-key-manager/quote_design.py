@@ -313,7 +313,7 @@ def checklist(tenant_id: int, s: dict, prof: dict = None) -> list:
         {"ok": bool(prof["name"] and prof["address"]), "text": "Business name and address",
          "fix": "Settings › Business details"},
         {"ok": True, "text": f"Quotation numbers: {number_text(s, s['next_number'])} next", "fix": ""},
-        {"ok": bool(s.get("payment_terms")), "text": "Payment terms", "fix": "Your words, below"},
+        {"ok": bool(s.get("payment_terms")), "text": "Payment terms", "fix": "Set up your AI Agent"},
         {"ok": bool(s.get("bank_details")), "text": "Bank details", "fix": "Your words, below"},
         {"ok": bool(s.get("has_logo")), "text": "Logo (recommended, not required)", "fix": "", "soft": True},
     ]
@@ -343,6 +343,12 @@ def money(v, code):
 
 def plain(v):
     return f"{float(v):,.2f}"
+
+
+def unit(v, code=None):
+    """A unit price with every decimal the business set (25 Dec 2026); totals stay in pence."""
+    import selling_currency
+    return (selling_currency.currency_label(code.upper())["prefix"] if code else "") + selling_currency.unit_digits(v)
 
 
 def sample_quote(tenant_id: int, s: dict) -> dict:
@@ -429,7 +435,8 @@ def render_html(tenant_id: int, s: dict, q: dict, screen: bool = True, logo_uri=
     return render_template("portal/quote_doc.html", s=s, q=q, prof=prof, screen=screen,
                            logo=logo_uri if logo_uri is not None else _logo_uri(tenant_id),
                            initials=_initials(prof["name"]), soft=_soft(s["colour"]), show_code=show_code,
-                           money=lambda v: money(v, q.get("currency")), plain=plain)
+                           money=lambda v: money(v, q.get("currency")), plain=plain,
+                           unit=lambda v: unit(v, q.get("currency") or "GBP"), unit_plain=unit)
 
 
 def render_pdf(html: str, footer_left: str = "", footer_right: str = "") -> bytes:

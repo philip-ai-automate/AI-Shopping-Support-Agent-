@@ -20,6 +20,11 @@ An item is CONFIRMED only when the customer's own words carry the detail that
 tells the options apart (e.g. "M12"), its part number or full name, or they
 said yes to the one option your AI Agent named back to them. "The bigger one"
 is never a confirmation: your AI Agent asks "Just to check: …?".
+
+Lists (22 Dec 2026): items read from a list carry list / line / line_no and
+the quantity written on the line (asked once when there is none). A line that
+couldn't be read (retype) waits for the customer to type it; the typed line
+is matched like any other line. Prices are never named for list items.
 """
 import json
 import os
@@ -47,6 +52,19 @@ def start(reading: dict) -> dict:
         row = {"n": len(items) + 1, "photos": it.get("photos") or [], "what": (it.get("what") or "")[:200],
                "qty": None, "qty_asked": False, "qty_turns": 0, "asked": 1, "proposed": None, "based_on": "",
                "options": [], "missing": [], "product": None, "photo_needed": False, "described": ""}
+        if it.get("list"):
+            row.update(list=True, line=(it.get("line") or "")[:300], line_no=it.get("line_no"), qty=it.get("qty"))
+            if st == "confirmed":
+                row.update(state="confirmed", product=it.get("product"), qty_asked=True,
+                           based_on=f"line {it.get('line_no')} of your list (\"{(it.get('line') or '')[:120]}\")")
+            elif st == "ask":
+                row.update(state="open", options=it.get("options") or [], missing=it.get("missing") or [])
+            elif st == "unreadable":
+                row.update(state="open", retype=True)
+            else:
+                row.update(state="unmatched")
+            items.append(row)
+            continue
         if st == "confirmed":
             row.update(state="confirmed", product=it.get("product"), qty_asked=True,
                        based_on=_how(it.get("how")))
@@ -84,7 +102,7 @@ The business's AI Agent asked them about these items (JSON):
 
 Return JSON only:
 {{"items": [{{"n": <item number>,
-             "answer": "option" | "yes" | "no" | "dont_know" | "describes" | "not_needed" | "none",
+             "answer": "option" | "yes" | "no" | "dont_know" | "later" | "describes" | "not_needed" | "none",
              "option_id": "<the id of the option they mean, for option>",
              "words": "<their exact words that name the option>",
              "qty": <the quantity they wrote for this item, as a number, or null>,
@@ -96,7 +114,9 @@ Return JSON only:
   cheaper one"), still give option_id but leave "words" empty.
 - "yes" / "no": their answer to the "Just to check" question about that item.
 - "dont_know": they say they don't know or can't check.
-- "describes": for an item marked not found, they say what it is or what it's used for.
+- "later": they say they aren't ready yet, will check later, or are still waiting for the details.
+- "describes": for an item marked not found, they say what it is or what it's used for. For a list line they
+  were asked to type, the line they typed (description = their words for it, without changing them).
 - "not_needed": they say they don't need that item any more.
 - "none": the message says nothing about that item.
 - qty: only a number they actually wrote as the quantity of that item, else null. One quantity for "all of
@@ -112,6 +132,12 @@ def _ai_items(fit: dict) -> str:
         if i["state"] in ("dropped", "not_offered", "team"):
             continue
         line = {"n": i["n"], "item": i["what"] or "an item"}
+        if i.get("list"):
+            line["from their list"] = f"line {i.get('line_no')}: {i.get('line') or ''}"
+        if i.get("retype"):
+            line["note"] = "this line of their list couldn't be read; the AI Agent asked them to type it"
+            out.append(line)
+            continue
         if i["state"] == "confirmed":
             line["confirmed as"] = (i.get("product") or {}).get("name")
             line["quantity known"] = i.get("qty") is not None
@@ -229,6 +255,23 @@ def _search_again(tenant_id, item, description, client=None):
     return [pr._public(c) for c in keep], pr._missing(keep)
 
 
+def _retyped(tenant_id, it, typed, client=None):
+    """A list line the customer typed for us: matched like any other line."""
+    import photo_read as pr
+    it.update(retype=False, line=typed[:300], what=typed[:200], described=typed[:200])
+    opts, missing = _search_again(tenant_id, it, typed, client=client)
+    pick = pr._line_pick(opts, typed, it.get("qty"))
+    if pick:
+        it.update(options=opts, missing=missing)
+        _confirm(it, pick, f"line {it.get('line_no')} of your list, as you typed it")
+        return "confirmed"
+    if opts:
+        it.update(state="open", options=opts, missing=missing, asked=1, proposed=None)
+        return "suggest_list"
+    it["state"] = "not_offered"
+    return "not_offered"
+
+
 def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
     """One customer message → {fit, note, settled, touched}. touched = the
     message said something about the items (else it's a normal message)."""
@@ -258,6 +301,13 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
         if ans == "not_needed":
             it["state"], it["proposed"], ev[it["n"]] = "dropped", None, "dropped"
             continue
+        if it.get("retype") and it["state"] == "open":
+            desc = str(x.get("description") or "").strip()[:200]
+            if ans == "describes" and desc:
+                ev[it["n"]] = _retyped(tenant_id, it, desc, client=client)
+            elif ans == "dont_know":
+                it["state"], ev[it["n"]] = "team", "retype_team"
+            continue
         if it["state"] in ASKABLE:
             opt = _opt(it, x.get("option_id"))
             if ans == "yes" and it.get("proposed"):
@@ -272,6 +322,10 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
                 it["proposed"], ev[it["n"]] = None, "said_no"
             elif ans in ("option", "yes") and opt:
                 why = _confirm_by_words(it, opt, x.get("words") or "", text)
+                if not why and it.get("list"):
+                    import photo_read as pr
+                    pick = pr._line_pick(it["options"], text)
+                    why = f"{opt['name']}, as you confirmed" if pick and pick["id"] == opt["id"] else ""
                 if why:
                     _confirm(it, opt, why)
                     ev[it["n"]] = "confirmed"
@@ -279,6 +333,11 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
                     it["proposed"], ev[it["n"]] = opt["id"], "check"
             elif ans == "dont_know":
                 ev[it["n"]] = "dont_know"
+            elif ans == "later":
+                # 22 Dec 2026: not ready yet: on hold, one reminder after 2 weeks (portal photo_hold.py)
+                if it["state"] == "open":
+                    apply_choice(it)
+                ev[it["n"]] = "later" if it["state"] == "held" else "choice"
         elif it["state"] == "unmatched":
             desc = str(x.get("description") or "").strip()[:200]
             if ans == "describes" and desc:
@@ -308,7 +367,8 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
         for it in fit["items"]:
             if it["state"] == "open" and ev.get(it["n"]) in ("dont_know", "said_no", "check", "suggest", None):
                 it["asked"] += 1
-    return {"fit": fit, "note": note, "settled": settled(fit), "touched": touched}
+    return {"fit": fit, "note": note, "settled": settled(fit), "touched": touched,
+            "later": any(e == "later" for e in ev.values())}
 
 
 def apply_choice(it: dict) -> None:
@@ -326,9 +386,12 @@ def nudge(fit: dict) -> str:
     asks = []
     for it in fit["items"]:
         if it["state"] == "open":
-            if it.get("proposed"):
+            if it.get("retype"):
+                asks.append(f"item {it['n']}: to type line {it.get('line_no')} of their list "
+                            f"(it starts {json.dumps(it.get('line') or '')})")
+            elif it.get("proposed"):
                 o = _opt(it, it["proposed"])
-                asks.append(f"item {it['n']}: is it the \"{o.get('name')}\"{_price(o)}?")
+                asks.append(f"item {it['n']}: is it the \"{o.get('name')}\"{_price(o, it)}?")
             elif it.get("photo_needed") and not it["options"]:
                 asks.append(f"item {it['n']}: a closer photo of the label, or what it's for")
             else:
@@ -394,11 +457,22 @@ def quote_lines(fit: dict) -> list:
     for it in fit["items"]:
         st, nm = it["state"], f"Item {it['n']} in the photos: {it['what'] or 'an item'}"
         base = {"qty": it.get("qty"), "n": it["n"], "what": it["what"] or "an item", "photos": it.get("photos") or []}
+        src = ""
+        if it.get("list"):
+            nm = f"Item {it['n']}, line {it.get('line_no')} of the list: {it.get('line') or it['what'] or 'an item'}"
+            base.update(list_line=it.get("line") or "", line_no=it.get("line_no"))
+            src = f"From the list, line {it.get('line_no')}: \"{it.get('line') or ''}\""
         opts = [{"id": o["id"], "name": o["name"], "price": o.get("price"), "details": o.get("details") or {}}
                 for o in it.get("options") or []]
         if st == "confirmed" and it.get("product"):
+            note = "Based on: " + it["based_on"]
+            if src and it["based_on"].endswith("as you typed it"):
+                note = f"From the list, line {it.get('line_no')} (typed by the customer in the chat): \"{it.get('line') or ''}\""
+            elif src:
+                note = src + ("" if it["based_on"].startswith(f"line {it.get('line_no')} of your list (")
+                              else " · " + it["based_on"])
             out.append(dict(base, product=it["product"]["name"], free=False, fit="confirmed",
-                            based_on=it["based_on"], note="Based on: " + it["based_on"]))
+                            based_on=it["based_on"], note=note))
         elif st == "both":
             for k, o in zip("AB", it["options"][:2]):
                 out.append(dict(base, product=o["name"], free=False, fit="option", option=k, missing=_miss(it),
@@ -409,10 +483,15 @@ def quote_lines(fit: dict) -> list:
         elif st == "held":
             out.append(dict(base, product=nm, free=True, fit="held", options=opts, missing=_miss(it),
                             note=f"On hold: the customer is checking the {_miss(it)}. Options: " + _opts(it)))
+        elif st == "team" and it.get("retype"):
+            out.append(dict(base, product=nm, free=True, fit="not_found",
+                            note=f"Line {it.get('line_no')} of the list couldn't be read and the customer didn't type "
+                                 "it. Team to check the photo."))
         elif st == "team":
             out.append(dict(base, product=nm, free=True, fit="not_found",
-                            note="Not found in the range" + (f"; the customer says: {it['described']}"
-                                                             if it.get("described") else "") + ". Team to look."))
+                            note=(src + ". " if src else "") + "Not found in the range"
+                                 + (f"; the customer says: {it['described']}" if it.get("described") else "")
+                                 + ". Team to look."))
     return out
 
 
@@ -439,12 +518,14 @@ def unmatched(fit: dict) -> list:
 
 # ── the AI Agent's note ──────────────────────────────────────────────────────
 
-def _price(o):
+def _price(o, it=None):
+    if it and it.get("list"):
+        return ""            # list items: prices go on the quotation the team approves
     return f" ({o['price']})" if o and o.get("price") else ""
 
 
 def _opts(it):
-    return "; ".join(f"\"{o['name']}\"{_price(o)}" for o in it.get("options") or []) or "(none)"
+    return "; ".join(f"\"{o['name']}\"{_price(o, it)}" for o in it.get("options") or []) or "(none)"
 
 
 def _miss(it):
@@ -466,6 +547,9 @@ def _choice_lines(fit, ev):
         elif it["state"] == "manual":
             out.append(f"- Item {n} ({nm}): still unknown. Say you'll ask the team to check which one fits, and "
                        "you'll come back to them.")
+        elif it["state"] == "team" and it.get("retype"):
+            out.append(f"- Item {n} (line {it.get('line_no')} of their list): still not typed. Say you'll ask the "
+                       "team to check that line.")
         elif it["state"] == "team":
             out.append(f"- Item {n} ({nm}): not found. Say you'll ask the team to look at it.")
     return out
@@ -485,20 +569,26 @@ def _note(fit: dict, ev: dict, other_question: bool, touched: bool) -> str:
             e = None             # a quantity for an item still open: noted, and its question still asked
         if e == "confirmed" or (e == "qty" and it["state"] == "confirmed"):
             q = f" × {it['qty']:g}" if it.get("qty") is not None else ""
-            lines.append(f"- Item {n}: confirmed: \"{p.get('name')}\"{_price(p)}{q} (based on {it['based_on']}). "
+            lines.append(f"- Item {n}: confirmed: \"{p.get('name')}\"{_price(p, it)}{q} (based on {it['based_on']}). "
                          "Thank them.")
             if it.pop("ask_qty", None):
                 lines.append(f"  Ask how many of item {n} they need.")
                 it["qty_asked"] = True
         elif e == "check":
             o = _opt(it, it["proposed"])
-            lines.append(f"- Item {n}: they seem to mean \"{o.get('name')}\"{_price(o)} but didn't name it. Ask: "
-                         f"\"Just to check: the {o.get('name')}{_price(o)}?\" It is NOT confirmed yet.")
+            lines.append(f"- Item {n}: they seem to mean \"{o.get('name')}\"{_price(o, it)} but didn't name it. Ask: "
+                         f"\"Just to check: the {o.get('name')}{_price(o, it)}?\" It is NOT confirmed yet.")
+        elif e == "retype_team":
+            lines.append(f"- Item {n}: they can't type line {it.get('line_no')} of their list. Say you'll ask the team "
+                         "to check that line.")
+        elif e == "suggest_list":
+            lines.append(f"- Item {n}: they typed line {it.get('line_no')} of their list: {json.dumps(it['line'])}. "
+                         f"It doesn't say which: {_opts(it)}. Ask which they need, naming the options.")
         elif e == "suggest":
             if it.get("proposed"):
                 o = it["options"][0]
                 lines.append(f"- Item {n} ({nm}): they said it's {json.dumps(it['described'])}. In the range: "
-                             f"\"{o['name']}\"{_price(o)}. Suggest it and ask whether that would work.")
+                             f"\"{o['name']}\"{_price(o, it)}. Suggest it and ask whether that would work.")
             else:
                 lines.append(f"- Item {n} ({nm}): they said it's {json.dumps(it['described'])}. Products that may "
                              f"fit: {_opts(it)}. Suggest them and ask which would work.")
@@ -516,14 +606,19 @@ def _note(fit: dict, ev: dict, other_question: bool, touched: bool) -> str:
             lines.append(f"- Item {n} ({nm}): not the one you checked. Ask which it is: {_opts(it)}.")
         elif e == "dropped":
             lines.append(f"- Item {n} ({nm}): they don't need it any more. Acknowledge briefly.")
+        elif e == "later":
+            lines.append(f"- Item {n} ({nm}): they aren't ready yet. Say: \"No problem, I'll check back in 2 weeks.\"")
         elif e == "qty":
             lines.append(f"- Item {n}: quantity noted: {it['qty']:g}.")
         elif e == "choice":
             lines += _choice_lines(fit, {n: "choice"})
         elif it["state"] == "open" and touched:
-            if it.get("proposed"):
+            if it.get("retype"):
+                lines.append(f"- Item {n}: still waiting for them to type line {it.get('line_no')} of their list. "
+                             "Ask again briefly.")
+            elif it.get("proposed"):
                 o = _opt(it, it["proposed"])
-                lines.append(f"- Item {n}: still waiting for their yes or no to \"{o.get('name')}\"{_price(o)}. "
+                lines.append(f"- Item {n}: still waiting for their yes or no to \"{o.get('name')}\"{_price(o, it)}. "
                              "Ask again briefly.")
             elif it.get("photo_needed") and not it["options"]:
                 lines.append(f"- Item {n}: still unclear. Ask again briefly for a closer photo of the label, or "
@@ -540,9 +635,10 @@ def _note(fit: dict, ev: dict, other_question: bool, touched: bool) -> str:
             lines.append(f"- Item {n}: ask how many they need.")
     if other_question:
         lines.append("- They also asked or said something else: answer it.")
-    if settled(fit):
+    if settled(fit) and not any(i["state"] == "held" for i in fit["items"]):
+        # 22 Dec 2026: not while an item is still on hold (the customer still owes a detail)
         lines.append("Every item is now settled. End by saying that's everything you need: you'll get their "
                      "quotation ready, and the team will check it and send it over.")
-    if settled(fit) or any(e in ("choice", "unknown_left") for e in ev.values()):
+    if settled(fit) or any(e in ("choice", "unknown_left", "retype_team") for e in ev.values()):
         lines.append("This is the normal process for photo enquiries, NOT a hand-over: keep needs_handoff false.")
     return " ".join(lines) + "]"

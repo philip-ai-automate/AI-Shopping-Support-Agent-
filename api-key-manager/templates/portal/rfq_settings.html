@@ -1,0 +1,48 @@
+{% extends "portal/base.html" %}
+{# RFQ Agent › Settings (18 Dec 2026, user; mock-up Da1HUGLWYa6WoKaadh9nP4): your AI Agent
+   sends made-to-order quotations itself; 23 Dec 2026: by default, staff approval only if ticked. Logic: rfq_ai_send.py. #}
+{% block title %}Settings — Autonomous RFQ Agent — PhiXtra Portal{% endblock %}
+{% block head %}{% include "portal/_quotes_css.html" %}
+<style>
+  .pr-crumb{font-size:13px;color:var(--muted);margin-bottom:4px}
+  .pr-crumb a{color:var(--muted);text-decoration:none}
+  .rs-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:12px;max-width:820px}
+  .rs-card h2{margin:0;font-size:15px;color:#0B1D40}
+  .rs-small{color:var(--muted);font-size:12.5px;line-height:1.55}
+  .rs-tick{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;cursor:pointer}
+  .rs-tick input{width:18px;height:18px;margin:2px 0 0;flex:none}
+  .rs-checks{background:#F8FAFC;border:1px solid #E3E8EF;border-radius:10px;padding:10px 14px}
+  .rs-checks ol{margin:6px 0 0;padding-left:20px;font-size:13.5px;line-height:1.7}
+</style>
+{% endblock %}
+{% block content %}
+<div class="qt">
+  <div class="pr-crumb"><a href="{{ url_for('rfq.rfq_requests') }}">Autonomous RFQ Agent</a> › Settings</div>
+  <div class="qt-top"><div><h1>Settings</h1>
+    <div class="rs-small" style="font-size:13.5px">How your AI Agent handles made-to-order quotations.</div></div></div>
+  <form method="post" class="rs-card">
+    <h2>Sending quotations</h2>
+    <div class="rs-small">So your buyer gets the quotation in the chat within seconds of confirming the details, before a competitor replies.</div>
+    <div class="rs-small" style="font-size:13.5px;color:var(--ink)"><b>Your AI Agent sends the quotation itself when every check below is met.</b></div>
+    <div class="rs-checks">
+      <b style="font-size:13.5px;color:#0B1D40">It sends only when all of these are true</b>
+      <ol>
+        <li>Every must-have detail of the product is collected.</li>
+        <li>The buyer has seen the summary and the price in the chat, and said it's right.</li>
+        <li>Every line is priced by your price rules: no line is left for your team to price.</li>
+        <li>The quotation is made in PhiXtra, from your Quotation design.</li>
+      </ol>
+    </div>
+    <div class="rs-small">Your rules in Quotations › Quotation settings › Approvals still apply: when one of them matches, the quotation waits for a manager. The buyer gets an online quotation link, so online quotation links must be on.</div>
+    <label class="rs-tick">
+      <input type="checkbox" name="approve" value="1" {% if s.approve %}checked{% endif %}>
+      <span><b>Staff approve made-to-order quotations before your AI Agent sends them</b>
+      <span class="tip" tabindex="0" style="display:inline-flex;width:16px;height:16px;border-radius:50%;background:#E8EEF8;color:#0B1D40;font-size:10.5px;font-weight:800;align-items:center;justify-content:center;cursor:help" title="When ticked, every made-to-order quotation waits for a manager. Once approved, your AI Agent sends it.">i</span><br>
+      <span class="rs-small">Off unless you tick it.</span></span>
+    </label>
+    <div class="rs-small"><b>What happens then:</b> the quotation is made from your Quotation design and sent in the chat as a link (and by email when the buyer's email is known). It shows in RFQ Agent › Requests as <b>Sent by your AI Agent</b>, and your team gets an alert.</div>
+    <div class="rs-small">Only for made-to-order products. Quotations for listed products (Image to Quotation) always need your team's approval before they are sent.</div>
+    <div><button class="qt-btn dark" type="submit">Save settings</button></div>
+  </form>
+</div>
+{% endblock %}

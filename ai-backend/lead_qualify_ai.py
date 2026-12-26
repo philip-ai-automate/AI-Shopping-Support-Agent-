@@ -156,6 +156,9 @@ def _quote_mode(tenant_id: int, lead_id) -> str:
         try:
             cur.execute("""SELECT status, assigned_to, quote_number, ref_no FROM quote_requests
                             WHERE tenant_id=%s AND lead_id=%s AND status IN ('to_quote','quote_sent')
+                              -- 18 Dec 2026 (user): not while a made-to-order request still misses details
+                              AND NOT (COALESCE(rfq, FALSE) AND status='to_quote'
+                                       AND COALESCE(jsonb_array_length(rfq_missing), 0) > 0)
                             ORDER BY id DESC LIMIT 1""", (tenant_id, lead_id))
             q = cur.fetchone()
         except Exception:
@@ -180,8 +183,75 @@ def _quote_mode(tenant_id: int, lead_id) -> str:
             "stock." % (number or "R-%s" % ref_no, who, who))
 
 
-def addon(tenant_id: int, session_id: str) -> str:
-    """Extra instruction for this chat, or ''. Never raises."""
+_qcache = {}   # tenant_id -> (expires, bool): Quotations and a product list
+
+
+def _quotes_without_crm(tenant_id: int) -> bool:
+    """18 Dec 2026 (user): Quotations (plan tick or add-on) and a product list, also
+    without AI Lead Qualification: the chat reader makes their quotation requests too."""
+    hit = _qcache.get(tenant_id)
+    if hit and hit[0] > time.time():
+        return hit[1]
+    ok = False
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        try:
+            ok = str(tenant_id) == (os.getenv("PLATFORM_TENANT_ID") or "").strip()
+            if not ok:
+                cur.execute("""SELECT 1 FROM tenants t JOIN plan_feature_grants g ON g.plan_id=t.plan_id
+                                WHERE t.id=%s AND g.feature_key='quotes.page'
+                               UNION ALL
+                               SELECT 1 FROM tenant_addons ta
+                                 JOIN addon_feature_grants ag ON ag.addon_slug=ta.addon_slug AND ag.feature_key='quotes.page'
+                                 JOIN plan_addons pa ON pa.slug=ta.addon_slug AND pa.is_active
+                                WHERE ta.tenant_id=%s AND ta.status IN ('active','trial')
+                                  AND (ta.status <> 'trial' OR ta.trial_ends_at IS NULL OR ta.trial_ends_at > NOW())
+                                LIMIT 1""", (tenant_id, tenant_id))
+                ok = cur.fetchone() is not None
+            if ok:
+                cur.execute("SELECT 1 FROM products WHERE tenant_id=%s AND is_active LIMIT 1", (tenant_id,))
+                ok = cur.fetchone() is not None
+                if not ok:
+                    cur.execute("SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' LIMIT 1", (tenant_id,))
+                    ok = cur.fetchone() is not None
+        except Exception:
+            conn.rollback()
+            ok = False
+        cur.close()
+    finally:
+        conn.close()
+    _qcache[tenant_id] = (time.time() + 120, ok)
+    return ok
+
+
+def quote_state(tenant_id: int, session_id: str):
+    """For quote_process.py (18 Dec 2026): None when the listed-products quotation
+    part isn't added, else {"when", "after"}. Added with AI Lead Qualification (as
+    block 4 was) and, since 18 Dec, for every business with Quotations and products.
+    Never raises."""
+    try:
+        s = _settings(int(tenant_id))
+        if not (s and s.get("quotes")):
+            if not _quotes_without_crm(int(tenant_id)):
+                return None
+            s = {"quote_when": _quote_when(int(tenant_id))}
+        known = _known(int(tenant_id), session_id or "") if session_id else {}
+        return {"when": s.get("quote_when", QUOTE_WHEN["1h"]), "after": _quote_mode(int(tenant_id), known.get("lead_id"))}
+    except Exception as e:
+        print("⚠️ lead_qualify_ai.quote_state:", e)
+        return None
+
+
+# Asked by the quotation process (quote_process.py) when it is in the chat: product, quantity,
+# delivery and when needed. CRM lead qualification doesn't ask them again (decided 18 Dec 2026).
+QUOTE_ASKS = ("requirement", "quantity", "delivery_country", "timeline")
+
+
+def addon(tenant_id: int, session_id: str, quote_part: bool = True, quote_process_on: bool = False) -> str:
+    """Extra instruction for this chat, or ''. Never raises.
+    quote_part=False (18 Dec 2026): without the QUOTE REQUESTS text, which
+    quote_process.py now writes; the chat then gets QUALIFYING THE BUYER only."""
     try:
         s = _settings(int(tenant_id))
         if not s:
@@ -202,10 +272,14 @@ def addon(tenant_id: int, session_id: str) -> str:
             mode = _quote_mode(int(tenant_id), known.get("lead_id"))
             if mode:
                 quote = mode       # after handover: no price talk, replaces the quote-request rules
+        if not quote_part:
+            quote = ""
         if not (s["ask"] or s.get("questions")):
             return quote
         missing = []
         for f in s["ask"]:
+            if quote_process_on and f in QUOTE_ASKS:
+                continue
             v = known.get(LEAD_COLS[f])
             if f == "company" and v and (str(v).startswith("+") or "@" in str(v)):
                 v = None        # the lead is only named after their number / email

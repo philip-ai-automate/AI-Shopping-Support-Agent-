@@ -31,11 +31,15 @@
 
 {% elif s.key == 'products' %}
     {% set what_word = 'products and services' if p.sells == 'both' else ('services' if svc else 'products') %}
+    {# 23 Dec 2026: says where the products really come from (same answer as My Products & Services). #}
+    {% set src = prod.src or {} %}
     {% if prod.count %}
-      {% if k == 'woo' %}<div class="ab-ok">{{ prod.count }} products come from WooCommerce through the PhiXtra plugin. New products, price and stock changes reach your AI Agent by themselves.</div>
-      {% elif k == 'shopify' %}<div class="ab-ok">{{ prod.count }} products come from your Shopify store{{ ', including your B2B catalogues,' if b2b else '' }} and update by themselves.</div>
+      {% if src.app %}<div class="ab-ok">{{ prod.count }} {{ what_word }} come from {{ {'Excel': 'your Excel sheet', 'Google Sheets': 'your Google Sheet'}.get(src.app, src.app) }} and stay up to date by themselves.</div>
+      {% elif src['from'] == 'list' %}<div class="ab-ok">{{ prod.count }} {{ what_word }} come from your uploaded Excel or CSV list{{ ' and the ones you added by hand' if src.own else '' }}. To change a price, change it in your list and upload it again.</div>
+      {% elif k == 'woo' and src['from'] == 'shop' %}<div class="ab-ok">{{ prod.count }} products come from WooCommerce through the PhiXtra plugin. New products, price and stock changes reach your AI Agent by themselves.</div>
+      {% elif k == 'shopify' and src['from'] == 'shop' %}<div class="ab-ok">{{ prod.count }} products come from your Shopify store{{ ', including your B2B catalogues,' if b2b else '' }} and update by themselves.</div>
       {% else %}<div class="ab-ok">Your AI Agent knows {{ prod.count }} {{ what_word }}.</div>{% endif %}
-      {% if prod.rows and k not in ('woo', 'shopify') %}
+      {% if prod.rows and src['from'] != 'shop' %}
       <div class="ab-tw"><table class="ab-tbl"><thead><tr><th>{{ 'Product or service' if p.sells == 'both' else ('Service' if svc else 'Product') }}</th><th class="r">Price</th></tr></thead><tbody>
         {% for r in prod.rows %}<tr><td>{{ r.title }}</td><td class="r">{% if r.price_min %}{{ r.currency or '' }} {{ '%.2f'|format(r.price_min) }}{% else %}–{% endif %}</td></tr>{% endfor %}
       </tbody></table></div>{% endif %}
@@ -43,6 +47,7 @@
       {% if k == 'wa' and info.site_read %}
       {% elif k == 'wa' %}<div data-f="products"><span class="ab-l ab-req">At least one {{ 'product or service' if p.sells == 'both' else ('service' if svc else 'product') }}</span>
         <div class="ab-warn">Your AI Agent doesn't know any of your {{ what_word }} yet, so it can't give prices.</div>{{ err('products', 'Add at least one product or service.' if p.sells == 'both' else ('Add at least one service.' if svc else 'Add at least one product.')) }}</div>
+      {% elif k == 'woo' and not src.woo_shop %}<div class="ab-note">Upload your list from Excel, or add your {{ what_word }} here. If you have a WooCommerce shop, the PhiXtra plugin can send them instead: in the plugin's Products tab, choose All published products and click Save.</div>
       {% elif k == 'woo' %}<div class="ab-note">Your WooCommerce products reach your AI Agent through the PhiXtra plugin. In the plugin's Products tab, choose All published products and click Save.</div>
       {% elif k == 'shopify' %}<div class="ab-note">Your products come from your Shopify store through the PhiXtra app. They usually arrive within a few minutes of installing it.</div>
       {% else %}<div class="ab-note">Your AI Agent can read your products from your website, or you can upload a list.</div>{% endif %}
@@ -52,8 +57,8 @@
     {# 11 Dec 2026: everything is done here. The products list opens in a panel on this page. #}
     <div class="ab-acts">
       <button class="ab-btn line sm" type="button" data-panel="prodPanel" data-src="{{ url_for('portal.products') }}?tab=own" title="See, search, add, change or delete your {{ what_word }} here on this page">{% if prod.count %}See and change them{% else %}Add {{ what_word }}{% endif %}</button>
-      {% if k in ('wa', 'custom') %}<button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.data_sources') }}" data-pop-title="Add from Excel" title="Upload an Excel or CSV list, in a pop-up on this page">Add from Excel</button>{% endif %}
-      {% if k == 'woo' %}<button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.woo_sync') }}" data-pop-title="WooCommerce products" title="See when your WooCommerce products last arrived, in a pop-up on this page">WooCommerce sync</button>{% endif %}
+      {% if k in ('wa', 'custom', 'woo') and not src.app %}<button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.data_sources') }}" data-pop-title="Add from Excel" title="Upload an Excel or CSV list, in a pop-up on this page">Add from Excel</button>{% endif %}
+      {% if k == 'woo' and src.woo_shop %}<button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.woo_sync') }}" data-pop-title="WooCommerce products" title="See when your WooCommerce products last arrived, in a pop-up on this page">WooCommerce sync</button>{% endif %}
       {% if k == 'shopify' %}<button class="ab-btn line sm" type="button" data-pop="{{ url_for('portal.shopify_store') }}" data-pop-title="Shopify products" title="See when your Shopify products last arrived and read them again, in a pop-up on this page">Shopify sync</button>{% endif %}
     </div>
     <div class="ab-panel" id="prodPanel" hidden><div class="ab-panel-h"><b>Your {{ what_word }}</b><button type="button" class="ab-link" data-panel-close="prodPanel" title="Close this list">Close</button></div><iframe title="Your {{ what_word }}" loading="lazy"></iframe></div>
@@ -123,8 +128,8 @@
     </div>
     <div class="ab-two">
       <div data-f="del"><label class="ab-l{% if not info.site_read %} ab-req{% endif %}" for="f-del">Where you deliver</label><input class="ab-in" id="f-del" name="del" maxlength="300" value="{{ p.del }}" placeholder="UK mainland and Ireland">{{ err('del', 'Add where you deliver.') }}</div>
-      <div><label class="ab-l" for="f-pay">Payment terms</label><input class="ab-in" id="f-pay" name="payment_terms" maxlength="300" value="{{ payment_terms }}" placeholder="30 days from invoice for account customers" title="Your AI Agent gives these when asked. Your quotations print them too.">
-        <div class="ab-hint">Your quotations print these too.</div></div>
+      {% if 'terms' in (p.do or []) %}<div><label class="ab-l" for="f-pay">Payment terms</label><input class="ab-in" id="f-pay" name="payment_terms" maxlength="300" value="{{ payment_terms }}" placeholder="30 days from invoice for account customers" title="Your AI Agent gives these when asked. Your quotations print them too.">
+        <div class="ab-hint">You set these; your AI Agent never changes them. Your quotations print them too.</div></div>{% endif %}
     </div>
 
 {% elif s.key == 'bookings' %}
@@ -149,12 +154,18 @@
     {% if info.site_read %}<div class="ab-hint">If anything you write here is different from your website, your AI Agent uses what you write here.</div>{% endif %}
 
 {% elif s.key == 'pay' %}
+    {# Every business (23 Dec 2026). A B2B business with "Explain trade terms" ticked has it in Trade terms instead. #}
+    <div><label class="ab-l" for="f-pay">Payment terms</label><input class="ab-in" id="f-pay" name="payment_terms" maxlength="300" value="{{ payment_terms }}" placeholder="For example: 30 days from invoice" title="Your AI Agent gives these when asked. Your quotations print them too.">
+        <div class="ab-hint">You set these; your AI Agent never changes them. It gives them when a customer asks, and your quotations print them.</div></div>
+    {% if not b2b %}
     {% if k in ('woo', 'shopify') %}<div class="ab-hint" style="margin:0">Your checkout in {{ 'WooCommerce' if k == 'woo' else 'Shopify' }} still decides how people actually pay. This only lets your AI Agent answer the question.</div>{% endif %}
     {% if info.site_read %}<div class="ab-note">{{ site_read_line }}<br><b>If the ways customers can pay are not on your website, tick them below.</b></div>{% endif %}
     <input type="hidden" name="pay_shown" value="1">
+    <span class="ab-l">Ways to pay</span>
     <div class="ab-chk">{% for key, label in pay_opts %}<label><input type="checkbox" name="pay_{{ key }}" value="1"{% if (p.pay or {}).get(key) %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>
     <div><label class="ab-l" for="f-pay_other">Anything to add</label><input class="ab-in" id="f-pay_other" name="pay_other" maxlength="300" value="{{ p.pay_other }}" placeholder="{{ 'For example: Fixed monthly fee for bookkeeping clients' if svc else 'For example: No cash on delivery outside the UK' }}"></div>
     {% if info.site_read %}<div class="ab-hint">If anything you tick here is different from your website, your AI Agent uses what you tick here.</div>{% endif %}
+    {% endif %}
 
 {% elif s.key == 'faq' %}
     <div class="ab-hint" style="margin:0">Add the questions your team answers again and again. Your AI Agent uses your exact answer.</div>
@@ -283,18 +294,23 @@
 
 {% elif s.key == 'instr' and one %}
     <div class="ab-hint" style="margin:0;color:#475569">Used on every channel: WhatsApp, website chat, email and Messenger.</div>
-    <details class="ab-item" style="background:#F5F3FF;border-color:#DDD6FE" title="PhiXtra's standard instruction, filled in with your business name">
-      <summary style="cursor:pointer;font-weight:700;color:#4C1D95;font-size:13.5px">Standard instruction from PhiXtra · show the full text</summary>
-      <div class="ab-hint" style="margin:6px 0">Your AI Agent already follows this. What you entered on this page is added after it, so you don't need to write anything.</div>
-      <pre style="white-space:pre-wrap;font-family:inherit;font-size:12.5px;line-height:1.55;margin:0;background:#fff;border:1px solid #E9E5FF;border-radius:10px;padding:10px 12px;color:#1E293B">{{ one.body }}</pre>
+    <div><label class="ab-l" for="f-instr">Your AI Agent's instruction</label>
+      <input type="hidden" name="instruction_shown" value="1">
+      <textarea class="ab-ta" id="f-instr" name="ai_instruction" maxlength="20000" style="min-height:220px" title="Filled in with PhiXtra's standard instruction and your business name. Change, remove or add any line.">{{ one.text }}</textarea>
+      <div class="ab-hint">{% if one.edited %}This is your own version of the instruction.{% else %}Filled in with PhiXtra's standard instruction and your business name. Your AI Agent follows it as it is until you change it.{% endif %} Change, remove or add any line.{% if one.rfq_lines %} Your instruction comes before anything PhiXtra adds for your features, such as the RFQ Agent.{% endif %}</div></div>
+    {% if one.rfq_lines %}
+    {# Autonomous RFQ Agent (17 Dec 2026, board 2b): the exact rules the AI Agent is given, from rfq_note.py #}
+    <details class="ab-item" style="background:#F5F3FF;border-color:#DDD6FE" title="Set by PhiXtra for the RFQ Agent. The same for every business.">
+      <summary style="cursor:pointer;font-weight:700;color:#4C1D95;font-size:13.5px">Added for the RFQ Agent <span style="font-size:11px;font-weight:700;background:#6941C6;color:#fff;border-radius:999px;padding:1px 7px;margin-left:4px">New</span> · show what it does</summary>
+      <div class="ab-hint" style="margin:6px 0">The same for every business. Turned on when you switch on Made to order for a product{% if not one.rfq_products %}: no product is made to order yet, so your AI Agent doesn't use these now{% endif %}.</div>
+      <b style="font-size:13px;color:#0B1D40">Made-to-order products</b>
+      <ul style="margin:4px 0 8px;padding-left:18px;font-size:12.5px;line-height:1.55;color:#1E293B">{% for l in one.rfq_lines %}<li>{{ l }}</li>{% endfor %}</ul>
+      <div class="ab-hint" style="margin:0"><b>Product details are not kept here.</b> When a customer asks for a made-to-order product, PhiXtra adds that product's details from <a href="{{ url_for('portal.products', mto='1', tab='own') }}">My Products &amp; Services</a> to that chat only, with the details still missing{% if one.rfq_price_rules %} and, from your <a href="{{ url_for('rfq.price_rules') }}">price rules</a>, the price{% endif %}. You can see this in <a href="#testChat">Try a test chat</a>.</div>
     </details>
-    <div><label class="ab-l" for="f-ownrules">Your own rules <span style="font-weight:400;color:#64748B">· optional</span></label>
-      <input type="hidden" name="own_rules_shown" value="1">
-      <textarea class="ab-ta" id="f-ownrules" name="ai_own_rules" maxlength="20000" style="min-height:120px" placeholder="For example: Ask for the customer's company name before preparing a quotation." title="Write one rule per line, in your own words. Where a rule differs from the standard instruction, your rule wins.">{{ one.own }}</textarea>
-      <div class="ab-hint">Write one rule per line, in your own words.</div></div>
+    {% endif %}
     <div class="ab-item" style="background:#F8FAFC" title="Set by PhiXtra to protect your business and your customers. They can't be removed.">
       <b style="font-size:13.5px;color:#0B1D40">Always followed</b>
-      <ul style="margin:2px 0 0;padding-left:18px;font-size:13px;color:#334155">{% for l in one.always %}<li>{{ l }}</li>{% endfor %}<li>If one of your own rules goes against these, these win.</li></ul>
+      <ul style="margin:2px 0 0;padding-left:18px;font-size:13px;color:#334155">{% for l in one.always %}<li>{{ l }}</li>{% endfor %}<li>If your instruction goes against these, these win.</li></ul>
     </div>
 
 {% elif s.key == 'else' %}
@@ -314,7 +330,7 @@
         <textarea class="ab-ta" id="f-hc" name="hold_closed" maxlength="300" style="min-height:52px" title="{{ hold_token }} is filled in from your team's hours, for example 9:00 tomorrow. It must stay in the message.">{{ hold.closed }}</textarea>
         <div class="ab-hint">{{ hold_token }} is filled in from your team's hours, for example "9:00 tomorrow".</div></div>
       <div class="ab-acts"><button class="ab-btn line sm" type="button" id="holdStd" data-o="{{ hold.open_std }}" data-c="{{ hold.closed_std }}" title="Put the original wording back in both boxes">Use standard wording</button><span class="ab-hint">Your AI Agent sends these in the customer's own language.</span></div>
-      <div class="ab-ok" style="margin:0"><b>Your AI Agent learns from your team's answers, by itself.</b> When your team answers a question your AI Agent couldn't, it adds the answer to Common questions and uses it with the next customer. It only keeps answers that are true for every customer, never one customer's price, order or personal details. When it isn't sure, it adds a draft for you to check. Your team can also press <b>Save this answer for future customers</b> in the Inbox.</div>
+      <div class="ab-ok" style="margin:0"><b>Your team decides which answers your AI Agent reuses.</b> When your team answers a customer in the Inbox, they can tick <b>Your AI Agent can use this answer for all customers</b>. It is then added to Common questions. Not ticked, only that customer gets the answer. A wrong one can be undone in the same chat.</div>
     </div>
 {% endif %}
   </div>

@@ -1,0 +1,268 @@
+{% extends "portal/base.html" %}
+{% block title %}Google Sheets — PhiXtra Portal{% endblock %}
+
+
+{% block content %}
+{# Google Sheets (21 Dec 2026), from approved mock-up 88yfncQRqwnwVH9EbaLazx. gsheets_routes.page. #}
+<div class="hs-page">
+<div class="hs-head"><div class="hs-logo lg" aria-hidden="true">GS</div><div>
+  <h1 class="hs-h1">Google Sheets</h1>
+  <div class="hs-lead">Your products and prices straight from your Google Sheet. Change a price or add a product in the sheet and your AI Agent has it within 5 minutes, with nothing to upload.</div>
+</div></div>
+
+<section class="hs-i2q" aria-label="Image to Quotation with your Google Sheet">
+  <div class="k">IMAGE TO QUOTATION WITH YOUR GOOGLE SHEET</div>
+  <div class="h">A customer sends a photo. The quote is ready for your approval in minutes.</div>
+  <div class="hs-steps">
+    <div class="hs-step"><div class="n">STEP 1</div><div class="t">Customer sends a photo</div><div class="d">On WhatsApp, email, Messenger or your website chat.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 2</div><div class="t">Matched to your sheet</div><div class="d">Your AI Agent finds the product in your Google Sheet and confirms the details (size, model, quantity) with the customer.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 3</div><div class="t">Quote drafted for approval</div><div class="d">Priced from your sheet. Your salesperson approves and sends it.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 4</div><div class="t">Always your latest prices</div><div class="d">Change the sheet and the next quote uses the new price.</div></div>
+  </div>
+</section>
+
+{% if not link %}
+<div class="hs-card">
+  <div class="hs-title" style="font-size:16px">Connect your Google Sheet</div>
+  <div class="hs-sub" style="font-size:13.5px;color:#475467">Sign in with your Google account, then pick the sheet with your products.</div>
+  <div class="hs-note info"><b>Before you start</b>
+    <ul style="margin:6px 0 0;padding-left:18px">
+      <li>Your products are in one tab of a Google Sheet, one product per row, with column names in the first row.</li>
+      <li>PhiXtra can only open the sheet you pick. It can't see your other files.</li>
+    </ul></div>
+  {% if not configured %}<div class="hs-note warn">The Google Sheets connection is being set up by PhiXtra and isn't available yet.</div>{% endif %}
+  {% if configured %}<div class="hs-acts"><a class="btn btn-primary" href="{{ url_for('gsheets.connect') }}" title="Sign in with your Google account and pick your sheet">Connect Google Sheets</a></div>{% endif %}
+</div>
+
+{% elif choose %}
+<div class="hs-card">
+  <div class="hs-cardhead"><div class="hs-title" style="font-size:16px">Pick your Google Sheet <span class="hs-tip" title="Google's own file window opens. Pick the sheet with your products. PhiXtra gets access to that file only.">?</span></div>
+    {% if settings.file_id %}<a class="btn btn-sm" href="{{ url_for('gsheets.page') }}">Cancel</a>{% endif %}</div>
+  <div class="hs-sub" style="font-size:13.5px;color:#475467">Google's file window opens on top of this page. Search or browse your Google Drive, pick the sheet with your products, and press Select. PhiXtra can open only the sheet you pick.</div>
+  <div class="hs-note warn" id="gsErr" hidden></div>
+  <form method="post" action="{{ url_for('gsheets.choose_file') }}" class="hs-form" style="gap:10px" id="gsForm">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <input type="hidden" name="file_id" id="gsFile">
+    <div class="xl-file" id="gsPicked" hidden style="cursor:default"><div class="xl-ic" aria-hidden="true">GS</div>
+      <div><b style="color:#0B1D40" id="gsName"></b><div class="hs-sub">Picked in Google's file window</div></div></div>
+    <div class="hs-acts">
+      <button class="btn btn-primary" type="submit" id="gsUse" hidden title="Use this sheet and set up its columns">Use this sheet</button>
+      <button class="btn" type="button" id="gsPick" title="Open Google's file window">Pick your sheet</button>
+    </div>
+  </form>
+  {% if not settings.file_id %}
+  <form method="post" action="{{ url_for('gsheets.disconnect') }}" style="margin:0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <button class="btn btn-sm" type="submit" title="Stop connecting Google Sheets. Nothing in your Google Drive changes.">Disconnect</button>
+  </form>
+  {% endif %}
+</div>
+<script>
+(function(){
+  var KEY={{ picker_key|tojson }}, APP={{ app_id|tojson }}, TOKEN_URL={{ url_for('gsheets.picker_token')|tojson }};
+  var btn=document.getElementById('gsPick'), err=document.getElementById('gsErr'), ready=false, opened=false;
+  function fail(t){ err.textContent=t; err.hidden=false; }
+  function open(){
+    err.hidden=true;
+    if(!ready){ fail('Google\'s file window is still loading. Please try again in a moment.'); return; }
+    fetch(TOKEN_URL,{credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){return r.json();}).then(function(d){
+      if(!d||!d.ok){ fail((d&&d.error)||'Please connect Google Sheets again.'); return; }
+      var view=new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setIncludeFolders(true).setMode(google.picker.DocsViewMode.LIST);
+      new google.picker.PickerBuilder().addView(view).setOAuthToken(d.token).setDeveloperKey(KEY).setAppId(APP)
+        .enableFeature(google.picker.Feature.SUPPORT_DRIVES).setTitle('Pick the sheet with your products')
+        .setCallback(function(res){
+          if(res[google.picker.Response.ACTION]!==google.picker.Action.PICKED) return;
+          var doc=res[google.picker.Response.DOCUMENTS][0];
+          document.getElementById('gsFile').value=doc[google.picker.Document.ID];
+          document.getElementById('gsName').textContent=doc[google.picker.Document.NAME];
+          document.getElementById('gsPicked').hidden=false; document.getElementById('gsUse').hidden=false;
+          btn.textContent='Pick another sheet';
+        }).build().setVisible(true);
+    }).catch(function(){ fail('PhiXtra couldn\'t reach Google. Please try again.'); });
+  }
+  btn.addEventListener('click',open);
+  window.gsPickerLoaded=function(){ gapi.load('picker',function(){ ready=true; if(!opened){ opened=true; {% if not settings.file_id %}open();{% endif %} } }); };
+})();
+</script>
+<script src="https://apis.google.com/js/api.js" onload="gsPickerLoaded()" async defer></script>
+
+{% else %}
+<div class="hs-card">
+  <div class="hs-row">
+    <div class="hs-logo" aria-hidden="true">GS</div>
+    <div>
+      <div class="hs-title">{{ settings.file_name or 'Your Google Sheet' }}</div>
+      <div class="hs-sub">
+        {% if link.status == 'active' %}<span class="hs-ok">Connected</span> by {{ link.connected_by }} on {{ link.connected_at.strftime('%d %b %Y') }}{% if link.google_user %} · {{ link.google_user }}{% endif %}
+        {% else %}<span class="hs-warn">Needs reconnecting</span> — {{ link.last_error or 'Microsoft sign-in expired' }}{% endif %}
+      </div>
+    </div>
+  </div>
+  {% if problem %}<div class="hs-note warn">{{ problem }}</div>{% endif %}
+  {% if settings.last_problem and settings.products_from == 'gsheets' %}<div class="hs-note warn">Last read didn't work: {{ settings.last_problem }}</div>{% endif %}
+  <div class="hs-acts">
+    {% if configured and link.status != 'active' %}<a class="btn btn-primary" href="{{ url_for('gsheets.connect') }}">Connect Google Sheets again</a>{% endif %}
+    {% if link.status == 'active' and settings.setup_done and not request.args.get('edit') %}<a class="btn" href="{{ url_for('gsheets.page', edit=1) }}#settings" title="Tab, columns and whether your products come from this sheet">Sheet settings</a>{% endif %}
+    {% if settings.web_url %}<a class="btn" href="{{ settings.web_url }}" target="_blank" rel="noopener" title="Opens the sheet in Google Sheets in a new tab">Open in Google Sheets</a>{% endif %}
+    {% if link.status == 'active' %}<a class="btn" href="{{ url_for('gsheets.page', change=1) }}" title="Pick another sheet. Its columns are set up again.">Change sheet</a>{% endif %}
+    <form method="post" action="{{ url_for('gsheets.disconnect') }}"
+          onsubmit="return confirm('Disconnect Google Sheets? Your AI Agent stops using the products from this sheet. Your sheet stays as it is in Google Drive.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+      <button class="btn" type="submit" title="Your AI Agent stops using the products from this sheet. Your sheet stays as it is in Google Drive.">Disconnect</button></form>
+  </div>
+</div>
+
+{% if link.status == 'active' %}
+{% set _editing = not settings.setup_done or request.args.get('edit') %}
+<div class="hs-card" id="settings">
+  <div class="hs-cardhead"><div class="hs-title" style="font-size:16px">Sheet settings</div>
+    {% if not _editing %}<a class="btn btn-sm" href="{{ url_for('gsheets.page', edit=1) }}#settings">Edit</a>{% endif %}</div>
+  {% if not settings.setup_done %}
+  <div class="hs-note info"><b>Finish setting up Google Sheets.</b> Choose the tab, tell PhiXtra which column is which, and press Save.</div>
+  {% endif %}
+  {% if _editing and not request.args.get('edit') %}
+  <div class="hs-acts"><a class="btn btn-primary" href="{{ url_for('gsheets.page', edit=1) }}#settings">Set up the columns</a></div>
+  {% else %}
+  <form method="post" action="{{ url_for('gsheets.settings') }}" class="hs-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <fieldset {% if not _editing %}disabled{% endif %} style="border:0;margin:0;padding:0;display:grid;gap:14px;min-width:0">
+    {% set _o = others or {} %}
+    {% set _kept = [] %}
+    {% if _o.list %}{% set _ = _kept.append('your uploaded list (' ~ _o.list ~ ' product' ~ ('s' if _o.list != 1 else '') ~ ')') %}{% endif %}
+    {% if _o.shop %}{% set _ = _kept.append('your ' ~ (shop_name or 'shop') ~ ' products (' ~ _o.shop ~ ')') %}{% endif %}
+    {% if _o.site %}{% set _ = _kept.append("your website's product pages (" ~ _o.site ~ ')') %}{% endif %}
+    <div><label>Are your products and prices in this Google Sheet? <span class="hs-tip" title="Choose Yes to use this sheet's products. Only they then show in My Products &amp; Services. Your other products are switched off and kept, and come back if you choose No.">?</span></label>
+      <label class="hs-radio"><input type="radio" name="products_from" value="gsheets" required {% if settings.products_from == 'gsheets' or not settings.setup_done %}checked{% endif %}>
+        <span><b>Yes, use this sheet.</b> Every row becomes a product in PhiXtra, with its price, category, stock and picture, and stays up to date. Image to Quotation matches customer photos to them and quotes their prices.</span></label>
+      <label class="hs-radio"><input type="radio" name="products_from" value="no" required {% if settings.products_from != 'gsheets' and settings.setup_done %}checked{% endif %}>
+        <span><b>No.</b> Your products come from where you set them up in <a href="{{ url_for('portal.products') }}#product-source">My Products &amp; Services</a>.</span></label>
+      {% if _kept %}<div class="hs-sub">{% if settings.products_from == 'gsheets' %}Switched off and kept: {{ _kept|join(', ') }}. Choose No to use them again.{% else %}Choosing Yes switches off {{ _kept|join(', ') }}. They are kept, so choosing No later brings them back.{% endif %}</div>{% endif %}
+    </div>
+
+    {% if sheets %}
+    <div class="hs-2col">
+      <div><label for="xlSheet">Tab <span class="hs-tip" title="The tab in your Google Sheet that holds your products.">?</span></label>
+        <select id="xlSheet" name="sheet">{% for s in sheets %}<option value="{{ s }}" {% if s == sheet %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+      <div><label for="xlHr">Row with column names <span class="hs-tip" title="The row that names your columns, for example Item code, Description, Price. Products start on the row under it.">?</span></label>
+        <select id="xlHr" name="header_row">{% for n in range(1, 11) %}<option value="{{ n }}" {% if n == header_row %}selected{% endif %}>Row {{ n }}</option>{% endfor %}</select></div>
+    </div>
+
+    <div><label>Which column is which? <span class="hs-tip" title="Tell PhiXtra which of your columns holds each detail. Name and price are needed; the others are optional.">?</span></label>
+      {% if heads %}
+      <div class="xl-map">
+        {% for key, label, req in fields %}
+        <div><label for="xlc_{{ key }}">{{ label }}{% if req %} *{% endif %}</label>
+          <select id="xlc_{{ key }}" name="col_{{ key }}" {% if req %}data-req="1"{% endif %}>
+            <option value="">{% if req %}Choose a column{% else %}Not in my sheet{% endif %}</option>
+            {% for h in heads %}<option value="{{ h }}" {% if cmap.get(key) == h %}selected{% endif %}>{{ h }}</option>{% endfor %}
+          </select></div>
+        {% endfor %}
+      </div>
+      {% else %}<div class="hs-note warn">Row {{ header_row }} of this tab is empty. Choose the row with your column names.</div>{% endif %}
+    </div>
+
+    {% if preview %}
+    <div><label>First rows, as PhiXtra reads them <span class="hs-tip" title="A check that the columns are right. Change a column above if a value is in the wrong place, then press Save.">?</span></label>
+      <div style="overflow-x:auto"><table class="hs-tbl" style="min-width:560px">
+        <thead><tr><th scope="col" style="width:34%">Product name</th><th scope="col" style="width:16%">Price</th><th scope="col" style="width:20%">Category</th><th scope="col" style="width:14%">Stock</th><th scope="col" style="width:16%">Picture</th></tr></thead>
+        <tbody>{% for p in preview %}
+          <tr><td>{{ p.name or '—' }}</td><td>{% if p.price_on_request %}Price on request{% else %}{{ p.price }}{% endif %}</td><td>{{ p.category or '—' }}</td>
+            <td>{{ '—' if p.stock_quantity == 999 else p.stock_quantity }}</td><td>{{ 'Yes' if p.image_url else 'No' }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      <div class="hs-sub" style="margin-top:6px">A row with no price shows as Price on request.</div>
+    </div>
+    {% endif %}
+    {% elif not problem and not _editing %}
+    <div class="hs-sub">Tab: <b>{{ settings.sheet or '—' }}</b> · column names in row {{ settings.header_row or 1 }} · product name from <b>{{ (settings.column_map or {}).get('name') or '—' }}</b>, price from <b>{{ (settings.column_map or {}).get('price') or '—' }}</b>.</div>
+    {% endif %}
+    </fieldset>
+
+    {% if _editing %}
+    <div class="hs-acts"><button class="btn btn-primary" type="submit" {% if not heads %}disabled{% endif %}>Save</button>
+      {% if settings.setup_done %}<a class="btn" href="{{ url_for('gsheets.page') }}">Cancel</a>{% endif %}</div>
+    {% endif %}
+  </form>
+  <script>
+  (function(){
+    var sh=document.getElementById('xlSheet'), hr=document.getElementById('xlHr'), base="{{ url_for('gsheets.page', edit=1) }}";
+    function go(){ location.href=base+'&sheet='+encodeURIComponent(sh.value)+'&hr='+encodeURIComponent(hr.value)+'#settings'; }
+    if(sh) sh.addEventListener('change',go); if(hr) hr.addEventListener('change',go);
+    var yes=document.querySelector('input[name=products_from][value=gsheets]');
+    function req(){ document.querySelectorAll('select[data-req]').forEach(function(s){ s.required=!!(yes&&yes.checked); }); }
+    document.querySelectorAll('input[name=products_from]').forEach(function(r){ r.addEventListener('change',req); }); req();
+  })();
+  </script>
+  {% endif %}
+
+  {% if settings.products_from == 'gsheets' %}
+  {% set _sy = settings.sync or {} %}
+  <div class="hs-sync" id="gs-sync" data-status="{{ url_for('gsheets.sync_status') }}">
+    <div class="hs-sync-head">
+      <div class="c" id="hsCount">{% if settings.items_synced_at %}<b>{{ settings.items_count or 0 }} product{{ 's' if settings.items_count != 1 }}</b> from your Google Sheet, read again every 5 minutes.
+        {% else %}Reading your Google Sheet now: your products appear in My Products &amp; Services within a minute.{% endif %}</div>
+      <form method="post" action="{{ url_for('gsheets.read_now') }}" style="margin:0" id="hsSyncForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+        <button class="btn btn-primary" type="submit" id="hsSyncBtn" title="Read your Google Sheet again now">Sync products now</button>
+      </form>
+    </div>
+    {% if settings.renamed %}<div class="hs-sub">{{ settings.renamed }} row{{ 's' if settings.renamed != 1 }} had a product name already used, so &ldquo;(row N)&rdquo; was added to {{ 'its' if settings.renamed == 1 else 'their' }} name. Give each product its own name in the sheet to remove it.</div>{% endif %}
+    <div id="hsSyncBox" {% if not _sy.stage %}hidden{% endif %}>
+      <div class="hs-bar" id="hsBar"><div></div></div>
+      <div class="hs-sync-line" style="margin-top:8px"><span id="hsSyncText"></span><b id="hsSyncPct"></b></div>
+    </div>
+  </div>
+  <script>
+  (function(){
+    var box=document.getElementById('gs-sync'); if(!box) return;
+    var url=box.getAttribute('data-status'), btn=document.getElementById('hsSyncBtn'), form=document.getElementById('hsSyncForm');
+    var wrap=document.getElementById('hsSyncBox'), bar=document.getElementById('hsBar'), txt=document.getElementById('hsSyncText'),
+        pct=document.getElementById('hsSyncPct'), RUN=['starting','reading','saving','learning'], timer=null;
+    function draw(s){
+      if(!s||!s.stage){wrap.hidden=true;return;}
+      wrap.hidden=false;
+      var st=s.stage, p=0, t='Syncing products…';
+      if(st==='reading'){p=20;}
+      else if(st==='saving'){p=45+Math.round(40*(s.saved||0)/Math.max(s.total||1,1));}
+      else if(st==='learning'){p=90;}
+      else if(st==='done'){p=100;var n=(s.result||{}).total||0;t='Completed: '+n.toLocaleString()+' product'+(n===1?'':'s')+' synced';
+        var c=document.getElementById('hsCount'); if(c) c.innerHTML='<b>'+n.toLocaleString()+' product'+(n===1?'':'s')+'</b> from your Google Sheet, read again every 5 minutes.';}
+      else if(st==='error'){p=100;t='Sync didn\'t finish: '+(s.error||'please try again.');}
+      bar.className='hs-bar'+(st==='done'?' done':st==='error'?' err':'');
+      bar.firstElementChild.style.width=p+'%';
+      txt.textContent=t; pct.textContent=st==='error'?'':p+'%';
+      var running=RUN.indexOf(st)>=0;
+      btn.disabled=running; btn.textContent=running?'Syncing…':'Sync products now';
+      if(running&&!timer){timer=setInterval(poll,2000);} if(!running&&timer){clearInterval(timer);timer=null;}
+    }
+    function poll(){fetch(url,{credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){return r.json();}).then(function(d){if(d&&d.ok)draw(d.sync);}).catch(function(){});}
+    form.addEventListener('submit',function(e){
+      e.preventDefault(); draw({stage:'starting'});
+      fetch(form.action,{method:'POST',body:new FormData(form),credentials:'same-origin',headers:{'X-Requested-With':'fetch','Accept':'application/json'}})
+        .then(function(r){return r.json();}).then(function(d){ if(d&&d.sync) draw(d.sync); if(!timer) timer=setInterval(poll,2000); })
+        .catch(function(){ form.submit(); });
+    });
+    poll();
+  })();
+  </script>
+  {% endif %}
+</div>
+{% endif %}
+{% endif %}
+
+<div class="hs-card">
+  <div class="hs-title" style="font-size:16px">How it works</div>
+  <ol class="hs-how">
+    <li>Connect once for the whole business with your Google account, and pick your sheet in Google's file window.</li>
+    <li>Choose the tab and tell PhiXtra which column is which: product name, price, category, description, stock and picture link.</li>
+    <li>Every row becomes a product in My Products &amp; Services, marked From Google Sheets.</li>
+    <li>A customer sends a photo. Your AI Agent matches it to your products and confirms the details with the customer.</li>
+    <li>Change a price, add a row or delete one in the sheet, and PhiXtra has it within 5 minutes. A deleted row stops being offered.</li>
+    <li>PhiXtra only reads your sheet. It never changes, moves or deletes it, and can't open your other files.</li>
+  </ol>
+</div>
+</div>
+{% endblock %}

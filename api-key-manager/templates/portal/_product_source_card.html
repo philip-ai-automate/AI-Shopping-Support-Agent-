@@ -1,0 +1,282 @@
+{#- My Products & Services: where the products come from (21 Dec 2026, mock-up
+    AC6iDyPeZo3WyBYEG4TxCS approved). 1) source card, 2) Change where products come
+    from (always shown, under the card). One source at a time; the others are kept.
+    Same actions as _product_source_box.html (still used on Sync / Connect Website). -#}
+{% set ps = product_source() if product_source is defined else None %}
+{% if ps %}
+{% set _csrf = csrf_token() if csrf_token is defined else '' %}
+{% set _can_site = staff_can_open('portal.store_info_website_read_products') %}
+{% set n = ps.counts %}
+{% set h = ps.held or {} %}
+{% set _app = ps.source in ('hubspot', 'xero', 'bc', 'xl', 'gs') %}
+{% set _bc_n = ps.bc_items|length %}
+{% set _xl_n = ps.xl_items|length %}
+{% set _gs_n = ps.gs_items|length %}
+{#- Kept products come back through the app that holds them (Business Central 21 Dec 2026). -#}
+{% set _off_url = url_for('xero.products_off') if ps.source == 'xero' else url_for('bc.products_off') if ps.source == 'bc' else (url_for('excel.products_off') if ps.source == 'xl' else (url_for('gsheets.products_off') if ps.source == 'gs' else url_for('hubspot.products_off'))) %}
+{% set _off_name = 'Xero items' if ps.source == 'xero' else 'Business Central items' if ps.source == 'bc' else ('Excel sheet products' if ps.source == 'xl' else ('Google Sheet products' if ps.source == 'gs' else 'HubSpot products')) %}
+{% set _hs_n = ps.hubspot_items|length %}
+{% set _xe_n = ps.xero_items|length %}
+{% set _shop_title = 'Your Shopify store' if ps.is_shopify else 'Your WooCommerce shop' %}
+{% set NAMES = {'hubspot': 'HubSpot', 'xero': 'Xero', 'bc': 'Business Central', 'xl': 'Your Excel sheet', 'gs': 'Your Google Sheet', 'list': 'Your uploaded list', 'shop': _shop_title,
+                'site': "Your website's product pages", 'own': 'Added here by hand'} %}
+{% set COUNT = {'hubspot': _hs_n, 'xero': _xe_n, 'bc': _bc_n, 'xl': _xl_n, 'gs': _gs_n, 'list': n.list, 'shop': n.shop, 'site': n.site, 'own': n.own} %}
+{% set _kept = [] %}
+{% if h.list %}{% set _ = _kept.append('your uploaded list (' ~ h.list ~ ' product' ~ ('s' if h.list != 1 else '') ~ ')') %}{% endif %}
+{% if h.shop %}{% set _ = _kept.append('your ' ~ ps.shop_name ~ ' products (' ~ h.shop ~ ')') %}{% endif %}
+{% if h.site %}{% set _ = _kept.append("your website's product pages (" ~ h.site ~ ')') %}{% endif %}
+<style>
+.psc{background:#fff;border:1px solid var(--line,#E4E7EC);border-radius:14px;padding:18px 22px;margin:0 0 16px;display:grid;gap:14px}
+.psc-top{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+.psc-id{display:flex;gap:14px;align-items:center;min-width:0}
+.psc-ic{width:48px;height:48px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;flex:none}
+.psc-k{font-size:12px;font-weight:700;color:#475467;text-transform:uppercase;letter-spacing:.04em}
+.psc-name{font-size:20px;font-weight:800;color:#0B1D40;margin-top:2px}
+.psc-line{font-size:14px;color:#475467;margin-top:2px}
+.psc-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.psc-acts form{margin:0}
+.psc-foot{font-size:13px;color:#475467;border-top:1px solid #EEF0F4;padding-top:12px}
+.psc-sync{font-size:13px;color:#344054}
+.pch{background:#fff;border:1px solid #C9D3E6;border-radius:14px;padding:18px 22px;margin:0 0 18px;display:grid;gap:10px}
+.pch-h{font-size:16px;font-weight:800;color:#0B1D40}
+.pch-sub{font-size:13px;color:#475467}
+.pch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.pch-c{border:1px solid #E4E7EC;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.pch-c.on{border:2px solid #1D4ED8;background:#EFF4FF}
+.pch-t{font-weight:800;color:#0B1D40;font-size:14px}
+.pch-d{font-size:13px;color:#344054;line-height:1.45}
+.pch-a{font:inherit;font-size:13px;font-weight:700;color:#1D4ED8;background:none;border:0;padding:0;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:2px;margin-top:auto}
+.pch-c form{margin:0;margin-top:auto}
+.pch-foot{font-size:13px;color:#475467;border-top:1px solid #EEF0F4;padding-top:10px}
+.pp-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;border:1px solid #CBD5E1;color:#64748B;background:#fff;font-size:10px;font-weight:700;font-style:normal;margin-left:6px;cursor:help;vertical-align:middle;text-transform:none;letter-spacing:0;line-height:1;flex:none}
+.pp-tip .pp-tipbox{display:none;position:absolute;z-index:40;top:21px;left:50%;transform:translateX(-50%);width:270px;max-width:80vw;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px;text-align:left;white-space:normal;text-transform:none;letter-spacing:0}
+.pp-tip:hover .pp-tipbox,.pp-tip:focus .pp-tipbox{display:block}
+.psc .pp-tip{text-transform:none;letter-spacing:0}
+</style>
+
+{# ── 1. The source card ── #}
+<section class="psc" id="product-source" aria-labelledby="pscH">
+  <div class="psc-top">
+    <div class="psc-id">
+      {% if ps.source == 'hubspot' %}<div class="psc-ic" aria-hidden="true" style="background:#FFF1EA;color:#C2410C">H</div>
+      {% elif ps.source == 'xero' %}<div class="psc-ic" aria-hidden="true" style="background:#E0F2FE;color:#0369A1">X</div>
+      {% elif ps.source == 'bc' %}<div class="psc-ic" aria-hidden="true" style="background:#E6F4F1;color:#00695C;font-size:15px">BC</div>
+      {% elif ps.source == 'xl' %}<div class="psc-ic" aria-hidden="true" style="background:#E8F5EE;color:#107C41;font-size:15px">XL</div>
+      {% elif ps.source == 'gs' %}<div class="psc-ic" aria-hidden="true" style="background:#E6F4EA;color:#188038;font-size:15px">GS</div>
+      {% elif ps.source == 'list' %}<div class="psc-ic" aria-hidden="true" style="background:#E8F5EC;color:#166534"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div>
+      {% elif ps.source == 'shop' %}<div class="psc-ic" aria-hidden="true" style="background:#F3E8FF;color:#6B21A8"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16l-1.5 11a2 2 0 0 1-2 1.7H7.5a2 2 0 0 1-2-1.7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg></div>
+      {% elif ps.source == 'site' %}<div class="psc-ic" aria-hidden="true" style="background:#EEF2FF;color:#3730A3"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div>
+      {% elif ps.source == 'own' %}<div class="psc-ic" aria-hidden="true" style="background:#F2F4F7;color:#344054"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></div>
+      {% else %}<div class="psc-ic" aria-hidden="true" style="background:#FEF3F2;color:#B42318">?</div>{% endif %}
+      <div>
+        <div class="psc-k" id="pscH">Where your products come from<span class="pp-tip" tabindex="0" aria-label="PhiXtra uses one place for your products at a time, so the same product never shows twice with two prices.">i<span class="pp-tipbox" role="tooltip">PhiXtra uses one place for your products at a time, so the same product never shows twice with two prices.</span></span></div>
+        <div class="psc-name">{{ NAMES.get(ps.source, 'Not chosen yet') }}</div>
+        <div class="psc-line">
+          {% if ps.source == 'hubspot' %}<span id="pscCount">{{ _hs_n }} product{{ 's' if _hs_n != 1 }}</span> with their prices · kept up to date with HubSpot by itself{% if ps.hubspot_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.hubspot_synced_at }}">recently</span>{% endif %}
+          {% elif ps.source == 'xero' %}<span id="pscCount">{{ _xe_n }} item{{ 's' if _xe_n != 1 }}</span> with their prices · read again from Xero every 5 minutes{% if ps.xero_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.xero_synced_at }}">recently</span>{% endif %}
+          {% elif ps.source == 'bc' %}<span id="pscCount">{{ _bc_n }} item{{ 's' if _bc_n != 1 }}</span> with their prices · read again from Business Central every 5 minutes{% if ps.bc_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.bc_synced_at }}">recently</span>{% endif %}
+          {% elif ps.source == 'xl' %}<span id="pscCount">{{ _xl_n }} product{{ 's' if _xl_n != 1 }}</span> with their prices{% if ps.xl_file %} from {{ ps.xl_file }}{% endif %} · read again every 5 minutes{% if ps.xl_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.xl_synced_at }}">recently</span>{% endif %}
+          {% elif ps.source == 'gs' %}<span id="pscCount">{{ _gs_n }} product{{ 's' if _gs_n != 1 }}</span> with their prices{% if ps.gs_file %} from {{ ps.gs_file }}{% endif %} · read again every 5 minutes{% if ps.gs_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.gs_synced_at }}">recently</span>{% endif %}
+          {% elif ps.source == 'list' %}{{ n.list }} product{{ 's' if n.list != 1 }} from your Excel or CSV list
+          {% elif ps.source == 'shop' %}{{ n.shop }} product{{ 's' if n.shop != 1 }} sent by your {{ ps.shop_name }}
+          {% elif ps.source == 'site' %}{{ n.site }} product{{ 's' if n.site != 1 }} read from {{ ps.website_url or 'your website' }}
+          {% elif ps.source == 'own' %}{{ n.own }} product{{ 's' if n.own != 1 }} typed in here
+          {% else %}Your AI Agent doesn't know your products and prices yet. Choose one place below.{% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="psc-acts">
+      {% if ps.source == 'hubspot' and staff_can_open('hubspot.read_now') %}
+      <span class="psc-sync" id="pscSyncText" aria-live="polite"></span>
+      <form method="POST" action="{{ url_for('hubspot.read_now') }}" id="pscSyncForm" data-status="{{ url_for('hubspot.sync_status') }}">
+        <input type="hidden" name="csrf_token" value="{{ _csrf }}">
+        <button type="submit" class="btn btn-primary" id="pscSyncBtn" title="Read your HubSpot products and prices again now">Sync products now</button>
+      </form>
+      {% elif ps.source == 'xero' and staff_can_open('xero.read_now') %}
+      <span class="psc-sync" id="pscSyncText" aria-live="polite"></span>
+      <form method="POST" action="{{ url_for('xero.read_now') }}" id="pscSyncForm" data-status="{{ url_for('xero.sync_status') }}">
+        <input type="hidden" name="csrf_token" value="{{ _csrf }}">
+        <button type="submit" class="btn btn-primary" id="pscSyncBtn" title="Read your Xero items and prices again now">Sync products now</button>
+      </form>
+      {% elif ps.source == 'bc' and staff_can_open('bc.read_now') %}
+      <span class="psc-sync" id="pscSyncText" aria-live="polite"></span>
+      <form method="POST" action="{{ url_for('bc.read_now') }}" id="pscSyncForm" data-status="{{ url_for('bc.sync_status') }}">
+        <input type="hidden" name="csrf_token" value="{{ _csrf }}">
+        <button type="submit" class="btn btn-primary" id="pscSyncBtn" title="Read your Business Central items and prices again now">Sync products now</button>
+      </form>
+      {% elif ps.source == 'xl' and staff_can_open('excel.read_now') %}
+      <span class="psc-sync" id="pscSyncText" aria-live="polite"></span>
+      <form method="POST" action="{{ url_for('excel.read_now') }}" id="pscSyncForm" data-status="{{ url_for('excel.sync_status') }}">
+        <input type="hidden" name="csrf_token" value="{{ _csrf }}">
+        <button type="submit" class="btn btn-primary" id="pscSyncBtn" title="Read your Excel sheet again now">Sync products now</button>
+      </form>
+      {% elif ps.source == 'gs' and staff_can_open('gsheets.read_now') %}
+      <span class="psc-sync" id="pscSyncText" aria-live="polite"></span>
+      <form method="POST" action="{{ url_for('gsheets.read_now') }}" id="pscSyncForm" data-status="{{ url_for('gsheets.sync_status') }}">
+        <input type="hidden" name="csrf_token" value="{{ _csrf }}">
+        <button type="submit" class="btn btn-primary" id="pscSyncBtn" title="Read your Google Sheet again now">Sync products now</button>
+      </form>
+      {% elif ps.source == 'list' and staff_can_open('portal.data_sources') %}
+      <a class="btn btn-primary" href="{{ url_for('portal.data_sources') }}" title="Upload your changed Excel or CSV list">Upload a new list</a>
+      {% elif ps.source == 'site' and _can_site %}
+      <form method="POST" action="{{ url_for('portal.store_info_website_read_products') }}"
+            onsubmit="return confirm('Stop reading products from your website? They will be removed from your AI Agent. Your website\'s other pages (services, prices, policies) stay.')">
+        <input type="hidden" name="csrf_token" value="{{ _csrf }}"><input type="hidden" name="action" value="off">
+        <button type="submit" class="btn">Stop reading products from my website</button>
+      </form>
+      {% elif ps.source == 'own' and staff_can_open('portal.product_add') %}
+      <a class="btn btn-primary" href="{{ url_for('portal.product_add') }}" title="Add one product or service by hand, with its price">+ Add a product</a>
+      {% endif %}
+    </div>
+  </div>
+  {% if ps.source %}
+  <div class="psc-foot">
+    {% if ps.source in ('hubspot', 'xero', 'bc', 'xl', 'gs') %}To add or change a product or price, change it in {{ 'your Excel sheet' if ps.source == 'xl' else ('your Google Sheet' if ps.source == 'gs' else NAMES[ps.source]) }}.{% if _kept %} {{ (_kept|join(', '))[:1]|upper }}{{ (_kept|join(', '))[1:] }} {{ 'is' if _kept|length == 1 else 'are' }} kept: choose {{ 'it' if _kept|length == 1 else 'them' }} again under Change where products come from.{% endif %}
+    {% elif ps.source == 'list' %}To change a product or price, change it in your list and upload it again.
+    {% elif ps.source == 'shop' %}To add or change a product or price, change it in your {{ ps.shop_name }}: {{ 'the PhiXtra app' if ps.is_shopify else 'the PhiXtra plugin' }} sends it here.
+    {% elif ps.source == 'site' %}To change a product or price, change it on your website: your AI Agent reads it again.
+    {% elif ps.source == 'own' %}Add, change or remove products here.{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{# ── 2. Change where products come from ── #}
+<section class="pch" aria-labelledby="pchH">
+  <div class="pch-h" id="pchH">Change where products come from</div>
+  <div class="pch-sub">Choose one; the products you use now are kept, so you can switch back.</div>
+  <div class="pch-grid">
+    {% if ps.source %}
+    <div class="pch-c on"><div class="pch-t">{{ NAMES[ps.source] }}</div><div class="pch-d">In use · {{ COUNT[ps.source] }} product{{ 's' if COUNT[ps.source] != 1 }}</div></div>
+    {% endif %}
+
+    {% if ps.source != 'hubspot' and staff_can_open('hubspot.page') %}
+    <div class="pch-c"><div class="pch-t">HubSpot</div>
+      <div class="pch-d">{{ 'Connected · products and prices kept up to date' if ps.hubspot_connected else 'Products and prices from your HubSpot, kept up to date' }}</div>
+      <a class="pch-a" href="{{ url_for('hubspot.page') }}#products">{{ 'Use my HubSpot products' if ps.hubspot_connected else 'Connect HubSpot' }}</a></div>
+    {% endif %}
+
+    {% if ps.source != 'bc' and staff_can_open('bc.page') %}
+    <div class="pch-c"><div class="pch-t">Business Central</div>
+      <div class="pch-d">{{ 'Connected · items and prices kept up to date' if ps.bc_connected else 'Items and prices from your Business Central, kept up to date' }}</div>
+      <a class="pch-a" href="{{ url_for('bc.page', edit=1) }}#settings">{{ 'Use my Business Central items' if ps.bc_connected else 'Connect Business Central' }}</a></div>
+    {% endif %}
+
+    {% if ps.source != 'xl' and staff_can_open('excel.page') %}
+    <div class="pch-c"><div class="pch-t">Excel on OneDrive and SharePoint</div>
+      <div class="pch-d">{{ 'Connected · ' ~ ps.xl_file if ps.xl_connected else 'Products and prices from your Excel sheet, kept up to date' }}</div>
+      <a class="pch-a" href="{{ url_for('excel.page', edit=1) }}#settings">{{ 'Use my Excel sheet' if ps.xl_connected else 'Connect Excel' }}</a></div>
+    {% endif %}
+
+    {% if ps.source != 'gs' and staff_can_open('gsheets.page') %}
+    <div class="pch-c"><div class="pch-t">Google Sheets</div>
+      <div class="pch-d">{{ 'Connected · ' ~ ps.gs_file if ps.gs_connected else 'Products and prices from your Google Sheet, kept up to date' }}</div>
+      <a class="pch-a" href="{{ url_for('gsheets.page', edit=1) }}#settings">{{ 'Use my Google Sheet' if ps.gs_connected else 'Connect Google Sheets' }}</a></div>
+    {% endif %}
+
+    {% if ps.source != 'xero' and ps.xero_connected and staff_can_open('xero.page') %}
+    <div class="pch-c"><div class="pch-t">Xero</div>
+      <div class="pch-d">Connected · items and prices kept up to date</div>
+      {% if staff_can_open('xero.page') %}<a class="pch-a" href="{{ url_for('xero.page', edit=1) }}#settings">Use my Xero items</a>{% endif %}</div>
+    {% endif %}
+
+    {% if ps.source != 'list' %}
+      {% if h.list and staff_can_open('hubspot.page') %}
+      <div class="pch-c"><div class="pch-t">Your uploaded list</div><div class="pch-d">Kept · {{ h.list }} product{{ 's' if h.list != 1 }}</div>
+        <form method="POST" action="{{ _off_url }}" onsubmit="return confirm('Use your list again? Your {{ _off_name }} will no longer be used.')">
+          <input type="hidden" name="csrf_token" value="{{ _csrf }}"><input type="hidden" name="next" value="{{ request.path }}">
+          <button type="submit" class="pch-a">Use my list instead</button></form></div>
+      {% elif not _app and staff_can_open('portal.data_sources') %}
+      <div class="pch-c"><div class="pch-t">An Excel or CSV list</div>
+        <div class="pch-d">Upload your price list.{% if ps.source in ('site', 'shop') %} It replaces the products from your {{ 'website' if ps.source == 'site' else ps.shop_name }}.{% endif %}</div>
+        <a class="pch-a" href="{{ url_for('portal.data_sources') }}">Upload a list</a></div>
+      {% endif %}
+    {% endif %}
+
+    {% if ps.source != 'shop' and ps.shop_kind %}
+      {% if h.shop and staff_can_open('hubspot.page') %}
+      <div class="pch-c"><div class="pch-t">{{ _shop_title }}</div><div class="pch-d">Kept · {{ h.shop }} product{{ 's' if h.shop != 1 }}</div>
+        <form method="POST" action="{{ _off_url }}" onsubmit="return confirm('Use your shop\'s products again? Your {{ _off_name }} will no longer be used.')">
+          <input type="hidden" name="csrf_token" value="{{ _csrf }}"><input type="hidden" name="next" value="{{ request.path }}">
+          <button type="submit" class="pch-a">Use my shop instead</button></form></div>
+      {% elif ps.shop_kind == 'woocommerce' and not _app %}
+      <div class="pch-c"><div class="pch-t">Your WooCommerce shop</div>
+        <div class="pch-d">The free PhiXtra plugin sends your shop's products. In the plugin's Products tab, choose All published products and click Save.</div>
+        {% if ps.wp_products_url %}<a class="pch-a" href="{{ ps.wp_products_url }}" target="_blank" rel="noopener">Open the plugin's Products tab</a>
+        {% else %}<a class="pch-a" href="{{ ps.plugin_url }}" target="_blank" rel="noopener">Get the plugin</a>{% endif %}</div>
+      {% endif %}
+    {% endif %}
+
+    {% if ps.source != 'site' and ps.shop_kind is none %}
+      {% if h.site and staff_can_open('hubspot.page') %}
+      <div class="pch-c"><div class="pch-t">Your website's product pages</div><div class="pch-d">Kept · {{ h.site }} product{{ 's' if h.site != 1 }}</div>
+        <form method="POST" action="{{ _off_url }}" onsubmit="return confirm('Use your website\'s products again? Your {{ _off_name }} will no longer be used.')">
+          <input type="hidden" name="csrf_token" value="{{ _csrf }}"><input type="hidden" name="next" value="{{ request.path }}">
+          <button type="submit" class="pch-a">Use my website's products instead</button></form></div>
+      {% elif not _app %}
+      <div class="pch-c"><div class="pch-t">Your website's product pages</div>
+        <div class="pch-d">{% if ps.source in ('list', 'shop') %}To switch, first remove your {{ 'list' if ps.source == 'list' else ps.shop_name }} products.{% elif ps.website_connected %}Your AI Agent reads products and prices from {{ ps.website_url or 'your website' }}. Nothing to prepare.{% else %}Connect your website first, then your AI Agent reads products and prices from its pages.{% endif %}{% if ps.source == 'own' %} Products you added here stay as well.{% endif %}</div>
+        {% if ps.source not in ('list', 'shop') %}
+          {% if ps.can_read_site and _can_site %}
+          <form method="POST" action="{{ url_for('portal.store_info_website_read_products') }}">
+            <input type="hidden" name="csrf_token" value="{{ _csrf }}"><input type="hidden" name="action" value="on">
+            <button type="submit" class="pch-a">Read products from my website</button></form>
+          {% elif not ps.website_connected and staff_can_open('portal.store_info_website_connect') %}
+          <a class="pch-a" href="{{ url_for('portal.store_info_website_connect') }}">Connect your website</a>
+          {% endif %}
+        {% endif %}</div>
+      {% endif %}
+    {% endif %}
+
+    {% if ps.source != 'own' and staff_can_open('portal.product_add') %}
+      {% if _app %}
+      <div class="pch-c"><div class="pch-t">Add them here by hand</div><div class="pch-d">Type each product with its price</div>
+        <form method="POST" action="{{ _off_url }}" onsubmit="return confirm('Add products by hand instead? Your {{ _off_name }} will no longer be used.')">
+          <input type="hidden" name="csrf_token" value="{{ _csrf }}"><input type="hidden" name="next" value="{{ url_for('portal.product_add') }}">
+          <button type="submit" class="pch-a">Add by hand instead</button></form></div>
+      {% else %}
+      <div class="pch-c"><div class="pch-t">Add them here by hand</div>
+        <div class="pch-d">{% if ps.source == 'site' %}Stop reading products from your website first (button above), so the two don't mix.{% else %}Type each product with its price{% endif %}</div>
+        {% if ps.source != 'site' %}<a class="pch-a" href="{{ url_for('portal.product_add') }}">+ Add a product</a>{% endif %}</div>
+      {% endif %}
+    {% endif %}
+  </div>
+  {% if ps.shop_kind == 'shopify' %}
+  <div class="pch-foot">Your Shopify store is linked through the PhiXtra app. To disconnect it, uninstall the PhiXtra app in your Shopify admin.</div>
+  {% elif ps.website_connected and staff_can_open('portal.store_info_website_delete') %}
+  <div class="pch-foot">Not using {{ ps.website_url or 'your website' }} any more? <a href="{{ url_for('portal.store_info_website_delete') }}">Disconnect your website</a>. Your AI Agent then stops using everything it learned from it, not only products.</div>
+  {% endif %}
+</section>
+
+<script>
+(function(){
+  document.querySelectorAll('.psc-ago').forEach(function(el){
+    var t=Date.parse(el.getAttribute('data-at')); if(isNaN(t)) return;
+    var m=Math.max(0,Math.round((Date.now()-t)/60000));
+    el.textContent = m<1?'just now':m<60?(m+' minute'+(m===1?'':'s')+' ago'):(Math.round(m/60)+' hour'+(Math.round(m/60)===1?'':'s')+' ago');
+  });
+  var form=document.getElementById('pscSyncForm'); if(!form) return;
+  var btn=document.getElementById('pscSyncBtn'), txt=document.getElementById('pscSyncText'), url=form.getAttribute('data-status'),
+      RUN=['starting','reading','saving','learning'], timer=null;
+  function draw(s){
+    if(!s||!s.stage) return;
+    var st=s.stage, p=0;
+    if(st==='reading'&&s.total){p=Math.round(45*(s.read||0)/Math.max(s.total,1));}
+    else if(st==='saving'){p=45+Math.round(40*(s.saved||0)/Math.max(s.total||1,1));}
+    else if(st==='learning'){p=90;}
+    var running=RUN.indexOf(st)>=0;
+    btn.disabled=running; btn.textContent=running?'Syncing…':'Sync products now';
+    if(running){txt.textContent='Syncing products… '+p+'%';}
+    else if(st==='error'){txt.textContent='Sync didn\'t finish: '+(s.error||'please try again.');}
+    if(running&&!timer){timer=setInterval(poll,2000);}
+    if(!running&&timer){clearInterval(timer);timer=null; if(st==='done'){location.reload();}}
+  }
+  function poll(){fetch(url,{credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){return r.json();}).then(function(d){if(d&&d.ok)draw(d.sync);}).catch(function(){});}
+  form.addEventListener('submit',function(e){
+    e.preventDefault(); draw({stage:'starting'});
+    fetch(form.action,{method:'POST',body:new FormData(form),credentials:'same-origin',headers:{'X-Requested-With':'fetch','Accept':'application/json'}})
+      .then(function(r){return r.json();}).then(function(d){ if(d&&d.sync) draw(d.sync); if(!timer) timer=setInterval(poll,2000); })
+      .catch(function(){ form.submit(); });
+  });
+})();
+</script>
+{% endif %}

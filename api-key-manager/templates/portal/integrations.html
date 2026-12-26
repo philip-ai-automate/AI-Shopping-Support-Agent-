@@ -1,0 +1,199 @@
+{% extends "portal/base.html" %}
+{% block title %}Integrations — PhiXtra Portal{% endblock %}
+{% block head %}
+<style>
+  /* Integrations as an app directory (21 Dec 2026, mock-up B3FeBB9kkA8wqVPVLg9HGr version 2). */
+  .ig{max-width:1080px;display:flex;flex-direction:column;gap:18px}
+  .ig-h1{margin:0;font-size:28px;font-weight:800;color:var(--ink,#0B1D40);display:flex;align-items:center}
+  .ig-sub{margin:6px 0 0;font-size:14px;color:#475467}
+  .ig-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #CBD5E1;background:#fff;color:#475467;font-size:10px;font-weight:700;font-style:normal;cursor:help;vertical-align:middle;margin-left:6px;flex:none;text-transform:none;letter-spacing:0}
+  .ig-tip .ig-tb{display:none;position:absolute;z-index:30;top:22px;left:50%;transform:translateX(-50%);width:250px;max-width:80vw;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px;text-align:left;white-space:normal}
+  .ig-tip:hover .ig-tb,.ig-tip:focus .ig-tb{display:block}
+  .ig-tabs{display:flex;gap:4px;border-bottom:1px solid #E4E7EC}
+  .ig-tab{font:inherit;font-size:14px;font-weight:700;min-height:44px;padding:0 14px;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;color:#475467;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+  .ig-tab[aria-selected="true"]{color:#1F4FD1;border-bottom-color:#1F4FD1}
+  .ig-n{font-size:12px;border-radius:999px;padding:1px 8px;background:#F2F4F7;color:#344054}
+  .ig-tab[aria-selected="true"] .ig-n{background:#EEF4FF;color:#1F4FD1}
+  .ig-browse{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+  .ig-cats{flex:1 1 210px;max-width:230px;display:flex;flex-direction:column;gap:2px}
+  .ig-cats-k{font-size:12px;font-weight:700;color:#475467;text-transform:uppercase;letter-spacing:.04em;padding:0 12px 8px;display:flex;align-items:center}
+  .ig-cat{font:inherit;font-size:14px;font-weight:600;display:flex;justify-content:space-between;align-items:center;min-height:40px;padding:0 12px;border:0;border-radius:8px;cursor:pointer;text-align:left;background:transparent;color:#344054}
+  .ig-cat:hover{background:#F2F4F7}
+  .ig-cat[aria-pressed="true"]{background:#EEF4FF;color:#1F4FD1;font-weight:800}
+  .ig-cat .c{font-size:12px;color:#475467}
+  .ig-main{flex:999 1 480px;min-width:0;display:flex;flex-direction:column;gap:12px}
+  .ig-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .ig-search{position:relative;flex:1 1 280px;min-width:0}
+  .ig-search svg{position:absolute;left:12px;top:13px}
+  .ig-search input{width:100%;box-sizing:border-box;height:44px;font:inherit;font-size:14px;padding:0 14px 0 40px;border:1px solid #D0D5DD;border-radius:10px;background:#fff;color:#0B1D40}
+  .ig-sort{font-size:13px;font-weight:700;color:#344054;display:flex;align-items:center;gap:8px}
+  .ig-sort select{height:44px;font:inherit;font-size:14px;padding:0 10px;border:1px solid #D0D5DD;border-radius:10px;background:#fff;color:#0B1D40}
+  .ig-count{font-size:13px;color:#475467}
+  .ig-list{list-style:none;margin:0;padding:0;background:#fff;border:1px solid #E4E7EC;border-radius:12px;overflow:hidden}
+  .ig-row{display:flex;gap:14px;align-items:center;padding:14px 16px;border-top:1px solid #EAECF0}
+  .ig-row.first{border-top:0}
+  .ig-row:hover{background:#F9FAFB}
+  .ig-logo{width:40px;height:40px;border-radius:10px;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+  .ig-name{font-size:14.5px;font-weight:800;color:#0B1D40}
+  .ig-pill{font-size:12px;color:#475467;background:#F2F4F7;border-radius:999px;padding:1px 8px}
+  .ig-ok{font-size:12px;font-weight:700;color:#05603A;background:#ECFDF3;border:1px solid #ABEFC6;border-radius:999px;padding:1px 9px;white-space:nowrap}
+  .ig-warn{font-size:12px;font-weight:700;color:#93370D;background:#FFFAEB;border:1px solid #FEDF89;border-radius:999px;padding:1px 9px;white-space:nowrap}
+  .ig-desc{font-size:13px;color:#475467;margin-top:3px;line-height:1.45}
+  .ig-empty{background:#fff;border:1px dashed #D0D5DD;border-radius:12px;padding:32px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
+  .ig-empty b{font-size:15px;color:#0B1D40}
+  .ig-t{width:100%;min-width:720px;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #E4E7EC;border-radius:12px;background:#fff;font-size:13.5px}
+  .ig-t th{background:#F9FAFB;text-align:left;font-size:12px;font-weight:700;color:#475467;padding:10px 14px;border-bottom:1px solid #E4E7EC}
+  .ig-t td,.ig-t tbody th{padding:14px;border-bottom:1px solid #EAECF0;vertical-align:middle;background:#fff;font-weight:400;text-align:left}
+  .ig-t tbody tr:last-child td,.ig-t tbody tr:last-child th{border-bottom:0}
+</style>
+{% endblock %}
+{% block content %}
+{% set _apps = apps or [] %}
+{% set _on = _apps|selectattr('state', 'ne', 'off')|list %}
+{% set _cats = [('crm', 'CRM', 'Apps that keep your contacts and deals'),
+                ('erp', 'Accounting & ERP', 'Apps for your items, quotes, orders and invoices'),
+                ('sheets', 'Spreadsheets', 'Files where you keep your products and prices'),
+                ('bookings', 'Bookings', 'Apps where people book demos or meetings with you')] %}
+<div class="ig">
+  <div>
+    <h1 class="ig-h1">Integrations<span class="ig-tip" tabindex="0" aria-label="Apps PhiXtra works with. Connect one once for the whole business.">i<span class="ig-tb" role="tooltip">Apps PhiXtra works with. Connect one once for the whole business.</span></span></h1>
+    <p class="ig-sub">Apps PhiXtra works with: your CRM, accounting, spreadsheets and bookings.</p>
+  </div>
+
+  <div class="ig-tabs" role="tablist" aria-label="Integrations">
+    <button type="button" class="ig-tab" role="tab" id="igTabBrowse" aria-controls="igBrowse" aria-selected="true" data-tab="browse" title="Every integration PhiXtra offers, to find and connect">Browse all<span class="ig-n">{{ _apps|length }}</span></button>
+    <button type="button" class="ig-tab" role="tab" id="igTabConn" aria-controls="igConn" aria-selected="false" data-tab="connected" title="The apps this business has connected, and how each is doing">Connected<span class="ig-n">{{ _on|length }}</span></button>
+  </div>
+
+  <div id="igBrowse" role="tabpanel" aria-labelledby="igTabBrowse">
+    <div class="ig-browse">
+      <aside class="ig-cats" aria-label="Categories">
+        <div class="ig-cats-k">Categories<span class="ig-tip" tabindex="0" aria-label="Show only one kind of app. The numbers count the apps that also match your search.">i<span class="ig-tb" role="tooltip">Show only one kind of app. The numbers count the apps that also match your search.</span></span></div>
+        <button type="button" class="ig-cat" aria-pressed="true" data-cat="all" title="Every integration PhiXtra offers"><span>All</span><span class="c">{{ _apps|length }}</span></button>
+        {% for cid, clabel, ctip in _cats %}{% set _n = _apps|selectattr('cat', 'eq', cid)|list|length %}{% if _n %}
+        <button type="button" class="ig-cat" aria-pressed="false" data-cat="{{ cid }}" title="{{ ctip }}"><span>{{ clabel }}</span><span class="c">{{ _n }}</span></button>
+        {% endif %}{% endfor %}
+      </aside>
+
+      <div class="ig-main">
+        <div class="ig-tools">
+          <div class="ig-search">
+            <label for="igSearch" class="visually-hidden" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search integrations</label>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#667085" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+            <input id="igSearch" type="search" autocomplete="off" title="Search by an app's name or what it does, for example Xero or invoices" placeholder="Search integrations, e.g. Xero or invoices">
+          </div>
+          <label class="ig-sort" for="igSort">Sort
+            <select id="igSort" title="Choose the order of the list">
+              <option value="name">Name A–Z</option>
+              <option value="connected">Connected first</option>
+            </select></label>
+        </div>
+        <div class="ig-count" id="igCount" aria-live="polite">{{ _apps|length }} integration{{ 's' if _apps|length != 1 }}</div>
+
+        <ul class="ig-list" id="igList" {% if not _apps %}hidden{% endif %}>
+          {% for a in _apps|sort(attribute='name') %}
+          {% set _locked = a.feature and a.feature not in (granted_features or []) %}
+          <li class="ig-row" data-name="{{ a.name|lower }}" data-cat="{{ a.cat }}" data-on="{{ 1 if a.state != 'off' else 0 }}"
+              data-words="{{ (a.name ~ ' ' ~ a.category ~ ' ' ~ a.desc ~ ' ' ~ a.words)|lower }}">
+            <div class="ig-logo" aria-hidden="true" style="background:{{ a.color }};font-size:{{ 18 if a.logo|length == 1 else 14 }}px">{{ a.logo }}</div>
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span class="ig-name">{{ a.name }}</span><span class="ig-pill">{{ a.category }}</span>
+                {% if a.state == 'on' %}<span class="ig-ok" title="Working: PhiXtra is using this app now.">Connected</span>
+                {% elif a.state == 'warn' %}<span class="ig-warn" title="Press Manage to fix it.">{{ a.status }}</span>{% endif %}
+              </div>
+              <div class="ig-desc">{% if _locked %}Not on your plan. {% endif %}{{ a.desc }}</div>
+            </div>
+            {% if not _locked %}
+            {% if a.state != 'off' %}<a class="btn" href="{{ a.url }}" title="Open {{ a.name }} settings">Manage</a>
+            {% else %}<a class="btn btn-primary" href="{{ a.url }}" title="{{ a.connect_label }} once for the whole business">Connect</a>{% endif %}
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+
+        <div class="ig-empty" id="igEmpty" {% if _apps %}hidden{% endif %}>
+          <b>{% if _apps %}No integrations match your search{% else %}No integrations on your plan{% endif %}</b>
+          {% if _apps %}<div style="font-size:13px;color:#475467">Check the spelling, or show all integrations.</div>
+          <button type="button" class="btn" id="igClear">Show all integrations</button>{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="igConn" role="tabpanel" aria-labelledby="igTabConn" hidden>
+    {% if _on %}
+    <div style="overflow-x:auto">
+      <table class="ig-t">
+        <thead><tr>
+          <th scope="col" style="width:30%">App<span class="ig-tip" tabindex="0" aria-label="The connected app.">i<span class="ig-tb" role="tooltip">The connected app.</span></span></th>
+          <th scope="col" style="width:24%">Account<span class="ig-tip" tabindex="0" aria-label="Your account, company or page in that app.">i<span class="ig-tb" role="tooltip">Your account, company or page in that app.</span></span></th>
+          <th scope="col" style="width:18%">Status<span class="ig-tip" tabindex="0" aria-label="Connected means PhiXtra is using it now. Anything else needs you: press Manage.">i<span class="ig-tb" role="tooltip">Connected means PhiXtra is using it now. Anything else needs you: press Manage.</span></span></th>
+          <th scope="col" style="width:16%">Connected by<span class="ig-tip" tabindex="0" aria-label="Who connected it, and when.">i<span class="ig-tb" role="tooltip">Who connected it, and when.</span></span></th>
+          <th scope="col" style="width:12%"><br></th>
+        </tr></thead>
+        <tbody>
+          {% for a in _on|sort(attribute='name') %}
+          <tr>
+            <th scope="row"><div style="display:flex;gap:12px;align-items:center">
+              <div class="ig-logo" aria-hidden="true" style="width:36px;height:36px;background:{{ a.color }};font-size:{{ 16 if a.logo|length == 1 else 13 }}px">{{ a.logo }}</div>
+              <div><div style="font-weight:800;color:#0B1D40">{{ a.name }}</div><div style="font-size:12px;color:#475467">{{ a.category }}</div></div></div></th>
+            <td>{{ a.account or '—' }}</td>
+            <td>{% if a.state == 'on' %}<span class="ig-ok" title="Working: PhiXtra is using this app now.">Connected</span>
+              {% else %}<span class="ig-warn" title="Press Manage to fix it.">{{ a.status }}</span>{% endif %}</td>
+            <td>{{ a.by or '—' }}{% if a.at %} · {{ a.at }}{% endif %}</td>
+            <td style="text-align:right"><a class="btn btn-sm" href="{{ a.url }}" title="Open {{ a.name }} settings">Manage</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="ig-empty"><b>No apps connected yet</b>
+      <div style="font-size:13px;color:#475467">Find an app under Browse all and press Connect.</div>
+      <button type="button" class="btn" data-tab="browse">Browse all integrations</button></div>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+(function(){
+  var tabs=document.querySelectorAll('[data-tab]'), pBrowse=document.getElementById('igBrowse'), pConn=document.getElementById('igConn');
+  function showTab(t){
+    document.querySelectorAll('.ig-tab').forEach(function(b){ b.setAttribute('aria-selected', b.getAttribute('data-tab')===t ? 'true' : 'false'); });
+    pBrowse.hidden = t!=='browse'; pConn.hidden = t!=='connected';
+    if(history.replaceState) history.replaceState(null,'', t==='connected' ? '#connected' : location.pathname + location.search);
+  }
+  tabs.forEach(function(b){ b.addEventListener('click', function(){ showTab(b.getAttribute('data-tab')); }); });
+  if(location.hash==='#connected') showTab('connected');
+
+  var list=document.getElementById('igList'); if(!list) return;
+  var rows=Array.prototype.slice.call(list.querySelectorAll('.ig-row')), cats=document.querySelectorAll('.ig-cat'),
+      q=document.getElementById('igSearch'), sort=document.getElementById('igSort'), count=document.getElementById('igCount'),
+      empty=document.getElementById('igEmpty'), clear=document.getElementById('igClear'), cat='all';
+  function draw(){
+    var term=(q.value||'').trim().toLowerCase(), shown=0, first=true;
+    rows.sort(function(a,b){
+      var d = sort.value==='connected' ? (+b.dataset.on) - (+a.dataset.on) : 0;
+      return d || a.dataset.name.localeCompare(b.dataset.name);
+    }).forEach(function(r){ list.appendChild(r); });
+    var byCat={all:0};
+    rows.forEach(function(r){
+      var hit = !term || r.dataset.words.indexOf(term)>=0;
+      if(hit){ byCat.all++; byCat[r.dataset.cat]=(byCat[r.dataset.cat]||0)+1; }
+      var show = hit && (cat==='all' || r.dataset.cat===cat);
+      r.hidden=!show; r.classList.toggle('first', show && first);
+      if(show){ shown++; first=false; }
+    });
+    cats.forEach(function(b){ var c=b.getAttribute('data-cat'); b.setAttribute('aria-pressed', c===cat ? 'true' : 'false');
+      b.querySelector('.c').textContent = byCat[c]||0; });
+    count.textContent = shown + ' integration' + (shown===1?'':'s') + (term ? ' match \u201c' + q.value.trim() + '\u201d' : '');
+    list.hidden = shown===0; empty.hidden = shown!==0;
+  }
+  cats.forEach(function(b){ b.addEventListener('click', function(){ cat=b.getAttribute('data-cat'); draw(); }); });
+  q.addEventListener('input', draw); sort.addEventListener('change', draw);
+  if(clear) clear.addEventListener('click', function(){ q.value=''; cat='all'; draw(); q.focus(); });
+  draw();
+})();
+</script>
+{% endblock %}

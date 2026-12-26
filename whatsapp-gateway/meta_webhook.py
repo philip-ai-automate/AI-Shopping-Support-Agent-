@@ -97,6 +97,67 @@ def _fast_reply_on(tenant_id) -> bool:
         return True
     return str(tenant_id) in {x.strip() for x in raw.split(",") if x.strip()}
 
+async def _no_answer(tenant_id: int, phone_number_id: str, access_token: str, customer_phone: str, text: str) -> None:
+    """The AI Agent couldn't answer (23 Dec 2026): the customer gets the business's
+    own hand-over message instead of "technical issue", and the team is alerted.
+    The chat isn't handed over: the AI Agent answers the next message."""
+    msg = ""
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.post(f"{_AI_BACKEND_URL}/guardrail/hold-message",
+                                  json={"tenant_id": int(tenant_id), "text": (text or "")[:2000]},
+                                  headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
+            r.raise_for_status()
+            msg = (r.json().get("message") or "").strip()
+    except Exception as e:
+        print(f"⚠️ [META] hand-over message not read: {e}")
+    if not msg:
+        import reply_language
+        msg = reply_language.text("team_will_reply", text or "")
+    await send_text(phone_number_id, access_token, customer_phone, msg)
+    log_message(tenant_id, phone_number_id, customer_phone, "outbound", msg)
+    await notify_merchant_handoff(tenant_id, phone_number_id, access_token, customer_phone, text)
+
+
+async def _no_ai_message(tenant_id: int, phone_number_id: str, access_token: str, customer_phone: str,
+                         text: str, profile_name: str = "", plan_only: bool = False) -> None:
+    """No AI replies on the plan, or they have run out (23 Dec 2026): the
+    customer gets one message straight away (once, until the team has replied)
+    and the team is alerted. plan_only: AI switched off; the message goes only
+    when the plan itself has no AI replies."""
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.post(f"{_AI_BACKEND_URL}/guardrail/no-ai-message",
+                                  json={"tenant_id": int(tenant_id), "channel": "whatsapp",
+                                        "chat_key": f"{phone_number_id}:{customer_phone}",
+                                        "text": (text or "")[:2000], "plan_only": plan_only},
+                                  headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
+            r.raise_for_status()
+            msg = (r.json().get("message") or "").strip()
+    except Exception as e:
+        print(f"⚠️ [META] no-AI message not read: {e}")
+        import reply_language
+        msg = "" if plan_only else reply_language.text("team_will_reply", text or "")
+    if msg:
+        if await send_text(phone_number_id, access_token, customer_phone, msg) is False:
+            import messenger_ai      # not delivered: the customer's next message gets it
+            messenger_ai.no_ai_not_sent(tenant_id, "whatsapp", f"{phone_number_id}:{customer_phone}")
+        else:
+            log_message(tenant_id, phone_number_id, customer_phone, "outbound", msg)
+    asyncio.create_task(alert_chat_needs_reply(tenant_id, phone_number_id, customer_phone, text,
+                                               profile_name=profile_name, reason="new_chat"))
+
+
+def _reply_wait() -> float:
+    """How long to wait for the AI Agent's reply before telling the customer
+    something went wrong (23 Dec 2026, slow replies): a safety net for a rare
+    slow reply. WA_REPLY_WAIT_SECONDS in .env; 30 when not set, as before."""
+    try:
+        return max(10.0, float(os.getenv("WA_REPLY_WAIT_SECONDS") or 30))
+    except ValueError:
+        return 30.0
+
+
 async def _handle_opt_out(tenant_id: int, customer_phone: str, phone_number_id: str, access_token: str) -> None:
     """Records the opt-out (upsert — the customer may not have an existing
     wa_contacts row yet), then extends it to Email and SMS too — a "STOP"
@@ -700,12 +761,8 @@ async def receive_webhook(
     _wa_locked, _wa_plan_id = _wa_locked_for_tenant(tenant_id)
     if _wa_locked:
         print(f"🔒 [META] tenant={tenant_id} WooCommerce merchant without Dual Agent — AI skipped")
-        fallback = (
-            "Our assistant is temporarily unavailable. "
-            "Please contact us directly for assistance."
-        )
-        await send_text(phone_number_id, access_token, customer_phone, fallback)
-        log_message(tenant_id, phone_number_id, customer_phone, "outbound", fallback)
+        await _no_ai_message(tenant_id, phone_number_id, access_token, customer_phone, text,
+                             profile_name=msg.get("customer_name") or "")
         try:
             _notify_merchant_wa_dual_lock(tenant_id, _wa_plan_id, phone_number_id, access_token)
         except Exception as _le:
@@ -726,10 +783,10 @@ async def receive_webhook(
     # at signup. ─────────────────────────────────────────────────────────
     if not tenant.get("ai_enabled", True):
         print(f"   [META] AI off for tenant={tenant_id} — staff-only, no AI reply")
-        # Nobody else will answer this chat — alert the team straight away.
-        asyncio.create_task(alert_chat_needs_reply(
-            tenant_id, phone_number_id, customer_phone, text,
-            profile_name=msg.get("customer_name") or "", reason="new_chat"))
+        # Nobody else will answer this chat — alert the team straight away. On a
+        # plan with no AI replies the customer also gets one message.
+        await _no_ai_message(tenant_id, phone_number_id, access_token, customer_phone, text,
+                             profile_name=msg.get("customer_name") or "", plan_only=True)
         return {"status": "ok", "reason": "ai_disabled"}
 
     # ── Campaign Intelligence — classify + flag a reply on the campaign
@@ -1078,7 +1135,7 @@ async def receive_webhook(
         if _agent_prompt:
             _chat_payload["override_system_prompt"] = _agent_prompt
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=_reply_wait()) as client:
             resp = await client.post(
                 f"{_AI_BACKEND_URL}/chat",
                 json=_chat_payload,
@@ -1087,23 +1144,14 @@ async def receive_webhook(
             result = resp.json()
     except Exception as e:
         print(f"⚠️ [META] /chat failed session={session_id}: {e}")
-        error_msg = (
-            "I'm sorry, I'm experiencing a technical issue right now. "
-            "Please try again in a moment."
-        )
-        await send_text(phone_number_id, access_token, customer_phone, error_msg)
-        log_message(tenant_id, phone_number_id, customer_phone, "outbound", error_msg)
+        await _no_answer(tenant_id, phone_number_id, access_token, customer_phone, text)
         return {"status": "ok", "reason": "chat_error"}
 
     # ── Quota exceeded — stop AI, tell the customer ──────────────────────────
     if result.get("quota_exceeded"):
         print(f"🚫 [META] quota_exceeded for tenant={tenant_id} — sending fallback")
-        fallback = (
-            "Our assistant is temporarily unavailable. "
-            "Please contact us directly for assistance."
-        )
-        await send_text(phone_number_id, access_token, customer_phone, fallback)
-        log_message(tenant_id, phone_number_id, customer_phone, "outbound", fallback)
+        await _no_ai_message(tenant_id, phone_number_id, access_token, customer_phone, text,
+                             profile_name=msg.get("customer_name") or "")
 
         # The owner's AI message alerts are chosen on Buy Credits (7 Dec 2026,
         # ai_alerts.py); the fixed WhatsApp "Quota Reached" message is removed.
@@ -1248,21 +1296,16 @@ async def _photo_reply_wa(info: dict, tenant_id: int, api_key: str, phone_number
     if _fast_reply_on(tenant_id):
         payload["channel"] = "whatsapp"
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=_reply_wait()) as client:
             resp = await client.post(f"{_AI_BACKEND_URL}/chat", json=payload)
             resp.raise_for_status()
             result = resp.json()
     except Exception as e:
         print(f"⚠️ [PHOTO INTAKE] /chat failed session={session_id}: {e}")
-        error_msg = ("I'm sorry, I'm experiencing a technical issue right now. "
-                     "Please try again in a moment.")
-        await send_text(phone_number_id, access_token, customer_phone, error_msg)
-        log_message(tenant_id, phone_number_id, customer_phone, "outbound", error_msg)
+        await _no_answer(tenant_id, phone_number_id, access_token, customer_phone, caption or "Sent photos.")
         return
     if result.get("quota_exceeded"):
-        fallback = "Our assistant is temporarily unavailable. Please contact us directly for assistance."
-        await send_text(phone_number_id, access_token, customer_phone, fallback)
-        log_message(tenant_id, phone_number_id, customer_phone, "outbound", fallback)
+        await _no_ai_message(tenant_id, phone_number_id, access_token, customer_phone, caption or "Sent photos.")
         return
     reply = to_whatsapp_text((result.get("reply") or "").strip())
     products = result.get("product_recommendations") or []

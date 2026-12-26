@@ -39,9 +39,10 @@ CHANNELS = [("manual", "Typed in"), ("email", "Email"), ("whatsapp", "WhatsApp")
             ("website", "Website quote list"), ("phone", "Phone call")]
 CHANNEL_WORDS = dict(CHANNELS)
 SENT_BY = [("email", "Email"), ("whatsapp", "WhatsApp"), ("software", "From our quoting software"),
-           ("post", "Post or by hand"), ("other", "Other")]
+           ("post", "Post or by hand"), ("other", "Other"), ("chat", "Website chat")]
 SENT_BY_WORDS = dict(SENT_BY)
 SOFTWARE = [("xero", "Xero"), ("quickbooks", "QuickBooks"), ("sage", "Sage"), ("zoho", "Zoho Books"),
+            ("hubspot", "HubSpot"), ("businesscentral", "Business Central"),
             ("excel", "Excel or Word"), ("other", "Other")]
 TARGETS = [("30m", "30 minutes"), ("1h", "1 hour"), ("2h", "2 hours"), ("4h", "4 hours"),
            ("same_day", "The same working day"), ("next_day", "By the end of the next working day")]
@@ -65,7 +66,12 @@ DEFAULTS = {
     "alert_manager": True,      # tell the account owner one hour after that
     # How the business makes quotations (Part A, 31 Oct 2026): "own" software
     # (Copy lines / Download Excel + Quote sent) or "phixtra" (PhiXtra quotations).
-    "maker": "own",
+    # Core flow (user design 22 Dec 2026, mock-up H14dz3wnaAN2PN7JL73Qc9): your AI Agent
+    # drafts every quotation, staff approve, your AI Agent sends. No manual "own
+    # software" path any more, so this is always "phixtra".
+    "maker": "phixtra",
+    # Where your AI Agent prepares the draft: "phixtra" or "hubspot" (HubSpot connected).
+    "draft_in": "phixtra",
     # Phase 4: "Add to quote" + quote list on the business's website.
     "website_on": False,
     "website_prices": "list_estimate",   # list_estimate | estimate | none
@@ -106,7 +112,8 @@ def ensure_tables():
                               AND to_regclass('idx_quote_requests_source') IS NOT NULL
                               AND (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
                                     AND table_name='quote_requests'
-                                    AND column_name IN ('first_quote_at','source_key','edited','ai_answer')) = 4 AS ok""")
+                                    AND column_name IN ('first_quote_at','source_key','edited','ai_answer',
+                                                        'rfq','rfq_summary','rfq_missing')) = 7 AS ok""")
         if cur.fetchone()["ok"]:
             _tables_ok = True
             return
@@ -158,6 +165,10 @@ def ensure_tables():
         cur.execute("CREATE INDEX IF NOT EXISTS idx_quote_requests_source ON quote_requests (tenant_id, source_key)")
         # Phase 3: the AI's last decision on the buyer's answer (for Undo).
         cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS ai_answer JSONB")
+        # Autonomous RFQ Agent (17 Dec 2026, rfq_agent.py): made-to-order requests.
+        cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS rfq BOOLEAN NOT NULL DEFAULT FALSE")
+        cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS rfq_summary VARCHAR(300)")
+        cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS rfq_missing JSONB")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_quote_requests_tenant ON quote_requests (tenant_id, status, created_at DESC)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_quote_requests_lead ON quote_requests (lead_id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_quote_requests_due ON quote_requests (due_at) WHERE status='to_quote'")
@@ -226,8 +237,9 @@ def _clean_settings(raw: dict) -> dict:
         s["work_start"], s["work_end"] = DEFAULTS["work_start"], DEFAULTS["work_end"]
     if raw.get("software") in dict(SOFTWARE) or raw.get("software") == "":
         s["software"] = raw["software"]
-    if raw.get("maker") in ("own", "phixtra"):
-        s["maker"] = raw["maker"]
+    # maker stays "phixtra" whatever was saved before 22 Dec 2026 (see DEFAULTS).
+    if raw.get("draft_in") in ("phixtra", "hubspot", "xero"):
+        s["draft_in"] = raw["draft_in"]
     if raw.get("website_prices") in dict(WEBSITE_PRICES):
         s["website_prices"] = raw["website_prices"]
     for k, hi in (("appr_amount", 1e12), ("appr_disc", 100)):
@@ -243,6 +255,7 @@ def _clean_settings(raw: dict) -> dict:
         if k in raw:
             v = raw[k]
             s[k] = v is True or v in ("1", "true", "on")
+    s["ai_draft"] = True        # core flow 22 Dec 2026: your AI Agent always prepares the draft
     return s
 
 
@@ -437,13 +450,10 @@ def products_for(tenant_id: int, ids=None) -> dict:
     try:
         # Products in Xero (M5, 27 Nov 2026): only the Xero items are offered, with
         # their Xero item code as the SKU (the same products the AI Agent uses).
-        xero_mode = False
-        try:
-            cur.execute("""SELECT 1 FROM xero_links WHERE tenant_id=%s AND status='active'
-                             AND settings->>'products_from'='xero'""", (tenant_id,))
-            xero_mode = cur.fetchone() is not None
-        except Exception:
-            conn.rollback()
+        # HubSpot (19 Dec 2026): the same for HubSpot products (one connected app at a time).
+        import hubspot_link as _H
+        ext = _H.product_prefix(cur, tenant_id)
+        xero_mode = bool(ext)
         cols = """id, name, price, currency, stock_quantity, reserved_quantity, category, is_service, price_on_request,
                   source_ref, attributes"""
         if ids is not None:
@@ -453,14 +463,26 @@ def products_for(tenant_id: int, ids=None) -> dict:
             cur.execute(f"SELECT {cols} FROM products WHERE tenant_id=%s AND id = ANY(%s)", (tenant_id, ids))
         else:
             cur.execute(f"""SELECT {cols} FROM products WHERE tenant_id=%s AND is_active
-                              AND (COALESCE(source_ref, '') LIKE 'xero:%%') = %s
-                            ORDER BY lower(name) LIMIT 5000""", (tenant_id, xero_mode))
+                              AND {_H.product_filter_sql(ext).format(a='')}
+                            ORDER BY lower(name) LIMIT 5000""", (tenant_id,))
         out = {}
         for r in cur.fetchall():
             r = dict(r)
             ref, attrs = r.pop("source_ref") or "", r.pop("attributes") or ""
             sku = ""
-            if ref.startswith("xero:"):
+            if ref.startswith("hubspot:"):
+                try:
+                    sku = json.loads(attrs or "{}").get("hubspot_sku") or ""
+                except (TypeError, ValueError):
+                    pass
+                r["stock_quantity"] = None          # HubSpot keeps no stock count: available
+                r["in_stock"] = True
+            elif ref.startswith("bc:"):             # Business Central item number (21 Dec 2026)
+                try:
+                    sku = json.loads(attrs or "{}").get("bc_number") or ""
+                except (TypeError, ValueError):
+                    pass
+            elif ref.startswith("xero:"):
                 try:
                     a = json.loads(attrs or "{}")
                     sku = a.get("xero_code") or ""
@@ -508,7 +530,12 @@ _LIST_COLS = """id, tenant_id, ref_no, lead_id, status, channel, buyer_company, 
                 buyer_country, deliver_to, needed_by, notes, buyer_words, lines, estimate, currency, assigned_key,
                 assigned_to, due_at, quote_value, quote_currency, quote_valid_until, quote_number, quote_sent_via,
                 quote_sent_at, first_quote_at, quote_sent_by, quote_pdf_name, (quote_pdf IS NOT NULL) AS has_pdf, close_reason,
-                closed_at, closed_by, created_by, created_at, updated_at, ai_answer"""
+                closed_at, closed_by, created_by, created_at, updated_at, ai_answer, rfq, rfq_summary, rfq_missing"""
+
+
+# Autonomous RFQ Agent (17 Dec 2026): while must-have details are missing the
+# AI Agent is still collecting them; the request is on RFQ Agent › Requests only.
+COLLECTING_NOT = "NOT (rfq AND status='to_quote' AND COALESCE(jsonb_array_length(rfq_missing), 0) > 0)"
 
 
 def ref(r) -> str:
@@ -521,6 +548,8 @@ def list_requests(tenant_id: int, status: str = "to_quote", scope_key: str = Non
     where, params = ["tenant_id=%s"], [tenant_id]
     if status in STATUS_WORDS:
         where.append("status=%s"); params.append(status)
+    if status == "to_quote":
+        where.append(COLLECTING_NOT)
     if closed_since is not None:
         where.append("closed_at >= %s"); params.append(closed_since)
     if scope_key:
@@ -528,11 +557,15 @@ def list_requests(tenant_id: int, status: str = "to_quote", scope_key: str = Non
     q = (q or "").strip()
     if q:
         like = f"%{q.lower()}%"
-        m = re.fullmatch(r"(?i)r-?(\d{1,9})", q)
+        # A number matches the START of the request or quote number: "103"
+        # finds R-1030 … R-1035 (user 22 Dec 2026).
+        m = re.fullmatch(r"(?i)\s*[qr]?\s*-?\s*(\d{1,9})\s*", q)
+        num = (m.group(1) + "%") if m else "-"
         where.append("""(lower(COALESCE(buyer_company,'')) LIKE %s OR lower(COALESCE(buyer_name,'')) LIKE %s
                           OR lower(COALESCE(buyer_email,'')) LIKE %s OR lower(COALESCE(quote_number,'')) LIKE %s
-                          OR ref_no = %s)""")
-        params += [like, like, like, like, int(m.group(1)) if m else -1]
+                          OR ref_no::text LIKE %s
+                          OR regexp_replace(COALESCE(quote_number,''), '\\D', '', 'g') LIKE %s)""")
+        params += [like, like, like, like, num, num]
     order = ("due_at ASC NULLS LAST, id" if status == "to_quote"
              else "COALESCE(closed_at, created_at) DESC, id DESC" if status in ("won", "lost")
              else "COALESCE(quote_sent_at, created_at) DESC, id DESC")
@@ -549,7 +582,7 @@ def counts(tenant_id: int, scope_key: str = None) -> dict:
     ensure_tables()
     conn, cur = _db()
     try:
-        cur.execute("""SELECT status, COUNT(*) AS n FROM quote_requests WHERE tenant_id=%s
+        cur.execute(f"""SELECT status, COUNT(*) AS n FROM quote_requests WHERE tenant_id=%s AND {COLLECTING_NOT}
                           AND (%s::text IS NULL OR assigned_key=%s) GROUP BY status""", (tenant_id, scope_key, scope_key))
         c = {r["status"]: r["n"] for r in cur.fetchall()}
         return {k: c.get(k, 0) for k, _ in STATUSES}
@@ -856,15 +889,18 @@ def create(tenant_id: int, d: dict, actor: dict, s: dict, tz) -> dict:
         cur.execute("""INSERT INTO quote_requests
                          (tenant_id, ref_no, lead_id, status, channel, buyer_company, buyer_name, buyer_email,
                           buyer_phone, buyer_country, deliver_to, needed_by, notes, buyer_words, lines, estimate,
-                          currency, assigned_key, assigned_to, due_at, created_by, source_key)
-                       VALUES (%s,%s,%s,'to_quote',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                          currency, assigned_key, assigned_to, due_at, created_by, source_key,
+                          rfq, rfq_summary, rfq_missing)
+                       VALUES (%s,%s,%s,'to_quote',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        RETURNING id""",
                     (tenant_id, ref_no, lead_id, d.get("channel") or "manual", d.get("buyer_company"),
                      d.get("buyer_name"), d.get("buyer_email"), d.get("buyer_phone"), d.get("buyer_country"),
                      d.get("deliver_to"), d.get("needed_by"), d.get("notes"), d.get("buyer_words"),
                      psycopg2.extras.Json(d["lines"]), estimate(d["lines"]), d.get("currency"),
-                     d.get("assigned_key"), d.get("assigned_to"), due_at(now, s, tz), actor["label"],
-                     d.get("source_key")))
+                     d.get("assigned_key"), d.get("assigned_to"),
+                     None if d.get("rfq_missing") else due_at(now, s, tz), actor["label"],
+                     d.get("source_key"), bool(d.get("rfq")), d.get("rfq_summary"),
+                     psycopg2.extras.Json(d["rfq_missing"]) if d.get("rfq") else None))
         rid = cur.fetchone()["id"]
         _event(cur, rid, f"Request created ({CHANNEL_WORDS.get(d.get('channel') or 'manual')})"
                          + (f", for {d['assigned_to']}" if d.get("assigned_to") else ""), actor["label"])
@@ -879,18 +915,10 @@ def create(tenant_id: int, d: dict, actor: dict, s: dict, tz) -> dict:
     finally:
         cur.close(); conn.close()
     r = get(tenant_id, rid)
-    if s.get("alert_new") and r.get("assigned_key") != actor["key"]:
-        _alert(tenant_id, r, "new")     # nobody assigned → the account owner
-    # M5 (27 Nov 2026): quotes made in Xero → the AI Agent puts this request into
-    # Xero as a draft quote, in the background (Quotations › Settings decides).
-    try:
-        import xero_link as _X
-        # Not for a request typed in by the team (28 Nov 2026): its quote is
-        # usually already made in Xero, and the form asks for that number instead.
-        if (actor or {}).get("key") == AI_ACTOR["key"] and _X.follows_own_quotes(tenant_id):
-            _X.draft_quote_later(tenant_id, rid)
-    except Exception as e:
-        print("⚠️ xero draft quote hook:", e)
+    if s.get("alert_new") and r.get("assigned_key") != actor["key"] and not r.get("rfq_missing"):
+        _alert(tenant_id, r, "rfq_ready" if r.get("rfq") else "new")     # nobody assigned → the account owner
+    # 22 Dec 2026: the old "team makes the quote in Xero" draft is gone; with "Quote prepared
+    # in Xero" your AI Agent's draft goes to Xero from quote_ai_send.after_draft.
     return r
 
 
@@ -960,6 +988,37 @@ def mark_sent(tenant_id: int, request_id: int, f: dict, actor: dict) -> tuple:
         ok, xq, xero_note = _X.link_own_quote(tenant_id, request_id, f["number"], f.get("value"), actor)
         if not ok:
             return False, xero_note
+    # HubSpot (19 Dec 2026): quotes made in HubSpot. The number typed is looked up
+    # in HubSpot first; PhiXtra then follows its deal and marks the request Won.
+    hsq = None
+    try:
+        import hubspot_link as _H
+        hs_follows = not follows and _H.follows_own_quotes(tenant_id)
+    except Exception as e:
+        print("⚠️ mark_sent hubspot check:", e)
+        hs_follows = False
+    if hs_follows:
+        if not (f.get("number") or "").strip():
+            return False, "Type the HubSpot quote number. Nothing was saved."
+        ok, hsq, hs_note = _H.link_own_quote(tenant_id, request_id, f["number"], f.get("value"), actor)
+        if not ok:
+            return False, hs_note
+        xero_note = (xero_note or "") + (hs_note or "")
+    # Business Central (21 Dec 2026): quotes made in BC, found by their BC number,
+    # then followed until Accepted or made into an order.
+    bcq = None
+    try:
+        import bc_link as _B
+        bc_follows = not follows and not hs_follows and _B.follows_own_quotes(tenant_id)
+    except Exception as e:
+        print("⚠️ mark_sent business central check:", e)
+        bc_follows = False
+    if bc_follows:
+        if not (f.get("number") or "").strip():
+            return False, "Type the Business Central sales quote number. Nothing was saved."
+        ok, bcq, bc_note = _B.link_own_quote(tenant_id, request_id, f["number"], f.get("value"), actor)
+        if not ok:
+            return False, bc_note
     conn, cur = _db()
     try:
         cur.execute(f"SELECT {_LIST_COLS} FROM quote_requests WHERE id=%s AND tenant_id=%s FOR UPDATE",
@@ -985,6 +1044,15 @@ def mark_sent(tenant_id: int, request_id: int, f: dict, actor: dict) -> tuple:
                 + (f", valid until {f['valid_until'].strftime('%d %b %Y')}" if f.get("valid_until") else "")
                 + (f", by {SENT_BY_WORDS.get(f.get('via'), '')}" if f.get("via") else ""))
         _event(cur, request_id, what, actor["label"])
+        if hsq:
+            cur.execute("UPDATE quote_requests SET hubspot_quote=%s WHERE id=%s",
+                        (psycopg2.extras.Json(hsq), request_id))
+            _event(cur, request_id, f"Found quote {f['number']} in HubSpot: PhiXtra follows its deal and marks this "
+                   "Won when the deal is Closed won in HubSpot.", actor["label"])
+        if bcq:
+            cur.execute("UPDATE quote_requests SET bc_quote=%s WHERE id=%s", (psycopg2.extras.Json(bcq), request_id))
+            _event(cur, request_id, f"Found sales quote {f['number']} in Business Central: PhiXtra follows it and marks "
+                   "this Won when it is Accepted or made into an order there.", actor["label"])
         if xq:
             _X._save_own(cur, request_id, xq)
             if not xq.get("unlinked") and (not f.get("xero_quote") or f.get("linked_on_form")):
@@ -1030,7 +1098,7 @@ def mark_sent(tenant_id: int, request_id: int, f: dict, actor: dict) -> tuple:
 
 
 @_logs_moves
-def mark_won(tenant_id: int, request_id: int, value, actor: dict, note: str = "") -> tuple:
+def mark_won(tenant_id: int, request_id: int, value, actor: dict, note: str = "", heard: dict = None) -> tuple:
     conn, cur = _db()
     try:
         cur.execute("SELECT id, ref_no, status, lead_id, quote_value, quote_currency, currency FROM quote_requests "
@@ -1064,17 +1132,106 @@ def mark_won(tenant_id: int, request_id: int, value, actor: dict, note: str = ""
         done = (True, f"R-{r['ref_no']} Won.", lead_id)
     finally:
         cur.close(); conn.close()
-    # M5 (27 Nov 2026): a person marked it Won → the Xero quote PhiXtra follows is
-    # marked Accepted in Xero too. Not when Xero itself (key None) or the AI did it.
-    if (actor or {}).get("key") not in (None, "ai"):
+    # 22 Dec 2026 (user, mock-up 2N1NNUbnfUHWbrX1tjjrQA): every way the yes comes (the AI read
+    # it, online, in the app, a person pressed Won) marks the quote accepted in the business's
+    # app and tells the business. No sales orders, no invoices: the business completes it.
+    apps = []
+    akey = (actor or {}).get("key")
+    if akey is not None:          # not when Xero itself said Accepted
         try:
             import xero_link as _X
             ok_x, msg_x = _X.accept_in_xero(tenant_id, request_id, actor)
             if msg_x:
                 done = (True, done[1] + " " + msg_x, lead_id)
+                apps.append(msg_x)
         except Exception as e:
             print(f"⚠️ mark_won xero accept {request_id}:", e)
+    # HubSpot (19 Dec 2026): a quotation PhiXtra put in HubSpot → its deal Closed won there too.
+    if akey != "hubspot":
+        try:
+            import hubspot_link as _H
+            msg_h = _H.on_won(tenant_id, request_id, actor)
+            if msg_h:
+                done = (True, done[1] + msg_h, lead_id)
+                apps.append(msg_h.strip())
+        except Exception as e:
+            print(f"⚠️ mark_won hubspot {request_id}:", e)
+    # Business Central: its sales quote can't be marked accepted from outside (read-only
+    # status), so the team is asked to do it there. No sales order (22 Dec 2026).
+    if akey != "businesscentral":
+        try:
+            import bc_link as _B
+            msg_b = _B.on_won(tenant_id, request_id, actor)
+            if msg_b:
+                done = (True, done[1] + msg_b, lead_id)
+                apps.append(msg_b.strip())
+        except Exception as e:
+            print(f"⚠️ mark_won business central {request_id}:", e)
+    try:
+        tell_won(tenant_id, request_id, actor, note, heard, apps)
+    except Exception as e:
+        print(f"⚠️ mark_won tell the business {request_id}:", e)
     return done
+
+
+APP_WORDS = {None: "in Xero", "hubspot": "in HubSpot", "businesscentral": "in Business Central",
+             "buyer_online": "online"}
+
+
+def tell_won(tenant_id: int, request_id: int, actor: dict, note: str = "", heard: dict = None, apps: list = None):
+    """The customer accepted: app alert + email to the salesperson on the request (or the
+    owner when nobody is assigned), as the online acceptance email. Once per request.
+    Not sent to the person who pressed Won themselves."""
+    import auto_followups as _af
+    heard = heard or {}
+    r = get(tenant_id, request_id) or {}
+    if not r:
+        return
+    akey = (actor or {}).get("key")
+    to = r.get("assigned_key") or "owner"
+    if akey and akey not in ("ai", "buyer_online", "hubspot", "businesscentral") and (
+            akey == r.get("assigned_key") or (to == "owner" and str(akey).startswith("owner:"))):
+        return                     # they pressed Won themselves
+    buyer = r.get("buyer_company") or r.get("buyer_name") or "The customer"
+    num = r.get("quote_number") or f"R-{r['ref_no']}"
+    val = money(r.get("quote_value"), r.get("quote_currency"))
+    if akey == "ai":
+        v = (heard.get("via") or "").strip()
+        v = {"whatsapp": "WhatsApp", "email": "email", "messenger": "Messenger"}.get(v.lower(), v)
+        how = f"by {v} reply" if v else "in their reply"
+    elif akey in APP_WORDS:
+        how = APP_WORDS[akey]
+    else:
+        how = f"(marked Won by {(actor or {}).get('label') or 'your team'})"
+    words = (heard.get("words") or "").strip()
+    po = (heard.get("po") or r.get("quote_po") or "").strip()
+    if akey == "ai" and words:
+        first = f"{buyer} accepted quotation {num} ({val}) {how}: “{words}”"
+    else:
+        extra = words or (note or "").strip()
+        first = f"{buyer} accepted quotation {num} ({val}) {how}." + (f" {extra.rstrip('.')}." if extra else "")
+    lines = [first]
+    if po and po not in first:
+        lines.append(f"Their order number: {po}.")
+    lines.append("The deal is marked Won in PhiXtra." + "".join(" " + a.rstrip(".") + "." for a in (apps or []) if a))
+    lines.append("Next steps are with your team: create the invoice or follow your own process to complete it.")
+    lines.append("If this is wrong, open the request and press Undo.")
+    subject = f"Won: {buyer} accepted quotation {num}"
+    url = f"{_af.PORTAL}/quotations/requests/{request_id}"
+    conn, cur = _db()
+    try:
+        sent = _af.notify(cur, tenant_id, to, f"won:{request_id}", subject, lines, lead_id=r.get("lead_id"), link=url)
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    try:
+        import quote_approval as _qa
+        keys = [r["assigned_key"]] if r.get("assigned_key") else [f"owner:{tenant_id}"]
+        _qa._push(tenant_id, keys, f"Won: {buyer} accepted {num}",
+                  f"{val} · {how}" + (f" · their order number {po}" if po else ""), url, f"won-{request_id}")
+    except Exception as e:
+        print(f"⚠️ tell_won app alert {request_id}:", e)
+    print(f"   [WON] tenant={tenant_id} R-{r.get('ref_no')} told {to} (email sent: {sent})")
 
 
 @_logs_moves
@@ -1107,9 +1264,25 @@ def close(tenant_id: int, request_id: int, reason: str, actor: dict) -> tuple:
                 except Exception as e:
                     print("⚠️ quote_requests follow-up close:", e)
         conn.commit()
-        return True, f"R-{r['ref_no']} closed: {word}."
+        done = f"R-{r['ref_no']} closed: {word}."
     finally:
         cur.close(); conn.close()
+    if quoted:                 # its HubSpot deal is Closed lost too (23 Dec 2026)
+        try:
+            import hubspot_link as _H
+            done += _H.on_lost(tenant_id, request_id, reason, actor)
+        except Exception as e:
+            print(f"⚠️ close hubspot {request_id}:", e)
+    return True, done
+
+
+def _hubspot_back(tenant_id: int, request_id: int, actor: dict) -> str:
+    try:
+        import hubspot_link as _H
+        return _H.on_back(tenant_id, request_id, actor)
+    except Exception as e:
+        print(f"⚠️ hubspot back {request_id}:", e)
+        return ""
 
 
 @_logs_moves
@@ -1134,10 +1307,14 @@ def reopen(tenant_id: int, request_id: int, actor: dict, tz, s: dict) -> tuple:
                 cur.execute("""UPDATE merchant_pipeline_leads SET dropped_at=NULL, dropped_reason=NULL, outcome=NULL,
                                       updated_at=NOW() WHERE id=%s""", (lead["id"],))
                 _history(cur, lead["id"], "lost", lead["stage"], actor["label"], f"Reopened with request R-{r['ref_no']}")
+        if back == "quote_sent":
+            import hubspot_link as _H
+            _H.hold_closed(cur, request_id, "lost")
         conn.commit()
-        return True, f"R-{r['ref_no']} reopened: {STATUS_WORDS[back]}."
+        done = f"R-{r['ref_no']} reopened: {STATUS_WORDS[back]}."
     finally:
         cur.close(); conn.close()
+    return True, done + (_hubspot_back(tenant_id, request_id, actor) if back == "quote_sent" else "")
 
 
 # ── money, files ────────────────────────────────────────────────────────────
@@ -1154,6 +1331,19 @@ def money(v, code=None) -> str:
     return f"{prefix}{float(v):,.2f}"
 
 
+def unit_money(v, code=None) -> str:
+    """'£0.045' — a unit price keeps every decimal the business set (25 Dec 2026)."""
+    if v is None:
+        return "—"
+    import selling_currency
+    return selling_currency.currency_label((code or "GBP").upper())["prefix"] + selling_currency.unit_digits(v)
+
+
+def _unit_text(v) -> str:
+    import selling_currency
+    return selling_currency.unit_digits(v).replace(",", "")
+
+
 def lines_text(r: dict) -> str:
     """Copy lines: one line per product, tab between columns, so it pastes
     into a spreadsheet or reads cleanly in an email."""
@@ -1161,7 +1351,7 @@ def lines_text(r: dict) -> str:
     for ln in r.get("lines") or []:
         q = ln.get("qty")
         rows.append("\t".join([ln.get("name") or "", ("%g" % q) if q is not None else "", ln.get("unit") or "",
-                               ("%.2f" % ln["price"]) if ln.get("price") is not None else "", ln.get("note") or ""]))
+                               _unit_text(ln["price"]) if ln.get("price") is not None else "", ln.get("note") or ""]))
     return "\n".join(rows)
 
 
@@ -1277,6 +1467,32 @@ def lines_from_items(items: list, products: dict) -> list:
     return out
 
 
+def _photo_lines_to_quote(tenant_id: int, request_id: int, lines: list, sent: bool):
+    """User 22 Dec 2026: items the customer settles later reach the quotation by
+    themselves. Still a draft: added to it (the approver sees the whole quote).
+    Already sent: your AI Agent makes a new version with them and asks for
+    approval; once approved it sends it. Never raises."""
+    try:
+        import quote_quotes as _qq
+        res = _qq.add_photo_lines(tenant_id, request_id, lines, AUTO_ACTOR, new_version=sent)
+        if res.get("qid") and res.get("changed"):
+            import quote_ai_send as _qas
+            q = _qq.get(tenant_id, res["qid"])
+            st = ((q.get("data") or {}).get("approval") or {}).get("status")
+            if res.get("new_version") or st not in ("asked",):
+                _qas.after_draft(tenant_id, res["qid"], get(tenant_id, request_id), force_rfq=True)
+            elif settings(tenant_id).get("draft_in") == "hubspot":
+                import hubspot_link as _H        # already waiting for approval: only the HubSpot draft follows
+                if _H.active_link(tenant_id):
+                    _H.push_quotation(tenant_id, q, get(tenant_id, request_id), _qas.ACTOR, draft=True)
+            elif settings(tenant_id).get("draft_in") == "xero":
+                import xero_link as _X           # the same for the draft quote in Xero
+                if _X.sends_xero_quote(tenant_id):
+                    _X.push_draft(tenant_id, q, get(tenant_id, request_id), _qas.ACTOR)
+    except Exception as e:
+        print(f"⚠️ photo lines → quotation request={request_id}:", e)
+
+
 def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, source_key: str,
                 previous_keys: list = None):
     """Image to Quotation phase 4 (13 Dec 2026): the items settled from the
@@ -1299,9 +1515,9 @@ def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, sour
         # phase 5: the photo facts each line carries (pills, fit check, the quotation's "Based on")
         if ln.get("fit") in FIT_WORDS:
             row["fit"] = ln["fit"]
-            for k in ("n", "what", "based_on", "option", "missing", "enquiry_id"):
+            for k in ("n", "what", "based_on", "option", "missing", "enquiry_id", "list_line", "line_no"):
                 if ln.get(k) not in (None, ""):
-                    row[k] = ln[k] if k in ("n", "enquiry_id") else str(ln[k])[:300]
+                    row[k] = ln[k] if k in ("n", "enquiry_id", "line_no") else str(ln[k])[:300]
             if ln.get("photos"):
                 row["photos"] = [int(x) for x in ln["photos"] if str(x).isdigit()][:10]
             if ln.get("options"):
@@ -1322,10 +1538,10 @@ def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, sour
         act_r = cur.fetchone()
         if act_r:
             ref = f"R-{act_r['ref_no']}"
-            if act_r["status"] != "to_quote" or act_r["edited"]:
+            sent = act_r["status"] != "to_quote"
+            if not sent and act_r["edited"]:
                 _event_once(cur, act_r["id"], "The customer settled more items from their photos; not changed, because "
-                            + ("the quote was sent" if act_r["status"] != "to_quote" else "someone edited this request")
-                            + ". Check the conversation.", AI_ACTOR["label"])
+                            "someone edited this request. Check the conversation.", AI_ACTOR["label"])
                 conn.commit()
                 return {"id": act_r["id"], "ref": ref, "action": "kept", "keys": None}
             new_keys = {key(ln) for ln in lines}
@@ -1338,6 +1554,7 @@ def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, sour
                         (psycopg2.extras.Json(merged), estimate(merged), act_r["id"]))
             _event(cur, act_r["id"], f"Updated from the customer's photos: {len(lines)} line(s)", AI_ACTOR["label"])
             conn.commit()
+            _photo_lines_to_quote(tenant_id, act_r["id"], merged, sent)
             return {"id": act_r["id"], "ref": ref, "action": "updated", "keys": keys}
         cur.execute("""SELECT customer_name, contact_person, email, phone, whatsapp_number, addr_country,
                               assigned_key, assigned_to FROM merchant_pipeline_leads WHERE id=%s AND tenant_id=%s""",
@@ -1490,6 +1707,16 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
     lines = lines_from_items(r["items"], products)
     if not lines:
         return None
+    # Autonomous RFQ Agent (17 Dec 2026): made-to-order lines carry the details
+    # the customer gave and what is still missing; no list price.
+    is_rfq = False
+    try:
+        import rfq_agent
+        if rfq_agent.allowed(tenant_id):
+            is_rfq = rfq_agent.apply_to_lines(tenant_id, lines, r["items"])
+    except Exception as e:
+        print("⚠️ rfq lines:", e)
+    rfq_summary = (r.get("rfq_summary") or None) if is_rfq else None
     deliver_to = r.get("deliver_to") or r.get("delivery_country")
     needed_by = _parse_day(r.get("needed_by")) or _parse_day(r.get("deadline_date"))
     words = (buyer_words or "").strip()[:8000] or None
@@ -1541,12 +1768,19 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
             if same["lines"] == lines and (same["deliver_to"] or None) == deliver_to and same["needed_by"] == needed_by:
                 conn.commit()
                 return {"id": same["id"], "ref": f"R-{same['ref_no']}", "action": "same"}
+            was_collecting = bool(same.get("rfq") and same.get("rfq_missing"))
+            rfq_now = is_rfq or bool(same.get("rfq"))
             cur.execute("""UPDATE quote_requests SET lines=%s, estimate=%s, deliver_to=COALESCE(%s, deliver_to),
-                                  needed_by=COALESCE(%s, needed_by), buyer_words=COALESCE(%s, buyer_words), updated_at=NOW()
+                                  needed_by=COALESCE(%s, needed_by), buyer_words=COALESCE(%s, buyer_words), updated_at=NOW(),
+                                  rfq=%s, rfq_summary=COALESCE(%s, rfq_summary), rfq_missing=%s
                             WHERE id=%s""", (psycopg2.extras.Json(lines), estimate(lines), deliver_to, needed_by,
-                                             words, same["id"]))
+                                             words, rfq_now, rfq_summary,
+                                             psycopg2.extras.Json(_rfq_missing(lines)) if rfq_now else None, same["id"]))
             _event_once(cur, same["id"], f"Updated from the chat: {len(lines)} line(s)", AI_ACTOR["label"])
             conn.commit()
+            if rfq_now:
+                import rfq_agent
+                rfq_agent.after_change(tenant_id, same["id"], was_collecting)
             return {"id": same["id"], "ref": f"R-{same['ref_no']}", "action": "updated"}
         # 2. The buyer already has a request in progress.
         cur.execute(f"""SELECT {_LIST_COLS}, edited FROM quote_requests WHERE tenant_id=%s AND lead_id=%s
@@ -1556,17 +1790,25 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
             if act_r["status"] == "to_quote":
                 have = {(ln.get("product_id") or ln["name"].lower()) for ln in act_r["lines"]}
                 add = [ln for ln in lines if (ln.get("product_id") or ln["name"].lower()) not in have]
+                was_collecting = bool(act_r.get("rfq") and act_r.get("rfq_missing"))
+                rfq_now = bool(act_r.get("rfq")) or any(ln.get("mto") for ln in add)
                 if add:
                     merged = (act_r["lines"] + add)[:MAX_LINES]
                     cur.execute("""UPDATE quote_requests SET lines=%s, estimate=%s, deliver_to=COALESCE(deliver_to, %s),
-                                          needed_by=COALESCE(needed_by, %s), updated_at=NOW() WHERE id=%s""",
-                                (psycopg2.extras.Json(merged), estimate(merged), deliver_to, needed_by, act_r["id"]))
+                                          needed_by=COALESCE(needed_by, %s), updated_at=NOW(),
+                                          rfq=%s, rfq_summary=COALESCE(rfq_summary, %s), rfq_missing=%s WHERE id=%s""",
+                                (psycopg2.extras.Json(merged), estimate(merged), deliver_to, needed_by,
+                                 rfq_now, rfq_summary, psycopg2.extras.Json(_rfq_missing(merged)) if rfq_now else None,
+                                 act_r["id"]))
                     _event(cur, act_r["id"], "The buyer asked for more by " + CHANNEL_WORDS.get(AI_CHANNEL.get(channel), channel).lower()
                            + ": " + ", ".join(ln["name"] for ln in add)[:500], AI_ACTOR["label"])
                 else:
                     _event_once(cur, act_r["id"], "The buyer wrote again about this request by "
                            + CHANNEL_WORDS.get(AI_CHANNEL.get(channel), channel).lower(), AI_ACTOR["label"])
                 conn.commit()
+                if add and rfq_now:
+                    import rfq_agent
+                    rfq_agent.after_change(tenant_id, act_r["id"], was_collecting)
                 return {"id": act_r["id"], "ref": f"R-{act_r['ref_no']}", "action": "added" if add else "noted"}
             _event_once(cur, act_r["id"], "The buyer wrote again about prices after the quote was sent ("
                    + CHANNEL_WORDS.get(AI_CHANNEL.get(channel), channel).lower() + "). Check the conversation.",
@@ -1594,19 +1836,30 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
          "buyer_email": L["email"], "buyer_phone": phone, "buyer_country": L["addr_country"],
          "deliver_to": deliver_to, "needed_by": needed_by, "notes": None, "buyer_words": words, "lines": lines,
          "channel": AI_CHANNEL.get(channel, "email"), "assigned_key": L["assigned_key"], "assigned_to": L["assigned_to"],
-         "currency": cur_code, "source_key": source_key, "parallel": bool(r.get("new_requirement"))}
+         "currency": cur_code, "source_key": source_key, "parallel": bool(r.get("new_requirement")),
+         "rfq": is_rfq, "rfq_summary": rfq_summary, "rfq_missing": _rfq_missing(lines) if is_rfq else []}
     req = create(tenant_id, d, AI_ACTOR, settings(tenant_id), tz_for(tenant_id))
     if req.get("_existing"):
         return {"id": req["id"], "ref": f"R-{req['ref_no']}", "action": "same"}
-    print(f"   [QUOTE] tenant={tenant_id} lead={lead_id} → R-{req['ref_no']} ({len(lines)} lines, {channel})")
-    auto_draft(tenant_id, req["id"])
+    print(f"   [QUOTE] tenant={tenant_id} lead={lead_id} → R-{req['ref_no']} ({len(lines)} lines, {channel})"
+          + (" RFQ" + (" collecting" if req.get("rfq_missing") else " ready") if is_rfq else ""))
+    if not req.get("rfq_missing"):
+        auto_draft(tenant_id, req["id"])
     return {"id": req["id"], "ref": f"R-{req['ref_no']}", "action": "created"}
 
 
 AUTO_ACTOR = {"key": "ai", "label": "Your AI Agent"}
 
 
-def auto_draft(tenant_id: int, request_id: int):
+def _rfq_missing(lines: list) -> list:
+    try:
+        import rfq_agent
+        return rfq_agent.rfq_missing(lines)
+    except Exception:
+        return []
+
+
+def auto_draft(tenant_id: int, request_id: int, alert: bool = True):
     """Board 14 (9 Dec 2026): your AI Agent prepares the draft quotation as soon
     as the quote is asked for (businesses making quotations "In PhiXtra").
     Prices only from the product list or the customer's last accepted quote;
@@ -1632,6 +1885,11 @@ def auto_draft(tenant_id: int, request_id: int):
             _qad.prepare(tenant_id, qid, req)
         except Exception as e:
             print(f"⚠️ auto draft prepare {qid}:", e)
+        try:
+            import quote_ai_send as _qas
+            _qas.after_draft(tenant_id, qid, req, alert=alert)
+        except Exception as e:
+            print(f"⚠️ auto draft approval {qid}:", e)
         return qid
     except Exception as e:
         print(f"⚠️ auto draft request {request_id}:", e)
@@ -1750,20 +2008,10 @@ def on_answer(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: s
               "po": r.get("quote_po")}
     if ans == "accept":
         note = (f"Their order number {r['quote_po']}" if r.get("quote_po") else "") or detail
-        ok, _msg, won_lead = mark_won(tenant_id, q["id"], None, AI_ACTOR, note[:300])
+        ok, _msg, won_lead = mark_won(tenant_id, q["id"], None, AI_ACTOR, note[:300],
+                                      heard={"via": via, "words": detail, "po": r.get("quote_po") or ""})
         if not ok:
             return None
-        try:
-            import xero_link as _X
-            if (_X.own_quote(tenant_id, q["id"]) or {}).get("quote_id"):
-                conn, cur = _db()
-                try:
-                    _event(cur, q["id"], "Won in PhiXtra by your AI Agent. Nothing was changed in Xero.", AI_ACTOR["label"])
-                    conn.commit()
-                finally:
-                    cur.close(); conn.close()
-        except Exception as e:
-            print(f"⚠️ quote answer xero note {q['id']}:", e)
         if won_lead:
             try:
                 from portal_routes import _on_lead_won, _stamp_campaign_converted
@@ -1883,10 +2131,15 @@ def undo_ai(tenant_id: int, request_id: int, actor: dict) -> tuple:
         else:
             _event(cur, request_id, f"Undo: the AI's reading ({ANSWER_WORDS[a['answer']]}) was wrong. Back to Quote sent.",
                    actor["label"])
+        closed = {"accept": "won", "decline": "lost"}.get(a["answer"])
+        if closed:             # HubSpot still says so: it must not mark it again (23 Dec 2026)
+            import hubspot_link as _H
+            _H.hold_closed(cur, request_id, closed)
         conn.commit()
-        return True, f"Undone: R-{q['ref_no']} is back to Quote sent."
+        done = f"Undone: R-{q['ref_no']} is back to Quote sent."
     finally:
         cur.close(); conn.close()
+    return True, done + (_hubspot_back(tenant_id, request_id, actor) if closed else "")
 
 
 def extend(tenant_id: int, request_id: int, new_date, actor: dict) -> tuple:
@@ -2011,7 +2264,19 @@ def _alert(tenant_id: int, r: dict, kind: str) -> bool:
         subject = f"Quote request R-{r['ref_no']} for you: {who_buyer}"
         lines = [f"{who_buyer} asked for a quotation: {n} product{'s' if n != 1 else ''}"
                  + (f", by {CHANNEL_WORDS.get(r.get('channel'), r.get('channel')).lower()}." if r.get("channel") != "manual" else "."),
-                 "Make the quotation in your own software, send it, then open the request and click Quote sent."]
+                 # Core flow (22 Dec 2026): no manual quoting any more.
+                 "Your AI Agent drafts the quotation. Once someone who can approve quotations approves it, "
+                 "your AI Agent sends it to the buyer straight away."]
+    elif kind == "rfq_ready":
+        ref_key, who = f"quote_new:{r['id']}", (r.get("assigned_key") or "owner")
+        _priced = bool(r.get("lines")) and all(ln.get("price_by") == "rules" for ln in r.get("lines") or [] if ln.get("mto"))
+        subject = (f"RFQ R-{r['ref_no']} priced from your price rules, ready for approval: {who_buyer}" if _priced
+                   else f"RFQ R-{r['ref_no']} ready for your price: {who_buyer}")
+        lines = [f"Your AI Agent collected every detail {who_buyer} must give"
+                 + (f" for {r['rfq_summary']}" if r.get("rfq_summary") else "") + ".",
+                 ("The draft quotation is priced from your price rules. A manager approves it before it is sent."
+                  if _priced else "Open the draft quotation, type the price, and a manager approves it before it is sent.")]
+        link = f"{_af.PORTAL}/rfq-agent/requests?group=team"
     elif kind == "due":
         ref_key, who = f"quote_due:{r['id']}:{int(r['due_at'].timestamp())}", (r.get("assigned_key") or "owner")
         subject = f"Did you send the quotation for R-{r['ref_no']}?"

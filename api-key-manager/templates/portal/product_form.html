@@ -19,6 +19,31 @@
   .por label{font-size:13px;font-weight:700;margin:0}
   .svc-stock-note{font-size:13px;color:var(--muted);border:1px dashed #C9D3E6;border-radius:10px;padding:11px 12px;background:#F5F7FB}
 
+
+  .pf-wrap{max-width:880px;display:flex;flex-direction:column;gap:16px}
+  .pf-back{font-size:13px;color:var(--muted);text-decoration:none}
+  .pf-h1{margin:0;font-size:26px;font-weight:800;color:#0B1D40}
+  .pf-form{display:flex;flex-direction:column;gap:16px;margin:0}
+  .pf-card{background:#fff;border:1px solid var(--line,#E4E7EC);border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+  .pf-card[hidden]{display:none}
+  .pf-h{font-size:16px;font-weight:800;color:#0B1D40;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .pf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+  .pf-l{display:flex;align-items:center;gap:4px;font-size:13px;font-weight:700;color:#0B1D40;margin-bottom:6px}
+  .pf-opt{font-weight:400;color:var(--muted)}
+  .pf-hint{font-size:12.5px;color:var(--muted);margin-top:6px}
+  .pf-check{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-top:10px;cursor:pointer}
+  .pf-check input{width:17px;height:17px;margin:0;accent-color:#0B1D40;flex:none}
+  .pf-kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+  .pf-kind{border:1px solid var(--line,#E4E7EC);border-radius:12px;padding:14px;display:flex;gap:10px;align-items:flex-start;cursor:pointer;margin:0;font-weight:400}
+  .pf-kind:has(input:checked){border:2px solid #1D4ED8;background:#EFF4FF;padding:13px}
+  .pf-kind input{width:18px;height:18px;margin:2px 0 0;accent-color:#1D4ED8;flex:none}
+  .pf-kind b{display:block;font-size:14px;color:#0B1D40}
+  .pf-kind span span{display:block;font-size:13px;color:#475467;margin-top:2px;line-height:1.45}
+  .pf-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .pf-del{margin:0;align-self:flex-start}
+  .pf-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #CBD5E1;color:#475467;background:#fff;font-size:10px;font-weight:700;font-style:normal;cursor:help;flex:none;margin-left:2px}
+  .pf-tipbox{display:none;position:absolute;z-index:40;top:22px;left:50%;transform:translateX(-50%);width:270px;max-width:80vw;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px;text-align:left;white-space:normal}
+  .pf-tip:hover .pf-tipbox,.pf-tip:focus .pf-tipbox{display:block}
   /* Category datalist suggestions */
   input[list]{cursor:pointer}
 </style>
@@ -26,160 +51,123 @@
 {% endblock %}
 
 {% block content %}
+{#- 21 Dec 2026 redesign (mock-up S9d1HVKkvuzMhPnSbaMSCG, approved): one "What is it?"
+    choice (radio cards) instead of two tick boxes; sections as cards; tooltips. -#}
 {% set is_svc = (product.is_service if product else service_default) %}
+{% set _is_mto = mto_allowed and ((mto is not none) or mto_default) %}
+{% set _kind = 'mto' if _is_mto else ('service' if is_svc else 'stock') %}
+{% macro tip(t) %}<span class="pf-tip" tabindex="0" aria-label="{{ t }}">i<span class="pf-tipbox" role="tooltip">{{ t }}</span></span>{% endmacro %}
 
-<div style="margin-bottom:18px">
-  <a href="{{ url_for('portal.products') }}"
-     style="font-size:13px;color:var(--muted);text-decoration:none;
-            display:inline-flex;align-items:center;gap:5px">
-    ← Back to My Products &amp; Services
-  </a>
-</div>
+<div class="pf-wrap">
+  <a href="{{ url_for('portal.products') }}" class="pf-back">← Back to My Products &amp; Services</a>
+  <h1 class="pf-h1" id="formHeading">{% if mode == 'edit' %}{{ product.name }}{% else %}Add a product or service{% endif %}</h1>
 
-<div class="page-header" style="margin-bottom:22px">
-  <div class="section-title">
-    <span id="formHeading">{{ 'Edit' if mode == 'edit' else 'Add' }} {{ 'a service' if (is_svc and mode != 'edit') else ('Service' if is_svc else ('Product' if mode == 'edit' else 'a New Product')) }}</span>
-  </div>
-</div>
-
-<div class="card form-card">
-  <form method="POST"
-        enctype="multipart/form-data"
+  <form method="POST" enctype="multipart/form-data" class="pf-form"
         action="{{ url_for('portal.product_edit', product_id=product.id) if mode == 'edit' else url_for('portal.product_add') }}">
 
-    <!-- Service (2026-10-25): no stock count, always available -->
-    <div class="svc-box">
-      <input type="checkbox" id="is_service" name="is_service" value="1" {% if is_svc %}checked{% endif %}>
-      <div>
-        <label for="is_service">This is a service</label>
-        <div class="svc-hint">For things you do, not things you stock, like a consultation or a repair. A service has no stock count and is always available, so your AI can always offer it.</div>
+    {% if src %}
+    {# Board 1c (17 Dec 2026): a product from a connected app — read-only here #}
+    <section class="pf-card">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <b style="font-size:16px;color:#0B1D40">{{ product.name }}</b>
+        <span style="font-size:11.5px;font-weight:700;color:#C2410C;background:#FFF1E8;border-radius:999px;padding:3px 9px">From {{ src.name }}</span>
       </div>
-    </div>
-
-    <!-- Name -->
-    <div class="form-group">
-      <label for="name" id="nameLabel">{{ 'Service' if is_svc else 'Product' }} Name *</label>
-      <input type="text" id="name" name="name" required
-             value="{{ product.name if product else '' }}"
-             placeholder="e.g. Ankara Midi Dress">
-    </div>
-
-    <!-- Price + Stock row -->
-    <div class="form-row">
-      <div class="form-group" style="margin-bottom:0">
-        <label for="price">Price ({{ cur_sign(product.currency if product else None) }}) *</label>
-        <input type="text" id="price" name="price" {% if not (product and product.price_on_request) %}required{% endif %}
-               inputmode="numeric"
-               value="{{ '{:,.0f}'.format(product.price|float) if product and product.price and not product.price_on_request else '' }}"
-               placeholder="e.g. 12500">
-        <div class="por">
-          <input type="checkbox" id="price_on_request" name="price_on_request" value="1" {% if product and product.price_on_request %}checked{% endif %}>
-          <div>
-            <label for="price_on_request">Price on request</label>
-            <div class="stock-hint" style="margin-top:2px">For prices that depend on the job. The AI tells the customer your team will confirm the price, and passes the chat to them.</div>
-          </div>
-        </div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:13px">
+        <div><div class="muted" style="font-size:12px">Price</div><b>{% if product.price_on_request or not product.price %}On request{% else %}{{ product.price|unit_price(product.currency) }}{% endif %}</b></div>
+        <div><div class="muted" style="font-size:12px">Category</div><b>{{ product.category or '—' }}</b></div>
+        <div><div class="muted" style="font-size:12px">Product code</div><b>{{ src.code or '—' }}</b></div>
       </div>
-      <div class="form-group" style="margin-bottom:0" id="svcStockNote" {% if not is_svc %}hidden{% endif %}>
-        <label>Stock Quantity</label>
-        <div class="svc-stock-note">Not needed: services are always available.</div>
+      <div class="muted" style="font-size:12.5px">Name, price and description come from {{ src.name }} and stay in step with it. Change them in {{ src.name }}. Only the made-to-order details below are kept in PhiXtra.</div>
+    </section>
+    <div {% if mto %}hidden{% endif %}>{% with part = 'box' %}{% include 'portal/_mto_section.html' %}{% endwith %}</div>
+    {% else %}
+
+    <section class="pf-card" aria-labelledby="pfKindH">
+      <div class="pf-h" id="pfKindH">What is it?{{ tip("Choose one. It decides what your AI Agent says about the price and whether it is available.") }}</div>
+      <div class="pf-kinds" role="radiogroup" aria-labelledby="pfKindH">
+        <label class="pf-kind"><input type="radio" name="kind" value="stock" {% if _kind == 'stock' %}checked{% endif %}>
+          <span><b>A product you stock</b><span>Has a price and a stock count.</span></span></label>
+        <label class="pf-kind"><input type="radio" name="kind" value="service" {% if _kind == 'service' %}checked{% endif %}>
+          <span><b>A service</b><span>Something you do, like a repair. Has a price, always available.</span></span></label>
+        {% if mto_allowed %}
+        <label class="pf-kind"><input type="radio" name="kind" value="mto" id="kind_mto" {% if _kind == 'mto' %}checked{% endif %}>
+          <span><b>Made to order</b><span>Made to each customer's size or design. Priced per request.</span></span></label>
+        {% endif %}
       </div>
-      <div class="form-group" style="margin-bottom:0" id="stockGroup" {% if is_svc %}hidden{% endif %}>
-        <label for="stock_quantity">Stock Quantity</label>
-        <input type="number" id="stock_quantity" name="stock_quantity"
-               min="0" max="99999"
-               value="{{ product.stock_quantity if product else '0' }}"
-               placeholder="0">
-        <div class="stock-hint">
-          Enter 999 if you have unlimited stock.
-          Enter 0 to mark as out of stock.
-        </div>
+    </section>
+
+    <section class="pf-card" aria-labelledby="pfNameH">
+      <div class="pf-h" id="pfNameH">Name and description{{ tip("What your AI Agent calls this product and tells customers about it.") }}</div>
+      <div class="pf-grid">
+        <div><label for="name" class="pf-l">Name</label>
+          <input type="text" id="name" name="name" required value="{{ product.name if product else '' }}" placeholder="e.g. Leather laptop bag"></div>
+        <div><label for="category" class="pf-l">Category <span class="pf-opt">(optional)</span>{{ tip("The group the product belongs to. Image to Quotation uses categories for what must be confirmed before quoting.") }}</label>
+          <input type="text" id="category" name="category" list="category-suggestions" value="{{ product.category if product and product.category else '' }}" placeholder="e.g. Bags">
+          <datalist id="category-suggestions">
+            <option value="Clothing"><option value="Shoes"><option value="Accessories"><option value="Electronics">
+            <option value="Food & Drinks"><option value="Beauty & Skincare"><option value="Home & Kitchen"><option value="Baby & Kids">
+            <option value="Books & Stationery"><option value="Health & Wellness"><option value="Sports & Fitness"><option value="Auto Parts">
+          </datalist></div>
       </div>
-    </div>
-
-    <!-- Category -->
-    <div class="form-group" style="margin-top:16px">
-      <label for="category">Category <span style="color:var(--muted)">(optional)</span></label>
-      <input type="text" id="category" name="category"
-             list="category-suggestions"
-             value="{{ product.category if product and product.category else '' }}"
-             placeholder="e.g. Clothing, Shoes, Electronics">
-      <datalist id="category-suggestions">
-        <option value="Clothing">
-        <option value="Shoes">
-        <option value="Accessories">
-        <option value="Electronics">
-        <option value="Food & Drinks">
-        <option value="Beauty & Skincare">
-        <option value="Home & Kitchen">
-        <option value="Baby & Kids">
-        <option value="Books & Stationery">
-        <option value="Health & Wellness">
-        <option value="Sports & Fitness">
-        <option value="Auto Parts">
-      </datalist>
-    </div>
-
-    <!-- Description -->
-    <div class="form-group">
-      <label for="description">Description <span style="color:var(--muted)">(optional)</span></label>
-      <textarea id="description" name="description" rows="3"
-                placeholder="Brief product description the AI can use when answering customer questions...">{{ product.description if product and product.description else '' }}</textarea>
-    </div>
-
-    {% if mode != 'edit' %}
-    <!-- Photos (2026-10-25): several at once; labels are checked on the next screen -->
-    <div class="form-group">
-      <label for="photos">Photos <span style="color:var(--muted)">(optional)</span></label>
-      <input type="file" id="photos" name="photos" accept="image/*" multiple style="padding:8px;font-size:13px">
-      <div class="muted" style="font-size:12px;margin-top:6px">
-        Choose several photos at once: front, back, side, close-ups, colours. The first one is the main photo.
-        Photos are made smaller automatically. After saving you'll check what each photo shows.
-      </div>
-    </div>
-    {% endif %}
-
-    <!-- Submit -->
-    <div style="display:flex;gap:10px;margin-top:8px;align-items:center">
-      <button type="submit" class="btn btn-primary" id="saveBtn">
-        {{ 'Save Changes' if mode == 'edit' else ('Save service' if is_svc else 'Add Product') }}
-      </button>
-      <a href="{{ url_for('portal.products') }}" class="btn">Cancel</a>
-
-      {% if mode == 'edit' and staff_can_open('portal.product_delete') %}
-      <div style="flex:1"></div>
-      <form method="POST"
-            action="{{ url_for('portal.product_delete', product_id=product.id) }}"
-            onsubmit="return confirm('Remove this product from your catalogue?')"
-            style="display:inline">
-        <button type="submit" class="btn btn-danger btn-sm">Remove Product</button>
-      </form>
+      <div><label for="description" class="pf-l">Description <span class="pf-opt">(optional)</span>{{ tip("Your AI Agent uses it when answering customer questions about this product.") }}</label>
+        <textarea id="description" name="description" rows="3" placeholder="What the customer should know about it">{{ product.description if product and product.description else '' }}</textarea></div>
+      {% if mode != 'edit' %}
+      <div><label for="photos" class="pf-l">Photos <span class="pf-opt">(optional)</span>{{ tip("Choose several photos at once: front, back, side, close-ups, colours. The first one is the main photo. After saving you'll check what each photo shows.") }}</label>
+        <input type="file" id="photos" name="photos" accept="image/*" multiple style="padding:8px;font-size:13px"></div>
       {% endif %}
+    </section>
+
+    <section class="pf-card" id="priceCard" aria-labelledby="pfPriceH" {% if _kind == 'mto' %}hidden{% endif %}>
+      <div class="pf-h" id="pfPriceH"><span id="priceTitle">{{ 'Price' if _kind == 'service' else 'Price and stock' }}</span></div>
+      <div class="pf-grid">
+        <div><label for="price" class="pf-l">Price ({{ cur_sign(product.currency if product else None) }}){{ tip("The price your AI Agent gives customers.") }}</label>
+          <input type="text" id="price" name="price" inputmode="decimal"
+                 value="{{ '{:f}'.format(product.price.normalize()) if product and product.price and not product.price_on_request else '' }}" placeholder="e.g. 120">
+          <label class="pf-check"><input type="checkbox" id="price_on_request" name="price_on_request" value="1" {% if product and product.price_on_request %}checked{% endif %}>
+            Price on request: your team confirms the price{{ tip("For prices that depend on the job. Your AI Agent tells the customer your team will confirm the price, and passes the chat to them.") }}</label></div>
+        <div id="stockGroup" {% if _kind == 'service' %}hidden{% endif %}>
+          <label for="stock_quantity" class="pf-l">Stock quantity{{ tip("At 0, your AI Agent tells customers it is out of stock.") }}</label>
+          <input type="number" id="stock_quantity" name="stock_quantity" min="0" max="99999" value="{{ product.stock_quantity if product else '0' }}" placeholder="e.g. 25">
+          <div class="pf-hint">0 = out of stock. 999 = unlimited.</div></div>
+      </div>
+    </section>
+
+    {% endif %}
+    {% with part = 'section' %}{% include 'portal/_mto_section.html' %}{% endwith %}
+
+    <div class="pf-actions">
+      <button type="submit" class="btn btn-primary" id="saveBtn">{{ 'Save made-to-order details' if src else ('Save changes' if mode == 'edit' else 'Add it') }}</button>
+      <a href="{{ url_for('portal.products') }}" class="btn">Cancel</a>
     </div>
-
   </form>
+  {% if mode == 'edit' and not src and staff_can_open('portal.product_delete') %}
+  <form method="POST" action="{{ url_for('portal.product_delete', product_id=product.id) }}" class="pf-del"
+        onsubmit="return confirm('Remove this product from your catalogue?')">
+    <button type="submit" class="btn btn-danger btn-sm">Remove product</button>
+  </form>
+  {% endif %}
 </div>
-
 
 <script>
 (function(){
-  var svc = document.getElementById('is_service'), por = document.getElementById('price_on_request'),
-      price = document.getElementById('price'), stock = document.getElementById('stockGroup'),
-      note = document.getElementById('svcStockNote'), nameL = document.getElementById('nameLabel'),
-      btn = document.getElementById('saveBtn'), editing = {{ 'true' if mode == 'edit' else 'false' }};
+  var kinds = document.querySelectorAll('input[name=kind]');
+  if (!kinds.length) return;   // a product from a connected app: no own fields here
+  var por = document.getElementById('price_on_request'), price = document.getElementById('price'),
+      card = document.getElementById('priceCard'), stock = document.getElementById('stockGroup'),
+      title = document.getElementById('priceTitle');
+  function kind(){ var k = 'stock'; kinds.forEach(function(r){ if (r.checked) k = r.value; }); return k; }
   function sync(){
-    var s = svc.checked;
-    stock.hidden = s; note.hidden = !s;
-    nameL.textContent = (s ? 'Service' : 'Product') + ' Name *';
-    if (!editing) btn.textContent = s ? 'Save service' : 'Add Product';
-    price.required = !por.checked; price.disabled = por.checked;
+    var k = kind();
+    card.hidden = k === 'mto'; stock.hidden = k !== 'stock';
+    title.textContent = k === 'service' ? 'Price' : 'Price and stock';
+    price.required = k !== 'mto' && !por.checked; price.disabled = k === 'mto' || por.checked;
     if (por.checked) price.value = '';
   }
-  svc.addEventListener('change', sync); por.addEventListener('change', sync); sync();
+  kinds.forEach(function(r){ r.addEventListener('change', sync); }); por.addEventListener('change', sync); sync();
 })();
 </script>
 
-{% if mode == 'edit' %}
+{% if mode == 'edit' and not src %}
 {# ── Photo gallery (2026-10-25). Plain forms, so it works without scripts. ── #}
 <div class="card pg-card" id="photos">
   <div class="pg-head">

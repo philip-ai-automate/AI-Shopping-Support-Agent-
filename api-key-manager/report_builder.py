@@ -276,7 +276,7 @@ QUOTE_JOINS = {
 # R6: the invoice made from a won quote, read back from Xero / QuickBooks / Sage
 # (quotations.xero_invoice / qbo_invoice / sage_invoice on the latest sent version).
 # Read only — PhiXtra never chases payment. One status for all three tools.
-QUOTE_JOINS["qinv"] = ("LEFT JOIN LATERAL (SELECT x.xero_invoice AS xi, x.qbo_invoice AS qbi, x.sage_invoice AS si "
+QUOTE_JOINS["qinv"] = ("LEFT JOIN LATERAL (SELECT NULL::jsonb AS xi, x.qbo_invoice AS qbi, x.sage_invoice AS si "
                        "FROM quotations x WHERE x.request_id = q.id AND x.status = 'sent' "
                        "ORDER BY x.version DESC, x.id DESC LIMIT 1) qinv ON TRUE")
 QUOTE_JOIN_ORDER = list(QUOTE_JOINS)
@@ -459,7 +459,8 @@ def _quote_from(tenant_id, joins):
                        "NULL::timestamptz AS last_open) ql ON FALSE")
         elif j == "qinv":
             pick = ", ".join(f"x.{c} AS {a}" if f"quotations.{c}" in sch["cols"] else f"NULL::jsonb AS {a}"
-                             for c, a in (("xero_invoice", "xi"), ("qbo_invoice", "qbi"), ("sage_invoice", "si")))
+                             for c, a in (("qbo_invoice", "qbi"), ("sage_invoice", "si")))
+            pick = "NULL::jsonb AS xi, " + pick      # 22 Dec 2026 (user): Xero invoices aren't read
             sql.append(f"LEFT JOIN LATERAL (SELECT {pick} FROM quotations x WHERE x.request_id = q.id "
                        "AND x.status = 'sent' ORDER BY x.version DESC, x.id DESC LIMIT 1) qinv ON TRUE")
         else:

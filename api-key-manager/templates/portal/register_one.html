@@ -171,6 +171,14 @@
     <h1>Start your 14-day free trial</h1>
     <p class="rg-sub">Your free trial starts as soon as you sign up. No card needed.</p>
 
+    {#- Sign up with Google (21 Dec 2026, mock-up U3C2VqgSHKDxjag1ah3vDL): hidden in the apps. -#}
+    {%- set _g = google_login_on is defined and google_login_on() %}{% set _ms = ms_login_on is defined and ms_login_on() %}
+    {% if _g or _ms %}
+    {% import "portal/_google_btn.html" as gb %}{{ gb.google_css() }}
+    <div>{% if _g %}{{ gb.google_button(url_for('glogin.start', intent='signup', ref=ref_code or None), 'Sign up with Google', 'Sign up with your Google account. No password needed.') }}{% endif %}{% if _ms %}{{ gb.ms_button(url_for('glogin.ms_start', intent='signup', ref=ref_code or None), 'Sign up with Microsoft', 'Sign up with your Microsoft account. No password needed.') }}{% endif %}</div>
+    <div class="g-or">or sign up with your email</div>
+    {% endif %}
+
     <form method="POST" action="{{ url_for('portal.register') }}" novalidate id="regForm">
       <input type="hidden" name="ref_code" value="{{ ref_code or '' }}"/>
 

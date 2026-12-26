@@ -870,7 +870,7 @@ html, body { overflow: hidden; height: 100%; }
   <div class="inbox-topbar">
     <div class="inbox-topbar-left">
       <div>
-        <div class="inbox-topbar-title">Conversations</div>
+        <div class="inbox-topbar-title">Inbox</div>
         <div class="inbox-topbar-sub">
           {% if connection %}
             WhatsApp · {{ (connection.display_phone_number or connection.phone_number_id)|with_plus }}
@@ -1210,7 +1210,7 @@ html, body { overflow: hidden; height: 100%; }
         {% if has_team %}
           {% if active_conv and active_conv.assigned_to_label %}
           <span class="claim-note">
-            {% if active_conv.assigned_to_key == current_actor_key %}🙋 Claimed by you{% else %}🔒 {{ (active_conv.assigned_to_label|who(active_conv.assigned_to_key)) }}{% endif %}
+            {% if active_conv.assigned_to_key == current_actor_key %}Claimed by you{% else %}🔒 {{ (active_conv.assigned_to_label|who(active_conv.assigned_to_key)) }}{% endif %}
           </span>
           <form method="POST" action="{{ url_for('portal.inbox_release', phone=active_phone) }}">
             <button type="submit" class="btn btn-sm" style="background:#F2F4F7;color:var(--ink);border:1px solid var(--line);white-space:nowrap">Release</button>
@@ -1238,7 +1238,7 @@ html, body { overflow: hidden; height: 100%; }
           <input type="hidden" name="customer_phone" value="{{ active_phone }}">
           <button type="submit" class="btn btn-sm"
                   style="background:#F2F4F7;color:var(--ink);border:1px solid var(--line);white-space:nowrap">
-            ✋ Take Over
+            Take Over
           </button>
         </form>
         {% endif %}
@@ -1505,7 +1505,7 @@ html, body { overflow: hidden; height: 100%; }
           <div class="chat-actions" style="display:flex;align-items:center;gap:8px;flex-shrink:0">
             {% if active_msngr_conv and active_msngr_conv.assigned_to_label %}
             <span class="claim-note">
-              {% if active_msngr_conv.assigned_to_key == current_actor_key %}🙋 Claimed by you{% else %}🔒 {{ (active_msngr_conv.assigned_to_label|who(active_msngr_conv.assigned_to_key)) }}{% endif %}
+              {% if active_msngr_conv.assigned_to_key == current_actor_key %}Claimed by you{% else %}🔒 {{ (active_msngr_conv.assigned_to_label|who(active_msngr_conv.assigned_to_key)) }}{% endif %}
             </span>
             <form method="POST" action="{{ url_for('portal.inbox_release', phone=active_phone) }}">
               <button type="submit" class="btn btn-sm" style="background:#F2F4F7;color:var(--ink);border:1px solid var(--line);white-space:nowrap">Release</button>
@@ -1529,7 +1529,7 @@ html, body { overflow: hidden; height: 100%; }
             <form method="POST" action="{{ url_for('portal.inbox_takeover') }}"
                   onsubmit="return confirm('Take over this chat? The AI Agent will stop replying to this customer until you hand it back.')">
               <input type="hidden" name="customer_phone" value="{{ active_phone }}">
-              <button type="submit" class="btn btn-sm" style="background:#F2F4F7;color:var(--ink);border:1px solid var(--line);white-space:nowrap">✋ Take Over</button>
+              <button type="submit" class="btn btn-sm" style="background:#F2F4F7;color:var(--ink);border:1px solid var(--line);white-space:nowrap">Take Over</button>
             </form>
             {% endif %}
           </div>
@@ -1685,7 +1685,7 @@ html, body { overflow: hidden; height: 100%; }
           <div class="chat-actions" style="display:flex;align-items:center;gap:8px;flex-shrink:0">
             {% if active_webchat_conv and active_webchat_conv.assigned_to_label %}
             <span class="claim-note">
-              {% if active_webchat_conv.assigned_to_key == current_actor_key %}🙋 Claimed by you{% else %}🔒 {{ (active_webchat_conv.assigned_to_label|who(active_webchat_conv.assigned_to_key)) }}{% endif %}
+              {% if active_webchat_conv.assigned_to_key == current_actor_key %}Claimed by you{% else %}🔒 {{ (active_webchat_conv.assigned_to_label|who(active_webchat_conv.assigned_to_key)) }}{% endif %}
             </span>
             <form method="POST" action="{{ url_for('portal.inbox_release', phone=active_phone) }}">
               <button type="submit" class="btn btn-sm" style="background:#F2F4F7;color:var(--ink);border:1px solid var(--line);white-space:nowrap">Release</button>
@@ -1709,7 +1709,7 @@ html, body { overflow: hidden; height: 100%; }
             <form method="POST" action="{{ url_for('portal.inbox_takeover') }}"
                   onsubmit="return confirm('Take over this chat? The AI Agent will stop replying to this visitor until you hand it back.')">
               <input type="hidden" name="customer_phone" value="{{ active_phone }}">
-              <button type="submit" class="btn btn-sm" style="background:#F2F4F7;color:var(--ink);border:1px solid var(--line);white-space:nowrap">✋ Take Over</button>
+              <button type="submit" class="btn btn-sm" style="background:#F2F4F7;color:var(--ink);border:1px solid var(--line);white-space:nowrap">Take Over</button>
             </form>
             {% endif %}
           </div>
@@ -2856,4 +2856,5 @@ document.querySelectorAll('.chat-header .chat-sub').forEach(function(el){
   el.title = el.textContent.replace(/\s+/g,' ').trim();
 });
 </script>
+{% include "portal/_inbox_ui3.html" %}
 {% endblock %}

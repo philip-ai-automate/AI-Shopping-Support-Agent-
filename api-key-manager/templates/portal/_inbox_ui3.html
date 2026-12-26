@@ -1,0 +1,89 @@
+{# Inbox redesign 16 Dec 2026 (approved mock-up https://claude.ai/artifact/EZ7PJ2kzjSMmqQJw9yFmSf):
+   one calm row of channel tabs, the WhatsApp numbers as a dropdown above the
+   conversation list (instead of a full row), and a chat header where nothing
+   runs off the edge (Delete chat moves into a "More actions" menu).
+   Only for the new Inbox (.ui2). Every channel, number and action stays. #}
+<style>
+.ui2 .inbox-topbar{padding-top:12px;padding-bottom:6px}
+.ui2 .channel-rail{background:#fff}
+.ui2 .rail-items{padding:0 14px;gap:2px}
+.ui2 .rail-item{background:transparent;border-radius:8px 8px 0 0;padding:10px 12px 11px;gap:8px;box-shadow:none}
+.ui2 .rail-item:hover{background:#F5F7FB}
+.ui2 .rail-item.active{background:transparent;box-shadow:inset 0 -2px 0 var(--ink)}
+.ui2 .rail-item.active .rail-name{font-weight:800}
+.ui2 .rail-item.locked.active{box-shadow:inset 0 -2px 0 var(--muted)}
+.ui2 .rail-icon{width:18px;height:18px;border-radius:5px;padding:2px;box-sizing:border-box}
+.ui2 .rail-body{display:flex;align-items:center;gap:6px}
+.ui2 .rail-name{font-size:13.5px;font-weight:600}
+.ui2 .rail-meta.rm-off{display:inline;font-size:11.5px;color:#667085;font-weight:500;white-space:nowrap;margin:0}
+.ui2 .rail-count{min-width:20px;height:20px;padding:0 7px;border-radius:999px;font-size:12px;line-height:20px;background:#F2F4F7;color:#344054}
+/* numbers: dropdown above the list instead of a full row */
+.ui2.ui3-num .num-bar{display:none}
+.ui3-numrow{margin-top:8px}
+.ui3-numrow select{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:13px;background:#fff;color:var(--ink)}
+/* chat header: status chip + clear buttons + More menu */
+.chat-actions .claim-note{background:#DCFCE7;color:#166534;font-weight:600;font-size:12.5px;border-radius:999px;padding:5px 10px;white-space:nowrap}
+.chat-actions form[action*="takeover"] button{background:#0B1D40 !important;color:#fff !important;border-color:#0B1D40 !important}
+.ui3-more{position:relative}
+.ui3-more>summary{list-style:none;width:36px;height:34px;border:1px solid var(--line);border-radius:9px;background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.ui3-more>summary::-webkit-details-marker{display:none}
+.ui3-more>summary:hover{background:#F2F4F7}
+.ui3-more-list{position:absolute;right:0;top:40px;min-width:190px;background:#fff;border:1px solid #EAECF0;border-radius:12px;box-shadow:0 12px 24px rgba(16,24,40,.12);padding:6px;z-index:40;display:flex;flex-direction:column;gap:2px}
+.ui3-more-list .chat-actions{display:block !important}
+.ui3-more-list button{width:100%;text-align:left;justify-content:flex-start}
+.ui3-more-list .cp-toggle{display:block !important;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 10px;font:inherit;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer}
+.chat-actions .chat-actions:empty,#waCallSlot:empty{display:none !important}
+@media(max-width:760px){.ui2 .chat-actions .claim-note{font-size:12px;padding:4px 8px}.ui2 .chat-actions{justify-content:flex-start;gap:6px}.ui2 .chat-actions .claim-note{margin-right:0}.ui2 .chat-actions .btn-sm{padding:6px 10px}}
+</style>
+<script>
+(function(){
+  var app=document.querySelector('.inbox-app.ui2'); if(!app) return;
+  /* WhatsApp numbers → one dropdown */
+  var bar=app.querySelector('.num-bar'), ctrls=app.querySelector('#realChannelView .inbox-controls');
+  if(bar && ctrls && typeof setAgentTab==='function'){
+    var btns=[].slice.call(bar.querySelectorAll('.num-btn'));
+    if(btns.length>1){
+      var row=document.createElement('div'); row.className='ui3-numrow';
+      var s=document.createElement('select'); s.setAttribute('aria-label','WhatsApp number'); s.title='Choose which WhatsApp number’s chats to show';
+      btns.forEach(function(b,i){
+        var nm=(b.querySelector('.num-name')||b).textContent.trim(), no=(b.querySelector('.num-no')||{}).textContent||'', w=(b.querySelector('.num-wait')||{}).textContent||'';
+        if(i===0) nm='All numbers';
+        var o=document.createElement('option'); o.value=String(i);
+        o.textContent=nm+(no?' · '+no.trim():'')+(w?'  ('+w.trim()+' waiting)':''); s.appendChild(o);
+      });
+      s.addEventListener('change',function(){ setAgentTab(btns[+s.value]); });
+      row.appendChild(s); ctrls.appendChild(row); app.classList.add('ui3-num');
+    }
+  }
+  /* chat header: Delete chat → "More actions" menu */
+  app.querySelectorAll('.chat-header').forEach(function(h){
+    var acts=h.querySelector('.chat-actions'); if(!acts) return;
+    var del=[].filter.call(h.querySelectorAll('.chat-actions button'),function(b){ return /Delete/.test(b.textContent) && !b.closest('dialog'); });
+    var cp=h.querySelector('.cp-toggle');
+    if(cp && window.matchMedia('(max-width:900px)').matches){ cp.textContent='Customer details'; del.unshift(cp); }
+    if(!del.length) return;
+    var d=document.createElement('details'); d.className='ui3-more';
+    d.innerHTML='<summary aria-label="More actions" title="More actions"><svg width="16" height="16" viewBox="0 0 24 24" fill="#475467" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></summary><div class="ui3-more-list"></div>';
+    var l=d.querySelector('.ui3-more-list');
+    del.forEach(function(b){ if(!b.classList.contains('cp-toggle')) b.textContent=b.textContent.replace(/^\W+/,''); var w=b.parentNode; l.appendChild(b); if(w!==acts && w.classList.contains('chat-actions') && !w.children.length) w.style.display='none'; b.addEventListener('click',function(){ d.open=false; }); });
+    acts.appendChild(d);
+    document.addEventListener('click',function(e){ if(d.open && !d.contains(e.target)) d.open=false; });
+  });
+  /* Phones: "Ask to call" (added later by the calls feature) also goes into the ⋯ menu, so the header fits one row (16 Dec 2026). */
+  var slot=document.getElementById('waCallSlot');
+  if(slot && window.matchMedia('(max-width:760px)').matches){
+    var moveAsk=function(){
+      [].forEach.call(slot.querySelectorAll('button'),function(b){
+        if(!/Ask to call|Asked/.test(b.textContent)) return;
+        var h=slot.closest('.chat-header'), acts=h&&h.querySelector('.chat-actions'); if(!acts) return;
+        var d=acts.querySelector('.ui3-more');
+        if(!d){ d=document.createElement('details'); d.className='ui3-more';
+          d.innerHTML='<summary aria-label="More actions" title="More actions"><svg width="16" height="16" viewBox="0 0 24 24" fill="#475467" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></summary><div class="ui3-more-list"></div>';
+          acts.appendChild(d); document.addEventListener('click',function(e){ if(d.open && !d.contains(e.target)) d.open=false; }); }
+        var l=d.querySelector('.ui3-more-list'); l.insertBefore(b,l.firstChild);
+      });
+    };
+    new MutationObserver(moveAsk).observe(slot,{childList:true}); moveAsk();
+  }
+})();
+</script>

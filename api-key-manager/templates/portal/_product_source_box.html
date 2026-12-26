@@ -19,12 +19,16 @@
 .psb-opts li{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#E4E7EC);border-radius:10px}
 .psb-opts .t{font-size:14px;font-weight:700;color:#0B1D40}
 .psb-opts .d{font-size:12.5px;color:#667085;margin-top:2px;max-width:560px}
+.pp-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;border:1px solid #CBD5E1;color:#64748B;background:#fff;font-size:10px;font-weight:700;font-style:normal;margin-left:6px;cursor:help;vertical-align:middle;text-transform:none;letter-spacing:0;line-height:1;flex:none}
+.pp-tip .pp-tipbox{display:none;position:absolute;z-index:40;top:21px;left:50%;transform:translateX(-50%);width:270px;max-width:80vw;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px;text-align:left;white-space:normal;text-transform:none;letter-spacing:0}
+.pp-tip:hover .pp-tipbox,.pp-tip:focus .pp-tipbox{display:block}
 .psb-foot{font-size:13px;color:#475467;margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#E4E7EC)}
 </style>
 <section class="psb" id="product-source" aria-labelledby="psbH">
-  <div class="psb-h" id="psbH">{% if place == 'connect' and not ps.website_connected and ps.source is none %}Choose where your products come from{% else %}Where your products come from{% endif %}</div>
+  <div class="psb-h" id="psbH">{% if place == 'connect' and not ps.website_connected and ps.source is none %}Choose where your products come from{% else %}Where your products come from{% endif %}<span class="pp-tip" tabindex="0" aria-label="PhiXtra uses one place for your products at a time, so the same product never shows twice with two prices.">i<span class="pp-tipbox" role="tooltip">PhiXtra uses one place for your products at a time, so the same product never shows twice with two prices.</span></span></div>
   <div class="psb-now">
-    {% if ps.source == 'xero' %}Your products come from your <b>Xero items</b>: <b>{{ ps.xero_items|length }}</b> item{{ 's' if ps.xero_items|length != 1 }} with their prices, read again from Xero every 5 minutes. Change an item or price in Xero and PhiXtra follows.
+    {% if ps.source == 'hubspot' %}Your products come from your <b>HubSpot products</b>: <b>{{ ps.hubspot_items|length }}</b> product{{ 's' if ps.hubspot_items|length != 1 }} with their prices, kept up to date with HubSpot by itself.
+    {% elif ps.source == 'xero' %}Your products come from your <b>Xero items</b>: <b>{{ ps.xero_items|length }}</b> item{{ 's' if ps.xero_items|length != 1 }} with their prices, read again from Xero every 5 minutes. Change an item or price in Xero and PhiXtra follows.
     {% elif ps.source == 'site' %}Your AI Agent reads your products from your website's product pages{% if ps.website_url %} (<b>{{ ps.website_url }}</b>){% endif %}: <b>{{ n.site }}</b> product{{ 's' if n.site != 1 }} so far. Prices update each time your website is read.
     {% elif ps.source == 'shop' %}Your products come from your <b>{{ ps.shop_name }}</b>: <b>{{ n.shop }}</b> product{{ 's' if n.shop != 1 }}.
     {% elif ps.source == 'list' %}Your products come from your <b>uploaded list</b>: <b>{{ n.list }}</b> product{{ 's' if n.list != 1 }}.
@@ -32,7 +36,33 @@
     {% else %}Not chosen yet: your AI Agent doesn't know your products and prices. Choose one place below.{% endif %}
   </div>
 
-  {% if ps.source == 'xero' %}
+  {% if ps.source == 'hubspot' %}
+  <div class="psb-acts">
+    {% if staff_can_open('hubspot.page') %}<a class="psb-btn" href="{{ url_for('hubspot.page') }}#products">Change this in HubSpot settings</a>{% endif %}
+  </div>
+  {#- 21 Dec 2026 (user): the products used before HubSpot are switched off but kept; choose them again here. -#}
+  {% set h = ps.held or {} %}
+  {% if (h.list or h.shop or h.site) and staff_can_open('hubspot.page') %}
+  <div class="psb-sub">Or use something else instead</div>
+  <ul class="psb-opts">
+    {% for key, title, btn in [('list', 'Your uploaded list', 'Use my list instead'),
+                               ('shop', 'Your ' ~ ps.shop_name, 'Use my ' ~ ps.shop_name ~ ' instead'),
+                               ('site', "Your website's product pages", "Use my website's products instead")] %}
+    {% if h[key] %}
+    <li><div><div class="t">{{ title }}</div>
+      <div class="d">{{ h[key] }} product{{ 's' if h[key] != 1 }}, switched off and kept while you use your HubSpot products.</div></div>
+      <form method="POST" action="{{ url_for('hubspot.products_off') }}" style="margin:0"
+            onsubmit="return confirm('Use these products again? Your HubSpot products will no longer be used.')">
+        <input type="hidden" name="csrf_token" value="{{ _csrf }}"><input type="hidden" name="next" value="{{ request.path }}">
+        <button type="submit" class="psb-btn">{{ btn }}</button>
+      </form>
+    </li>
+    {% endif %}
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <div class="psb-foot">Chosen in your HubSpot settings, so the other places (your website's product pages, a list, adding products by hand) aren't used while it's on.{% if h.list or h.shop or h.site %} They are switched off and kept, not removed.{% endif %}</div>
+  {% elif ps.source == 'xero' %}
   <div class="psb-acts">
     {% if staff_can_open('xero.page') %}<a class="psb-btn" href="{{ url_for('xero.page', edit=1) }}#settings">Change this in Xero settings</a>{% endif %}
   </div>
@@ -57,6 +87,14 @@
 
   <div class="psb-sub">{{ 'Or use something else instead' if ps.source else 'Choose one' }}</div>
   <ul class="psb-opts">
+    {# HubSpot (19 Dec 2026, mock-up KH2EqZgmvVc4D6AQsWyhS6): shown first, marked New. #}
+    {#- 21 Dec 2026 (user): always a choice, whatever the products come from now; those are switched off but kept. -#}
+    {% if staff_can_open('hubspot.page') %}
+    <li><div><div class="t"><span style="background:#FFEDD5;color:#9A3412;font-size:11px;padding:2px 8px;border-radius:999px;margin-right:6px">New</span>Your HubSpot products</div>
+      <div class="d">Image to Quotation matches customer photos to the products and prices in your HubSpot, kept up to date.{% if ps.source %} Your products now are switched off and kept, so you can switch back.{% endif %}</div></div>
+      <a class="psb-btn" href="{{ url_for('hubspot.page') }}#products">{{ 'Use my HubSpot products' if ps.hubspot_connected else 'Connect HubSpot' }}</a>
+    </li>
+    {% endif %}
     {# Website product pages: not for WordPress (the plugin sends them) or Shopify (the app does). #}
     {% if ps.source != 'site' and ps.shop_kind is none %}
     <li><div><div class="t">Your website's product pages</div>

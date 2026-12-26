@@ -42,9 +42,9 @@ def any_on(r: dict) -> bool:
 def fingerprint(d: dict) -> str:
     """What an approval covers: products, quantities, prices, discounts, charges."""
     lines = [(ln.get("product_id") or "", ln.get("name") or "", float(ln.get("qty") or 0),
-              None if ln.get("price") is None else round(float(ln["price"]), 4), float(ln.get("disc") or 0))
+              None if ln.get("price") is None else round(float(ln["price"]), 10), float(ln.get("disc") or 0))
              for ln in d.get("lines") or []]
-    charges = [(c.get("name") or "", float(c.get("qty") or 0), round(float(c.get("price") or 0), 4))
+    charges = [(c.get("name") or "", float(c.get("qty") or 0), round(float(c.get("price") or 0), 10))
                for c in d.get("charges") or []]
     # the tax rate changes the total the "total over" rule was approved on
     tax_rate = round(float((d.get("tax") or {}).get("rate") or 0), 4)
@@ -67,11 +67,34 @@ def _new_buyer(cur, tenant_id: int, req: dict) -> bool:
     return cur.fetchone() is None
 
 
-def reasons(tenant_id: int, q: dict, req: dict) -> list:
-    """Why this quotation needs approval (empty = it doesn't)."""
+I2Q_WHY = "an Image to Quotation quotation (always checked by a manager)"
+
+
+def reasons(tenant_id: int, q: dict, req: dict, own_rules_only: bool = False) -> list:
+    """Why this quotation needs approval (empty = it doesn't).
+    own_rules_only: only the business's Approvals rules (for the AI Agent sending made-to-order quotations)."""
     r = rules(tenant_id)
+    # Autonomous RFQ Agent (decided 17 Dec 2026): every RFQ quotation is checked
+    # by a manager, and the usual rules below apply as well.
+    # Image to Quotation (user 18 Dec 2026, hard-coded "until businesses complain"): a quotation for a
+    # request your AI Agent made from a chat or email, for listed products, is always checked by a manager.
+    req = req or {}
+    if own_rules_only:
+        rfq = []
+    elif req.get("rfq"):
+        # 23 Dec 2026 (user): only when the business switched on staff approval (RFQ Agent › Settings);
+        # otherwise your AI Agent sends it.
+        try:
+            import rfq_ai_send as _ras
+            rfq = ["made-to-order quotations are approved by your staff (RFQ Agent › Settings)"] if _ras.approval_on(tenant_id) else []
+        except Exception:
+            rfq = []
+    elif req.get("created_by") == "AI":
+        rfq = [I2Q_WHY]
+    else:
+        rfq = []
     if not any_on(r):
-        return []
+        return rfq
     import quote_quotes as qq
     import quote_design as qd
     d = q.get("data") or {}
@@ -89,7 +112,7 @@ def reasons(tenant_id: int, q: dict, req: dict) -> list:
             if not base:
                 continue
             net = float(ln["price"]) * (1 - float(ln.get("disc") or 0) / 100)
-            if net < float(base) * (1 - lim / 100) - 0.0049:
+            if net < float(base) * (1 - lim / 100) * (1 - 1e-9):       # 1e-9: only the computer's own rounding
                 out.append(f"a discount of more than {'%g' % lim}%")
                 break
     if r.get("appr_new_buyer"):
@@ -99,7 +122,7 @@ def reasons(tenant_id: int, q: dict, req: dict) -> list:
                 out.append("first quotation to a new buyer")
         finally:
             cur.close(); conn.close()
-    return out
+    return rfq + out
 
 
 def state(q: dict) -> dict:
@@ -213,7 +236,8 @@ def is_approver_key(tenant_id: int, key: str, approval: dict) -> bool:
 
 # ── actions ─────────────────────────────────────────────────────────────────
 
-def ask(tenant_id: int, q: dict, req: dict, actor: dict, member_id=None, portal_url: str = "") -> tuple:
+def ask(tenant_id: int, q: dict, req: dict, actor: dict, member_id=None, portal_url: str = "",
+        alert: bool = True) -> tuple:
     import quote_quotes as qq
     if q["status"] != "draft":
         return False, "Only a draft can be sent for approval."
@@ -231,7 +255,8 @@ def ask(tenant_id: int, q: dict, req: dict, actor: dict, member_id=None, portal_
     if not _save(tenant_id, q["id"], a):
         return False, "This quotation can't be changed now."
     _event(req["id"], f"Approval asked ({'; '.join(why)})", actor.get("label") or "")
-    _alert(tenant_id, q, req, who, actor, why, portal_url)
+    if alert:
+        _alert(tenant_id, q, req, who, actor, why, portal_url)
     names = ", ".join(w["label"] for w in who)
     return True, f"Asked {names} for approval."
 
@@ -264,6 +289,23 @@ def decide(tenant_id: int, q: dict, req: dict, actor: dict, approve: bool, note:
            + ("" if approve else f": {note}"), actor.get("label") or "")
     _tell_asker(tenant_id, q, req, a)
     return True, "Approved. They can send it now." if approve else "Sent back with your note."
+
+
+def approve_now(tenant_id: int, q: dict, req: dict, actor: dict) -> bool:
+    """Core flow (22 Dec 2026): "Approve · AI Agent sends it now". The approver's click
+    approves the quotation exactly as it is now, including any change they just made
+    (user: no second approval). Asked or not, the approval is recorded."""
+    a = dict(state(q) or {})
+    if a.get("status") == "approved" and a.get("fp") == fingerprint(q.get("data") or {}) \
+            and a.get("by_key") == (actor.get("key") or ""):
+        return True
+    a.update({"status": "approved", "by_label": actor.get("label") or "", "by_key": actor.get("key") or "",
+              "at": _now(), "note": "", "fp": fingerprint(q.get("data") or {})})
+    a.setdefault("reasons", reasons(tenant_id, q, req))
+    ok = _save(tenant_id, q["id"], a)
+    if ok:
+        _event(req["id"], "Approved by " + (actor.get("label") or ""), actor.get("label") or "")
+    return ok
 
 
 def waiting_count(tenant_id: int, key: str) -> int:
@@ -363,6 +405,27 @@ def _alert(tenant_id, q, req, who, actor, why, portal_url):
     num = qq.full_number(q)
     buyer = req.get("buyer_company") or req.get("buyer_name") or "a buyer"
     link = f"{portal_url}/quotations/q/{q['id']}" if portal_url else ""
+    if (actor or {}).get("key") == "ai":
+        # Core flow (22 Dec 2026, mock-up H14dz3wnaAN2PN7JL73Qc9): your AI Agent drafted it.
+        try:
+            import quote_ai_send as _qas
+            dest = _qas.channel_for(tenant_id, req).get("label") or ""
+        except Exception:
+            dest = ""
+        for w in who:
+            if not w.get("email"):
+                continue
+            first = (w["label"] or "").split(" ")[0]
+            _mail(w["email"], f"Quote for {buyer} is ready to approve ({total})",
+                  [f"Hi {first}," if first else "Hello,",
+                   f"Your AI Agent has drafted quotation {num} for {buyer}: {total}.",
+                   ("Approve it and your AI Agent sends it to " + dest + " straight away.") if dest
+                   else "Approve it and your AI Agent sends it to the buyer straight away."],
+                  link, "Review and approve")
+        _push(tenant_id, [w.get("key") for w in who], "Quote ready for your approval",
+              f"{num} · {buyer} · {total} · drafted by your AI Agent",
+              f"/quotations/q/{q['id']}", f"quote-approval-{q['id']}")
+        return
     for w in who:
         if not w.get("email"):
             continue
@@ -378,6 +441,8 @@ def _alert(tenant_id, q, req, who, actor, why, portal_url):
 
 def _tell_asker(tenant_id, q, req, a):
     key = a.get("asked_key") or ""
+    if key == "ai":
+        return          # your AI Agent asked: it sends the quotation itself (quote_ai_send)
     conn, cur = _db()
     try:
         email = None

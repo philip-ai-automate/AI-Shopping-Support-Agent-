@@ -732,7 +732,8 @@ def act(token, action):
         # Undo record first: if Won is then saved, Undo is always there.
         old_answer = req.get("ai_answer")
         _save_snapshot(req["id"], before)
-        ok, _msg, won_lead = qr.mark_won(tid, req["id"], None, ONLINE_ACTOR, note[:300])
+        ok, _msg, won_lead = qr.mark_won(tid, req["id"], None, ONLINE_ACTOR, note[:300],
+                                         heard={"words": f"Accepted online by {name}", "po": po or ""})
         if not ok:
             _save_snapshot(req["id"], old_answer)
             conn, cur = _db()
@@ -749,7 +750,7 @@ def act(token, action):
                 _on_lead_won(tid, won_lead)
             except Exception as e:
                 print("⚠️ quote online won hooks:", e)
-        _tell(tid, req, "accept", name=name, po=po)
+        # 22 Dec 2026: the acceptance email + app alert come from quote_requests.tell_won.
         return _page(link, {"kind": "won", "req": req}, lang, msg=t["thanks_accept"].format(biz=biz))
     # decline
     reason = (f.get("reason") or "").strip()[:300]

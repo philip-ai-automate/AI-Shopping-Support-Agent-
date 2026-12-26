@@ -218,13 +218,13 @@
         enctype="multipart/form-data" id="uploadForm">
 
     <div class="upload-drop" id="dropZone" onclick="document.getElementById('fileInput').click()">
-      <input type="file" name="file" id="fileInput" accept=".xlsx,.xls,.csv"
+      <input type="file" name="file" id="fileInput" accept=".xlsx,.csv"
              onchange="handleFileSelect(this)">
       <div style="font-size:32px;margin-bottom:10px">📂</div>
       <div style="font-weight:600;margin-bottom:4px" id="dropText">
         Click to choose a file, or drag &amp; drop here
       </div>
-      <div style="font-size:13px;color:var(--muted)">Supports .xlsx, .xls, .csv</div>
+      <div style="font-size:13px;color:var(--muted)">Supports .xlsx, .csv</div>
     </div>
 
     {% if product_sources and (product_sources.shop or product_sources.source == 'site') %}

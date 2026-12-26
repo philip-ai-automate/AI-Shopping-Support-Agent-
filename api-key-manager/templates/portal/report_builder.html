@@ -11,7 +11,7 @@ Example, pivot table of quote value by person and month: split by Team member, M
 Click any number, slice, bar or pivot cell to see the records behind it in a side panel ("Export these (Excel)", "Open as a report").
 "Save report" keeps it (the name is at the top of the page; Folder is under More options). "Save as new" keeps your own copy of someone else's report. "Export ▾" gives Excel, CSV or PDF. "Add to dashboard ▾" puts a saved report on a dashboard.
 "Share" (on a saved report you made): Who can open it = Only me, Chosen team members or roles, or Everyone in the business; What numbers they see = Follow each person's access (a sales rep who only sees their own deals sees only their own numbers) or Everyone sees the whole business. Tick "Others can edit it". Press "Save sharing". Only the person who saved a report can share or delete it ("Delete report" under the name).
-Quotes have Invoice columns read from Xero, QuickBooks or Sage: Invoice status (Not invoiced yet, Draft, Awaiting payment, Paid, Overdue), Invoiced amount, Paid so far, Invoice due on, Days overdue — PhiXtra only reads them, it never chases payment. Ready-made "Revenue from won quotes" and "Overdue invoices from won quotes" show them. #}
+Quotes have Invoice columns read from QuickBooks or Sage: Invoice status (Not invoiced yet, Draft, Awaiting payment, Paid, Overdue), Invoiced amount, Paid so far, Invoice due on, Days overdue — PhiXtra only reads them, it never chases payment. Ready-made "Revenue from won quotes" and "Overdue invoices from won quotes" show them. #}
 {% block title %}{{ saved.name if saved else (suggest_name or 'New report') }} — Reports — PhiXtra Portal{% endblock %}
 
 {% block head %}

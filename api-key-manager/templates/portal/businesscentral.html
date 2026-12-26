@@ -1,0 +1,288 @@
+{% extends "portal/base.html" %}
+{% block title %}Business Central — PhiXtra Portal{% endblock %}
+{# Business Central (21 Dec 2026), from approved mock-up 3HKYFMLMfNgchTC2pQfDCi. bc_routes.page. #}
+{% block head %}
+<style>
+  .hs-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;margin-bottom:16px;max-width:820px}
+  .hs-row{display:flex;align-items:center;gap:12px}
+  .hs-logo{width:44px;height:44px;border-radius:50%;background:#008575;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .hs-title{font-weight:800;color:var(--ink)} .hs-sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .hs-ok{color:#027A48;font-weight:700} .hs-warn{color:#B54708;font-weight:700}
+  .hs-note{font-size:13px;line-height:1.55;border-radius:12px;padding:12px 14px}
+  .hs-note.warn{background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E} .hs-note.info{background:#F5F8FF;border:1px solid #D1E0FF;color:#1D2939}
+  .hs-acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center} .hs-acts form{margin:0}
+  .hs-how{margin:0;padding-left:20px;font-size:13.5px;line-height:1.75;color:#344054}
+  .hs-form{display:grid;gap:14px;margin:0}
+  /* Sync products now + progress bar (19 Dec 2026) */
+  .hs-sync{border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:grid;gap:10px}
+  .hs-bar{height:10px;background:#EEF2F6;border-radius:999px;overflow:hidden}
+  .hs-bar>div{height:100%;width:0;background:#1F4FD1;border-radius:999px;transition:width .5s}
+  .hs-bar.done>div{background:#12B76A} .hs-bar.err>div{background:#F04438}
+  .hs-sync-line{font-size:13px;color:#344054;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+
+  .hs-form label{font-size:12.5px;font-weight:700;display:block;margin-bottom:5px}
+  .hs-form select{max-width:360px;width:100%}
+  .hs-tip{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#EEF2F6;color:#475467;font-size:11px;font-weight:700;cursor:help;margin-left:4px;vertical-align:middle}
+  .hs-radio{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;font-weight:400 !important;line-height:1.5}
+  .hs-radio input{width:18px;height:18px;margin:2px 0 0}
+  .hs-i2q{background:#F0FDFA;border:1px solid #99F6E4;border-radius:16px;padding:18px 20px;margin:0 0 18px;max-width:1040px}
+  .hs-i2q .k{font-size:12px;font-weight:800;letter-spacing:.06em;color:#0F766E}
+  .hs-i2q .h{font-size:18px;font-weight:800;color:#0B1D40;margin:4px 0 12px}
+  .hs-steps{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+  .hs-step{flex:1;min-width:180px;background:#fff;border:1px solid #E4E7EC;border-radius:12px;padding:12px 14px}
+  .hs-step .n{font-size:11px;font-weight:800;letter-spacing:.06em;color:#0F766E}
+  .hs-step .t{font-weight:800;font-size:14px;margin-top:2px}
+  .hs-step .d{font-size:12.5px;color:#475467;margin-top:6px;line-height:1.45}
+  .hs-arrow{align-self:center;color:#0F766E;font-weight:800;font-size:20px}
+  .hs-tbl{width:100%;border-collapse:collapse;font-size:13px;border:1px solid #EAECF0;border-radius:10px;overflow:hidden}
+  .hs-tbl th{background:#F9FAFB;font-size:11.5px;font-weight:700;color:#475467;text-align:left;padding:9px 12px}
+  .hs-tbl td{padding:10px 12px;border-top:1px solid #EAECF0}
+  .hs-chip{font-size:11px;font-weight:700;color:#9A3412;background:#FFEDD5;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  /* ── Look (19 Dec 2026, user: "add a bit of design, improve the UX"). Same content and wording. ── */
+  .hs-page{max-width:1040px}
+  .hs-page .hs-card,.hs-page .hs-i2q{max-width:none}
+  .hs-head{display:flex;gap:16px;align-items:flex-start;margin:4px 0 20px}
+  .hs-logo.lg{width:52px;height:52px;font-size:22px;border-radius:14px;box-shadow:0 4px 12px rgba(0,133,117,.35)}
+  .hs-h1{font-size:26px;font-weight:800;color:#0B1D40;margin:0 0 4px;letter-spacing:-.01em}
+  .hs-lead{font-size:14px;color:#475467;line-height:1.55;max-width:760px}
+  .hs-card{box-shadow:0 1px 2px rgba(16,24,40,.05);padding:20px 22px}
+  .hs-ok{display:inline-flex;align-items:center;gap:6px;background:#ECFDF3;color:#027A48;border:1px solid #ABEFC6;border-radius:999px;padding:2px 10px;font-size:12px}
+  .hs-ok:before{content:"";width:7px;height:7px;border-radius:50%;background:#12B76A}
+  .hs-warn{display:inline-flex;background:#FFFAEB;border:1px solid #FEDF89;border-radius:999px;padding:2px 10px;font-size:12px}
+  .hs-cardhead{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid #F2F4F7}
+  .hs-form fieldset{opacity:1}
+  .hs-form fieldset > div + div,.hs-form fieldset > .hs-2col{border-top:1px solid #F2F4F7;padding-top:16px}
+  .hs-form fieldset > div > label:first-child,.hs-2col > div > label:first-child{font-size:14px;font-weight:800;color:#0B1D40;margin-bottom:10px}
+  .hs-radio{border:1px solid #E4E7EC;border-radius:12px;padding:12px 14px;margin-bottom:8px;cursor:pointer;background:#fff;color:#475467;transition:border-color .15s,background .15s}
+  .hs-radio:hover{border-color:#98A2B3}
+  .hs-radio b{color:#0B1D40}
+  .hs-radio input{accent-color:#1F4FD1}
+  .hs-radio:has(input:checked){border-color:#1F4FD1;background:#F5F8FF;box-shadow:0 0 0 1px #1F4FD1}
+  fieldset[disabled] .hs-radio{cursor:default}
+  fieldset[disabled] .hs-radio:hover{border-color:#E4E7EC}
+  fieldset[disabled] .hs-radio:has(input:checked):hover{border-color:#1F4FD1}
+  fieldset[disabled] select{color:#0B1D40;background:#F9FAFB;opacity:1}
+  .hs-2col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .hs-2col select{max-width:none}
+  @media (max-width:760px){.hs-2col{grid-template-columns:1fr}.hs-head{flex-direction:column}}
+  .hs-sync{background:#F9FAFB;border:1px solid #EAECF0;padding:16px 18px}
+  .hs-sync-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+  .hs-sync-head .c{font-size:13.5px;color:#344054}
+  .hs-sync-head .c b{font-size:15px;color:#0B1D40}
+  .hs-how{list-style:none;padding:0;counter-reset:hs;display:grid;gap:10px}
+  .hs-how li{counter-increment:hs;position:relative;padding-left:36px;line-height:1.55;min-height:24px}
+  .hs-how li:before{content:counter(hs);position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:#EEF4FF;color:#1F4FD1;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+  .hs-form .hs-radio{display:flex;gap:10px;align-items:flex-start}
+  .hs-form .hs-radio input{flex:none;margin:3px 0 0}
+</style>
+{% endblock %}
+{% block content %}
+<div class="hs-page">
+<div class="hs-head"><div class="hs-logo lg" aria-hidden="true">BC</div><div>
+  <h1 class="hs-h1">Microsoft Dynamics 365 Business Central</h1>
+  <div class="hs-lead">Image to Quotation with your Business Central items. A customer sends a photo, your AI Agent matches it to your items and prices, and the quote goes into Business Central as a sales quote for the buyer&rsquo;s customer record.</div>
+</div></div>
+
+<section class="hs-i2q" aria-label="Image to Quotation with Business Central">
+  <div class="k">IMAGE TO QUOTATION WITH BUSINESS CENTRAL</div>
+  <div class="h">A customer sends a photo. The quote is ready for your approval in minutes.</div>
+  <div class="hs-steps">
+    <div class="hs-step"><div class="n">STEP 1</div><div class="t">Customer sends a photo</div><div class="d">On WhatsApp, email, Messenger or your website chat.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 2</div><div class="t">Matched to your items</div><div class="d">Your AI Agent confirms the details (size, model, quantity) with the customer before quoting.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 3</div><div class="t">Quote drafted for approval</div><div class="d">Your salesperson approves it, and it goes into Business Central as a sales quote.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 4</div><div class="t">Followed up until it&rsquo;s an order</div><div class="d">Your AI Agent follows up. When the buyer says yes, a draft sales order is made in Business Central for your team to approve.</div></div>
+  </div>
+</section>
+
+{% if not link %}
+<div class="hs-card">
+  <div class="hs-title" style="font-size:16px">Connect Business Central</div>
+  <div class="hs-sub" style="font-size:13.5px;color:#475467">Sign in with your Microsoft work account, then choose your Business Central company. One connection for the whole business.</div>
+  <div class="hs-note info"><b>Before you start</b>
+    <ul style="margin:6px 0 0;padding-left:18px">
+      <li>You need a Business Central sign-in that can see items, customers and sales quotes.</li>
+      <li>The first time, your Microsoft admin approves PhiXtra once for your organisation. If that's not you, Microsoft shows you how to ask them.</li>
+    </ul></div>
+  {% if not configured %}<div class="hs-note warn">The Business Central connection is being set up by PhiXtra and isn't available yet.</div>{% endif %}
+  {% if needs_consent %}<div class="hs-note warn">Your Microsoft admin needs to approve PhiXtra once. Send them this link: <a href="{{ consent_url }}" target="_blank" rel="noopener">Approve PhiXtra for Business Central</a></div>{% endif %}
+  {% if configured %}<div class="hs-acts"><a class="btn btn-primary" href="{{ url_for('bc.connect') }}">Connect Business Central</a></div>{% endif %}
+</div>
+{% else %}
+<div class="hs-card">
+  <div class="hs-row">
+    <div class="hs-logo" aria-hidden="true">BC</div>
+    <div>
+      <div class="hs-title">{{ settings.company_name or 'Choose your company below' }}</div>
+      <div class="hs-sub">
+        {% if link.status == 'active' %}<span class="hs-ok">Connected</span> by {{ link.connected_by }} on {{ link.connected_at.strftime('%d %b %Y') }}{% if settings.environment %} · {{ settings.environment }}{% endif %}
+        {% else %}<span class="hs-warn">Needs reconnecting</span> — {{ link.last_error or 'Microsoft sign-in expired' }}{% endif %}
+      </div>
+    </div>
+  </div>
+  {% if needs_consent %}<div class="hs-note warn">Your Microsoft admin needs to approve PhiXtra once. Send them this link: <a href="{{ consent_url }}" target="_blank" rel="noopener">Approve PhiXtra for Business Central</a></div>{% endif %}
+  {% if problem %}<div class="hs-note warn">{{ problem }}</div>{% endif %}
+  <div class="hs-acts">
+    {% if configured and link.status != 'active' %}<a class="btn btn-primary" href="{{ url_for('bc.connect') }}">Connect Business Central again</a>{% endif %}
+    {% if link.status == 'active' and settings.setup_done and not request.args.get('edit') %}<a class="btn" href="{{ url_for('bc.page', edit=1) }}#settings">Business Central settings</a>{% endif %}
+    {% if open_url %}<a class="btn" href="{{ open_url }}" target="_blank" rel="noopener" title="Opens your Business Central company in a new tab">Open Business Central</a>{% endif %}
+    <form method="post" action="{{ url_for('bc.disconnect') }}"
+          onsubmit="return confirm('Disconnect Business Central? Your AI Agent stops using your Business Central items. Quotes, customers and orders already in Business Central stay there.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+      <button class="btn" type="submit" title="Your AI Agent stops using your Business Central items. Quotes, customers and orders already in Business Central stay there.">Disconnect</button></form>
+  </div>
+</div>
+
+{% if link.status == 'active' %}
+{% set _editing = not settings.setup_done or request.args.get('edit') %}
+<div class="hs-card" id="settings">
+  <div class="hs-cardhead"><div class="hs-title" style="font-size:16px">Business Central settings</div>
+    {% if not _editing %}<a class="btn btn-sm" href="{{ url_for('bc.page', edit=1) }}#settings">Edit</a>{% endif %}</div>
+  {% if not settings.setup_done %}
+  <div class="hs-note info"><b>Finish setting up Business Central.</b> Answer each question once and press Save. You can change them here later; a change applies to the next quote, never to one already sent.</div>
+  {% endif %}
+  <form method="post" action="{{ url_for('bc.settings') }}" class="hs-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <fieldset {% if not _editing %}disabled{% endif %} style="border:0;margin:0;padding:0;display:grid;gap:14px;min-width:0">
+    <div class="hs-2col">
+      <div><label for="bcEnv">Environment <span class="hs-tip" title="Production is your real data. Sandbox is a test copy, if you have one.">?</span></label>
+        <select id="bcEnv" name="environment" data-url="{{ url_for('bc.page', edit=1) }}">
+          {% for e in envs %}<option value="{{ e }}" {% if e == env %}selected{% endif %}>{{ e }}</option>{% endfor %}
+        </select></div>
+      <div><label for="bcCo">Company <span class="hs-tip" title="The Business Central company PhiXtra works with. Changing it means choosing the settings below again.">?</span></label>
+        <select id="bcCo" name="company_id" required>
+          {% if not settings.company_id or env != settings.environment %}<option value="">Choose your company</option>{% endif %}
+          {% for c in companies %}<option value="{{ c.id }}" {% if c.id == settings.company_id and env == settings.environment %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select></div>
+    </div>
+
+    {% set _o = others or {} %}
+    {% set _kept = [] %}
+    {% if _o.list %}{% set _ = _kept.append('your uploaded list (' ~ _o.list ~ ' product' ~ ('s' if _o.list != 1 else '') ~ ')') %}{% endif %}
+    {% if _o.shop %}{% set _ = _kept.append('your ' ~ (shop_name or 'shop') ~ ' products (' ~ _o.shop ~ ')') %}{% endif %}
+    {% if _o.site %}{% set _ = _kept.append("your website's product pages (" ~ _o.site ~ ')') %}{% endif %}
+    <div><label>Are your products and prices in Business Central? <span class="hs-tip" title="Choose Yes to use your Business Central items as your products. Only your Business Central items then show in My Products &amp; Services. Your other products are switched off and kept, and come back if you choose No.">?</span></label>
+      <label class="hs-radio"><input type="radio" name="products_from" value="bc" required {% if settings.products_from == 'bc' %}checked{% endif %}>
+        <span><b>Yes, use my Business Central items.</b> Every item becomes a product in PhiXtra, with its unit price, category, stock and picture, and stays up to date. Image to Quotation matches customer photos to them and quotes their prices.</span></label>
+      <label class="hs-radio"><input type="radio" name="products_from" value="no" required {% if settings.products_from != 'bc' and settings.setup_done %}checked{% endif %}>
+        <span><b>No.</b> Your products come from where you set them up in <a href="{{ url_for('portal.products') }}#product-source">My Products &amp; Services</a>.</span></label>
+      {% if _kept %}<div class="hs-sub">{% if settings.products_from == 'bc' %}Switched off and kept: {{ _kept|join(', ') }}. Choose No to use them again.{% else %}Choosing Yes switches off {{ _kept|join(', ') }}. They are kept, so choosing No later brings them back.{% endif %}</div>{% endif %}
+    </div>
+
+    <div><label>Where do you make your quotes? <span class="hs-tip" title="Where your team makes quotes. A change applies to the next quote, never to one already sent.">?</span></label>
+      <label class="hs-radio"><input type="radio" name="quotes_in" value="phixtra" required {% if settings.quotes_in == 'phixtra' %}checked{% endif %}>
+        <span><b>In PhiXtra.</b> Your AI Agent builds the quote from your items, your salesperson approves and sends it, and it goes into Business Central as a sales quote for the buyer's customer record. Business Central works out the tax from your own setup.</span></label>
+      <label class="hs-radio"><input type="radio" name="quotes_in" value="bc" required {% if settings.quotes_in == 'bc' %}checked{% endif %}>
+        <span><b>In Business Central.</b> Your team keeps making sales quotes in Business Central. PhiXtra follows up with the buyer and marks the deal Won when the quote becomes an order.</span></label></div>
+
+    {% if has_shop %}
+    <div><label>Does your online shop already send its orders to Business Central? <span class="hs-tip" title="Only shown when your business has an online shop connected. One place only, so the same sale never goes in twice.">?</span></label>
+      <label class="hs-radio"><input type="radio" name="shop_sends_orders" value="yes" required {% if settings.shop_sends_orders == 'yes' %}checked{% endif %}>
+        <span><b>Yes.</b> A won quote becomes an order in your shop only, and your shop's link puts it in Business Central. PhiXtra puts nothing into Business Central itself.</span></label>
+      <label class="hs-radio"><input type="radio" name="shop_sends_orders" value="no" required {% if settings.shop_sends_orders == 'no' %}checked{% endif %}>
+        <span><b>No.</b> A won quote becomes a draft sales order in Business Central, and no shop order is made from it.</span></label></div>
+    {% endif %}
+
+    <div class="bc-pq" {% if settings.quotes_in == 'bc' %}hidden{% endif %}><label>Which quote PDF does the buyer get? <span class="hs-tip" title="Used when you make your quotes in PhiXtra. The sales quote goes into Business Central either way. A change applies to the next quote, never to one already sent.">?</span></label>
+      <label class="hs-radio"><input type="radio" name="pdf" value="bc" {% if settings.pdf != 'phixtra' %}checked{% endif %}>
+        <span><b>Business Central's quote PDF.</b> The buyer gets the sales quote as Business Central prints it, with your Business Central layout and numbering.</span></label>
+      <label class="hs-radio"><input type="radio" name="pdf" value="phixtra" {% if settings.pdf == 'phixtra' %}checked{% endif %}>
+        <span><b>PhiXtra's quote PDF.</b> The buyer gets the quote in your PhiXtra quote design, the same as your other quotes.</span></label></div>
+
+    {% if accounts %}
+    <div class="bc-pq" {% if settings.quotes_in == 'bc' %}hidden{% endif %}><label for="bcAcc">Account for other lines <span class="hs-tip" title="The G/L account for quote lines that aren't one of your Business Central items, for example delivery. Item lines use the item's own setup.">?</span></label>
+      <select id="bcAcc" name="account_number">
+        <option value="">Choose an account</option>
+        {% for a in accounts %}<option value="{{ a.number }}" {% if a.number == settings.account_number %}selected{% endif %}>{{ a.number }} · {{ a.name }}</option>{% endfor %}
+      </select></div>
+    {% endif %}
+    </fieldset>
+
+    {% if sent %}<div class="hs-note info"><b>{{ sent }} quote{{ 's' if sent != 1 }}</b> put in Business Central this month.</div>{% endif %}
+
+    {% if _editing %}
+    <div class="hs-acts"><button class="btn btn-primary" type="submit">Save</button>
+      {% if settings.setup_done %}<a class="btn" href="{{ url_for('bc.page') }}">Cancel</a>{% endif %}</div>
+    {% endif %}
+  </form>
+  <script>
+  (function(){
+    var env=document.getElementById('bcEnv');
+    if(env) env.addEventListener('change',function(){ location.href=env.getAttribute('data-url')+'&env='+encodeURIComponent(env.value)+'#settings'; });
+    var qi=document.querySelectorAll('input[name=quotes_in]');
+    function pq(){ var bc=document.querySelector('input[name=quotes_in][value=bc]'); var hide=!!(bc&&bc.checked);
+      document.querySelectorAll('.bc-pq').forEach(function(d){ d.hidden=hide; }); }
+    qi.forEach(function(r){ r.addEventListener('change',pq); });
+  })();
+  </script>
+  {% if settings.products_from == 'bc' %}
+  {% set _sy = settings.sync or {} %}
+  <div class="hs-sync" id="bc-sync" data-status="{{ url_for('bc.sync_status') }}">
+    <div class="hs-sync-head">
+      <div class="c" id="hsCount">{% if settings.items_synced_at %}<b>{{ settings.items_count or 0 }} item{{ 's' if settings.items_count != 1 }}</b> from Business Central, read again every 5 minutes.
+        {% else %}Reading your Business Central items now: they appear in My Products &amp; Services within a minute.{% endif %}</div>
+      <form method="post" action="{{ url_for('bc.read_now') }}" style="margin:0" id="hsSyncForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+        <button class="btn btn-primary" type="submit" id="hsSyncBtn" title="Sync your Business Central items now">Sync products now</button>
+      </form>
+    </div>
+    <div id="hsSyncBox" {% if not _sy.stage %}hidden{% endif %}>
+      <div class="hs-bar" id="hsBar"><div></div></div>
+      <div class="hs-sync-line" style="margin-top:8px"><span id="hsSyncText"></span><b id="hsSyncPct"></b></div>
+    </div>
+  </div>
+  <script>
+  (function(){
+    var box=document.getElementById('bc-sync'); if(!box) return;
+    var url=box.getAttribute('data-status'), btn=document.getElementById('hsSyncBtn'), form=document.getElementById('hsSyncForm');
+    var wrap=document.getElementById('hsSyncBox'), bar=document.getElementById('hsBar'), txt=document.getElementById('hsSyncText'),
+        pct=document.getElementById('hsSyncPct'), RUN=['starting','reading','saving','learning'], timer=null;
+    function draw(s){
+      if(!s||!s.stage){wrap.hidden=true;return;}
+      wrap.hidden=false;
+      var st=s.stage, p=0, t='Syncing products…';
+      if(st==='reading'){p=Math.min(40,Math.round((s.read||0)/10));}
+      else if(st==='saving'){p=45+Math.round(40*(s.saved||0)/Math.max(s.total||1,1));}
+      else if(st==='learning'){p=90;}
+      else if(st==='done'){p=100;var n=(s.result||{}).total||0;t='Completed: '+n.toLocaleString()+' product'+(n===1?'':'s')+' synced';
+        var c=document.getElementById('hsCount'); if(c) c.innerHTML='<b>'+n.toLocaleString()+' item'+(n===1?'':'s')+'</b> from Business Central, read again every 5 minutes.';}
+      else if(st==='error'){p=100;t='Sync didn\'t finish: '+(s.error||'please try again.');}
+      bar.className='hs-bar'+(st==='done'?' done':st==='error'?' err':'');
+      bar.firstElementChild.style.width=p+'%';
+      txt.textContent=t; pct.textContent=st==='error'?'':p+'%';
+      var running=RUN.indexOf(st)>=0;
+      btn.disabled=running; btn.textContent=running?'Syncing…':'Sync products now';
+      if(running&&!timer){timer=setInterval(poll,2000);} if(!running&&timer){clearInterval(timer);timer=null;}
+    }
+    function poll(){fetch(url,{credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){return r.json();}).then(function(d){if(d&&d.ok)draw(d.sync);}).catch(function(){});}
+    form.addEventListener('submit',function(e){
+      e.preventDefault(); draw({stage:'starting'});
+      fetch(form.action,{method:'POST',body:new FormData(form),credentials:'same-origin',headers:{'X-Requested-With':'fetch','Accept':'application/json'}})
+        .then(function(r){return r.json();}).then(function(d){ if(d&&d.sync) draw(d.sync); if(!timer) timer=setInterval(poll,2000); })
+        .catch(function(){ form.submit(); });
+    });
+    poll();
+  })();
+  </script>
+  {% endif %}
+</div>
+{% endif %}
+{% endif %}
+
+<div class="hs-card">
+  <div class="hs-title" style="font-size:16px">How it works</div>
+  <ol class="hs-how">
+    <li>Connect once for the whole business with your Microsoft work account, and choose your environment and company.</li>
+    <li>PhiXtra reads your Business Central <b>Items</b>: number, name, unit price, category, stock and picture.</li>
+    <li>A customer sends a photo. Your AI Agent matches it to your items and confirms the details (size, model, quantity) with the customer.</li>
+    <li>Your AI Agent drafts the quote from your Business Central prices for your salesperson to approve.</li>
+    <li>Change an item or price in Business Central and PhiXtra has it within 5 minutes.</li>
+    <li>When your salesperson sends it, it goes into Business Central as a sales quote for the buyer's customer record (found by email or name, or made new). The buyer gets the PDF you chose: Business Central's or PhiXtra's.</li>
+    <li>When the buyer says yes, your salesperson confirms it (or presses Won): the deal is Won and the sales quote straight away becomes a <b>draft</b> sales order in Business Central. Nothing is released until your team approves it there.</li>
+    <li>Business Central stays in charge of your items, customers and orders: PhiXtra only creates sales quotes, customers and draft orders, and never deletes anything in Business Central.</li>
+  </ol>
+</div>
+</div>
+{% endblock %}

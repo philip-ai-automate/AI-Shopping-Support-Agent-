@@ -826,6 +826,7 @@ def _customer_facet(x, key):
     if key == "setup": return x.get("setup_state", "na")
     if key == "kind": return x.get("kind", "real")
     if key == "country": return x.get("country_code") or CUSTOMER_COUNTRY_NONE
+    if key == "signup": return x.get("signup") or "email"
     return x[key]  # source, product
 
 
@@ -911,6 +912,7 @@ def customers():
     f_product  = request.args.getlist("product")
     f_billed   = request.args.getlist("billed")
     f_heard    = request.args.getlist("heard")
+    f_signup   = request.args.getlist("signup")     # Signed up with: email / google / microsoft (21-22 Dec 2026)
     f_inactive = request.args.getlist("inactivity")
     f_setup    = request.args.getlist("setup")      # done / not_done / na (2026-11-06)
     f_kind_chosen = [k for k in request.args.getlist("kind") if k in _account_kind.LABELS]
@@ -1085,16 +1087,26 @@ def customers():
         if x["product"] in ("portal", "connect"):
             x["inactivity"] = inact.get(x["ref_id"], "active")
 
+    try:                                              # Signed up with Google (21 Dec 2026)
+        import google_login as _GL
+        _g = _GL.made_with([x.get("customer_id") for x in rows if x.get("customer_id")])
+    except Exception as e:
+        print("⚠️ customers signed up with:", e)
+        _g = {}
+    for x in rows:
+        x["signup"] = _g.get(x.get("customer_id")) or "email"
+
     selected = {k: v for k, v in {
         "kind": f_kind, "inactivity": f_inactive, "setup": f_setup, "source": f_source, "verified": f_verified, "active": f_active, "assigned": f_assigned,
         "product": f_product, "plan": f_plan, "heard": f_heard, "billed": f_billed, "country": f_country,
+        "signup": f_signup,
     }.items() if v}
 
     def _passes(x, skip=None):
         return all(_customer_facet(x, k) in v for k, v in selected.items() if k != skip)
 
     facet_counts = {}
-    for key in ("source", "verified", "active", "assigned", "product", "plan", "heard", "inactivity", "setup", "kind", "billed", "country"):
+    for key in ("source", "verified", "active", "assigned", "product", "plan", "heard", "inactivity", "setup", "kind", "billed", "country", "signup"):
         counts = facet_counts.setdefault(key, {})
         for x in rows:
             if _passes(x, key):
@@ -1164,6 +1176,7 @@ def customers():
         _base("assigned"),
         _group("inactivity", "Inactivity", CUSTOMER_INACTIVITY_OPTIONS, f_inactive),
         _group("heard", "Heard about us", _heard_options(), f_heard),
+        _group("signup", "Signed up with", [("email", "Email"), ("google", "Google"), ("microsoft", "Microsoft")], f_signup),
     ]
 
     chips = []

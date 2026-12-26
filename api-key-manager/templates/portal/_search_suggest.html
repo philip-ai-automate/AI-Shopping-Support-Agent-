@@ -1,0 +1,98 @@
+{# Search suggestions under the Pipeline / Leads / All Contacts / Requests search box (22 Dec 2026, approved
+   mock-up 69XtwANpzTGviU6zfhosNi). Include once after the search form; set
+   ss_kind = 'pipeline', 'leads', 'contacts', 'requests' or 'rfq' (ss_extra = its tab); ss_input = the input's id
+   (default spfQ); ss_align = 'right' to open from the right edge. Uses /search-suggest. #}
+<style>
+  .ss-box{position:absolute;left:0;right:0;top:calc(100% + 4px);min-width:min(420px,92vw);background:#fff;border:1px solid #DCE3EE;border-radius:12px;box-shadow:0 12px 32px rgba(3,12,24,.12);overflow:hidden;z-index:60;text-align:left}
+  .ss-box.ss-right{left:auto;right:0}
+  .ss-head{padding:10px 14px 6px;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:rgba(3,12,24,.6)}
+  .ss-row{display:flex;width:100%;gap:12px;align-items:center;padding:10px 14px;min-height:56px;box-sizing:border-box;color:#030C18;text-decoration:none;background:#fff}
+  .ss-row.on,.ss-row:hover{background:#F1F5FA}
+  .ss-av{flex:none;width:34px;height:34px;border-radius:50%;background:#EEF2F8;color:#0B1D40;display:grid;place-items:center;font-size:12.5px;font-weight:700}
+  .ss-txt{flex:1;min-width:0}
+  .ss-name,.ss-sub{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ss-name{font-size:14px}
+  .ss-sub{font-size:12.5px;color:rgba(3,12,24,.62);margin-top:2px}
+  .ss-box mark{background:#FFF1C2;color:inherit;font-weight:700;padding:0}
+  .ss-tag{flex:none;font-size:12px;font-weight:600;color:#0B1D40;background:#EEF2F8;border-radius:999px;padding:4px 10px}
+  .ss-stage{flex:none;font-size:12px;color:rgba(3,12,24,.62);border:1px solid rgba(3,12,24,.14);border-radius:999px;padding:3px 10px}
+  .ss-none{padding:14px;font-size:13.5px;color:rgba(3,12,24,.62)}
+  .ss-foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px 14px;border-top:1px solid #EDF1F6;font-size:12px;color:rgba(3,12,24,.6)}
+  .ss-foot button{border:0;background:none;padding:0;font:inherit;font-weight:600;color:#0B1D40;cursor:pointer;text-decoration:underline}
+  @media (max-width:640px){.ss-stage{display:none}}
+</style>
+<script>
+(function(){
+  var KIND = {{ (ss_kind or 'pipeline')|tojson }};
+  var GROUP = {{ (ss_extra or '')|tojson }};
+  var input = document.getElementById({{ (ss_input or 'spfQ')|tojson }});
+  if (!input) return;
+  var wrap = input.parentNode, form = input.form;
+  if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
+  input.setAttribute('autocomplete', 'off');
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-expanded', 'false');
+  input.title = 'Type 2 or more letters or numbers to see matches. Enter opens the highlighted one.';
+  var box = document.createElement('div');
+  box.className = 'ss-box' + ({{ (ss_align or '')|tojson }} === 'right' ? ' ss-right' : ''); box.id = 'ssBox'; box.hidden = true;
+  box.setAttribute('role', 'listbox'); box.setAttribute('aria-label', 'Suggestions');
+  input.setAttribute('aria-controls', 'ssBox');
+  wrap.appendChild(box);
+  var rows = [], active = 0, timer = null, seq = 0, lastQ = null;
+
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function mark(text, q){
+    text = String(text || ''); var i = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+    if (i < 0) return esc(text);
+    return esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length));
+  }
+  function markNum(tag, q){
+    var d = String(q || '').replace(/\D/g, ''), t = String(tag || ''), i = d ? t.replace(/\D/g, '').indexOf(d) : -1;
+    if (i < 0) return '<mark>' + esc(t) + '</mark>';
+    var pre = t.match(/^\D*/)[0];   // "R-" / "Q-"
+    return esc(pre) + '<mark>' + esc(t.substr(pre.length + i, d.length)) + '</mark>' + esc(t.substr(pre.length + i + d.length));
+  }
+  function initials(n){ return String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(function(w){ return w[0]; }).join('').toUpperCase(); }
+  function close(){ box.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+  function paint(q){
+    var h = '<div class="ss-head">' + (rows.length === 1 ? '1 match' : rows.length + ' matches') + '</div>';
+    rows.forEach(function(r, i){
+      h += '<a class="ss-row' + (i === active ? ' on' : '') + '" id="ssOpt' + i + '" role="option" aria-selected="' + (i === active) + '" href="' + esc(r.url) + '" title="Open ' + esc(r.name) + '">'
+         + '<span class="ss-av" aria-hidden="true">' + esc(initials(r.name)) + '</span>'
+         + '<span class="ss-txt"><span class="ss-name">' + mark(r.name, q) + '</span><span class="ss-sub">' + mark(r.sub, q) + '</span></span>'
+         + (r.tag ? '<span class="ss-tag" title="' + esc(r.tag_tip) + '">' + (r.tag_hit ? markNum(r.tag, q) : esc(r.tag)) + '</span>' : '')
+         + '<span class="ss-stage" title="' + esc(r.stage_tip || 'Stage') + '">' + esc(r.stage) + '</span></a>';
+    });
+    if (!rows.length) h += '<div class="ss-none">No matches for “' + esc(q) + '”. Try a business, contact, email, phone, or a quote or request number.</div>';
+    h += '<div class="ss-foot"><span>↑ ↓ to move · Enter to open · Esc to close</span>'
+       + '<button type="button" id="ssAll" title="Show every match in the list, as the search does">See all results for “' + esc(q) + '”</button></div>';
+    box.innerHTML = h; box.hidden = false; input.setAttribute('aria-expanded', 'true');
+    if (rows.length) input.setAttribute('aria-activedescendant', 'ssOpt' + active);
+    var all = document.getElementById('ssAll');
+    if (all) all.addEventListener('mousedown', function(e){ e.preventDefault(); close(); if (form) (form.requestSubmit ? form.requestSubmit() : form.submit()); });
+  }
+  function fetchNow(){
+    var q = input.value.trim();
+    if (q.length < 2) { rows = []; lastQ = null; close(); return; }
+    if (q === lastQ) { paint(q); return; }
+    var my = ++seq;
+    fetch('/search-suggest?kind=' + encodeURIComponent(KIND) + '&q=' + encodeURIComponent(q) + (GROUP ? '&group=' + encodeURIComponent(GROUP) : ''), { credentials: 'same-origin' })
+      .then(function(r){ return r.ok ? r.json() : { rows: [] }; })
+      .then(function(d){ if (my !== seq) return; rows = d.rows || []; active = 0; lastQ = q; paint(q); })
+      .catch(function(){ if (my === seq) close(); });
+  }
+  input.addEventListener('input', function(){ clearTimeout(timer); timer = setTimeout(fetchNow, 180); });
+  input.addEventListener('focus', function(){ if (input.value.trim().length >= 2) fetchNow(); });
+  input.addEventListener('keydown', function(e){
+    if (box.hidden) return;
+    if (e.key === 'ArrowDown' && rows.length) { e.preventDefault(); active = Math.min(active + 1, rows.length - 1); paint(lastQ || input.value.trim()); }
+    else if (e.key === 'ArrowUp' && rows.length) { e.preventDefault(); active = Math.max(active - 1, 0); paint(lastQ || input.value.trim()); }
+    else if (e.key === 'Enter' && rows.length && rows[active]) { e.preventDefault(); window.location.href = rows[active].url; }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+  });
+  box.addEventListener('mousedown', function(e){ if (e.target.closest('.ss-row')) e.preventDefault(); });
+  box.addEventListener('click', function(e){ var a = e.target.closest('.ss-row'); if (a) { e.preventDefault(); window.location.href = a.getAttribute('href'); } });
+  document.addEventListener('click', function(e){ if (!wrap.contains(e.target)) close(); });
+})();
+</script>

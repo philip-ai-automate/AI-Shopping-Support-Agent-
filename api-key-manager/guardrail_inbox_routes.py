@@ -6,15 +6,13 @@ Approved design: https://claude.ai/artifact/9kfjt3Kt4vx5E7jPy6VK8w
    quantity, place, when, the exact question) and a reply it wrote with a gap
    (___) for the one fact only the business knows. The team fills the gap and
    sends, in the existing reply box.
-8  "Save this answer for future customers": the answer goes into About your
-   business › Common questions, so next time your AI Agent answers it itself.
-   People who can change About your business save straight away; anyone
-   else's answer waits for a one-tap OK from one of them (shown on About your
-   business, with an alert to the owner).
+8  "Your AI Agent can use this answer for all customers" (user, 23 Dec 2026):
+   the staff member decides. Ticked: the answer is saved as written in Common
+   questions and used from the next message. Not ticked: nothing is saved. No
+   AI check and no second approval; an Undo button takes a wrong one back.
 """
 import json
 import os
-import threading
 
 import psycopg2.extras
 from flask import Blueprint, jsonify, request
@@ -23,6 +21,7 @@ from db import get_db_connection
 
 guardrail_inbox_bp = Blueprint("guardrail_inbox", __name__)
 EDIT_KEYS = ("store.info_edit", "ai.instructions_edit")
+_prev_ok = False
 
 
 def _ensure(cur):
@@ -31,6 +30,11 @@ def _ensure(cur):
         id BIGSERIAL PRIMARY KEY, tenant_id INT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL,
         suggested_by TEXT, chat_key TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         status TEXT NOT NULL DEFAULT 'pending', decided_by TEXT, decided_at TIMESTAMPTZ)""")
+    global _prev_ok
+    if not _prev_ok:      # the answer this one replaced, for Undo (23 Dec 2026)
+        cur.execute("ALTER TABLE faq_suggestions ADD COLUMN IF NOT EXISTS prev_answer TEXT")
+        cur.connection.commit()
+        _prev_ok = True
 
 
 def session_pattern(tenant_id: int, key: str):
@@ -110,85 +114,132 @@ def inbox_handover():
     ho = open_for_key(tenant_id, request.args.get("key") or "")
     if not ho:
         return jsonify({})
-    return jsonify({"id": ho["id"], "reason": ho["reason"], "details": ho["details"], "gap_reply": ho["gap_reply"],
-                    "can_save": _can_edit_about()})
+    return jsonify({"id": ho["id"], "reason": ho["reason"], "details": ho["details"], "gap_reply": ho["gap_reply"]})
 
 
-def add_faq(tenant_id: int, question: str, answer: str, actor_label: str) -> None:
+def _change_faq(tenant_id: int, change, actor_label: str):
+    """Change the Common questions list: change(list) → (new list, result). The
+    profile row is locked, so two people saving at once never lose an answer."""
     import about_business as AB
     conn = get_db_connection()
     try:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute("SELECT data FROM ai_business_profile WHERE tenant_id=%s", (tenant_id,))
+        cur.execute("SELECT pg_advisory_xact_lock(23122026, %s)", (int(tenant_id),))
+        cur.execute("SELECT data FROM ai_business_profile WHERE tenant_id=%s FOR UPDATE", (tenant_id,))
         row = cur.fetchone()
         p = AB._clean(dict(row["data"]) if row and isinstance(row["data"], dict) else {})
-        q, a = question.strip()[:AB.LIMITS["q"]], answer.strip()[:AB.LIMITS["a"]]
-        p["faqs"] = [f for f in p.get("faqs") or [] if (f.get("q") or "").strip().lower() != q.lower()] + [{"q": q, "a": a}]
+        faqs, result = change(list(p.get("faqs") or []))
         cur.close()
-        AB.save(conn, tenant_id, p, actor_label[:200], first_time=False, keep_old=True)
+        if faqs is not None:
+            p["faqs"] = faqs
+            AB.save(conn, tenant_id, p, actor_label[:200], first_time=False, keep_old=True)
+            if not faqs:      # keep_old leaves every empty section alone, so only this one is cleared here
+                c2 = conn.cursor()
+                c2.execute("DELETE FROM documents WHERE id=%s AND tenant_id=%s", (f"store_info-{int(tenant_id)}-faqs", int(tenant_id)))
+                conn.commit(); c2.close()
+            try:
+                from portal_routes import _kick_reembed
+                _kick_reembed()
+            except Exception as e:
+                print("⚠️ saved answer re-index:", e)
+        else:
+            conn.rollback()
+        return result
     finally:
         conn.close()
 
 
-def _alert_owner(tenant_id: int, who: str, question: str) -> None:
-    def _run():
-        try:
-            conn = get_db_connection()
-            cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-            cur.execute("SELECT email FROM customers WHERE tenant_id=%s AND is_active ORDER BY id LIMIT 1", (tenant_id,))
-            o = cur.fetchone()
-            cur.close(); conn.close()
-            portal = (os.getenv("PORTAL_BASE_URL") or "https://portal.phixtra.com").rstrip("/")
-            url = "/ai-agent/about-your-business#sec-faq"
-            title = "An answer is waiting for your OK"
-            body = f"{who} wants to save an answer for future customers: \"{question[:120]}\". One tap to approve it."
-            if o and o.get("email"):
-                import html
-                from portal_utils import send_email
-                send_email(o["email"], title,
-                           f"""<div style="font-family:Arial,Helvetica,sans-serif;color:#030C18;max-width:600px">
-<p style="font-size:18px;font-weight:700;margin:0 0 8px">{html.escape(title)}</p><p>{html.escape(body)}</p>
-<p><a href="{portal + url}" style="background:#0B1D40;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Check it in PhiXtra</a></p>
-<p style="font-size:12.5px;color:#5D6673">Your AI Agent uses it only after it is approved.</p></div>""",
-                           f"{title}\n\n{body}\n\n{portal + url}")
-            import requests
-            requests.post(os.getenv("WA_GATEWAY_INTERNAL_URL", "http://127.0.0.1:8001") + "/internal/push-send",
-                          json={"tenant_id": int(tenant_id), "team_member_ids": [], "include_owner": True,
-                                "title": title, "body": body[:180], "url": url, "tag": "faq-suggestion"},
-                          headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")}, timeout=15)
-        except Exception as e:
-            print("⚠️ faq suggestion alert:", e)
-    threading.Thread(target=_run, daemon=True).start()
+def _same(a, b) -> bool:
+    return (a or "").strip().lower() == (b or "").strip().lower()
+
+
+def add_faq(tenant_id: int, question: str, answer: str, actor_label: str) -> str | None:
+    """Save an answer; returns the answer it replaced (None = the question is new)."""
+    import about_business as AB
+    q, a = question.strip()[:AB.LIMITS["q"]], answer.strip()[:AB.LIMITS["a"]]
+
+    def change(faqs):
+        prev = next((f.get("a") for f in faqs if _same(f.get("q"), q)), None)
+        return [f for f in faqs if not _same(f.get("q"), q)] + [{"q": q, "a": a}], prev
+    return _change_faq(tenant_id, change, actor_label)
 
 
 @guardrail_inbox_bp.route("/inbox/api/save-answer", methods=["POST"])
 def inbox_save_answer():
+    """The staff member ticked "Your AI Agent can use this answer for all
+    customers": saved as written, straight away. They decide and answer for it."""
     customer, tenant_id, actor, r = _ctx()
     if r:
         return jsonify({"ok": False}), 401
-    from portal_routes import _team_member_has_permission
+    from portal_routes import _store_info_actor, _team_member_has_permission, insert_audit_log
     if not _team_member_has_permission("inbox.reply"):
         return jsonify({"ok": False, "error": "You can't reply in the Inbox."}), 403
-    q = (request.form.get("question") or "").strip()
-    a = (request.form.get("answer") or "").strip()
+    import about_business as AB
+    q = (request.form.get("question") or "").strip()[:AB.LIMITS["q"]]
+    a = (request.form.get("answer") or "").strip()[:AB.LIMITS["a"]]
     if not q or not a:
         return jsonify({"ok": False, "error": "A question and an answer are needed."}), 400
-    if _can_edit_about():
-        add_faq(tenant_id, q, a, actor["label"])
-        return jsonify({"ok": True, "saved": True})
+    prev = add_faq(tenant_id, q, a, actor["label"])
     conn = get_db_connection()
     try:
         cur = conn.cursor()
         _ensure(cur)
-        cur.execute("""INSERT INTO faq_suggestions (tenant_id, question, answer, suggested_by, chat_key)
-                       VALUES (%s,%s,%s,%s,%s)""", (tenant_id, q[:300], a[:1200], actor["label"][:200],
-                                                    (request.form.get("key") or "")[:200]))
+        cur.execute("""INSERT INTO faq_suggestions (tenant_id, question, answer, suggested_by, chat_key, status, prev_answer)
+                       VALUES (%s,%s,%s,%s,%s,'saved',%s) RETURNING id""",
+                    (tenant_id, q, a, actor["label"][:200], (request.form.get("key") or "")[:200], prev))
+        sid = cur.fetchone()[0]
         conn.commit()
         cur.close()
     finally:
         conn.close()
-    _alert_owner(tenant_id, actor["label"], q)
-    return jsonify({"ok": True, "saved": False, "pending": True})
+    insert_audit_log(admin_username=_store_info_actor(customer)["audit_username"], action="inbox_answer_saved_for_all",
+                     tenant_id=tenant_id, details={"answer_id": sid})
+    return jsonify({"ok": True, "saved": True, "id": sid})
+
+
+@guardrail_inbox_bp.route("/inbox/api/undo-answer", methods=["POST"])
+def inbox_undo_answer():
+    """Undo: your AI Agent stops using a saved answer. The answer it replaced, if
+    any, comes back. An answer changed since on the setup page is left alone."""
+    customer, tenant_id, actor, r = _ctx()
+    if r:
+        return jsonify({"ok": False}), 401
+    from portal_routes import _store_info_actor, _team_member_has_permission, insert_audit_log
+    if not _team_member_has_permission("inbox.reply"):
+        return jsonify({"ok": False, "error": "You can't reply in the Inbox."}), 403
+    sid = request.form.get("id") or ""
+    if not sid.isdigit():
+        return jsonify({"ok": False, "error": "That answer wasn't found."}), 400
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        _ensure(cur)
+        cur.execute("""SELECT question, answer, prev_answer FROM faq_suggestions
+                        WHERE id=%s AND tenant_id=%s AND status IN ('saved','learned')""", (int(sid), tenant_id))
+        row = cur.fetchone()
+        conn.commit()
+        if not row:
+            return jsonify({"ok": False, "error": "This answer was already undone."}), 404
+
+        def change(faqs):
+            cur_a = next((f.get("a") for f in faqs if _same(f.get("q"), row["question"])), None)
+            if cur_a is None:
+                return None, "gone"
+            if (cur_a or "").strip() != (row["answer"] or "").strip():
+                return None, "changed"
+            if row["prev_answer"]:
+                return [{"q": f["q"], "a": row["prev_answer"]} if _same(f.get("q"), row["question"]) else f for f in faqs], "restored"
+            return [f for f in faqs if not _same(f.get("q"), row["question"])], "removed"
+        result = _change_faq(tenant_id, change, actor["label"])
+        cur.execute("UPDATE faq_suggestions SET status='undone', decided_by=%s, decided_at=NOW() WHERE id=%s AND tenant_id=%s",
+                    (actor["label"][:200], int(sid), tenant_id))
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
+    insert_audit_log(admin_username=_store_info_actor(customer)["audit_username"], action="inbox_answer_undone",
+                     tenant_id=tenant_id, details={"answer_id": int(sid), "result": result})
+    return jsonify({"ok": True, "result": result})
 
 
 def pending_suggestions(tenant_id: int) -> list:
@@ -243,10 +294,10 @@ def faq_suggestion_decide(sid: int):
 DRAFT_FIELDS = {"what": "What the business does: what it makes, supplies or provides, and for whom",
                 "dl": "Delivery: where it delivers, how long it takes and what it costs",
                 "del": "Where the business delivers (places or areas)",
-                "pay_other": "How customers can pay, and any payment terms",
+                "pay_other": "Ways customers can pay (never payment terms such as days to pay or deposits)",
                 # 11 Dec 2026 (Set up your AI Agent): more drafted from the website.
                 "addr": "The business's address (street, town, postcode)",
-                "payment_terms": "Payment terms for business customers, e.g. 30 days from invoice",
+                # payment_terms is never drafted (user, 23 Dec 2026): each business types its own.
                 "lead": "Lead time: how long orders or work usually take",
                 "moq": "Minimum order quantity or value",
                 "rt": "Returns: what can be returned, within how long and how",
@@ -301,84 +352,9 @@ def about_draft():
         conn.close()
 
 
-# ── Your AI Agent learns from the team's answers (11 Dec 2026) ───────────────
-# Decided on Set up your AI Agent: automatic, no button needed. Only answers true
-# for every customer are kept; one customer's price, order or details never are.
-# When unsure, a draft waits on Set up your AI Agent › Common questions.
-LEARN_LABEL = "Your AI Agent (from {who}'s answer)"
-
-
-def _learn(tenant_id: int, question: str, answer: str, who: str, key: str) -> None:
-    try:
-        import requests
-        resp = requests.post(os.getenv("AI_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/") + "/about/learn",
-                             json={"tenant_id": tenant_id, "question": question, "answer": answer},
-                             headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")},
-                             timeout=60)
-        out = resp.json() if resp.ok else {}
-        keep = out.get("keep")
-        if keep not in ("yes", "unsure"):
-            return
-        label = LEARN_LABEL.format(who=who)[:200]
-        conn = get_db_connection()
-        try:
-            cur = conn.cursor()
-            _ensure(cur)
-            cur.execute("""INSERT INTO faq_suggestions (tenant_id, question, answer, suggested_by, chat_key, status)
-                           VALUES (%s,%s,%s,%s,%s,%s)""",
-                        (tenant_id, out["q"][:300], out["a"][:1200], label, (key or "")[:200],
-                         "learned" if keep == "yes" else "pending"))
-            conn.commit()
-            cur.close()
-        finally:
-            conn.close()
-        if keep == "yes":
-            add_faq(tenant_id, out["q"], out["a"], label)
-    except Exception as e:
-        print("⚠️ learn from team answer:", e)
-
-
-def _recently_closed(tenant_id: int, key: str) -> bool:
-    op, val = session_pattern(tenant_id, key)
-    conn = get_db_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute(f"""SELECT 1 FROM guardrail_handover WHERE tenant_id=%s AND session_id {op} %s
-                          AND status='closed' AND closed_at > NOW() - INTERVAL '15 minutes' LIMIT 1""", (tenant_id, val))
-        ok = cur.fetchone() is not None
-        cur.close()
-        return ok
-    except Exception as e:
-        conn.rollback()
-        print("⚠️ learn: recently closed check:", e)
-        return False
-    finally:
-        conn.close()
-
-
-@guardrail_inbox_bp.route("/inbox/api/team-answered", methods=["POST"])
-def inbox_team_answered():
-    """The team answered a chat your AI Agent handed over (without ticking Save)."""
-    customer, tenant_id, actor, r = _ctx()
-    if r:
-        return jsonify({"ok": False}), 401
-    from portal_routes import _team_member_has_permission
-    if not _team_member_has_permission("inbox.reply"):
-        return jsonify({"ok": False}), 403
-    q = (request.form.get("question") or "").strip()
-    a = (request.form.get("answer") or "").strip()
-    key = request.form.get("key") or ""
-    # The team's reply closes the held chat at the same moment this arrives, so a
-    # chat closed in the last 15 minutes still counts (11 Dec 2026).
-    if not q or not a or not (open_for_key(tenant_id, key) or _recently_closed(tenant_id, key)):
-        return jsonify({"ok": True, "learning": False})
-    threading.Thread(target=_learn, args=(tenant_id, q, a, actor["label"], key), daemon=True).start()
-    return jsonify({"ok": True, "learning": True})
-
-
 @guardrail_inbox_bp.route("/inbox/api/learned")
 def inbox_learned():
-    """The note under a chat: what your AI Agent kept from the team's answer."""
+    """The note above the reply box: the saved answer from this chat, with Undo."""
     customer, tenant_id, actor, r = _ctx()
     if r:
         return jsonify({}), 401
@@ -388,11 +364,16 @@ def inbox_learned():
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         _ensure(cur)
         conn.commit()
-        cur.execute("""SELECT question, status FROM faq_suggestions
-                        WHERE tenant_id=%s AND chat_key=%s AND suggested_by LIKE 'Your AI Agent (%%'
-                          AND created_at > NOW() - INTERVAL '7 days' ORDER BY id DESC LIMIT 1""", (tenant_id, key))
+        cur.execute("""SELECT id, question, answer FROM faq_suggestions
+                        WHERE tenant_id=%s AND chat_key=%s AND status IN ('saved','learned') ORDER BY id DESC LIMIT 1""", (tenant_id, key))
         row = cur.fetchone()
-        return jsonify({"question": row["question"], "status": row["status"]} if row else {})
+        if row:      # edited or removed since on Set up your AI Agent → no longer this answer
+            cur.execute("SELECT data->'faqs' AS faqs FROM ai_business_profile WHERE tenant_id=%s", (tenant_id,))
+            faqs = (cur.fetchone() or {}).get("faqs") or []
+            if not any(_same(f.get("q"), row["question"]) and (f.get("a") or "").strip() == (row["answer"] or "").strip()
+                       for f in faqs if isinstance(f, dict)):
+                row = None
+        return jsonify(dict(row) if row else {})
     except Exception as e:
         conn.rollback()
         print("⚠️ learned note:", e)

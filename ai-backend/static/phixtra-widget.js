@@ -313,7 +313,7 @@
     function format(t) {
       var s = esc(t);
       s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-      s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+      s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?'])/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');   // no trailing full stop (16 Dec 2026)
       s = s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
       return s;
     }
@@ -454,7 +454,8 @@
           body: JSON.stringify(withVisitor({ site: SITE, message: text, session_id: sessionId })) });
         var d = await res.json();
         if (!res.ok) { throw new Error(d.detail || "error"); }
-        if (d.first) { addMsg("Thanks for your message. Someone from our team will reply here shortly.", "sys"); }
+        if (d.notice) { addMsg(d.notice, "sys"); }   // plan with no AI replies: with the team's hours, once
+        else if (d.first && d.notice == null) { addMsg("Thanks for your message. Someone from our team will reply here shortly.", "sys"); }
         if (!d.has_contact) { contactForm(); }
         startPolling();
       } catch (e) {
@@ -535,7 +536,7 @@
                 msgs.scrollTop = msgs.scrollHeight;
               } else { bubble.innerHTML = format(final); }
               addCards(data.product_recommendations);
-              if (data.handoff_triggered) { if (CLOSED) { addMsg(CLOSED.closed_msg, "sys"); } contactForm(CLOSED ? CLOSED.closed_form : null); startPolling(true); }
+              if (data.handoff_triggered) { if (CLOSED && !data.team_message) { addMsg(CLOSED.closed_msg, "sys"); } contactForm(CLOSED ? CLOSED.closed_form : null); startPolling(true); }
               else { startPolling(); }  // the team can step in any time (slow checks until they do)
               return;
             } else if (ev === "error") {

@@ -131,6 +131,10 @@ def ensure_tables():
         cur.execute("ALTER TABLE photo_enquiries ADD COLUMN IF NOT EXISTS carried_on BOOLEAN NOT NULL DEFAULT FALSE")
         cur.execute("ALTER TABLE photo_enquiries ADD COLUMN IF NOT EXISTS more_words TEXT")
         cur.execute("ALTER TABLE photo_enquiries ADD COLUMN IF NOT EXISTS photos_at_more INTEGER NOT NULL DEFAULT 0")
+        # Items on hold: your AI Agent's reminders (22 Dec 2026, photo_hold.py)
+        for col, typ in (("hold_state", "VARCHAR(10)"), ("hold_step", "SMALLINT NOT NULL DEFAULT 0"),
+                         ("hold_since", "TIMESTAMPTZ"), ("hold_next_at", "TIMESTAMPTZ"), ("hold_last_at", "TIMESTAMPTZ")):
+            cur.execute(f"ALTER TABLE photo_enquiries ADD COLUMN IF NOT EXISTS {col} {typ}")
         # Image to Quotation allowance (14 Dec 2026, i2q_billing.py)
         cur.execute("ALTER TABLE photo_enquiries ADD COLUMN IF NOT EXISTS counted_at TIMESTAMPTZ")
         cur.execute("ALTER TABLE photo_enquiries ADD COLUMN IF NOT EXISTS unread_quota BOOLEAN NOT NULL DEFAULT FALSE")
@@ -903,17 +907,34 @@ def fit_begin(enq: dict, reading_out: dict) -> None:
     finally:
         cur.close(); conn.close()
     enq["fit"], enq["fit_status"] = res["fit"], "asking"
+    if res.get("settled"):
+        # a list where every line is clear (22 Dec 2026): nothing to ask, so the quote request is made now
+        try:
+            settle(enq["id"])
+        except Exception as e:
+            print("⚠️ photo_intake.fit_begin settle:", str(e)[:150])
 
 
 def _fitting(tenant_id, channel, conv_key):
     conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
         cur.execute("""SELECT id FROM photo_enquiries WHERE tenant_id=%s AND channel=%s AND conv_key=%s
-                          AND fit_at > NOW() - INTERVAL '14 days'
-                          AND (fit_status='asking'
-                               OR (fit_status='done' AND fit_follow_at IS NOT NULL AND fit_followed_at IS NULL))
+                          AND ((fit_at > NOW() - INTERVAL '14 days'
+                                AND (fit_status='asking'
+                                     OR (fit_status='done' AND fit_follow_at IS NOT NULL AND fit_followed_at IS NULL)))
+                               OR (hold_state IN ('active', 'later', 'stopped', 'handed')
+                                   AND hold_since > NOW() - INTERVAL '60 days'))
                         ORDER BY id DESC LIMIT 1""", (int(tenant_id), channel, (conv_key or "")[:200]))
         r = cur.fetchone()
+        if not r and channel == "email" and (conv_key or "").startswith("em:") and conv_key[3:].isdigit():
+            # a reminder sent by email starts its own thread: the answer still reaches the item on hold
+            cur.execute("""SELECT pe.id FROM photo_enquiries pe
+                             JOIN email_threads t ON t.id=%s AND t.tenant_id=pe.tenant_id AND t.lead_id IS NOT NULL
+                             JOIN quote_requests q ON q.id=pe.quote_request_id AND q.lead_id=t.lead_id
+                            WHERE pe.tenant_id=%s AND pe.hold_state IN ('active', 'later', 'stopped', 'handed')
+                              AND pe.hold_since > NOW() - INTERVAL '60 days'
+                            ORDER BY pe.id DESC LIMIT 1""", (int(conv_key[3:]), int(tenant_id)))
+            r = cur.fetchone()
         return r["id"] if r else None
     finally:
         cur.close(); conn.close()
@@ -926,6 +947,11 @@ def fit_answer(tenant_id, channel: str, conv_key: str, text: str) -> dict:
     eid = _fitting(tenant_id, channel, conv_key)
     if not eid:
         return {"awaiting": False}
+    try:
+        import photo_hold
+        photo_hold.replied(eid)          # any reply stops the reminders (22 Dec 2026)
+    except Exception as e:
+        print("⚠️ photo_hold.replied:", e)
     conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
         try:
@@ -943,7 +969,8 @@ def fit_answer(tenant_id, channel: str, conv_key: str, text: str) -> dict:
             return {"awaiting": False}
         enq = cur.fetchone()
         if not enq or not (enq["fit_status"] == "asking" or (enq["fit_status"] == "done" and enq["fit_follow_at"]
-                                                             and enq["fit_followed_at"] is None)):
+                                                             and enq["fit_followed_at"] is None)
+                           or enq.get("hold_state") in ("active", "later", "stopped", "handed")):
             return {"awaiting": False}
         try:
             res = _fit_call(tenant_id, "answer", fit=enq["fit"], text=text, timeout=60)
@@ -959,6 +986,12 @@ def fit_answer(tenant_id, channel: str, conv_key: str, text: str) -> dict:
         _set_unlock(conn, cur, eid)
     if res.get("settled"):
         settle(eid, res)
+    if res.get("later"):
+        try:
+            import photo_hold
+            photo_hold.later(eid, tenant_id)     # "not ready yet": one reminder after 2 weeks
+        except Exception as e:
+            print("⚠️ photo_hold.later:", e)
     return dict(_fit_out(res, eid, "fit"), awaiting=True, outcome="fit")
 
 
@@ -1036,12 +1069,9 @@ def settle(enquiry_id, res: dict = None) -> dict:
                                 previous_keys=(enq["fit"] or {}).get("quoted_keys") or []) or {}
         except Exception as e:
             print(f"⚠️ photo_intake.settle quote request enquiry={enq['id']}:", e)
+    # 22 Dec 2026 (user): items on hold get your AI Agent's reminders (photo_hold.py:
+    # next working day, day 3, day 7, then the hand-over) instead of one next-day follow-up.
     follow = None
-    if held and not fit.get("followed"):
-        try:
-            follow = _next_working_start(enq["tenant_id"])
-        except Exception as e:
-            print("⚠️ photo_intake next working day:", e)
     if qr.get("id") and qr.get("keys") is not None:
         fit["quoted_keys"] = qr["keys"]
     conn = get_db_connection(); cur = conn.cursor()
@@ -1052,6 +1082,13 @@ def settle(enquiry_id, res: dict = None) -> dict:
                               fit_follow_at=COALESCE(fit_follow_at, %s)
                         WHERE id=%s""",
                     (json.dumps(fit), qr.get("id"), bool(lines and not qr.get("id")), follow, enq["id"]))
+        try:
+            cur.execute("SAVEPOINT photo_hold")
+            import photo_hold
+            photo_hold.started(cur, enq, held)
+        except Exception as e:
+            cur.execute("ROLLBACK TO SAVEPOINT photo_hold")
+            print("⚠️ photo_hold.started:", e)
         conn.commit()
     finally:
         cur.close(); conn.close()
@@ -1221,6 +1258,12 @@ def fit_due(channels=("whatsapp", "messenger"), tenant_id=None, conv_key=None, l
             settle(eid, res)
         except Exception as e:           # retried by quote_retry; the messages above still go out
             print(f"⚠️ photo_intake.settle enquiry={eid}:", str(e)[:150])
+    if tenant_id is None:
+        try:
+            import photo_hold             # reminders about items on hold (22 Dec 2026), sent from here
+            photo_hold.due()
+        except Exception as e:
+            print("⚠️ photo_hold.due:", str(e)[:150])
     return out
 
 
@@ -1286,12 +1329,15 @@ def request_photos(tenant_id, request_id) -> list:
         out = []
         for e in sets:
             cur.execute("SELECT file_token FROM enquiry_photos WHERE enquiry_id=%s ORDER BY id", (e["id"],))
-            items = {}
+            items, lists = {}, set()
             for it in (e["fit"] or {}).get("items") or []:
                 for p in it.get("photos") or []:
                     items.setdefault(int(p), []).append(it["n"])
+                    if it.get("list"):
+                        lists.add(int(p))
             for i, r in enumerate(cur.fetchall(), 1):
-                out.append({"token": r["file_token"], "num": i, "items": items.get(i, []), "enquiry_id": e["id"]})
+                out.append({"token": r["file_token"], "num": i, "items": items.get(i, []), "enquiry_id": e["id"],
+                            "list": i in lists})
         return out[:20]
     finally:
         cur.close(); conn.close()
@@ -1362,7 +1408,9 @@ def inbox_card(tenant_id, key: str, photo_url, quote_url) -> dict:
                       "state": _STATE_WORDS.get(it["state"], it["state"]), "product": p.get("name") or "",
                       "based_on": it.get("based_on") or "", "qty": it.get("qty"),
                       "options": [o["name"] for o in it.get("options") or []][:6],
-                      "label": (rd.get("label_text") or "")[:200], "how": rd.get("how") or ""})
+                      "label": "" if it.get("list") else (rd.get("label_text") or "")[:200],
+                      "how": (f"line {it.get('line_no')} of the customer's list: \u201c{(it.get('line') or '')[:160]}\u201d"
+                              if it.get("list") else rd.get("how") or "")})
     if e.get("unread_quota"):
         import i2q_billing
         return {"status": i2q_billing.UNREAD_LABEL, "photos": [photo_url(e["id"], t) for t in toks],

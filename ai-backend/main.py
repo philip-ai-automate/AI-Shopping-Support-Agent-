@@ -152,18 +152,17 @@ def _ab_block(tenant_id: int) -> str:
             data["has_site"] = cur.fetchone() is not None
         except Exception:
             conn.rollback()
-        if r[1]:
-            try:   # payment terms as they are now in Quotations › Design
-                cur.execute("SELECT settings FROM quote_design WHERE tenant_id=%s", (tenant_id,))
-                q = cur.fetchone()
-                settings = q[0] if q else None
-                if isinstance(settings, str):
-                    import json as _json
-                    settings = _json.loads(settings or "{}")
-                if isinstance(settings, dict):
-                    data["payment_terms"] = (settings.get("payment_terms") or "").strip()
-            except Exception:
-                conn.rollback()
+        try:   # payment terms as they print on the quotations; every business (23 Dec 2026)
+            cur.execute("SELECT settings FROM quote_design WHERE tenant_id=%s", (tenant_id,))
+            q = cur.fetchone()
+            settings = q[0] if q else None
+            if isinstance(settings, str):
+                import json as _json
+                settings = _json.loads(settings or "{}")
+            if isinstance(settings, dict):
+                data["payment_terms"] = (settings.get("payment_terms") or "").strip()
+        except Exception:
+            conn.rollback()
         try:   # 10 Dec 2026: hours are set once, in Customise chat box
             _cbh = _cb_settings(int(tenant_id))
             if _cbh.get("hours_on") and isinstance(_cbh.get("hours"), list) and len(_cbh["hours"]) == 7:
@@ -467,8 +466,8 @@ _CORRECTION_INSTRUCTION = (
     "Store data marked 'Type: Correction from the business' is an answer the business's "
     "own team wrote to fix an earlier mistake. When one matches the customer's question, "
     "answer from it: it overrides website pages, store information and anything else, "
-    "even if they say something different. Answer it in your text reply (it has no product "
-    "card and no web link). Ignore a correction that is about a different question."
+    "even if they say something different. Answer it in your text reply (it has no web "
+    "link). Ignore a correction that is about a different question."
 )
 
 _PAGE_LINK_INSTRUCTION = (
@@ -485,8 +484,18 @@ _PAGE_LINK_INSTRUCTION = (
     "cookie pages (unless the customer asked about terms, privacy or cookies). "
     "If no page is mainly about the topic, give the answer with no link. "
     "Never make up a web address. Don't add links to greetings "
-    "or small talk. Do not add a text link for a 'Type: Product' item — its product "
-    "card already has its own button. Store information with no URL: line gets no link."
+    "or small talk. Do not add a link for a 'Type: Product' item. Store information with no URL: line gets no link."
+)
+
+# Listed prices (23 Dec 2026, David's test 4.1): the AI Agent said "the price is
+# shown on its product card" when no card was sent. Cards are off for everyone.
+_PRICE_INSTRUCTION = (
+    "\n\n[PRICES]\n"
+    "When a customer asks the price of a product and the store data gives its price, write that price in your "
+    "reply, with its currency and unit. If its options have different prices, give the price of the option they "
+    "asked about, or the price of each option. Never say that a price is shown somewhere else, such as on a "
+    "card, a picture or a page. This does not change items marked 'Price: on request', a product you are told "
+    "never to give the price of, or this customer's own account prices."
 )
 
 # General pages are never linked (2026-10-03, user): the AI may use them, but a
@@ -726,7 +735,7 @@ def _no_products_instruction(tenant_id: int) -> str:
         cur = conn.cursor()
         cur.execute("SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' LIMIT 1", (tenant_id,))
         has = cur.fetchone() is not None
-        cur.execute("""SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' AND id LIKE 'man-%%'
+        cur.execute("""SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' AND (id LIKE 'man-%%' OR id LIKE 'xls-%%')
                          AND content LIKE '%%Price: on request%%' LIMIT 1""", (tenant_id,))
         on_request = cur.fetchone() is not None
         cur.close()
@@ -804,7 +813,8 @@ def _chat(req: ChatRequest):
             _tc_msg = (req.message or "").strip()
             if not _tc_msg:
                 raise HTTPException(status_code=400, detail="Please type a message")
-            return _tc_plugin_reply(int(tenant_id), (_sid0 or "w-" + uuid.uuid4().hex[:24])[:64], _tc_msg[:2000])
+            return _tc_plugin_reply(int(tenant_id), (_sid0 or "w-" + uuid.uuid4().hex[:24])[:64], _tc_msg[:2000],
+                                    no_ai=__import__("no_ai_notice").plan_has_no_ai(int(tenant_id)), quiet_ok=bool(req.quiet_ok))
         # Staff took this chat over in the Inbox (2026-11-12): no AI answer.
         from web_team_chat import taken_over as _tc_taken, taken_over_reply as _tc_taken_reply
         if _sid0 and (_tc_taken(int(tenant_id), _sid0) or (
@@ -828,7 +838,8 @@ def _chat(req: ChatRequest):
             from web_team_chat import plugin_reply as _tc_plugin_reply
             _tc_msg = (req.message or "").strip()
             if _tc_msg:
-                _out = _tc_plugin_reply(int(tenant_id), (_sid0 or "w-" + uuid.uuid4().hex[:24])[:64], _tc_msg[:2000])
+                _out = _tc_plugin_reply(int(tenant_id), (_sid0 or "w-" + uuid.uuid4().hex[:24])[:64], _tc_msg[:2000],
+                                        no_ai=True, quiet_ok=bool(req.quiet_ok))
                 _out["quota_exceeded"] = True
                 return _out
         return {
@@ -888,7 +899,8 @@ def _chat(req: ChatRequest):
         tenant.get("name"), tenant.get("selling_currency")).strip() else system_prompt
     if _one_oi:
         _gr_biz_instruction = _one_oi["own_rules"]   # only the business's own words are evidence
-    system_prompt += _sc.pricing_override(int(tenant_id))
+    # 18 Dec 2026 (user): block 3 (PRICING currency override) removed from the instruction.
+    # system_prompt += _sc.pricing_override(int(tenant_id))
     _gr_about = _ab_block(int(tenant_id))
     system_prompt += _gr_about   # AI Agent › About your business (22 Nov 2026)
 
@@ -913,10 +925,17 @@ def _chat(req: ChatRequest):
     # agent finds out the buying details the business asks for that are still
     # missing — one question at a time. Businesses that have it only.
     _gr_lq = ""
+    # Quotation process (18 Dec 2026, user): one part "QUOTATION REQUESTS" where
+    # blocks 4 (listed products) and 7 (made-to-order rules) were (quote_process.py).
+    import quote_process as _qp
+    _qpart = _qp.for_chat(int(tenant_id), str(session_id))
+    system_prompt += _qpart["text"]
     if not str(session_id).startswith("cw-"):
         from lead_qualify_ai import addon as _lq_addon
-        _gr_lq = _lq_addon(int(tenant_id), str(session_id))
+        _gr_lq = _lq_addon(int(tenant_id), str(session_id), quote_part=False,
+                           quote_process_on=bool(_qpart["text"]))
         system_prompt += _gr_lq
+        _gr_lq = _qpart["listed_text"] + _gr_lq     # evidence for the reply check, as before
         if req.visitor:
             # The website knows who this is (31 Oct 2026): keep it for the lead, and tell the AI.
             import chat_visitor as _cv
@@ -929,6 +948,31 @@ def _chat(req: ChatRequest):
         system_prompt += _ae.addon(int(tenant_id), str(session_id), req.message or "", req.visitor)
     except Exception as _ae_err:
         print("⚠️ ask_email addon:", _ae_err)
+
+    # Autonomous RFQ Agent (17 Dec 2026): made-to-order products — general rules
+    # (after the business's own rules, which win) and this chat's product note.
+    _gr_rfq = ""
+    try:
+        import rfq_note as _rfqn
+        _gr_rfq = _rfqn.addon(int(tenant_id), str(session_id), req.message or "", general=False)
+        system_prompt += _gr_rfq
+        if _qpart["mto_text"]:
+            _gr_rfq = _qpart["mto_text"] + _gr_rfq     # made-to-order rules on: as before for the checks below
+    except Exception as _rfq_err:
+        print("⚠️ rfq addon:", _rfq_err)
+
+    # RFQ Agent › Settings (18 Dec 2026): the AI Agent sends made-to-order quotations
+    # itself when the business chose it and every check is met (rfq_send_ai.py).
+    _rsa_turn = None
+    if _gr_rfq:
+        try:
+            import rfq_send_ai as _rsa
+            _rsa_turn = _rsa.for_turn(int(tenant_id), str(session_id), req.message or "")
+            if _rsa_turn:
+                _gr_rfq += _rsa_turn["text"]          # added to the instruction after block 15 (below)
+                system_prompt = _rsa.swap(system_prompt)   # "the team checks the quotation" → the AI Agent sends it
+        except Exception as _rsa_err:
+            print("⚠️ rfq AI send:", _rsa_err)
 
     # Discounts in Chat (11 Nov 2026): Shopify Retail businesses that switched
     # it on — the AI Agent may give one single-use code inside their rules.
@@ -967,6 +1011,8 @@ def _chat(req: ChatRequest):
     if rec_enabled:
         system_prompt = system_prompt + _PRODUCT_REC_INSTRUCTION + _SCOPE_INSTRUCTION
     system_prompt = system_prompt + _PAGE_LINK_INSTRUCTION + _CORRECTION_INSTRUCTION
+    if not rec_enabled:
+        system_prompt += _PRICE_INSTRUCTION
 
     # Photo enquiries, phase 3 (13 Dec 2026): the reply about the customer's
     # photos uses product cards (B2C, when the business shows product cards)
@@ -987,9 +1033,9 @@ def _chat(req: ChatRequest):
                 "names and prices.")
         else:
             system_prompt += (
-                "\n\n[PHOTO REPLY] No product cards with this reply: write each product's name and price in your "
-                "text exactly as the photo note gives them, and don't add a product tag. For this reply this "
-                "overrides the product display rule.")
+                "\n\n[PHOTO REPLY] Write each product's name and price in your "
+                "text exactly as the photo note gives them, and don't add a product tag."
+                + (" For this reply this overrides the product display rule." if rec_enabled else ""))
 
     # ── Handoff rules injection ───────────────────────────────────────────────
     # Read the tenant's active handoff rules from the DB and append them to the
@@ -1013,6 +1059,8 @@ def _chat(req: ChatRequest):
     import guardrail as _gr
     _gr_mode = _gr.mode()
     _gr_on = _gr_mode == "on" and not str(session_id).startswith("cw-")
+    if _rsa_turn and not _gr_on:
+        system_prompt += _rsa_turn["text"]
     _gr_held = False
     _gr_facts, _gr_statuses = None, []
     if _gr_on:
@@ -1122,8 +1170,13 @@ def _chat(req: ChatRequest):
     gen_chunks = context_chunks
     classify_usage = {}
     if _gr_on:
-        _gr_facts = _gr.Facts(_gr_about, _gr_biz_instruction + (("\n\n" + _gr_lq) if _gr_lq else ""),
+        # RFQ Agent (17 Dec 2026): the business's made-to-order details (choices, sizes, logo…) are its own facts.
+        _gr_facts = _gr.Facts(_gr_about, _gr_biz_instruction + (("\n\n" + _gr_lq) if _gr_lq else "")
+                              + (("\n\n" + _gr_rfq) if _gr_rfq else ""),
                               raw_docs, tenant.get("selling_currency") or "")
+        if _gr_rfq:
+            # RFQ Agent: the made-to-order product this chat is about, even when search missed it
+            _gr_facts.add_products(_rfqn.docs(int(tenant_id), str(session_id), req.message or ""))
         _gr_req, _gr_rel, _gr_items, classify_usage = _gr.understand(req.message, history, raw_docs, _gr_facts)
         _gr_statuses = _gr.verify(_gr_items, _gr_facts, int(tenant_id), _gr_rel)
         if _photo_mode:
@@ -1171,6 +1224,11 @@ def _chat(req: ChatRequest):
             else:
                 gen_chunks = [c for c, d in zip(context_chunks, raw_docs) if d.get("id") in _gr_rel]
         system_prompt += _gr.status_block(_gr_statuses)
+        if _gr_rfq:
+            # Autonomous RFQ Agent (17 Dec 2026): the narrow exception to the rules just added
+            system_prompt += (_rsa.swap(_rfqn.AFTER_RULES) if _rsa_turn else _rfqn.AFTER_RULES)
+            if _rsa_turn:
+                system_prompt += "\n" + _rsa_turn["text"].strip("\n")   # AI sends made-to-order quotations
         print(f"   🛡️ guardrail statuses: {[(x['name'], x['status']) for x in _gr_statuses]}")
     elif _engines is not None:
         # Website information goes straight to the AI. Only products go
@@ -1273,7 +1331,8 @@ def _chat(req: ChatRequest):
     if not (answer or "").strip():
         print(f"⚠️ blank AI answer for session={session_id} — handing to the team")
         import reply_language
-        answer = reply_language.text("blank_answer", req.message)
+        answer = (_gr.TEAM_MARK if _gr_on and _gr.team_message_on()      # the hand-over message says it all
+                  else reply_language.text("blank_answer", req.message))
         needs_handoff = True
 
     # Discounts in Chat: the AI wrote <<<PHIXTRA_DISCOUNT>>> → make the real code.
@@ -1295,6 +1354,7 @@ def _chat(req: ChatRequest):
             print("⚠️ ask_email after:", _ae_err)
             answer = _re.sub(r"<<<\s*PHIXTRA_ASKED_EMAIL\s*>>>", "", answer).rstrip()
 
+    _rfq_ho_checked = False
     # ── Guardrail check (10 Dec 2026) ────────────────────────────────────────
     if _gr_on and _gr_facts is not None and (answer or "").strip():
         try:
@@ -1311,10 +1371,13 @@ def _chat(req: ChatRequest):
                     req.message, gen_chunks, history=history, structured_handoff=True, max_output_tokens=_max_out)
                 _gr_raw["r"] = _re.sub(r"<<<\s*PHIXTRA_ASKED_EMAIL\s*>>>|<<<PHIXTRA_DISCOUNT[^>]*>>>", "", _a or "")
                 return _gr_tags(_a), bool(_h), _u
-            _gr_first = _gr_tags(answer)
+            _gr_first = _gr_tags(answer) or "Thank you for your message."   # only the hand-over mark: nothing to check
             _gr_res = _gr.check_and_fix(reply=_gr_first, needs_handoff=bool(needs_handoff), message=req.message,
                                         facts=_gr_facts, statuses=_gr_statuses, rewrite=_gr_rewrite,
-                                        discount_made=bool(_disc), photo=_gr_photo)
+                                        discount_made=bool(_disc), photo=_gr_photo,
+                                        # the customer's own earlier words, so a summary of them isn't flagged (17 Dec 2026)
+                                        earlier="\n".join("- " + str(h.get("content") or "")[:400] for h in (history or [])
+                                                           if isinstance(h, dict) and h.get("role") == "user")[-3000:])
             classify_usage = _gr.add_usage(classify_usage, _gr_res["usage"])
             if _gr_res["outcome"] == "rewritten":
                 answer, needs_handoff = (_gr_raw.get("r") or _gr_res["reply"]).strip(), _gr_res["needs_handoff"]
@@ -1330,6 +1393,11 @@ def _chat(req: ChatRequest):
                     _gr_res["outcome"], _gr_statuses, _gr_first, _gr_res["problems"], _gr_res["retry"],
                     _gr_res["retry_problems"], answer, bool(needs_handoff), _gr_ms, _gr_res["calls"] + 1,
                     _gr_res["error"])
+            if needs_handoff and _gr_rfq and not _gr_held and not _rfq_ho_checked:
+                # RFQ Agent (18 Dec 2026): "the team checks the quotation" is not a hand-over
+                _rfq_ho_checked = True
+                needs_handoff = _rfqn.handoff_real(
+                    int(tenant_id), req.message, _gr._TEAM_MARK_RE.sub("The team will check this and reply.", answer), history)
             if needs_handoff:
                 _gr.record_handover(int(tenant_id), str(session_id), "held" if _gr_held else "handover",
                                     req.message, history, _gr_facts, _gr_statuses, _gr_res["problems"]
@@ -1346,6 +1414,11 @@ def _chat(req: ChatRequest):
             "completion_tokens": int((usage or {}).get("completion_tokens", 0)) + int(classify_usage.get("completion_tokens", 0)),
             "total_tokens": int((usage or {}).get("total_tokens", 0)) + int(classify_usage.get("total_tokens", 0)),
         }
+
+    # RFQ Agent (18 Dec 2026): when the guardrail is off, the same hand-over check here.
+    if needs_handoff and _gr_rfq and not _gr_held and not _rfq_ho_checked:
+        _rfq_ho_checked = True
+        needs_handoff = _rfqn.handoff_real(int(tenant_id), req.message, answer, history)
 
     # ── Human handoff detection (best-effort, never crashes /chat) ───────────
     handoff_triggered = False
@@ -1373,6 +1446,15 @@ def _chat(req: ChatRequest):
         except Exception as _tc_err:
             print("⚠️ web handoff alert queue error:", _tc_err)
     # ─────────────────────────────────────────────────────────────────────────
+
+    # Hand-over message (23 Dec 2026): the business's own words and hours, not the AI's.
+    if _gr_on and not _gr_held and __import__("guardrail").team_message_on():
+        try:
+            answer = _gr.put_team_message(answer, bool(needs_handoff), req.message, _cb_settings(int(tenant_id)),
+                                          int(tenant_id), email=str(session_id).startswith("em-"))
+        except Exception as _tm_err:
+            print("⚠️ hand-over message:", _tm_err)
+            answer = _gr._TEAM_MARK_RE.sub("", answer or "").strip()
 
     answer = _drop_general_page_links(answer, req.message)
     # Ask for the email is "Always followed" (16 Dec 2026): if the AI skipped it, the code adds it.
@@ -1421,7 +1503,7 @@ def _chat(req: ChatRequest):
                             mx = None
                         ref = mn if mn is not None else mx
                         if ref is not None:
-                            if mn is not None and mx is not None and abs(mx - mn) > 0.01:
+                            if mn is not None and mx is not None and mx > mn:
                                 return f"{_fmt_currency_val(mn, currency, tenant_id)} – {_fmt_currency_val(mx, currency, tenant_id)}"
                             elif mn is not None:
                                 return _fmt_currency_val(mn, currency, tenant_id)
@@ -1634,6 +1716,12 @@ def _chat(req: ChatRequest):
         "handoff_triggered": handoff_triggered,
         "guardrail_held": _gr_held,
     }
+    # Test chat (RFQ Agent Part 2, board 2a): product, collected, still needed, price lines.
+    if str(session_id).startswith("playground-") and _gr_rfq:
+        try:
+            response["rfq"] = _rfqn.last_info(str(session_id))
+        except Exception:
+            pass
     # Test chat on About your business only: where the answer came from.
     if str(session_id).startswith("playground-ab"):
         try:
@@ -1705,7 +1793,7 @@ def _chat(req: ChatRequest):
                     continue
                 _cur = _info.get("currency") or ""
                 _lo, _hi = min(_ps), max(_ps)
-                _txt = _fcv(_lo, _cur, tenant_id) + ("" if abs(_hi - _lo) < 0.01 else " – " + _fcv(_hi, _cur, tenant_id))
+                _txt = _fcv(_lo, _cur, tenant_id) + ("" if _hi <= _lo else " – " + _fcv(_hi, _cur, tenant_id))
                 _r["list_price_text"] = _r.get("price") or ""
                 _r["price"] = "Your price " + _txt
         except Exception as _ap_card_err:
@@ -1730,6 +1818,10 @@ def _chat(req: ChatRequest):
                            real_reply=answer, max_out=_max_out)
         except Exception as _gr_sh_err:
             print("⚠️ guardrail shadow:", _gr_sh_err)
+
+    if _rsa_turn and _rsa_turn.get("confirmed") and not _gr_held:
+        _rsa.fire(int(tenant_id), str(session_id))      # the quotation follows in a separate message
+        response["rfq_sending"] = True                   # the test chat then waits for that message
 
     return response
 
@@ -3378,7 +3470,10 @@ def widget_message(req: WidgetChatRequest, request: _WRequest):
         _cv.save(int(row["tenant_id"]), sid, _v)
     saved = save_visitor_message(int(row["tenant_id"]), sid, msg)
     c = saved["contact"]
-    return {"status": "ok", "first": saved["first"], "has_contact": bool(c["email"] or c["phone"]),
+    # Plan with no AI replies (23 Dec 2026): the message with the team's hours, once.
+    import no_ai_notice as _nan
+    _notice = _nan.message(int(row["tenant_id"]), "web", sid, msg) if _nan.plan_has_no_ai(int(row["tenant_id"])) else None
+    return {"status": "ok", "first": saved["first"], "notice": _notice, "has_contact": bool(c["email"] or c["phone"]),
             "name": c["name"], "email": c["email"], "phone": c["phone"]}
 
 
@@ -3555,11 +3650,13 @@ def internal_photo_fit(req: PhotoFitRequest, authorization: str | None = Header(
     import photo_fit as PF
     import photo_read as PR
     try:
+        later = False
         if req.op == "start":
             fit, note, touched = PF.start(req.reading or {}), "", False
         elif req.op == "answer":
             r = PF.answer(req.tenant_id, req.fit or {}, (req.text or "")[:2000])
             fit, note, touched = r["fit"], r["note"], r["touched"]
+            later = bool(r.get("later"))     # "not ready yet" (22 Dec 2026): portal photo_hold schedules 2 weeks
         elif req.op == "nudge":
             fit, note, touched = req.fit or {}, PF.nudge(req.fit or {"items": []}), False
         elif req.op == "give_up":
@@ -3578,7 +3675,7 @@ def internal_photo_fit(req: PhotoFitRequest, authorization: str | None = Header(
             cur.close(); conn.close()
         return {"fit": fit, "note": note, "settled": PF.settled(fit), "touched": touched,
                 "cards": cards, "text_only": bool(b2b or not cards), "unmatched": PF.unmatched(fit),
-                "confirmed": PF.confirmed_ids(fit), "lines": PF.quote_lines(fit)}
+                "confirmed": PF.confirmed_ids(fit), "lines": PF.quote_lines(fit), "later": later}
     except HTTPException:
         raise
     except Exception as e:

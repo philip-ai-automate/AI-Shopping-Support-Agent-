@@ -262,9 +262,9 @@
         <td>
           {% if d.price_min is not none %}
             <div class="ws-price">
-              {{ (d.price_min)|money(d.currency) }}
+              {{ d.price_min|unit_price(d.currency) }}
               {% if d.price_max and d.price_max != d.price_min %}
-                – {{ (d.price_max)|money(d.currency) }}
+                – {{ d.price_max|unit_price(d.currency) }}
               {% endif %}
             </div>
           {% else %}

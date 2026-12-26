@@ -299,6 +299,42 @@ def save_settings(tenant_id, raw: dict, by_label: str = "") -> dict:
     return s
 
 
+def quotes_only(tenant_id):
+    """18 Dec 2026 (user): a business with Quotations and a product list but without
+    AI Lead Qualification (not on its plan, or switched off) still gets a lead in
+    PhiXtra CRM and a quotation request from its chats. Only that: no score-based
+    move to the Sales Pipeline, no "Qualified by AI" alert, no lead follow-up, no own
+    questions. Settings for the reader, or None. Never raises."""
+    try:
+        if active(tenant_id):
+            return None
+        import quote_requests
+        if not quote_requests.allowed(tenant_id):
+            return None
+        conn, cur = _db()
+        try:
+            cur.execute("SELECT 1 FROM products WHERE tenant_id=%s AND is_active LIMIT 1", (int(tenant_id),))
+            has = cur.fetchone() is not None
+            if not has:
+                cur.execute("SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' LIMIT 1", (int(tenant_id),))
+                has = cur.fetchone() is not None
+        finally:
+            cur.close(); conn.close()
+        if not has:
+            return None
+        s = settings(tenant_id)
+        s.update({"ask": [], "questions": [], "on_hot_qualify": False, "on_hot_alert": False, "quotes_only": True})
+        return s
+    except Exception as e:
+        print("⚠️ lead_qualify.quotes_only:", e)
+        return None
+
+
+def reader_settings(tenant_id):
+    """What the chat reader works with: AI Lead Qualification, or quotation requests only."""
+    return active(tenant_id) or quotes_only(tenant_id)
+
+
 def active(tenant_id):
     """Settings when the business has AI Lead Qualification and it is on, else None."""
     try:
@@ -468,13 +504,20 @@ def read(tenant_id: int, kind: str, text: str, s: dict, known: dict = None, toda
         own_txt = ("\nThe business's own qualifying questions (answer each from the text; null = not answered):\n" +
                    "\n".join(f'- id "{q["id"]}": {q["ask"]}' + (f' — counts as a good answer if: {q["good_if"]}' if q["good_if"] else "")
                               for q in own_q) + "\n")
+    # Autonomous RFQ Agent (17 Dec 2026): made-to-order products and their details.
+    mto_txt = ""
+    try:
+        import rfq_agent
+        mto_txt = rfq_agent.read_brief(tenant_id)
+    except Exception as e:
+        print("⚠️ lead_qualify rfq brief:", e)
     rules = [f"A commercial quantity is at least {s['min_qty']} units or {s['min_value']} {biz['currency']} in value."]
     if s.get("deliver_to"):
         rules.append(f"The business delivers to: {s['deliver_to']}.")
     prompt = f"""You qualify sales leads for {biz['name']}, a business that sells to other businesses.
 What they sell: {biz['sells'] or 'see the product list'}.
 Products / services{' (sample)' if len(biz['products']) >= 200 else ''}: {' | '.join(biz['products'][:200]) or 'not listed'}.
-{' '.join(rules)}
+{' '.join(rules)}{mto_txt}
 Today is {today.isoformat()}.{own_txt}
 
 Below is {what}.
@@ -521,7 +564,9 @@ Reply with JSON only:
    // product = the exact name from the business's product list when it is clearly that product, else what they asked for
    //   TRANSLATED INTO ENGLISH (e.g. "kompostierbare Strohhalme" → "compostable straws").
    // qty = the number they gave for it; unit = the unit in English ("cases", "boxes", "packs", "kg"); note = size/colour/spec they added, in English.
-   // In a chat, list everything they asked a price for in the WHOLE conversation (latest quantities win). Otherwise [].
+   // In a chat, list everything they asked a price for in the WHOLE conversation (latest quantities win). Otherwise [].{'''
+   // Made-to-order products: also "details" as explained above.''' if mto_txt else ''}{'''
+ "rfq_summary": string|null,     // made-to-order requests only, as explained above''' if mto_txt else ''}
  "quote_answer": "accept" | "change" | "decline" | "question" | null,
    // ONLY when "quotation_sent" is in what the business already has, and only about THAT quotation:
    // accept = clearly accepts it / places the order; change = asks for a different price, quantity, product or terms;
@@ -599,10 +644,20 @@ TEXT:
             q = q if q is not None and 0 <= q <= 1e9 else None
         except (TypeError, ValueError):
             q = None
-        items.append({"product": re.sub(r"\s+", " ", name).strip()[:300], "qty": q,
-                      "unit": str(it.get("unit")).strip()[:40] if isinstance(it.get("unit"), str) else None,
-                      "note": str(it.get("note")).strip()[:300] if isinstance(it.get("note"), str) else None})
+        item = {"product": re.sub(r"\s+", " ", name).strip()[:300], "qty": q,
+                "unit": str(it.get("unit")).strip()[:40] if isinstance(it.get("unit"), str) else None,
+                "note": str(it.get("note")).strip()[:300] if isinstance(it.get("note"), str) else None}
+        det = it.get("details")
+        if mto_txt and isinstance(det, dict):
+            # RFQ Agent: the customer's answers, as short text
+            item["details"] = {re.sub(r"\s+", " ", str(k)).strip()[:80]: re.sub(r"\s+", " ", str(v)).strip()[:300]
+                               for k, v in list(det.items())[:25]
+                               if str(k).strip() and v not in (None, "", [], {}) and not isinstance(v, bool)
+                               and str(v).strip().lower() not in ("null", "none", "unknown")}
+        items.append(item)
     out["items"] = items
+    rs = out.get("rfq_summary")
+    out["rfq_summary"] = re.sub(r"\s+", " ", rs).strip()[:80] if mto_txt and isinstance(rs, str) and rs.strip() else None
     for k in ("deliver_to", "needed_by", "quote_po", "quote_detail"):
         v = out.get(k)
         if isinstance(v, (int, float)) and not isinstance(v, bool):
@@ -1206,7 +1261,7 @@ def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
                 actions.append("closed as Not a Fit, follow-ups stopped")
         elif r.get("all_outside"):
             pass    # only things the business doesn't offer (11 Dec 2026): no Quote requested, no opportunity
-        elif trade and _is_open(lead):
+        elif trade and _is_open(lead) and not s.get("quotes_only"):
             # Existing customers skip lead scoring: straight to the Sales Pipeline.
             qualified = _qualify(cur, lead, f"Existing Shopify trade customer: {trade['company']}.")
             if qualified:
@@ -1266,7 +1321,8 @@ def act(tenant_id: int, channel: str, r: dict, ctx: dict, s: dict) -> dict:
                 done["same_customer"] = SC.recognise_lead(tenant_id, lead_id, ctx.get("text"))
             except Exception as e:
                 print("⚠️ lead_qualify same customer:", e)
-    _after(tenant_id, lead_id, channel, r, done, s)
+    if not s.get("quotes_only"):
+        _after(tenant_id, lead_id, channel, r, done, s)
     return done
 
 
@@ -1806,7 +1862,9 @@ def _due_chats(tenant_ids: list) -> list:
         cur.execute("""SELECT m.tenant_id, m.session_id, max(m.id) AS last_id
                          FROM chat_messages m
                         WHERE m.tenant_id = ANY(%s) AND m.role='user' AND m.created_at > NOW() - %s
-                          AND NOT (m.session_id LIKE 'test-%%' OR m.session_id LIKE 'demo-%%' OR m.session_id LIKE 'cw-%%' OR m.session_id LIKE 'em-%%')
+                          AND NOT (m.session_id LIKE 'test-%%' OR m.session_id LIKE 'demo-%%' OR m.session_id LIKE 'cw-%%' OR m.session_id LIKE 'em-%%'
+                                   -- the business's own test chat never makes a lead or a request (RFQ Agent board 2a, 17 Dec 2026)
+                                   OR m.session_id LIKE 'playground-%%')
                         GROUP BY m.tenant_id, m.session_id
                        HAVING max(m.created_at) < NOW() - %s""", (tenant_ids, CHAT_LOOK_BACK, CHAT_PAUSE))
         rows = cur.fetchall()
@@ -1826,7 +1884,7 @@ def _due_chats(tenant_ids: list) -> list:
 
 
 def qualify_chat(tenant_id: int, session_id: str, last_id: int, lead_id: int = None, s: dict = None) -> dict:
-    s = s or active(tenant_id)
+    s = s or reader_settings(tenant_id)
     key = "chat:" + session_id
     if not s:
         return {}
@@ -1947,6 +2005,14 @@ def _tenants_on() -> list:
         cur.execute("""SELECT DISTINCT t.id FROM tenants t JOIN plan_feature_grants g ON g.plan_id=t.plan_id
                         WHERE g.feature_key=%s""", (FEATURE_KEY,))
         ids = [r["id"] for r in cur.fetchall()]
+        # 18 Dec 2026: and every business with Quotations (plan tick or the add-on), for quotation requests
+        cur.execute("""SELECT DISTINCT t.id FROM tenants t JOIN plan_feature_grants g ON g.plan_id=t.plan_id
+                        WHERE g.feature_key='quotes.page'
+                       UNION
+                       SELECT DISTINCT ta.tenant_id FROM tenant_addons ta
+                         JOIN addon_feature_grants ag ON ag.addon_slug=ta.addon_slug AND ag.feature_key='quotes.page'
+                        WHERE ta.status IN ('active','trial')""")
+        ids += [r["id"] for r in cur.fetchall() if r["id"] not in ids]
     finally:
         cur.close(); conn.close()
     try:
@@ -1956,7 +2022,7 @@ def _tenants_on() -> list:
             ids.append(pid)
     except Exception:
         pass
-    return [t for t in ids if active(t)]
+    return [t for t in ids if reader_settings(t)]
 
 
 def _loop():
@@ -1975,7 +2041,7 @@ def _loop():
                     if tenants:
                         cache = {}
                         for c in _due_chats(tenants):
-                            s = cache.setdefault(c["tenant_id"], active(c["tenant_id"]))
+                            s = cache.setdefault(c["tenant_id"], reader_settings(c["tenant_id"]))
                             try:
                                 qualify_chat(c["tenant_id"], c["session_id"], c["last_id"], c.get("lead_id"), s)
                             except Exception as e:

@@ -461,7 +461,7 @@
   <div class="toolbar">
     <div class="search-wrap">
       <svg class="search-icon" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input type="text" name="q" value="{{ search }}" placeholder="Search by name, number or email…" autocomplete="off">
+      <input type="text" id="ccQ" name="q" value="{{ search }}" placeholder="Search by name, number or email…" autocomplete="off" aria-label="Search contacts">
     </div>
     <button type="submit" class="btn-save" style="padding:9px 16px">Search</button>
 
@@ -1581,4 +1581,5 @@ document.addEventListener('DOMContentLoaded', function () {
   })
 })
 </script>
+{% set ss_kind = "contacts" %}{% set ss_input = "ccQ" %}{% include "portal/_search_suggest.html" %}
 {% endblock %}

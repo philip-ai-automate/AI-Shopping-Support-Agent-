@@ -14,7 +14,6 @@ decides whether an item fits. This file holds the business's own rules for that:
     after the AI Agent has asked the customer:
         wait   — no quotation for that item until it's confirmed
         both   — quote both options; the customer confirms which before ordering
-        manual — Manual confirmation and review: a team member always checks the fit
 
 Everything is stored in the database and edited in the portal (no hard-coding).
 Plan doc: https://claude.ai/artifact/HwRth2hWTZGH5YPQSb3foS
@@ -26,7 +25,8 @@ import psycopg2.extras
 
 from db import get_db_connection
 
-IF_UNKNOWN = [("wait", "Wait"), ("both", "Quote both options"), ("manual", "Manual confirmation and review")]
+# "manual" (Manual confirmation and review) removed 22 Dec 2026 (user): no manual steps. A saved "manual" reads as "wait".
+IF_UNKNOWN = [("wait", "Wait"), ("both", "Quote both options")]
 IF_UNKNOWN_KEYS = {k for k, _ in IF_UNKNOWN}
 SOURCES = {"website": "From your website", "typed": "Typed in", "excel": "From Excel", "app": "From a connected app",
            "description": "From your description"}

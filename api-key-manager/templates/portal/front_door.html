@@ -100,6 +100,13 @@ input:focus,.btn:focus-visible,a:focus-visible,button:focus-visible{outline:2px 
     {% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}
     <div class="flash {{ cat }}" role="status">{{ m }}</div>
     {% endfor %}{% endwith %}
+    {#- Log in with Google (21 Dec 2026, mock-up U3C2VqgSHKDxjag1ah3vDL): hidden in the apps. -#}
+    {%- set _g = google_login_on is defined and google_login_on() %}{% set _ms = ms_login_on is defined and ms_login_on() %}
+    {% if _g or _ms %}
+    {% import "portal/_google_btn.html" as gb %}{{ gb.google_css() }}
+    <div>{% if _g %}{{ gb.google_button(url_for('glogin.start', intent='login', next=next or None), 'Log in with Google', 'Log in with the Google account connected to your PhiXtra login') }}{% endif %}{% if _ms %}{{ gb.ms_button(url_for('glogin.ms_start', intent='login', next=next or None), 'Log in with Microsoft', 'Log in with the Microsoft account connected to your PhiXtra login') }}{% endif %}
+    <div class="g-or" style="margin:16px 0 0">or</div></div>
+    {% endif %}
     <form method="POST" action="{{ url_for('portal.login') }}">
       {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
       <label for="fd-email">Email address<input type="email" id="fd-email" name="email" required autocomplete="email" placeholder="you@company.com"{% if autofocus %} autofocus{% endif %}></label>

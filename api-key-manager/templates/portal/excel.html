@@ -1,0 +1,259 @@
+{% extends "portal/base.html" %}
+{% block title %}Excel on OneDrive and SharePoint — PhiXtra Portal{% endblock %}
+
+
+{% block content %}
+{# Excel on OneDrive and SharePoint (21 Dec 2026), from approved mock-up 5Xj4GV3MvuMeXY2zo87kau. excel_routes.page. #}
+<div class="hs-page">
+<div class="hs-head"><div class="hs-logo lg" aria-hidden="true">XL</div><div>
+  <h1 class="hs-h1">Excel on OneDrive and SharePoint</h1>
+  <div class="hs-lead">Your products and prices straight from your Excel sheet. Change a price or add a product in Excel and your AI Agent has it within 5 minutes, with nothing to upload.</div>
+</div></div>
+
+<section class="hs-i2q" aria-label="Image to Quotation with your Excel sheet">
+  <div class="k">IMAGE TO QUOTATION WITH YOUR EXCEL SHEET</div>
+  <div class="h">A customer sends a photo. The quote is ready for your approval in minutes.</div>
+  <div class="hs-steps">
+    <div class="hs-step"><div class="n">STEP 1</div><div class="t">Customer sends a photo</div><div class="d">On WhatsApp, email, Messenger or your website chat.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 2</div><div class="t">Matched to your sheet</div><div class="d">Your AI Agent finds the product in your Excel sheet and confirms the details (size, model, quantity) with the customer.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 3</div><div class="t">Quote drafted for approval</div><div class="d">Priced from your sheet. Your salesperson approves and sends it.</div></div>
+    <div class="hs-arrow" aria-hidden="true">→</div>
+    <div class="hs-step"><div class="n">STEP 4</div><div class="t">Always your latest prices</div><div class="d">Change the sheet in Excel and the next quote uses the new price.</div></div>
+  </div>
+</section>
+
+{% if not link %}
+<div class="hs-card">
+  <div class="hs-title" style="font-size:16px">Connect your Excel sheet</div>
+  <div class="hs-sub" style="font-size:13.5px;color:#475467">Sign in with your Microsoft 365 work account, then choose the Excel file with your products.</div>
+  <div class="hs-note info"><b>Before you start</b>
+    <ul style="margin:6px 0 0;padding-left:18px">
+      <li>Your products are in one sheet of an Excel file (.xlsx) on OneDrive or SharePoint, one product per row, with column names in the first row.</li>
+      <li>The first time, your Microsoft admin may need to approve PhiXtra once for your organisation. If that's not you, Microsoft shows you how to ask them.</li>
+      <li>Already connected Outlook? Microsoft only asks you to allow file access. Your Outlook connection stays as it is.</li>
+    </ul></div>
+  {% if not configured %}<div class="hs-note warn">The Excel connection is being set up by PhiXtra and isn't available yet.</div>{% endif %}
+  {% if needs_consent %}<div class="hs-note warn">Your Microsoft admin needs to approve PhiXtra once. Send them this link: <a href="{{ consent_url }}" target="_blank" rel="noopener">Approve PhiXtra for Excel</a></div>{% endif %}
+  {% if configured %}<div class="hs-acts"><a class="btn btn-primary" href="{{ url_for('excel.connect') }}" title="Sign in with your Microsoft 365 work account">Connect Excel</a></div>{% endif %}
+</div>
+
+{% elif choose %}
+<div class="hs-card">
+  <div class="hs-cardhead"><div class="hs-title" style="font-size:16px">Choose your Excel file <span class="hs-tip" title="Every Excel file you can open: your OneDrive and files shared with you from SharePoint and Teams. PhiXtra reads only the file you choose.">?</span></div>
+    {% if settings.item_id %}<a class="btn btn-sm" href="{{ url_for('excel.page') }}">Cancel</a>{% endif %}</div>
+  <div class="hs-sub" style="font-size:13.5px;color:#475467">Pick the file with your products. PhiXtra reads only this file.</div>
+  {% if needs_consent %}<div class="hs-note warn">Your Microsoft admin needs to approve PhiXtra once. Send them this link: <a href="{{ consent_url }}" target="_blank" rel="noopener">Approve PhiXtra for Excel</a></div>{% endif %}
+  <form method="get" action="{{ url_for('excel.page') }}" class="hs-acts" role="search">
+    <input type="hidden" name="change" value="1">
+    <label for="xlQ" class="sr-only" style="position:absolute;left:-9999px">Search your files</label>
+    <input id="xlQ" type="search" name="q" value="{{ q }}" placeholder="Search by file name, e.g. price list" style="flex:1;min-width:220px">
+    <button class="btn" type="submit" title="Search your Excel files in OneDrive and SharePoint">Search</button>
+  </form>
+  {% if problem %}<div class="hs-note warn">{{ problem }}</div>{% endif %}
+  {% if files %}
+  <form method="post" action="{{ url_for('excel.choose_file') }}" class="hs-form" style="gap:8px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <input type="hidden" name="drive_id" id="xlDrive" value="{{ files[0].drive_id }}">
+    <div role="radiogroup" aria-label="Excel files" style="display:grid;gap:8px">
+      {% for f in files %}
+      <label class="xl-file"><input type="radio" name="item_id" value="{{ f.item_id }}" data-drive="{{ f.drive_id }}" {% if (settings.item_id and f.item_id == settings.item_id) or (not settings.item_id and loop.first) %}checked{% endif %}>
+        <div class="xl-ic" aria-hidden="true">XL</div>
+        <div><b style="color:#0B1D40">{{ f.name }}</b><div class="hs-sub">{{ f.where or 'OneDrive' }}{% if f.modified %} · changed {{ f.modified[:10] }}{% endif %}</div></div></label>
+      {% endfor %}
+    </div>
+    <div class="hs-acts"><button class="btn btn-primary" type="submit" title="Use this file and set up its columns">Use this file</button></div>
+  </form>
+  <script>
+  (function(){ var d=document.getElementById('xlDrive');
+    function s(){ var r=document.querySelector('input[name=item_id]:checked'); if(r) d.value=r.getAttribute('data-drive'); }
+    document.querySelectorAll('input[name=item_id]').forEach(function(r){ r.addEventListener('change',s); }); s(); })();
+  </script>
+  {% elif not problem %}
+  <div class="hs-note info">{% if q %}No Excel files match &ldquo;{{ q }}&rdquo;. Try another word from the file name.{% else %}No Excel files (.xlsx) were found in your OneDrive or SharePoint.{% endif %}</div>
+  {% endif %}
+  <form method="post" action="{{ url_for('excel.disconnect') }}" style="margin:0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    {% if not settings.item_id %}<button class="btn btn-sm" type="submit" title="Stop connecting Excel. Nothing in your OneDrive changes.">Disconnect</button>{% endif %}
+  </form>
+</div>
+
+{% else %}
+<div class="hs-card">
+  <div class="hs-row">
+    <div class="hs-logo" aria-hidden="true">XL</div>
+    <div>
+      <div class="hs-title">{{ settings.file_name or 'Your Excel file' }}</div>
+      <div class="hs-sub">
+        {% if link.status == 'active' %}<span class="hs-ok">Connected</span> by {{ link.connected_by }} on {{ link.connected_at.strftime('%d %b %Y') }}{% if settings.where %} · {{ settings.where }}{% endif %}
+        {% else %}<span class="hs-warn">Needs reconnecting</span> — {{ link.last_error or 'Microsoft sign-in expired' }}{% endif %}
+      </div>
+    </div>
+  </div>
+  {% if needs_consent %}<div class="hs-note warn">Your Microsoft admin needs to approve PhiXtra once. Send them this link: <a href="{{ consent_url }}" target="_blank" rel="noopener">Approve PhiXtra for Excel</a></div>{% endif %}
+  {% if problem %}<div class="hs-note warn">{{ problem }}</div>{% endif %}
+  {% if settings.last_problem and settings.products_from == 'excel' %}<div class="hs-note warn">Last read didn't work: {{ settings.last_problem }}</div>{% endif %}
+  <div class="hs-acts">
+    {% if configured and link.status != 'active' %}<a class="btn btn-primary" href="{{ url_for('excel.connect') }}">Connect Excel again</a>{% endif %}
+    {% if link.status == 'active' and settings.setup_done and not request.args.get('edit') %}<a class="btn" href="{{ url_for('excel.page', edit=1) }}#settings" title="Sheet, columns and whether your products come from this sheet">Excel settings</a>{% endif %}
+    {% if settings.web_url %}<a class="btn" href="{{ settings.web_url }}" target="_blank" rel="noopener" title="Opens the file in Excel for the web in a new tab">Open in Excel</a>{% endif %}
+    {% if link.status == 'active' %}<a class="btn" href="{{ url_for('excel.page', change=1) }}" title="Choose another Excel file. Its columns are set up again.">Change file</a>{% endif %}
+    <form method="post" action="{{ url_for('excel.disconnect') }}"
+          onsubmit="return confirm('Disconnect Excel? Your AI Agent stops using the products from this sheet. The file stays as it is in OneDrive or SharePoint.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+      <button class="btn" type="submit" title="Your AI Agent stops using the products from this sheet. The file stays as it is in OneDrive or SharePoint.">Disconnect</button></form>
+  </div>
+</div>
+
+{% if link.status == 'active' %}
+{% set _editing = not settings.setup_done or request.args.get('edit') %}
+<div class="hs-card" id="settings">
+  <div class="hs-cardhead"><div class="hs-title" style="font-size:16px">Excel settings</div>
+    {% if not _editing %}<a class="btn btn-sm" href="{{ url_for('excel.page', edit=1) }}#settings">Edit</a>{% endif %}</div>
+  {% if not settings.setup_done %}
+  <div class="hs-note info"><b>Finish setting up Excel.</b> Choose the sheet, tell PhiXtra which column is which, and press Save.</div>
+  {% endif %}
+  {% if _editing and not request.args.get('edit') %}
+  <div class="hs-acts"><a class="btn btn-primary" href="{{ url_for('excel.page', edit=1) }}#settings">Set up the columns</a></div>
+  {% else %}
+  <form method="post" action="{{ url_for('excel.settings') }}" class="hs-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <fieldset {% if not _editing %}disabled{% endif %} style="border:0;margin:0;padding:0;display:grid;gap:14px;min-width:0">
+    {% set _o = others or {} %}
+    {% set _kept = [] %}
+    {% if _o.list %}{% set _ = _kept.append('your uploaded list (' ~ _o.list ~ ' product' ~ ('s' if _o.list != 1 else '') ~ ')') %}{% endif %}
+    {% if _o.shop %}{% set _ = _kept.append('your ' ~ (shop_name or 'shop') ~ ' products (' ~ _o.shop ~ ')') %}{% endif %}
+    {% if _o.site %}{% set _ = _kept.append("your website's product pages (" ~ _o.site ~ ')') %}{% endif %}
+    <div><label>Are your products and prices in this Excel sheet? <span class="hs-tip" title="Choose Yes to use this sheet's products. Only they then show in My Products &amp; Services. Your other products are switched off and kept, and come back if you choose No.">?</span></label>
+      <label class="hs-radio"><input type="radio" name="products_from" value="excel" required {% if settings.products_from == 'excel' or not settings.setup_done %}checked{% endif %}>
+        <span><b>Yes, use this sheet.</b> Every row becomes a product in PhiXtra, with its price, category, stock and picture, and stays up to date. Image to Quotation matches customer photos to them and quotes their prices.</span></label>
+      <label class="hs-radio"><input type="radio" name="products_from" value="no" required {% if settings.products_from != 'excel' and settings.setup_done %}checked{% endif %}>
+        <span><b>No.</b> Your products come from where you set them up in <a href="{{ url_for('portal.products') }}#product-source">My Products &amp; Services</a>.</span></label>
+      {% if _kept %}<div class="hs-sub">{% if settings.products_from == 'excel' %}Switched off and kept: {{ _kept|join(', ') }}. Choose No to use them again.{% else %}Choosing Yes switches off {{ _kept|join(', ') }}. They are kept, so choosing No later brings them back.{% endif %}</div>{% endif %}
+    </div>
+
+    {% if sheets %}
+    <div class="hs-2col">
+      <div><label for="xlSheet">Sheet <span class="hs-tip" title="The sheet (tab) in the file that holds your products.">?</span></label>
+        <select id="xlSheet" name="sheet">{% for s in sheets %}<option value="{{ s }}" {% if s == sheet %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+      <div><label for="xlHr">Row with column names <span class="hs-tip" title="The row that names your columns, for example Item code, Description, Price. Products start on the row under it.">?</span></label>
+        <select id="xlHr" name="header_row">{% for n in range(1, 11) %}<option value="{{ n }}" {% if n == header_row %}selected{% endif %}>Row {{ n }}</option>{% endfor %}</select></div>
+    </div>
+
+    <div><label>Which column is which? <span class="hs-tip" title="Tell PhiXtra which of your columns holds each detail. Name and price are needed; the others are optional.">?</span></label>
+      {% if heads %}
+      <div class="xl-map">
+        {% for key, label, req in fields %}
+        <div><label for="xlc_{{ key }}">{{ label }}{% if req %} *{% endif %}</label>
+          <select id="xlc_{{ key }}" name="col_{{ key }}" {% if req %}data-req="1"{% endif %}>
+            <option value="">{% if req %}Choose a column{% else %}Not in my sheet{% endif %}</option>
+            {% for h in heads %}<option value="{{ h }}" {% if cmap.get(key) == h %}selected{% endif %}>{{ h }}</option>{% endfor %}
+          </select></div>
+        {% endfor %}
+      </div>
+      {% else %}<div class="hs-note warn">Row {{ header_row }} of this sheet is empty. Choose the row with your column names.</div>{% endif %}
+    </div>
+
+    {% if preview %}
+    <div><label>First rows, as PhiXtra reads them <span class="hs-tip" title="A check that the columns are right. Change a column above if a value is in the wrong place, then press Save.">?</span></label>
+      <div style="overflow-x:auto"><table class="hs-tbl" style="min-width:560px">
+        <thead><tr><th scope="col" style="width:34%">Product name</th><th scope="col" style="width:16%">Price</th><th scope="col" style="width:20%">Category</th><th scope="col" style="width:14%">Stock</th><th scope="col" style="width:16%">Picture</th></tr></thead>
+        <tbody>{% for p in preview %}
+          <tr><td>{{ p.name or '—' }}</td><td>{% if p.price_on_request %}Price on request{% else %}{{ p.price }}{% endif %}</td><td>{{ p.category or '—' }}</td>
+            <td>{{ '—' if p.stock_quantity == 999 else p.stock_quantity }}</td><td>{{ 'Yes' if p.image_url else 'No' }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      <div class="hs-sub" style="margin-top:6px">A row with no price shows as Price on request.</div>
+    </div>
+    {% endif %}
+    {% elif not problem and not _editing %}
+    <div class="hs-sub">Sheet: <b>{{ settings.sheet or '—' }}</b> · column names in row {{ settings.header_row or 1 }} · product name from <b>{{ (settings.column_map or {}).get('name') or '—' }}</b>, price from <b>{{ (settings.column_map or {}).get('price') or '—' }}</b>.</div>
+    {% endif %}
+    </fieldset>
+
+    {% if _editing %}
+    <div class="hs-acts"><button class="btn btn-primary" type="submit" {% if not heads %}disabled{% endif %}>Save</button>
+      {% if settings.setup_done %}<a class="btn" href="{{ url_for('excel.page') }}">Cancel</a>{% endif %}</div>
+    {% endif %}
+  </form>
+  <script>
+  (function(){
+    var sh=document.getElementById('xlSheet'), hr=document.getElementById('xlHr'), base="{{ url_for('excel.page', edit=1) }}";
+    function go(){ location.href=base+'&sheet='+encodeURIComponent(sh.value)+'&hr='+encodeURIComponent(hr.value)+'#settings'; }
+    if(sh) sh.addEventListener('change',go); if(hr) hr.addEventListener('change',go);
+    var yes=document.querySelector('input[name=products_from][value=excel]');
+    function req(){ document.querySelectorAll('select[data-req]').forEach(function(s){ s.required=!!(yes&&yes.checked); }); }
+    document.querySelectorAll('input[name=products_from]').forEach(function(r){ r.addEventListener('change',req); }); req();
+  })();
+  </script>
+  {% endif %}
+
+  {% if settings.products_from == 'excel' %}
+  {% set _sy = settings.sync or {} %}
+  <div class="hs-sync" id="xl-sync" data-status="{{ url_for('excel.sync_status') }}">
+    <div class="hs-sync-head">
+      <div class="c" id="hsCount">{% if settings.items_synced_at %}<b>{{ settings.items_count or 0 }} product{{ 's' if settings.items_count != 1 }}</b> from your Excel sheet, read again every 5 minutes.
+        {% else %}Reading your Excel sheet now: your products appear in My Products &amp; Services within a minute.{% endif %}</div>
+      <form method="post" action="{{ url_for('excel.read_now') }}" style="margin:0" id="hsSyncForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+        <button class="btn btn-primary" type="submit" id="hsSyncBtn" title="Read your Excel sheet again now">Sync products now</button>
+      </form>
+    </div>
+    {% if settings.renamed %}<div class="hs-sub">{{ settings.renamed }} row{{ 's' if settings.renamed != 1 }} had a product name already used, so &ldquo;(row N)&rdquo; was added to {{ 'its' if settings.renamed == 1 else 'their' }} name. Give each product its own name in Excel to remove it.</div>{% endif %}
+    <div id="hsSyncBox" {% if not _sy.stage %}hidden{% endif %}>
+      <div class="hs-bar" id="hsBar"><div></div></div>
+      <div class="hs-sync-line" style="margin-top:8px"><span id="hsSyncText"></span><b id="hsSyncPct"></b></div>
+    </div>
+  </div>
+  <script>
+  (function(){
+    var box=document.getElementById('xl-sync'); if(!box) return;
+    var url=box.getAttribute('data-status'), btn=document.getElementById('hsSyncBtn'), form=document.getElementById('hsSyncForm');
+    var wrap=document.getElementById('hsSyncBox'), bar=document.getElementById('hsBar'), txt=document.getElementById('hsSyncText'),
+        pct=document.getElementById('hsSyncPct'), RUN=['starting','reading','saving','learning'], timer=null;
+    function draw(s){
+      if(!s||!s.stage){wrap.hidden=true;return;}
+      wrap.hidden=false;
+      var st=s.stage, p=0, t='Syncing products…';
+      if(st==='reading'){p=20;}
+      else if(st==='saving'){p=45+Math.round(40*(s.saved||0)/Math.max(s.total||1,1));}
+      else if(st==='learning'){p=90;}
+      else if(st==='done'){p=100;var n=(s.result||{}).total||0;t='Completed: '+n.toLocaleString()+' product'+(n===1?'':'s')+' synced';
+        var c=document.getElementById('hsCount'); if(c) c.innerHTML='<b>'+n.toLocaleString()+' product'+(n===1?'':'s')+'</b> from your Excel sheet, read again every 5 minutes.';}
+      else if(st==='error'){p=100;t='Sync didn\'t finish: '+(s.error||'please try again.');}
+      bar.className='hs-bar'+(st==='done'?' done':st==='error'?' err':'');
+      bar.firstElementChild.style.width=p+'%';
+      txt.textContent=t; pct.textContent=st==='error'?'':p+'%';
+      var running=RUN.indexOf(st)>=0;
+      btn.disabled=running; btn.textContent=running?'Syncing…':'Sync products now';
+      if(running&&!timer){timer=setInterval(poll,2000);} if(!running&&timer){clearInterval(timer);timer=null;}
+    }
+    function poll(){fetch(url,{credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){return r.json();}).then(function(d){if(d&&d.ok)draw(d.sync);}).catch(function(){});}
+    form.addEventListener('submit',function(e){
+      e.preventDefault(); draw({stage:'starting'});
+      fetch(form.action,{method:'POST',body:new FormData(form),credentials:'same-origin',headers:{'X-Requested-With':'fetch','Accept':'application/json'}})
+        .then(function(r){return r.json();}).then(function(d){ if(d&&d.sync) draw(d.sync); if(!timer) timer=setInterval(poll,2000); })
+        .catch(function(){ form.submit(); });
+    });
+    poll();
+  })();
+  </script>
+  {% endif %}
+</div>
+{% endif %}
+{% endif %}
+
+<div class="hs-card">
+  <div class="hs-title" style="font-size:16px">How it works</div>
+  <ol class="hs-how">
+    <li>Connect once for the whole business with your Microsoft 365 work account, and choose your Excel file.</li>
+    <li>Choose the sheet and tell PhiXtra which column is which: product name, price, category, description, stock and picture link.</li>
+    <li>Every row becomes a product in My Products &amp; Services, marked From Excel.</li>
+    <li>A customer sends a photo. Your AI Agent matches it to your products and confirms the details with the customer.</li>
+    <li>Change a price, add a row or delete one in Excel, and PhiXtra has it within 5 minutes. A deleted row stops being offered.</li>
+    <li>PhiXtra only reads your sheet. It never changes, moves or deletes your file.</li>
+  </ol>
+</div>
+</div>
+{% endblock %}

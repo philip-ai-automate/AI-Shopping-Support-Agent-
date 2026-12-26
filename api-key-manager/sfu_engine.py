@@ -789,6 +789,12 @@ def _check_lead(cur, tenant_id: int, lead: dict, s: dict, names: dict, guides: d
         return "one is already waiting"
     step = len(have)
     days = conf.get("days") or [1, 3, 7]
+    if lead.get("old_record") and have and not remind:
+        import sfu_temp as _ST0
+        if _too_late(lead, have, _ST0.days_for(_ST0.current(cur, tenant_id, lead), days),
+                     _plan(cur, tenant_id, lead["id"], stage, sit["anchor"]), human_date(cur, tenant_id, lead["id"]),
+                     _today(tenant_id)):
+            return "quiet too long to start now"
     # Board 15 (9 Dec 2026): pace and tone follow Hot / Warm / Cold; no reply to
     # the last follow-up by the time the next one is due moves them down a level.
     import sfu_temp as ST
@@ -811,13 +817,20 @@ def _check_lead(cur, tenant_id: int, lead: dict, s: dict, names: dict, guides: d
     if hd and _today(tenant_id) < hd["due_date"]:
         lead["_next"] = dict(nxt, due=_day_start(hd["due_date"], tenant_id), by=hd["set_by_name"] or "your team")
         return f"date set by {hd['set_by_name'] or 'your team'}"
+    if lead.get("old_record"):
+        # Back in the checks after 90 days: a date that passed long ago is not acted on now.
+        lim = _today(tenant_id) - _dt.timedelta(days=OLD_LATE_DAYS)
+        if plan and plan["plan_on"] < lim:
+            plan = None
+        if hd and hd["due_date"] < lim:
+            hd = None
     due = sit["anchor"] + _dt.timedelta(days=days[step])
     if plan or hd:
         due = now()          # the customer's (or your team's) date has come
     elif step:
         # Keep the gap between follow-ups, counted from the last one.
         due = max(due, have[-1]["at"] + _dt.timedelta(days=days[step] - days[step - 1]))
-    elif now() - due > _dt.timedelta(days=LATE_START_DAYS):
+    elif now() - due > _dt.timedelta(days=OLD_LATE_DAYS if lead.get("old_record") else LATE_START_DAYS):
         return "quiet too long to start now"
     if step == 0 and not plan and not remind and not lead.get("email"):
         # Board 11: a Messenger customer with no email gets one follow-up, and
@@ -1230,6 +1243,78 @@ def business(tenant_id: int) -> dict:
     return biz
 
 
+# ── Who is still active (23 Dec 2026) ─────────────────────────────────────────
+ACTIVE_DAYS = 90
+OLD_LATE_DAYS = 1            # record over 90 days old: checked every 15 minutes once active, so
+                             # anything later than this fell due while nobody was checking; not started
+
+
+def _nine(col: str) -> str:
+    """Last 9 digits of a number, or NULL when it is too short (matches ix_wa_log_phone9)."""
+    return (f"CASE WHEN length(regexp_replace(COALESCE({col},'')::text, '\\D', '', 'g')) >= 8 "
+            f"THEN right(regexp_replace({col}::text, '\\D', '', 'g'), 9) END")
+
+
+def customer_wrote_sql(lead: str, since: str) -> str:
+    """SQL: the customer wrote after `since`, on any channel. A message doesn't
+    change the lead's own updated_at. `lead` is the leads table's alias; for a
+    query run with parameters (percent signs are doubled)."""
+    return f"""(EXISTS (SELECT 1 FROM lead_qual_sources qs JOIN chat_messages cm
+                          ON cm.session_id = substr(qs.source_key, 6) AND cm.tenant_id = qs.tenant_id
+                       WHERE qs.tenant_id = {lead}.tenant_id AND qs.lead_id = {lead}.id AND qs.source_key LIKE 'chat:%%'
+                         AND cm.role = 'user' AND cm.created_at > {since})
+             OR EXISTS (SELECT 1 FROM lead_qual_sources qs JOIN fb_message_log fm
+                          ON fm.tenant_id = qs.tenant_id AND 'chat:fb-' || fm.page_id || '-' || fm.psid = qs.source_key
+                       WHERE qs.tenant_id = {lead}.tenant_id AND qs.lead_id = {lead}.id AND qs.source_key LIKE 'chat:fb-%%'
+                         AND fm.direction = 'inbound' AND fm.created_at > {since})
+             OR EXISTS (SELECT 1 FROM wa_message_log wm
+                       WHERE wm.tenant_id = {lead}.tenant_id AND wm.direction = 'inbound'
+                         AND NOT COALESCE(wm.is_historical, FALSE) AND wm.created_at > {since}
+                         AND right(regexp_replace(wm.customer_phone::text, '\\D', '', 'g'), 9) IN
+                             ({_nine(lead + '.whatsapp_number')}, {_nine(lead + '.phone')},
+                              (SELECT {_nine('wc.whatsapp_number')} FROM wa_contacts wc
+                                WHERE wc.id = {lead}.wa_contact_id AND wc.tenant_id = {lead}.tenant_id)))
+             OR EXISTS (SELECT 1 FROM email_threads et JOIN email_messages em ON em.thread_id = et.id AND em.tenant_id = et.tenant_id
+                       WHERE et.tenant_id = {lead}.tenant_id AND et.lead_id = {lead}.id AND em.direction LIKE 'in%%'
+                         AND COALESCE(em.sent_at, em.created_at) > {since}))"""
+
+
+def active_sql(lead: str) -> str:
+    """SQL: still followed up. Changed, wrote to you or contacted by your team
+    in the last 90 days, or a date your team or the customer chose is still
+    to come (or came in the last LATE_START_DAYS)."""
+    since = f"NOW() - INTERVAL '{ACTIVE_DAYS} days'"
+    acts = ", ".join("'" + a.replace("'", "") + "'" for a in CONTACT_ACTIONS)
+    return f"""(COALESCE({lead}.updated_at, {lead}.created_at) > {since}
+             OR EXISTS (SELECT 1 FROM lead_followups lf WHERE lf.tenant_id = {lead}.tenant_id AND lf.lead_id = {lead}.id
+                         AND lf.done_at IS NULL AND lf.cancelled_at IS NULL AND NOT lf.auto
+                         AND COALESCE(lf.set_by_name,'') NOT IN ('AI', 'Your AI Agent')
+                         AND lf.due_date >= CURRENT_DATE - {LATE_START_DAYS})
+             OR EXISTS (SELECT 1 FROM sfu_plans sp WHERE sp.tenant_id = {lead}.tenant_id AND sp.lead_id = {lead}.id
+                         AND sp.plan_on >= CURRENT_DATE - {LATE_START_DAYS})
+             OR EXISTS (SELECT 1 FROM staff_activity sa WHERE sa.tenant_id = {lead}.tenant_id AND sa.lead_id = {lead}.id
+                         AND NOT COALESCE(sa.auto, FALSE) AND sa.action IN ({acts}) AND sa.created_at > {since})
+             OR {customer_wrote_sql(lead, since)})"""
+
+
+def _too_late(lead: dict, have: list, days: list, plan, hd, today) -> bool:
+    """A customer whose record is over 90 days old, back in the checks because
+    they wrote: never send what fell due while nobody was
+    checking (OLD_LATE_DAYS), and never close them for not answering it."""
+    if not lead.get("old_record") or not have:
+        return False
+    if any(d and d >= today - _dt.timedelta(days=OLD_LATE_DAYS) for d in
+           ((plan or {}).get("plan_on"), (hd or {}).get("due_date"))):
+        return False
+    step = len(have)
+    if step < len(days):
+        gap = days[step] - days[step - 1]
+    else:
+        gap = max(1, (days[-1] - days[-2]) if len(days) > 1 else days[0])
+    last = have[-1].get("sent_at") or have[-1]["at"]
+    return now() - (last + _dt.timedelta(days=gap)) > _dt.timedelta(days=OLD_LATE_DAYS)
+
+
 def run_tenant(tenant_id: int, lead_ids=None, budget: int = WRITES_PER_RUN) -> dict:
     """Check every open deal of one business (or just these deals)."""
     ensure_tables()
@@ -1241,15 +1326,20 @@ def run_tenant(tenant_id: int, lead_ids=None, budget: int = WRITES_PER_RUN) -> d
     out = {}
     conn, cur = _db()
     try:
-        q = f"""SELECT {_LEAD_COLS} FROM merchant_pipeline_leads WHERE tenant_id=%s"""
+        q = f"""SELECT {_LEAD_COLS}, COALESCE(updated_at, created_at) <= NOW() - INTERVAL '{ACTIVE_DAYS} days' AS old_record
+                  FROM merchant_pipeline_leads WHERE tenant_id=%s"""
         args = [tenant_id]
         if lead_ids:
             q += " AND id = ANY(%s)"
             args.append(list(lead_ids))
         else:
             # open deals, plus closed ones that still have open items to stop
-            q += """ AND ((dropped_at IS NULL AND outcome IS NULL AND stage <> 'won'
-                           AND COALESCE(updated_at, created_at) > NOW() - INTERVAL '90 days')
+            active = active_sql("merchant_pipeline_leads")
+            # No longer followed up: leaves Follow-ups › Upcoming too (23 Dec 2026).
+            cur.execute(f"""DELETE FROM sfu_next n WHERE n.tenant_id=%s AND NOT EXISTS (
+                               SELECT 1 FROM merchant_pipeline_leads WHERE id=n.lead_id AND tenant_id=n.tenant_id
+                                  AND dropped_at IS NULL AND outcome IS NULL AND stage <> 'won' AND {active})""", (tenant_id,))
+            q += f""" AND ((dropped_at IS NULL AND outcome IS NULL AND stage <> 'won' AND {active})
                           OR id IN (SELECT lead_id FROM sfu_items WHERE tenant_id=%s AND status IN ('waiting','todo')))"""
             args.append(tenant_id)
         cur.execute(q + " ORDER BY id DESC LIMIT 2000", args)

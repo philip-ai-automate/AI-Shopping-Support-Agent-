@@ -1,0 +1,38 @@
+{% extends "portal/base.html" %}
+{% block title %}Finish your sign-up — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-sm{% endblock %}
+{# Sign up with Google (21 Dec 2026, mock-up U3C2VqgSHKDxjag1ah3vDL tab 2). glogin.finish. #}
+{% block content %}
+<style>
+.gf-who{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:14px 0 18px;background:#F9FAFB}
+.gf-av{width:36px;height:36px;border-radius:50%;background:#C7D7FE;color:#1D2939;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+.gf-who small{display:block;color:var(--muted);font-size:12px}
+.req{color:var(--bad)}
+</style>
+<div class="card" style="margin-top:12px">
+  <h1 style="font-size:22px;font-weight:800;margin-bottom:6px">Finish your sign-up</h1>
+  <p class="muted" style="margin-bottom:0">Three quick questions and your free trial starts.</p>
+  <div class="gf-who"><div class="gf-av" aria-hidden="true">{{ (p.first[:1] ~ (p.last[:1] if p.last else ''))|upper }}</div>
+    <div><b style="color:var(--ink)">{{ p.name or p.first }}</b><small>{{ p.email }} · signed in with {{ prov_name or 'Google' }} · <a href="{{ url_for('glogin.finish', provider=prov or 'google', not_me=1) }}">Not you?</a></small></div></div>
+  <form method="POST" action="{{ url_for('glogin.finish', provider=prov or 'google') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <div class="form-group"><label for="gfBiz">Business name <span class="req">*</span></label>
+      <input id="gfBiz" name="business_name" required maxlength="200" value="{{ a.business_name or '' }}" placeholder="e.g. Mitchell Interiors" autofocus></div>
+    <div class="form-group"><label for="gfBased">Where is your business based? <span class="req">*</span></label>
+      <select id="gfBased" name="business_based" required>
+        <option value="">Country…</option>
+        <optgroup label="Most used">{% for iso, name, cc in PHONE_COUNTRIES_POPULAR %}<option value="{{ iso }}" {% if a.business_based == iso %}selected{% endif %}>{{ name }}</option>{% endfor %}</optgroup>
+        <optgroup label="All countries">{% set _pop = PHONE_COUNTRIES_POPULAR | map(attribute=0) | list %}{% for iso, name, cc in PHONE_COUNTRIES %}<option value="{{ iso }}" {% if a.business_based == iso and iso not in _pop %}selected{% endif %}>{{ name }}</option>{% endfor %}</optgroup>
+      </select></div>
+    <div class="form-group"><label for="gfSite">Your website <span class="muted" style="font-weight:400">(optional)</span></label>
+      <input id="gfSite" name="website" maxlength="200" value="{{ a.website or '' }}" placeholder="www.yourbusiness.com"></div>
+    <div class="form-group"><label for="gfHeard">How did you hear about us? <span class="req">*</span></label>
+      <select id="gfHeard" name="hear_about_us" required>
+        <option value="">Choose one…</option>
+        {% for value, label in hear_about_us_options if value != 'sales_ambassador' %}<option value="{{ value }}" {% if a.hear_about_us == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+    <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:4px">Start my free trial</button>
+    <p class="muted" style="font-size:12.5px;margin-top:10px">By continuing you agree to the <a href="https://phixtra.com/terms-conditions/" target="_blank" rel="noopener">Terms</a> and <a href="https://phixtra.com/privacy-policy/" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+  </form>
+</div>
+{% endblock %}

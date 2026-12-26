@@ -114,7 +114,7 @@ def _fmt_currency_val(val: float, currency: str, tenant_id: Optional[int] = None
     """Format a price value with the correct symbol and decimal places.
 
     Businesses not on naira (selling currency £/$, 2026-10-11): the price is
-    shown in their selling currency — converted and rounded to whole units
+    shown in their selling currency — converted
     when saved in another currency. Naira businesses: unchanged."""
     if tenant_id and not _sc.is_naira(tenant_id):
         from decimal import Decimal as _D
@@ -125,7 +125,7 @@ def _fmt_currency_val(val: float, currency: str, tenant_id: Optional[int] = None
     cur = (currency or "").upper()
     if cur:
         sym = _sym.get(cur, cur + " ")
-        return f"{sym}{val:,.0f}" if cur == "NGN" else f"{sym}{val:,.2f}"
+        return f"{sym}{val:,.0f}" if cur == "NGN" and val == int(val) else f"{sym}{_sc.unit_digits(val)}"
     # Fallback heuristic for docs without currency field
     return f"₦{val:,.0f}" if val > 5000 else f"£{val:,.2f}"
 
@@ -367,7 +367,7 @@ def _format_doc(doc: Dict[str, Any], max_chars: int, tenant_id: Optional[int] = 
             currency = (doc.get("currency") or "").upper()
             ref = pmin if pmin is not None else pmax
             if ref is not None:
-                if pmin is not None and pmax is not None and abs(pmax - pmin) > 0.01:
+                if pmin is not None and pmax is not None and pmax > pmin:
                     parts.append(f"Price: {_fmt_currency_val(pmin, currency, tenant_id)}–{_fmt_currency_val(pmax, currency, tenant_id)}")
                 elif pmin is not None:
                     parts.append(f"Price: {_fmt_currency_val(pmin, currency, tenant_id)}")
@@ -887,7 +887,7 @@ def search_related_products(
                 mx = None
             ref = mn if mn is not None else mx
             if ref is not None:
-                if mn is not None and mx is not None and abs(mx - mn) > 0.01:
+                if mn is not None and mx is not None and mx > mn:
                     return f"{_fmt_currency_val(mn, currency, tenant_id)} – {_fmt_currency_val(mx, currency, tenant_id)}"
                 elif mn is not None:
                     return _fmt_currency_val(mn, currency, tenant_id)

@@ -1,0 +1,38 @@
+{# Settings › Security › Sign-in methods (21 Dec 2026 Google, mock-up U3C2VqgSHKDxjag1ah3vDL tab 5;
+   22 Dec 2026 Microsoft, mock-up Vvjtsb2RAafe7u7cyPvgVd tab 5).
+   The same box for owners (settings.html) and team members (settings_me.html).
+   Remove is only offered while another way to log in is left (a password or the other provider). #}
+{% if login_identities_here is defined %}
+{% set _ids = login_identities_here() %}
+{% set _on = {'google': google_login_on(), 'microsoft': ms_login_on()} %}
+{% if _ids or _on.google or _on.microsoft %}
+{% set _hp = has_password_here() %}
+<div id="signin-methods" style="margin-bottom:18px">
+  <h3 style="font-size:15px;font-weight:700;margin-bottom:4px">Sign-in methods <span title="How you log in to PhiXtra. Keep at least one." style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#EEF2F6;color:#475467;font-size:11px;font-weight:700;cursor:help">?</span></h3>
+  <p class="muted" style="font-size:13px;margin-bottom:8px">How you log in to PhiXtra. Keep at least one.</p>
+  {% for key, label in [('google', 'Google'), ('microsoft', 'Microsoft')] %}
+  {% set _gi = _ids.get(key) %}
+  {% if _gi or _on[key] %}
+  {% set _other = _hp or (_ids|length > 1) %}
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:8px;flex-wrap:wrap">
+    <div><b>{{ label }}</b><div class="muted" style="font-size:12.5px">{% if _gi %}{{ _gi.email }} · connected {{ _gi.created_at.strftime('%-d %b %Y') }}{% else %}Not connected. Press &ldquo;Log in with {{ label }}&rdquo; on the Log in page to connect it.{% endif %}</div></div>
+    {% if _gi and _other %}
+    <form method="POST" action="{{ url_for('glogin.settings_remove', provider=key) }}" style="margin:0" onsubmit="return confirm('Stop logging in with {{ label }}?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+      <button type="submit" class="btn btn-sm" title="Stop logging in with {{ label }}. Only offered while you have another way to log in.">Remove</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% endfor %}
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:8px;flex-wrap:wrap">
+    <div><b>Password</b><div class="muted" style="font-size:12.5px">{% if _hp %}Set. Change it below.{% else %}Not set. Set one to log in with your email too, for example in the PhiXtra iPhone and Android apps or the Shopify app.{% endif %}</div></div>
+    {% if not _hp and not session.get('team_member_id') %}
+    <form method="POST" action="{{ url_for('glogin.settings_set_password') }}" style="margin:0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+      <button type="submit" class="btn btn-sm" title="We email you a link to set your password">Set a password</button></form>
+    {% endif %}
+  </div>
+  {% if _ids and not _hp and _ids|length == 1 %}<p class="muted" style="font-size:12px;margin-top:6px">Remove isn't offered on your only sign-in method.</p>{% endif %}
+</div>
+{% endif %}
+{% endif %}

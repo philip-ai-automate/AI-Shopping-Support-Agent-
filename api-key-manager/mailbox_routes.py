@@ -208,6 +208,12 @@ def callback():
     if session.get("ms_oauth_purpose") == "bookings":   # Microsoft Bookings sign-in (bookings_routes.py)
         from bookings_routes import finish_connect
         return finish_connect()
+    if session.get("ms_oauth_purpose") == "businesscentral":   # Integrations › Business Central (bc_routes.py, 21 Dec 2026)
+        from bc_routes import finish_connect as _bc_finish
+        return _bc_finish()
+    if session.get("ms_oauth_purpose") == "excel":   # Integrations › Excel on OneDrive and SharePoint (excel_routes.py, 21 Dec 2026)
+        from excel_routes import finish_connect as _xl_finish
+        return _xl_finish()
     if session.get("ms_oauth_purpose") == "email_channel":   # Channels › Email (email_channel_routes.py, 6 Dec 2026)
         from email_channel_routes import finish_connect as _email_finish
         return _email_finish()

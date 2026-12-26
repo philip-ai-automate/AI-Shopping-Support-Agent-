@@ -114,10 +114,10 @@ def build_block(p: dict) -> str:
             facts.append(f"- Lead time: {_s(p.get('lead'), 300)}.")
         if _s(p.get("del")):
             facts.append(f"- Delivers to: {_s(p.get('del'), 300)}.")
-    if model == "b2b":
-        if _s(p.get("payment_terms")):
-            facts.append(f"- Payment terms: {_s(p.get('payment_terms'), 300)}.")
-    else:
+    # Every business (23 Dec 2026): typed by the business itself, never worked out by the AI Agent.
+    if _s(p.get("payment_terms")):
+        facts.append(f"- Payment terms: {_s(p.get('payment_terms'), 300).rstrip('.')}.")
+    if model != "b2b":
         # Only what the page shows for these answers (22 Nov 2026 if/then rules).
         if group in ("services", "both") and _s(p.get("book")):
             facts.append(f"- How customers book: {_s(p.get('book'), 800)}")
@@ -152,7 +152,8 @@ def build_block(p: dict) -> str:
             rules.append("When a buyer asks for a price, give the price exactly as it appears in the product data.")
         rules.append("Never ask the buyer to reply ORDER.")
         if "terms" not in do:
-            rules.append("If a buyer asks about trade terms, offer to pass the question to the team.")
+            rules.append("If a buyer asks about trade terms" + (" other than the payment terms above" if _s(p.get("payment_terms")) else "")
+                         + ", offer to pass the question to the team.")
     elif group == "services":
         if "bookings" in do:
             rules.append("Take booking requests: ask for the customer's name, phone number and the service they want, "

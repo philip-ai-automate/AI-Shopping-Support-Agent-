@@ -1,0 +1,189 @@
+{% extends "portal/base.html" %}
+{% block title %}Autonomous RFQ Agent — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-wide{% endblock %}
+{% block head %}{% include "portal/_quotes_css.html" %}
+<style>
+  .rq-sub{font-size:13.5px;color:var(--muted);margin-top:4px;display:flex;gap:6px;align-items:center}
+  .tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#E8EEF8;color:#0B1D40;font-size:10.5px;font-weight:800;cursor:help;font-style:normal;flex:none;text-transform:none;letter-spacing:0}
+  .tip-box{display:none;position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);width:260px;background:#0B1D40;color:#fff;font-size:12px;font-weight:500;line-height:1.45;padding:9px 11px;border-radius:9px;z-index:30;text-align:left;white-space:normal}
+  .tip:hover .tip-box,.tip:focus .tip-box{display:block}
+  .rq-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+  .rq-kpi{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+  .rq-kpi.amber{border-color:#FEDF89;background:#FFFCF5}
+  .rq-kl{font-size:12.5px;color:var(--muted);font-weight:600;display:flex;gap:6px;align-items:center}
+  .rq-kv{font-size:24px;font-weight:800;color:#0B1D40}
+  .rq-kpi.amber .rq-kv{color:#B54708}
+  .rq-ks{font-size:12px;color:var(--muted)}
+  .rq-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
+  .rq-card{border-radius:12px;padding:12px 14px;text-decoration:none;display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13.5px;border:1px solid transparent}
+  .rq-card b{font-size:18px}
+  .rq-card.g-all{background:#EEF1F6;color:#0B1D40}.rq-card.g-all.on{background:#0B1D40;color:#fff}
+  .rq-card.g-team{background:#FFFAEB;color:#B54708}.rq-card.g-team.on{background:#B54708;color:#fff}
+  .rq-card.g-ai{background:#F4F3FF;color:#6941C6}.rq-card.g-ai.on{background:#6941C6;color:#fff}
+  .rq-card.g-sent{background:#EFF8FF;color:#175CD3}.rq-card.g-sent.on{background:#175CD3;color:#fff}
+  .rq-card.g-won{background:#ECFDF3;color:#067647}.rq-card.g-won.on{background:#067647;color:#fff}
+  .rq-table{width:100%;border-collapse:collapse;font-size:13.5px}
+  .rq-table th{text-align:left;font-size:12px;color:var(--muted);font-weight:700;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+  .rq-table th .tip{margin-left:4px;vertical-align:middle}
+  .rq-table td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}
+  .rq-ref{font-weight:800;color:#0B1D40;text-decoration:none;border-bottom:1px dashed #98A2B3;cursor:pointer}
+  .rq-refsub,.rq-small{font-size:12px;color:var(--muted);margin-top:3px}
+  .rq-pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+  .p-team{background:#FFFAEB;color:#B54708}.p-ai{background:#F4F3FF;color:#6941C6}.p-sent{background:#EFF8FF;color:#175CD3}.p-won{background:#ECFDF3;color:#067647}
+  .rq-act{display:inline-block;background:#B54708;color:#fff;border-radius:8px;padding:6px 11px;font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap}
+  .rq-empty{padding:34px 12px;text-align:center;color:var(--muted)}
+  .rq-pop{position:fixed;z-index:60;width:380px;max-width:calc(100vw - 24px);background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(16,24,40,.18);padding:14px 16px;pointer-events:none;font-size:13px}
+  .rq-pop h4{margin:0 0 2px;font-size:14px;color:#0B1D40}
+  .rq-pop table{width:100%;border-collapse:collapse;margin-top:8px}
+  .rq-pop th{font-size:11.5px;color:var(--muted);text-align:left;padding:4px 0;border-bottom:1px solid var(--line)}
+  .rq-pop td{padding:6px 0;border-bottom:1px solid #F2F4F7;vertical-align:top}
+  .rq-pop .num{text-align:right;white-space:nowrap;padding-left:8px}
+  .rq-pop .spec{font-size:11.5px;color:var(--muted)}
+  .rq-pop .tot{font-weight:800;color:#0B1D40}
+  @media (max-width:900px){.rq-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rq-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+{% endblock %}
+{% block content %}
+{% macro tip(t) %}<span class="tip" tabindex="0" aria-label="Help">i<span class="tip-box">{{ t }}</span></span>{% endmacro %}
+{% macro money(v, cur) %}{% if v is not none %}{{ (v|float)|money(cur) }}{% else %}—{% endif %}{% endmacro %}
+<div class="qt">
+  <div class="qt-top">
+    <div>
+      <h1>Autonomous RFQ Agent</h1>
+      <div class="rq-sub">Your AI Agent replies to every request for quotation, collects the details and drafts the quotation.
+        {{ tip("Your AI Agent replies automatically on every channel, asks for the details each made-to-order product needs, reads photos and sketches, and drafts the quotation. A manager approves it before it is sent.") }}</div>
+    </div>
+    <a class="qt-btn" href="{{ url_for('rfq.rfq_products') }}">Made-to-order products · {{ mto_count }}</a>
+  </div>
+
+  <div class="rq-kpis">
+    <div class="rq-kpi"><span class="rq-kl">Requests this month {{ tip("Requests for quotation your AI Agent took this month, on every channel.") }}</span>
+      <span class="rq-kv">{{ k.new or 0 }}</span><span class="rq-ks">{% if price_rules_ok %}{{ k.by_rules or 0 }} priced in the chat · {{ k.by_team or 0 }} by your team{% else %}{{ k.sent or 0 }} quotation{{ 's' if k.sent != 1 }} sent{% endif %}</span></div>
+    <div class="rq-kpi"><span class="rq-kl">Time to quotation {{ tip("Median time from the customer's request to the customer having the quotation, this month.") }}</span>
+      <span class="rq-kv">{% set m = k.time_to_quote %}{% if m is not none %}{% set mm = (m / 60)|round|int %}{% if mm < 60 %}{{ mm }} min{% elif mm < 2880 %}{{ (mm / 60)|round(1) }} h{% else %}{{ (mm / 1440)|round|int }} days{% endif %}{% else %}—{% endif %}</span>
+      <span class="rq-ks">Median this month</span></div>
+    <a class="rq-kpi amber" style="text-decoration:none" href="{{ url_for('rfq.rfq_requests', group='team') }}"><span class="rq-kl">Needs your team</span>
+      <span class="rq-kv">{{ counts.team or 0 }}</span><span class="rq-ks">{{ to_approve }} to approve · {{ to_price }} to price</span></a>
+    <div class="rq-kpi"><span class="rq-kl">Won this month {{ tip("Quotations the customer accepted this month, and their total value excluding VAT.") }}</span>
+      <span class="rq-kv">{{ k.won or 0 }}{% if k.won %} · {{ (k.won_value|float)|money(none) }}{% endif %}</span>
+      <span class="rq-ks">{% if k.new %}{{ ((k.won or 0) * 100 / k.new)|round|int }}% of requests{% else %}&nbsp;{% endif %}</span></div>
+  </div>
+
+  <div class="rq-cards" role="tablist">
+    {% for g, label in groups %}
+    <a role="tab" aria-selected="{{ 'true' if g == group else 'false' }}" class="rq-card g-{{ g }}{% if g == group %} on{% endif %}"
+       href="{{ url_for('rfq.rfq_requests', group=g if g != 'all' else None, q=q or None) }}"><span>{{ label }}</span><b>{{ counts[g] or 0 }}</b></a>
+    {% endfor %}
+  </div>
+
+  <div class="qt-card">
+    <div class="qt-row">
+      <b style="font-size:14px">{{ dict(groups)[group] }} · {{ rows|length }}</b>
+      <form method="get" style="margin:0">
+        {% if group != 'all' %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+        <span style="position:relative;display:inline-block;max-width:100%"><input type="search" id="rfqQ" name="q" value="{{ q }}" placeholder="Search requests" aria-label="Search requests"
+               style="font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-height:38px;width:250px;max-width:100%;margin:0"></span>
+      </form>
+    </div>
+    <div style="overflow-x:auto">
+    <table class="rq-table">
+      <thead><tr>
+        <th>{{ 'Quotation' if group in ('sent', 'won') else 'RFQ' }}{{ tip("Hover over the number to see the draft quotation.") }}</th>
+        <th>Customer</th>
+        <th>Interested in{{ tip("What the customer is looking for, in a few words, written by your AI Agent from the conversation. Hover over the number to see every item.") }}</th>
+        {% if group == 'ai' %}
+        <th>Your AI Agent{{ tip("What your AI Agent is doing in this conversation right now. Nothing for your team to do yet.") }}</th>
+        <th>Channel</th><th>Last change</th>
+        {% elif group == 'team' %}
+        <th>Total{{ tip(total_tip) }}</th>
+        <th>Waiting{{ tip("How long the customer has waited since your AI Agent had every detail.") }}</th>
+        <th>Channel</th><th>Salesperson</th><th>Action</th>
+        {% elif group == 'sent' %}
+        <th>Total{{ tip(total_tip) }}</th><th>Sent</th><th>Channel</th><th>Valid until</th>
+        {% elif group == 'won' %}
+        <th>Value{{ tip(total_tip) }}</th><th>Won on</th><th>Time to win{{ tip("From the customer's request to the customer accepting the quotation.") }}</th><th>Salesperson</th>
+        {% else %}
+        <th>Total{{ tip(total_tip) }}</th>
+        <th>Status{{ tip("What is happening with each request now. The colour matches the cards above.") }}</th>
+        <th>Channel</th>
+        {% endif %}
+      </tr></thead>
+      <tbody>
+      {% for r in rows %}
+        {% set pop = r.draft %}
+        <tr>
+          <td>
+            <a class="rq-ref" data-pop="{{ loop.index0 }}" href="{{ url_for('portal.quotes_quotation', qid=r.qid) if r.qid else url_for('portal.quotes_request_detail', request_id=r.id) }}">{% if group in ('sent', 'won') and r.qnumber %}{{ r.qnumber }}{% else %}R-{{ r.ref_no }}{% endif %}</a>
+            <div class="rq-refsub">{{ r.n_items }} item{{ 's' if r.n_items != 1 }}{% if r.n_charges %} · {{ r.n_charges }} charge{{ 's' if r.n_charges != 1 }}{% endif %}</div>
+          </td>
+          <td><b>{{ r.buyer_name or r.buyer_company or 'New customer' }}</b>{% if r.buyer_company and r.buyer_name %}<div class="rq-small">{{ r.buyer_company }}</div>{% endif %}</td>
+          <td>{{ r.rfq_summary or '—' }}</td>
+          {% if group == 'ai' %}
+          <td><span class="rq-pill p-ai">{{ r.detail }}</span></td>
+          <td>{{ channel_words.get(r.channel, r.channel) }}</td><td>{{ r.last }} ago</td>
+          {% elif group == 'team' %}
+          <td>{{ money(pop.total, pop.currency) }}{% if pop.by %}<div class="rq-small">{{ 'Price rules' if pop.by == 'rules' else 'Your team' }}</div>{% endif %}</td>
+          <td>{{ r.waiting }}</td>
+          <td>{{ channel_words.get(r.channel, r.channel) }}</td>
+          <td>{{ r.assigned_to or '—' }}</td>
+          <td>{% if r.qid %}<a class="rq-act" href="{{ url_for('portal.quotes_quotation', qid=r.qid) }}">{{ r.action }}</a>{% else %}<a class="rq-act" href="{{ url_for('portal.quotes_request_detail', request_id=r.id) }}">Open request</a>{% endif %}</td>
+          {% elif group == 'sent' %}
+          <td>{{ money(r.quote_value, r.quote_currency) }}<div class="rq-small">excl. VAT{% if pop.by %} · {{ 'Price rules' if pop.by == 'rules' else 'Your team' }}{% endif %}</div></td>
+          <td>{{ r.detail[5:] }}</td><td>{{ channel_words.get(r.channel, r.channel) }}</td>
+          <td>{{ r.quote_valid_until.strftime('%-d %b %Y') if r.quote_valid_until else '—' }}</td>
+          {% elif group == 'won' %}
+          <td>{{ money(r.quote_value, r.quote_currency) }}<div class="rq-small">excl. VAT{% if pop.by %} · {{ 'Price rules' if pop.by == 'rules' else 'Your team' }}{% endif %}</div></td>
+          <td>{{ r.detail[9:] }}</td><td>{{ r.to_win }}</td><td>{{ r.assigned_to or '—' }}</td>
+          {% else %}
+          <td>{{ money(pop.total, pop.currency) }}{% if pop.by %}<div class="rq-small">{{ 'Price rules' if pop.by == 'rules' else 'Your team' }}</div>{% endif %}</td>
+          <td><span class="rq-pill p-{{ r.group }}">{{ r.detail }}</span></td>
+          <td>{{ channel_words.get(r.channel, r.channel) }}</td>
+          {% endif %}
+        </tr>
+      {% else %}
+        <tr><td colspan="8" class="rq-empty">
+          {% if q %}No requests match “{{ q }}”.
+          {% elif mto_count %}No requests here yet. Your AI Agent adds one as soon as a customer asks for a made-to-order product.
+          {% else %}No made-to-order products yet. Switch on <b>Made to order</b> for a product in <a href="{{ url_for('portal.products', tab='own') }}">My Products &amp; Services</a>, and your AI Agent starts collecting its details.{% endif %}
+        </td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+
+<div class="rq-pop" id="rqPop" hidden></div>
+<script>
+(function(){
+  var data = {{ rows|map(attribute='draft')|list|tojson }};
+  var who = {{ rows|map(attribute='buyer_company')|list|tojson }}, nm = {{ rows|map(attribute='buyer_name')|list|tojson }};
+  var refs = {{ rows|map(attribute='ref_no')|list|tojson }};
+  var pop = document.getElementById('rqPop');
+  function esc(t){ var d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; }
+  function money(v, c){ if (v === null || v === undefined) return '—'; try { return new Intl.NumberFormat('en-GB', {style: 'currency', currency: c || 'GBP'}).format(v); } catch (e) { return (+v).toFixed(2); } }
+  function show(a){
+    var i = +a.getAttribute('data-pop'), p = data[i]; if (!p) return;
+    var h = '<h4>' + (p.number ? 'Draft quotation ' + esc(p.number) : 'Request R-' + refs[i]) + '</h4><div class="spec">' + esc([nm[i], who[i]].filter(Boolean).join(' · ')) + '</div>';
+    h += '<table><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th></tr>';
+    p.lines.forEach(function(l){ h += '<tr><td>' + esc(l.name) + (l.details ? '<div class="spec">' + esc(l.details) + '</div>' : '') + '</td><td class="num">' + (l.qty === null ? '—' : esc(+l.qty)) + '</td><td class="num">' + (l.price === null ? '<span class="spec">to price</span>' : money(l.price, p.currency)) + '</td><td class="num">' + money(l.net, p.currency) + '</td></tr>'; });
+    p.charges.forEach(function(c){ h += '<tr><td>' + esc(c.name) + '</td><td class="num">' + esc(+c.qty) + '</td><td class="num">' + money(c.price, p.currency) + '</td><td class="num">' + money(c.net, p.currency) + '</td></tr>'; });
+    h += '<tr><td colspan="3" class="tot">Total (excl. VAT)</td><td class="num tot">' + (p.total === null ? '—' : money(p.total, p.currency)) + '</td></tr></table>';
+    if (p.total === null) h += '<div class="spec" style="margin-top:6px">A team member types the price on the draft quotation.</div>';
+    else if (p.by === 'rules') h += '<div class="spec" style="margin-top:6px">Worked out by PhiXtra from your price rules.</div>';
+    pop.innerHTML = h; pop.hidden = false;
+    var r = a.getBoundingClientRect(), w = pop.offsetWidth, ht = pop.offsetHeight;
+    var left = Math.min(r.left, window.innerWidth - w - 12), top = r.bottom + 8;
+    if (top + ht > window.innerHeight - 12) top = Math.max(12, r.top - ht - 8);
+    pop.style.left = Math.max(12, left) + 'px'; pop.style.top = top + 'px';
+  }
+  document.querySelectorAll('[data-pop]').forEach(function(a){
+    a.addEventListener('mouseenter', function(){ show(a); });
+    a.addEventListener('focus', function(){ show(a); });
+    a.addEventListener('mouseleave', function(){ pop.hidden = true; });
+    a.addEventListener('blur', function(){ pop.hidden = true; });
+  });
+})();
+</script>
+{% set ss_kind = "rfq" %}{% set ss_input = "rfqQ" %}{% set ss_align = "right" %}{% set ss_extra = group %}{% include "portal/_search_suggest.html" %}
+{% endblock %}

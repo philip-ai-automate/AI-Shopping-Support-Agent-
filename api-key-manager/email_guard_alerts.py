@@ -6,6 +6,7 @@ mailbox it is gets an email and a PhiXtra app alert when:
   approve  — your AI Agent wrote a reply that waits for approval
   held     — your AI Agent's reply was held by the fact check (nothing sent)
   handover — your AI Agent handed the email to the team
+  no_ai    — no AI replies on the plan, or they have run out (23 Dec 2026)
 plus ONE reminder 10 minutes later if it is still waiting (like the chat
 channels). Never WhatsApp. Never raises.
 """
@@ -30,6 +31,8 @@ WORDS = {
              "Your AI Agent didn't send a reply to {who}: it couldn't check every fact. A suggested reply is ready."),
     "handover": ("An email needs your reply",
                  "Your AI Agent handed {who}'s email to you. A suggested reply is ready."),
+    "no_ai": ("An email needs your reply",
+              "Your AI Agent has no AI replies available, so the email from {who} is waiting for you."),
 }
 
 
@@ -73,6 +76,8 @@ def _send(tenant_id: int, person: dict, thread_id: int, kind: str, who: str, rem
     body = body.format(who=who or "a customer")
     if reminder:
         title = "Reminder: " + title[0].lower() + title[1:]
+    foot = ("Your customer is told once that your team will reply." if kind == "no_ai"
+            else "Nothing is sent to your customer until you send it.")
     url = "/inbox?phone=" + quote(f"em:{thread_id}", safe="")
     try:
         import html
@@ -83,7 +88,7 @@ def _send(tenant_id: int, person: dict, thread_id: int, kind: str, who: str, rem
 <p style="font-size:18px;font-weight:700;margin:0 0 8px">{html.escape(title)}</p>
 <p style="margin:0 0 14px">{html.escape(body)}</p>
 <p><a href="{PORTAL + url}" style="background:#0B1D40;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Open the email in PhiXtra</a></p>
-<p style="font-size:12.5px;color:#5D6673">Nothing is sent to your customer until you send it.</p></div>""",
+<p style="font-size:12.5px;color:#5D6673">{foot}</p></div>""",
                        f"{title}\n\n{body}\n\n{PORTAL + url}")
     except Exception as e:
         print("⚠️ email wait alert (email):", e)

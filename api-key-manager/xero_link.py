@@ -324,6 +324,12 @@ def disconnect(tenant_id: int):
         remove_items(tenant_id)
     except Exception as e:
         print("⚠️ xero disconnect items:", e)
+    if (link.get("settings") or {}).get("products_from") == "xero":
+        try:
+            import product_hold                  # 23 Dec 2026: the kept products are used again
+            product_hold.release(tenant_id)
+        except Exception as e:
+            print("⚠️ xero disconnect kept products:", e)
 
 
 def _mark(tenant_id: int, status: str, err: str = None):
@@ -390,7 +396,7 @@ def _call(link: dict, method: str, path: str, params: dict = None, body: dict = 
     if quotes and (r.status_code == 403 or (r.status_code == 401 and "Authorization" in (r.text or "")[:300])):
         # Signed in, but this connection wasn't given permission for quotes.
         raise XeroError("permission", "Your Xero connection doesn't allow PhiXtra to make quotes. "
-                                      "Connect Xero again under Integration › Xero and allow it.")
+                                      "Connect Xero again under Integrations › Xero and allow it.")
     if r.status_code == 401:
         _mark(link["tenant_id"], "reconnect", "Xero access was removed")
         raise XeroError("reconnect", "PhiXtra no longer has access to your Xero. Please connect Xero again.")
@@ -537,9 +543,9 @@ def chosen(tenant_id: int) -> str:
     link = link_for(tenant_id)
     if not link or link["status"] == "disconnected" or not link.get("xero_tenant_id"):
         return ""
-    if not _has_shop(tenant_id):
-        return "xero"
-    return "xero" if (link.get("settings") or {}).get("accepted_to") == "xero" else "shop"
+    # 22 Dec 2026 (user): PhiXtra makes no invoices, so a won quote never goes to Xero:
+    # a shop business keeps its shop order.
+    return "shop" if _has_shop(tenant_id) else ""
 
 
 def _latest_sent(cur, tenant_id: int, request_id: int):
@@ -687,7 +693,7 @@ def _tax_type(link: dict, rate: float) -> tuple:
     if same:
         return "Exclusive", same[0], None
     return None, None, (f"The quotation charges tax at {rate:g}%, but your Xero has no sales tax rate at {rate:g}%. "
-                        "Add it in Xero (Settings › Tax rates) or choose it under Integration › Xero, then try again.")
+                        "Add it in Xero (Settings › Tax rates) or choose it under Integrations › Xero, then try again.")
 
 
 def _claim(tenant_id: int, qid: int, actor: dict) -> bool:
@@ -781,55 +787,146 @@ def _quote_from_quotation(tenant_id: int, q: dict, req: dict, link: dict, po: st
     return xq, ""
 
 
-def quotes_via_xero(tenant_id: int) -> bool:
-    """M5: quotations made in PhiXtra by a business whose products are its Xero
-    items go out as Xero quotes, with Xero's own PDF (its Xero branding)."""
+def sends_xero_quote(tenant_id: int) -> bool:
+    """"Quote prepared in Xero" chosen (22 Dec 2026, user): your AI Agent makes the draft
+    quote in Xero and, once approved, the customer gets the Xero quote (Xero's PDF)."""
     try:
+        if qr.settings(tenant_id).get("draft_in") != "xero":
+            return False
+    except Exception:
+        return False
+    link = link_for(tenant_id)
+    return bool(link and link["status"] == "active" and link.get("xero_tenant_id"))
+
+
+def quotes_via_xero(tenant_id: int) -> bool:
+    """The sent quotation also goes into Xero as a Xero quote: "Quote prepared in Xero",
+    or quotes prepared in PhiXtra by a business whose products are its Xero items (the
+    customer then gets the PhiXtra PDF and link, 22 Dec 2026)."""
+    try:
+        if sends_xero_quote(tenant_id):
+            return True
         return qr.settings(tenant_id).get("maker") == "phixtra" and products_in_xero(tenant_id)
     except Exception:
         return False
 
 
+def _put_quote(tenant_id: int, q: dict, req: dict, link: dict, actor: dict, draft: bool) -> tuple:
+    """Make the Xero quote for this quotation version as a DRAFT, or bring the draft already
+    made for it up to date (lines, prices, terms). (True, view) or (False, problem).
+    Raises XeroError when Xero refuses."""
+    own = own_quote(tenant_id, req["id"]) or {}
+    body, problem = _quote_from_quotation(tenant_id, q, req, link)
+    if not body:
+        return False, problem
+    expect = body.pop("_expect")
+    body.pop("_num", None)
+    num = q["number"] + (f" v{q['version']}" if (q.get("version") or 1) > 1 else "")
+    what = ""
+    if own.get("quotation_id") == q["id"] and own.get("quote_id") and own.get("quote_status") != "DELETED":
+        xq = (_call(link, "GET", f"/Quotes/{own['quote_id']}", quotes=True).get("Quotes") or [{}])[0]
+        if xq.get("Status") == "DRAFT":
+            upd = dict(body, QuoteID=own["quote_id"], Status="DRAFT",
+                       Contact={"ContactID": own.get("contact_id") or (xq.get("Contact") or {}).get("ContactID")})
+            fp = hashlib.sha1(json.dumps(upd, sort_keys=True, default=str).encode()).hexdigest()[:10]
+            xq = (_call(link, "POST", "/Quotes", body={"Quotes": [upd]}, idem=f"phxu-{tenant_id}-{q['id']}-{fp}",
+                        quotes=True).get("Quotes") or [{}])[0] or xq
+            what = f"Draft quote {xq.get('QuoteNumber') or own.get('quote_number') or ''} brought up to date in Xero"
+        view = _quote_view(xq, link, dict(own, phixtra_total=expect, draft=draft and xq.get("Status") == "DRAFT"))
+    else:
+        contact_id, contact_how = find_or_create_contact(link, req)
+        body.update(Contact={"ContactID": contact_id}, Status="DRAFT")
+        fp = hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:10]
+        res = _call(link, "POST", "/Quotes", body={"Quotes": [body]}, idem=f"phxs-{tenant_id}-{q['id']}-{fp}", quotes=True)
+        xq = (res.get("Quotes") or [{}])[0]
+        if not xq.get("QuoteID"):
+            return False, "Xero didn't return the quote."
+        view = _quote_view(xq, link, {"kind": "quote", "source": "phixtra", "quotation_id": q["id"],
+                                      "contact": contact_how, "contact_id": contact_id,
+                                      "reference": body.get("Reference") or "", "phixtra_total": expect,
+                                      "by": (actor or {}).get("label") or "", "draft": draft,
+                                      "created_at": date.today().isoformat()})
+        what = (f"Your AI Agent prepared quotation {num} in Xero as draft quote {view.get('quote_number') or ''}"
+                if draft else f"Quotation {num} made in Xero as quote {view.get('quote_number') or ''}")
+        if contact_how == "created":
+            what += "; a new Xero contact was made for the buyer"
+    if expect is not None and view.get("quote_total") is not None and abs(_num(view["quote_total"]) - expect) > 0.05:
+        view["total_differs"] = True
+    conn, cur = _db()
+    try:
+        _save_own(cur, req["id"], view)      # kept: a retry reuses this Xero quote
+        if what:
+            qr._event(cur, req["id"], " ".join(what.split()), (actor or {}).get("label") or "")
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    return True, view
+
+
+def push_draft(tenant_id: int, q: dict, req: dict, actor: dict) -> str:
+    """"Quote prepared in Xero": your AI Agent's draft goes into Xero as a DRAFT quote for
+    the buyer's Xero contact straight away, and follows the quotation (new items) until it
+    is sent. Never raises. Returns a short note."""
+    link = link_for(tenant_id)
+    if not link or link["status"] != "active":
+        return ""
+    try:
+        ok, view = _put_quote(tenant_id, q, req, link, actor, draft=True)
+    except XeroError as e:
+        ok, view = False, str(e)
+    except Exception as e:
+        print(f"⚠️ xero draft {tenant_id}/{q.get('id')}:", e)
+        ok, view = False, "Couldn't reach Xero just now"
+    if not ok:
+        conn, cur = _db()
+        try:
+            qr._event(cur, req["id"], f"The draft quote wasn't put in Xero: {view}"[:500], (actor or {}).get("label") or "")
+            conn.commit()
+        finally:
+            cur.close(); conn.close()
+        return f" Xero wasn't updated ({view})."
+    return f" It's draft quote {view.get('quote_number')} in Xero."
+
+
+def drop_draft(tenant_id: int, request_id: int, qid: int, actor: dict) -> None:
+    """The draft was deleted in PhiXtra: its draft quote in Xero is deleted too (only a
+    draft PhiXtra made for that quotation). Never raises."""
+    try:
+        own = own_quote(tenant_id, request_id) or {}
+        if own.get("quotation_id") != qid or not own.get("quote_id") or own.get("source") != "phixtra":
+            return
+        link = link_for(tenant_id)
+        if not link or link["status"] != "active":
+            return
+        xq = (_call(link, "GET", f"/Quotes/{own['quote_id']}", quotes=True).get("Quotes") or [{}])[0]
+        if xq.get("Status") != "DRAFT":
+            return
+        xq = _set_quote_status(link, xq, "DELETED") or xq
+        conn, cur = _db()
+        try:
+            _save_own(cur, request_id, dict(_quote_view(xq, link, own), draft=False))
+            qr._event(cur, request_id, f"Draft quote {own.get('quote_number') or ''} deleted in Xero".replace("  ", " "),
+                      (actor or {}).get("label") or "")
+            conn.commit()
+        finally:
+            cur.close(); conn.close()
+    except Exception as e:
+        print(f"⚠️ xero drop draft {tenant_id}/{qid}:", e)
+
+
 def prepare_quotation(tenant_id: int, q: dict, req: dict, actor: dict) -> tuple:
-    """Before a PhiXtra quotation is sent: put it in Xero as a DRAFT quote (or
-    reuse the one already made for this quotation version) and get Xero's PDF.
-    (ok, {"pdf", "view"} | problem). finish_quotation() marks it Sent once the
-    buyer has it."""
+    """Before a PhiXtra quotation is sent: the Xero quote for this version is made (or its
+    draft brought up to date with the approved lines). With "Quote prepared in Xero" the
+    customer gets Xero's PDF; otherwise the PhiXtra PDF (pdf None here).
+    (ok, {"pdf", "view"} | problem). finish_quotation() marks it Sent once the buyer has it."""
     link = link_for(tenant_id)
     if not link or link["status"] != "active":
         return False, "Xero isn't connected, so the quotation can't be made in Xero. Connect Xero again under Integration."
-    own = own_quote(tenant_id, req["id"]) or {}
     try:
-        if own.get("quotation_id") == q["id"] and own.get("quote_id"):
-            xq = (_call(link, "GET", f"/Quotes/{own['quote_id']}", quotes=True).get("Quotes") or [{}])[0]
-            view = _quote_view(xq, link, own)
-        else:
-            body, problem = _quote_from_quotation(tenant_id, q, req, link)
-            if not body:
-                return False, problem
-            expect = body.pop("_expect")
-            body.pop("_num", None)
-            contact_id, contact_how = find_or_create_contact(link, req)
-            body.update(Contact={"ContactID": contact_id}, Status="DRAFT")
-            fp = hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:10]
-            res = _call(link, "POST", "/Quotes", body={"Quotes": [body]}, idem=f"phxs-{tenant_id}-{q['id']}-{fp}", quotes=True)
-            xq = (res.get("Quotes") or [{}])[0]
-            if not xq.get("QuoteID"):
-                return False, "Xero didn't return the quote. Nothing was sent."
-            view = _quote_view(xq, link, {"kind": "quote", "source": "phixtra", "quotation_id": q["id"],
-                                          "contact": contact_how, "contact_id": contact_id,
-                                          "reference": body.get("Reference") or "", "phixtra_total": expect,
-                                          "by": (actor or {}).get("label") or "",
-                                          "created_at": date.today().isoformat()})
-            if expect is not None and view.get("quote_total") is not None and abs(_num(view["quote_total"]) - expect) > 0.05:
-                view["total_differs"] = True
-            conn, cur = _db()
-            try:
-                _save_own(cur, req["id"], view)      # kept: a retry reuses this Xero quote
-                conn.commit()
-            finally:
-                cur.close(); conn.close()
-        pdf = _pdf(link, f"/Quotes/{view['quote_id']}")
+        ok, view = _put_quote(tenant_id, q, req, link, actor, draft=False)
+        if not ok:
+            return False, view
+        pdf = _pdf(link, f"/Quotes/{view['quote_id']}") if sends_xero_quote(tenant_id) else None
     except XeroError as e:
         return False, str(e) + " Nothing was sent."
     return True, {"pdf": pdf, "view": view}
@@ -850,9 +947,9 @@ def finish_quotation(tenant_id: int, request_id: int, view: dict, via: str, acto
     conn, cur = _db()
     try:
         _save_own(cur, request_id, view)
-        qr._event(cur, request_id, f"Xero quote {view.get('quote_number')} made from this quotation and sent by "
-                  f"{'WhatsApp' if via == 'whatsapp' else 'email'} as Xero's PDF; marked Sent in Xero",
-                  (actor or {}).get("label") or "")
+        view["draft"] = False
+        _save_own(cur, request_id, view)
+        qr._event(cur, request_id, f"Xero quote {view.get('quote_number')} marked Sent in Xero", (actor or {}).get("label") or "")
         conn.commit()
     finally:
         cur.close(); conn.close()
@@ -1009,7 +1106,9 @@ def webhook_ok(body: bytes, signature: str) -> bool:
 
 
 def handle_events(payload: dict):
-    """Invoice events → re-read the invoice (only ones PhiXtra made or follows)."""
+    """22 Dec 2026 (user): PhiXtra stops at the accepted quote, so Xero's invoice events
+    are no longer read. The webhook still answers Xero."""
+    return
     ids = {}
     for ev in payload.get("events") or []:
         if ev.get("eventCategory") == "INVOICE" and ev.get("resourceId") and ev.get("tenantId"):
@@ -1181,12 +1280,33 @@ def draft_quote_for_request(tenant_id: int, request_id: int) -> tuple:
             item_priced = item.get("price") is not None
         else:
             item_priced = False
+        if ln.get("mto"):
+            # RFQ Agent (17 Dec 2026): made to the customer's details. The Xero item's own
+            # price doesn't apply: the price rules' price, else 0 for the salesperson to price.
+            import rfq_agent as _rfq
+            det = _rfq.details_text(ln)
+            li["Description"] = (name + (f" ({det})" if det else ""))[:4000]
+            rp = ln.get("price") if ln.get("price_by") == "rules" else None
+            li["UnitAmount"] = round(float(rp), 4) if rp is not None else 0
+            item_priced = rp is not None
         if s.get("account_code"):
             li["AccountCode"] = s["account_code"]
         if s.get("tax_default"):
             li["TaxType"] = s["tax_default"]
         li["_priced"] = item_priced
         lines.append(li)
+    # the price rules' one-off charges and delivery (RFQ Agent), as lines of their own
+    try:
+        import rfq_agent as _rfq
+        for c in _rfq.rules_charges(req.get("lines")):
+            li = {"Description": c["name"][:4000], "Quantity": 1, "UnitAmount": round(float(c["price"]), 4), "_priced": True}
+            if s.get("account_code"):
+                li["AccountCode"] = s["account_code"]
+            if s.get("tax_default"):
+                li["TaxType"] = s["tax_default"]
+            lines.append(li)
+    except Exception as e:
+        print("⚠️ xero draft quote: price rules charges:", e)
     if not lines:
         return False, "The request has no lines to put in a quote."
     try:
@@ -1666,7 +1786,8 @@ def refresh_own_quote(tenant_id: int, request_id: int, xq: dict = None, inv: dic
             r = dict(r, status="quote_sent")
     if r["status"] == "quote_sent" and not new.get("problem") and not new.get("unlinked"):
         if qs in ("ACCEPTED", "INVOICED"):
-            qr.mark_won(tenant_id, request_id, None, XERO_ACTOR, f"Accepted in Xero ({num})")
+            qr.mark_won(tenant_id, request_id, None, XERO_ACTOR, f"Accepted in Xero ({num})",
+                        heard={"words": f"Quote {num} was marked Accepted in Xero"})
         elif qs == "DECLINED":
             qr.close(tenant_id, request_id, f"Declined in Xero ({num})", XERO_ACTOR)
     return new
@@ -1683,9 +1804,8 @@ def _own_rows() -> list:
                         WHERE r.xero_quote IS NOT NULL AND r.xero_quote->>'problem' IS NULL
                           AND COALESCE(r.xero_quote->>'quote_status','') <> 'DELETED'
                           AND ((r.status='to_quote' AND r.created_at > NOW() - INTERVAL '180 days')
-                            OR (r.status='quote_sent' AND r.quote_sent_at > NOW() - INTERVAL '180 days')
-                            OR (r.status='won' AND r.closed_at > NOW() - INTERVAL '120 days'
-                                AND COALESCE(r.xero_quote->>'status','') NOT IN ('PAID','VOIDED','DELETED')))
+                            OR (r.status='quote_sent' AND r.quote_sent_at > NOW() - INTERVAL '180 days'))
+                          -- 22 Dec 2026 (user): PhiXtra stops at accepted; no invoice or payment following
                         ORDER BY r.tenant_id, r.id""")
         return cur.fetchall()
     finally:
@@ -1846,14 +1966,84 @@ def _item_row(it: dict) -> dict:
     }
 
 
-def sync_items(tenant_id: int) -> dict:
+# Sync products now + progress bar (20 Dec 2026, HubSpot page = the template for every
+# integration). settings.sync = {stage: starting|reading|saving|learning|done|error, read, total,
+# saved, started_at, finished_at, result, error}. Only a sync started from the page writes it.
+SYNC_RUNNING = ("starting", "reading", "saving", "learning")
+
+
+def _sync_set(tenant_id: int, **kw):
+    conn, cur = _db()
+    try:
+        cur.execute("""UPDATE xero_links SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{sync}',
+                              COALESCE(settings->'sync', '{}'::jsonb) || %s) WHERE tenant_id=%s""",
+                    (psycopg2.extras.Json(kw), int(tenant_id)))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def sync_status(tenant_id: int) -> dict:
+    link = link_for(tenant_id)
+    st = dict(((link or {}).get("settings") or {}).get("sync") or {})
+    if st.get("stage") in SYNC_RUNNING:
+        try:   # a sync whose worker died (restart) is not shown as running for ever
+            started = datetime.fromisoformat(st.get("started_at"))
+            if (datetime.now(timezone.utc) - started).total_seconds() > 1800:
+                st.update(stage="error", error="The sync stopped before it finished. Please press Sync products now again.")
+        except Exception:
+            pass
+    return st
+
+
+def start_sync(tenant_id: int) -> bool:
+    """Start a sync with progress in the background. False if one is already running."""
+    tenant_id = int(tenant_id)
+    if not products_in_xero(tenant_id):
+        return False
+    if sync_status(tenant_id).get("stage") in SYNC_RUNNING:
+        return False
+    _sync_set(tenant_id, stage="starting", read=0, total=None, saved=0, started_at=_now_iso(),
+              finished_at=None, result=None, error=None)
+
+    def run():
+        try:
+            for _ in range(24):                 # the 5-minute read may hold the lock: wait up to 2 minutes
+                got = sync_items(tenant_id, progress=True)
+                if not got.get("busy"):
+                    break
+                time.sleep(5)
+            else:
+                raise XeroError("temporary", "PhiXtra was busy reading your Xero items. Please try again in a minute.")
+            if got.get("skipped"):
+                _sync_set(tenant_id, stage="error", finished_at=_now_iso(),
+                          error="Xero items are switched off in your Xero settings.")
+        except XeroError as e:
+            _sync_set(tenant_id, stage="error", finished_at=_now_iso(), error=str(e))
+        except Exception as e:
+            print(f"⚠️ xero sync {tenant_id}:", e)
+            _sync_set(tenant_id, stage="error", finished_at=_now_iso(),
+                      error="Something went wrong while syncing. Please try again; if it happens again, tell PhiXtra support.")
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
+
+def sync_items(tenant_id: int, progress: bool = False) -> dict:
     """Read the business's Xero items into its products. One call."""
     tenant_id = int(tenant_id)
     if not products_in_xero(tenant_id):
         return {"skipped": True}
     link = link_for(tenant_id)
+    if progress:
+        _sync_set(tenant_id, stage="reading", read=0, total=None)
     d = _call(link, "GET", "/Items", settings_read=True)
     items = [it for it in (d.get("Items") or []) if it.get("ItemID")]
+    if progress:
+        _sync_set(tenant_id, stage="saving", read=len(items), total=len(items), saved=0)
     conn, cur = _db()
     try:
         # One read per business at a time (the connect read and the 5-minute job
@@ -1861,14 +2051,16 @@ def sync_items(tenant_id: int) -> dict:
         cur.execute("SELECT pg_try_advisory_xact_lock(80301041, %s) AS ok", (tenant_id,))
         if not cur.fetchone()["ok"]:
             conn.rollback()
-            return {"skipped": True}
+            return {"skipped": True, "busy": True}
         cur.execute("""SELECT id::text AS id, source_ref, name, description, price, price_on_request, stock_quantity,
                               is_active, attributes FROM products WHERE tenant_id=%s AND source_ref LIKE 'xero:%%'""",
                     (tenant_id,))
         have = {r["source_ref"]: r for r in cur.fetchall()}
         added = changed = 0
         seen = set()
-        for it in items:
+        for n, it in enumerate(items, 1):
+            if progress and n % 20 == 0:
+                _sync_set(tenant_id, saved=n)
             ref = "xero:" + it["ItemID"]
             seen.add(ref)
             want = _item_row(it)
@@ -1897,12 +2089,17 @@ def sync_items(tenant_id: int) -> dict:
         conn.commit()
     finally:
         cur.close(); conn.close()
+    if progress:
+        _sync_set(tenant_id, stage="learning", saved=len(items))
     try:
         import own_products_ai
         own_products_ai.sync(tenant_id)
     except Exception as e:
         print(f"⚠️ xero items → AI {tenant_id}:", e)
-    return {"added": added, "changed": changed, "removed": len(gone), "total": len(items)}
+    res = {"added": added, "changed": changed, "removed": len(gone), "total": len(items)}
+    if progress:
+        _sync_set(tenant_id, stage="done", finished_at=_now_iso(), result=res, error=None)
+    return res
 
 
 def remove_items(tenant_id: int) -> int:

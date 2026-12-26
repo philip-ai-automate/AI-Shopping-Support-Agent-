@@ -24,6 +24,8 @@ def _prefix(tenant_id: int) -> str:
 
 def _untracked_xero(p) -> bool:
     """A Xero item without stock tracking is always available (Xero keeps no count)."""
+    if str(p.get("source_ref") or "").startswith("hubspot:"):
+        return True                       # HubSpot keeps no stock count (19 Dec 2026)
     if not str(p.get("source_ref") or "").startswith("xero:"):
         return False
     try:
@@ -31,6 +33,30 @@ def _untracked_xero(p) -> bool:
         return not json.loads(p.get("attributes") or "{}").get("tracked")
     except (TypeError, ValueError):
         return True
+
+
+def _mto_text(m) -> str:
+    """RFQ Agent (17 Dec 2026): what the customer can choose, written into the
+    product's entry so the AI Agent and its reply check both read it as the
+    business's own product facts."""
+    if not m:
+        return ""
+    import rfq_agent
+    out = []
+    for d in m.get("details") or []:
+        if d.get("type") == "file":
+            t = f"Can include the customer's own {d['name'].lower()}: they send " + (d.get("what") or "a photo or file")
+        elif d.get("type") == "place":
+            t = (f"{d['name']}: to the customer's own place; the customer gives the "
+                 + rfq_agent.PLACE_WORDS.get(d.get("ask"), "Full address").lower())
+        else:
+            t = "Customer chooses " + d["name"] + ": " + rfq_agent.summary(d)
+        out.append(t)
+    if m.get("min_qty"):
+        out.append("Minimum quantity: %g" % float(m["min_qty"]))
+    if m.get("lead_days"):
+        out.append(f"Lead time: {int(m['lead_days'])} days")
+    return "\n".join(out)
 
 
 def sync(tenant_id: int) -> tuple[int, int]:
@@ -45,27 +71,36 @@ def sync(tenant_id: int) -> tuple[int, int]:
         # Products in Xero (M5, 27 Nov 2026): while the business's Xero items are its
         # products, ONLY they reach the AI (hand-added ones stay listed, unused);
         # otherwise Xero copies never do (a disconnected Xero's prices go stale).
-        xero_mode = False
-        try:
-            cur.execute("""SELECT 1 FROM xero_links WHERE tenant_id=%s AND status='active'
-                             AND settings->>'products_from'='xero'""", (tenant_id,))
-            xero_mode = cur.fetchone() is not None
-        except Exception:
-            conn.rollback()
+        # HubSpot (19 Dec 2026): the same for HubSpot products (one connected app at a time).
+        import hubspot_link as _H
+        ext = _H.product_prefix(cur, tenant_id)
+        # Names the Excel upload already brought are left out. Read on their own (25 Dec 2026):
+        # compared inside one query, this took 12 s right after a first import of 5,000 products.
+        cur.execute("""SELECT DISTINCT title FROM documents
+                        WHERE tenant_id = %s AND id LIKE %s AND type IN ('product', 'product_off')
+                          AND title IS NOT NULL""", (tenant_id, f"xls-{tenant_id}-%"))
+        uploaded = {r["title"] for r in cur.fetchall()}
         cur.execute("""SELECT p.id, p.name, p.description, p.price, p.stock_quantity, p.category,
                               p.image_url, p.currency, p.is_service, p.price_on_request, p.source_ref, p.attributes
                          FROM products p
                         WHERE p.tenant_id = %s AND p.is_active
-                          AND (COALESCE(p.source_ref, '') LIKE 'xero:%%') = %s
-                          AND NOT EXISTS (SELECT 1 FROM documents d
-                                           WHERE d.tenant_id = p.tenant_id AND d.id LIKE %s
-                                             AND d.title = p.name)""",
-                    (tenant_id, xero_mode, f"xls-{tenant_id}-%"))
-        rows = cur.fetchall()
+                          AND """ + _H.product_filter_sql(ext).format(a="p."), (tenant_id,))
+        rows = [r for r in cur.fetchall() if r["name"] not in uploaded]
         cur.execute("""SELECT id, title, content, price_min, in_stock, categories_text, image_url, currency
                          FROM documents WHERE tenant_id = %s AND id LIKE %s""", (tenant_id, prefix + "%"))
         before = {r["id"]: r for r in cur.fetchall()}
         written, now_ids = 0, set()
+        # Autonomous RFQ Agent (17 Dec 2026): made-to-order products are always
+        # available and have no list price for the AI Agent (the team prices each request).
+        mto_ids, mto_rows = set(), {}
+        try:
+            cur.execute("SELECT to_regclass('product_mto') IS NOT NULL AS ok")
+            if cur.fetchone()["ok"]:
+                cur.execute("SELECT product_id, details, min_qty, lead_days, price_method, rules FROM product_mto WHERE tenant_id=%s", (tenant_id,))
+                mto_rows = {r["product_id"]: r for r in cur.fetchall()}
+                mto_ids = set(mto_rows)
+        except Exception:
+            conn.rollback()
         for p in rows:
             doc_id = prefix + str(p["id"])
             now_ids.add(doc_id)
@@ -74,15 +109,23 @@ def sync(tenant_id: int) -> tuple[int, int]:
             desc = (p["description"] or "").strip()
             # Services (2026-10-25): always available; "Price: on request"
             # tells the AI to pass price questions to the team.
+            mto = str(p["id"]) in mto_ids
             lines = (name, "Type: Service" if p["is_service"] else "",
-                     "Price: on request (the team confirms the price)" if p["price_on_request"] else "",
+                     ("Made to order: made to the customer's own details; the price is worked out from the "
+                      "business's price rules once every detail is known"
+                      if mto and (mto_rows.get(str(p["id"])) or {}).get("price_method") == "rules"
+                      and ((mto_rows.get(str(p["id"])) or {}).get("rules") or {}).get("bands")
+                      else "Made to order: made to the customer's own details; the team prices each request") if mto else "",
+                     _mto_text(mto_rows.get(str(p["id"]))) if mto else "",
+                     # not for made-to-order: "on request" makes the AI Agent hand the chat over (17 Dec test)
+                     "Price: on request (the team confirms the price)" if (p["price_on_request"] and not mto) else "",
                      f"Category: {cat}" if cat else "", desc)
             want = {
                 "title": name[:512],
                 "content": "\n".join(x for x in lines if x),
                 "price_min": (float(p["price"]) if p["price"] and float(p["price"]) > 0
-                              and not p["price_on_request"] else None),
-                "in_stock": bool(p["is_service"]) or int(p["stock_quantity"] or 0) > 0 or _untracked_xero(p),
+                              and not p["price_on_request"] and not mto else None),
+                "in_stock": mto or bool(p["is_service"]) or int(p["stock_quantity"] or 0) > 0 or _untracked_xero(p),
                 "categories_text": cat or None,
                 "image_url": p["image_url"] or None,
                 "currency": p["currency"] or currency,

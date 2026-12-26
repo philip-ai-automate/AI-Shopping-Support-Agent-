@@ -7,8 +7,8 @@ buyers switch to $) are converted to it:
   - fx_rate_mode 'daily' → market rate, fetched once a day (fx_rates_job.py)
   - fx_rate_mode 'own'   → the rate the business typed (tenant_fx_rates);
                            a currency it gave no rate for uses the daily rate.
-Converted prices are rounded to whole units. Prices already in the selling
-currency are shown exactly as typed. No rate known → nothing is guessed: the
+Converted prices keep their pence, and 4 decimals below 1 (25 Dec 2026; whole
+units before). Prices already in the selling currency are shown exactly as typed. No rate known → nothing is guessed: the
 caller shows the original price.
 
 Plan payments (naira / pounds) do NOT use this.
@@ -19,7 +19,7 @@ from __future__ import annotations
 import contextvars
 import re
 import time
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 
 try:                                   # portal + AI service
     from db import get_db_connection
@@ -182,16 +182,21 @@ def rate_for(tenant_id, from_code) -> tuple[Decimal | None, str | None]:
     return (rate, "daily") if rate is not None else (None, None)
 
 
-def whole(amount) -> int:
-    """Round half-up to a whole unit (AED 1,181, not AED 1,181.10)."""
-    return int(Decimal(str(amount)).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+def converted(amount) -> Decimal:
+    """A converted price: in pence, or with 4 decimals below 1, so a small price never becomes 0
+    (£335.99 · £0.0338; 25 Dec 2026, whole units before)."""
+    d = Decimal(str(amount))
+    if abs(d) >= 1:
+        return d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    small = d.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    return small if small or not d else round(d, 10)
 
 
 def convert_for_tenant(tenant_id, amount, from_code) -> dict | None:
     """A price in from_code, ready to show in the business's selling currency.
 
     Same currency → the amount unchanged (shown as typed).
-    Other currency → converted and rounded to whole units.
+    Other currency → converted, in pence (converted()).
     No rate known → None (the caller shows the original price).
     """
     if amount is None:
@@ -204,7 +209,7 @@ def convert_for_tenant(tenant_id, amount, from_code) -> dict | None:
     rate, source = rate_for(tenant_id, f)
     if rate is None:
         return None
-    return {"amount": Decimal(whole(Decimal(str(amount)) * rate)), "currency": to_code,
+    return {"amount": converted(Decimal(str(amount)) * rate), "currency": to_code,
             "converted": True, "rate": rate, "source": source}
 
 
@@ -218,8 +223,42 @@ def format_money(amount, code) -> str:
     code = (code or DEFAULT_CURRENCY).upper()
     prefix = currency_label(code)["prefix"]
     d = Decimal(str(amount))
+    if not d.is_finite():
+        return ""
     num = f"{d:,.0f}" if d == d.to_integral_value() else f"{d:,.2f}"
     return f"{prefix}{num}"
+
+
+def _exact(v) -> Decimal:
+    """10 decimals at most: drops 0.1 + 0.2 style leftovers of the computer's own sums. Any size."""
+    with localcontext() as c:
+        c.prec = 400
+        return round(Decimal(str(v)), 10).normalize()
+
+
+def format_price(amount, code) -> str:
+    """format_money for the price of one item: every decimal the business set ('$0.045').
+    Totals use format_money, in pence (25 Dec 2026)."""
+    if amount is None or not Decimal(str(amount)).is_finite():
+        return ""
+    d = _exact(amount)
+    if d == d.to_integral_value():
+        return format_money(d, code)
+    return currency_label((code or DEFAULT_CURRENCY).upper())["prefix"] + unit_digits(d)
+
+
+def exact_sum(v) -> float:
+    """PhiXtra's own sum on a price (a discount), with every decimal: 10% off 0.045 is 0.0405."""
+    return float(_exact(v))
+
+
+def unit_digits(v) -> str:
+    """A unit price with every decimal the business set, two at least:
+    '0.045' · '12.50' · '1,250.00' (25 Dec 2026)."""
+    if not Decimal(str(v)).is_finite():
+        return ""
+    d = _exact(v)
+    return f"{d:,.{max(2, -d.as_tuple().exponent)}f}"
 
 
 # ── Which currency a saved price is in ───────────────────────────────────────
@@ -397,15 +436,14 @@ def parse_price_text(text):
 
 def display_for_tenant(tenant_id, amount, from_code=None) -> str:
     """A price as a customer of this business should see it: converted to
-    the selling currency and rounded to whole units, or shown as typed when
-    already in it. from_code None = already in the selling currency. No rate
+    the selling currency, or shown as typed when already in it. from_code None = already in the selling currency. No rate
     known → the original price with its own sign (nothing guessed)."""
     if amount is None:
         return ""
     conv = convert_for_tenant(tenant_id, amount, from_code)
     if conv:
-        return format_money(conv["amount"], conv["currency"])
-    return format_money(amount, from_code)
+        return format_price(conv["amount"], conv["currency"])
+    return format_price(amount, from_code)
 
 
 def amount_for_tenant(tenant_id, amount, from_code=None):

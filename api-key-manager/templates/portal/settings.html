@@ -227,6 +227,8 @@
     <div class="s-panel card" id="panel-security">
       <h2 class="section-heading">Security</h2>
       <p class="section-sub">Change your password to keep your account safe.</p>
+      {% include "portal/_signin_methods.html" %}
+      {% if has_password_here is not defined or has_password_here() %}
       <form method="POST" action="{{ url_for('portal.settings_password') }}"
             onsubmit="return validatePasswordForm()">
         <div class="form-group">
@@ -249,6 +251,7 @@
         </div>
         <button type="submit" class="btn btn-primary">Change Password</button>
       </form>
+      {% endif %}
       <div class="divider"></div>
       <div>
         <h3 style="font-size:15px;font-weight:700;margin-bottom:6px">Forgot your current password?</h3>
@@ -521,7 +524,7 @@
         <div class="form-group" id="fx-rates" style="background:var(--bg,#F7F9FC);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0;max-width:100%;box-sizing:border-box">
           <input type="hidden" name="fx_rates_shown" value="1">
           <label style="margin-bottom:2px">Some of your product prices are in another currency</label>
-          <p class="muted" style="font-size:12px;margin:0 0 10px">We convert them to {{ scs.selling_label.name }} ({{ scs.selling_label.prefix | trim }}) for your customers, rounded to whole units.</p>
+          <p class="muted" style="font-size:12px;margin:0 0 10px">We convert them to {{ scs.selling_label.name }} ({{ scs.selling_label.prefix | trim }}) for your customers, to 2 decimal places. Prices below 1 keep 4.</p>
           <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px">
             <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;cursor:pointer">
               <input type="radio" name="fx_rate_mode" value="daily" id="fxDaily" style="width:auto;margin-top:3px" {% if scs.mode != 'own' %}checked{% endif %}>

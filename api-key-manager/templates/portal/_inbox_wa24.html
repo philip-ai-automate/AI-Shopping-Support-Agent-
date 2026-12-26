@@ -1,120 +1,204 @@
-{# WhatsApp chat older than 24 hours (26 Nov 2026, approved mock-up
-   "Board 11"). WhatsApp only allows an approved message (template) once the
-   customer's last message is over 24 hours old. Shown in place of the
-   normal reply box; the business's approved messages load from Meta. #}
+{# WhatsApp chat older than 24 hours. Redesign 16 Dec 2026 (approved mock-up
+   https://claude.ai/artifact/EZ7PJ2kzjSMmqQJw9yFmSf): the chat stays visible,
+   a calm bar replaces the reply box, and "Choose a message" opens a panel to
+   pick an approved message (template), see exactly what the customer gets,
+   fill in its blanks and send. Same form fields and route as before. #}
 {% set _w_first = wa_first_name %}
+{% set _w_who = _w_first or 'the customer' %}
 <div class="wa24" id="waWindowBox"
      data-url="{{ url_for('portal.inbox_approved_messages', phone=active_phone) }}"
      data-first="{{ _w_first or '' }}">
-  <div class="wa24-h">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-    <span>{{ (_w_first ~ "'s") if _w_first else "This customer's" }} last message was 24 hours ago</span>
+  <div class="wa24-bar">
+    <span class="wa24-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+    <span class="wa24-bt">
+      <b>This WhatsApp chat is closed</b>
+      <span>{{ (_w_first ~ "'s") if _w_first else "The customer's" }} last message was over 24 hours ago. Send an approved message to restart it.</span>
+    </span>
+    <button type="button" class="wa24-open" id="wa24Open">Choose a message</button>
   </div>
-  <p class="wa24-t">WhatsApp only lets you send an approved message now. Once {{ _w_first or 'the customer' }} replies, you can chat normally again.</p>
-  <form method="POST" action="{{ url_for('portal.inbox_send_approved', phone=active_phone) }}" id="wa24Form">
-    <input type="hidden" name="template_name" value="">
-    <input type="hidden" name="language_code" value="">
-    <div class="wa24-list" id="wa24List"><p class="wa24-note">Loading your approved messages…</p></div>
-    <div class="wa24-go" id="wa24Go" hidden>
-      <button type="submit" class="send-btn" id="wa24Send" disabled>Send to restart the chat</button>
-    </div>
-  </form>
+
+  <div class="wa24-panel" id="wa24Panel" hidden role="dialog" aria-modal="false" aria-labelledby="wa24T">
+    <form method="POST" action="{{ url_for('portal.inbox_send_approved', phone=active_phone) }}" id="wa24Form">
+      <input type="hidden" name="template_name" value="">
+      <input type="hidden" name="language_code" value="">
+      <div class="wa24-ph">
+        <div><div class="wa24-t" id="wa24T">Restart the chat with {{ _w_who }}</div>
+          <div class="wa24-s">WhatsApp needs an approved message once 24 hours have passed. Pick one, check it, then send.</div></div>
+        <button type="button" class="wa24-x" id="wa24Close" aria-label="Close" title="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="wa24-main">
+        <div class="wa24-side">
+          <label class="wa24-lab" for="wa24Q">Approved messages <span id="wa24N"></span></label>
+          <input type="search" id="wa24Q" class="wa24-q" placeholder="Search" autocomplete="off">
+          <div class="wa24-list" id="wa24List" role="listbox" aria-label="Approved messages"><p class="wa24-note">Loading your approved messages…</p></div>
+        </div>
+        <div class="wa24-view">
+          <div class="wa24-prevbox">
+            <div class="wa24-lab">What {{ _w_who }} will receive</div>
+            <div class="wa24-bub" id="wa24Bub"></div>
+            <div class="wa24-btns" id="wa24Btns"></div>
+          </div>
+          <div class="wa24-fields" id="wa24Fields"></div>
+        </div>
+      </div>
+      <div class="wa24-foot">
+        <span class="wa24-ready" id="wa24Ready"></span>
+        <button type="button" class="wa24-cancel" id="wa24Cancel">Cancel</button>
+        <button type="submit" class="wa24-send" id="wa24Send" disabled>Send and restart the chat</button>
+      </div>
+    </form>
+  </div>
 </div>
 <style>
-.wa24{background:#FFFAEB;border:1px solid #FEC84B;border-radius:14px;padding:12px 14px;margin:0 0 10px;color:#4E2A06;font-size:13.5px;line-height:1.45}
-.wa24-h{display:flex;align-items:center;gap:8px;font-weight:800;font-size:14.5px;color:#7A2E0E}
-.wa24-h svg{flex-shrink:0;color:#B54708}
-.wa24-t{margin:4px 0 10px}
-.wa24-list{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow-y:auto}
-.wa24-note{margin:0;color:#7A2E0E}
-.wa24-note a{color:#7A2E0E;font-weight:700;text-decoration:underline}
-.wa24-opt{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1.5px solid #FEDF89;border-radius:12px;padding:10px 12px;cursor:pointer}
-.wa24-opt:has(input:checked){border-color:#B54708;box-shadow:0 0 0 3px rgba(247,144,9,.18)}
-.wa24-opt input[type=radio]{margin:3px 0 0;accent-color:#B54708;flex-shrink:0;width:18px;height:18px}
-.wa24-body{flex:1;min-width:0}
-.wa24-name{display:block;font-size:11.5px;font-weight:700;color:#93370D;margin-bottom:2px;overflow-wrap:anywhere}
-.wa24-prev{white-space:pre-wrap;overflow-wrap:anywhere;color:#1D2939;font-size:13.5px}
-.wa24-prev b{font-weight:700}
-.wa24-foot{display:block;color:#667085;font-size:12px;margin-top:4px}
-.wa24-blanks{display:flex;flex-direction:column;gap:6px;margin-top:8px}
-.wa24-blanks label{display:flex;flex-direction:column;gap:3px;font-size:12.5px;font-weight:600;color:#344054}
-.wa24-blanks input{font:inherit;font-size:14px;font-weight:400;border:1px solid #D0D5DD;border-radius:10px;padding:8px 10px;background:#fff;width:100%;box-sizing:border-box}
-.wa24-go{display:flex;justify-content:flex-end;margin-top:10px}
-.wa24-go .send-btn{background:#B54708}
-.wa24-go .send-btn:hover{background:#93370D}
-.wa24-go .send-btn:disabled{opacity:.55;cursor:not-allowed}
-.wa24-go[hidden]{display:none}
-/* the normal Send button while the chat is closed */
-.send-btn:disabled{opacity:.4;cursor:not-allowed}
-@media(max-width:640px){
-  .wa24{padding:10px 12px}
-  .wa24-list{max-height:40vh}
-  .wa24-go .send-btn{width:100%;justify-content:center;padding:12px 16px}
+.inbox-chat:has(#waWindowBox) .reply-wrap{display:none}
+.inbox-chat:has(#waWindowBox){position:relative}
+.inbox-grid:has(#wa24Panel){position:relative}
+.wa24{font-size:14px;color:#1D2939}
+.wa24-bar{display:flex;align-items:center;gap:14px;padding:14px 18px;background:#fff;border-top:1px solid #EAECF0}
+.wa24-ic{width:36px;height:36px;border-radius:10px;background:#F2F4F7;color:#475467;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.wa24-bt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.wa24-bt b{font-size:14px;color:#101828}
+.wa24-bt span{font-size:13px;color:#667085;line-height:1.4}
+.wa24-open,.wa24-send{background:#0B1D40;color:#fff;border:0;border-radius:10px;padding:11px 18px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;min-height:44px}
+.wa24-open:hover,.wa24-send:hover{background:#13294D}
+.wa24-send:disabled{background:#98A2B3;cursor:not-allowed}
+.wa24-panel{position:absolute;left:0;right:0;bottom:0;height:min(560px,86%);background:#fff;border-radius:18px 18px 0 0;border-top:1px solid #EAECF0;box-shadow:0 -12px 32px rgba(16,24,40,.14);z-index:30;animation:wa24up .22s ease-out}
+.wa24-panel[hidden]{display:none}
+@keyframes wa24up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+.wa24-panel form{height:100%;display:flex;flex-direction:column}
+.wa24-ph{display:flex;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid #F2F4F7}
+.wa24-ph>div{flex:1;min-width:0}
+.wa24-t{font-weight:700;font-size:16px;color:#101828}
+.wa24-s{font-size:13px;color:#667085;margin-top:2px}
+.wa24-x{width:38px;height:38px;border-radius:10px;border:1px solid #EAECF0;background:#fff;color:#475467;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.wa24-x:hover,.wa24-cancel:hover{background:#F2F4F7}
+.wa24-main{flex:1;min-height:0;display:flex}
+.wa24-side{width:270px;flex-shrink:0;border-right:1px solid #F2F4F7;display:flex;flex-direction:column;min-height:0;padding:12px 8px 0}
+.wa24-lab{display:block;font-size:12px;font-weight:600;color:#475467;margin:0 6px 6px}
+.wa24-q{margin:0 6px 8px;border:1px solid #D0D5DD;border-radius:10px;padding:9px 12px;font:inherit;font-size:13.5px}
+.wa24-q:focus,.wa24-fields input:focus{outline:none;border-color:#2563EB;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+.wa24-list{flex:1;min-height:0;overflow-y:auto;padding:0 0 10px}
+.wa24-opt{display:block;width:100%;text-align:left;border:0;background:transparent;border-radius:10px;padding:10px 12px;margin-bottom:4px;cursor:pointer;font:inherit}
+.wa24-opt:hover{background:#F5F7FB}
+.wa24-opt[aria-selected="true"]{background:#EEF4FF;box-shadow:inset 0 0 0 1.5px #2563EB}
+.wa24-on{display:block;font-weight:600;font-size:13.5px;color:#0B1D40}
+.wa24-os{display:block;font-size:12.5px;color:#667085;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa24-om{display:block;font-size:11.5px;color:#475467;margin-top:4px}
+.wa24-note{margin:6px;color:#475467;font-size:13px}
+.wa24-note a{color:#2563EB;font-weight:600}
+.wa24-view{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.wa24-prevbox{flex:1;min-height:0;overflow-y:auto;background:#EFEAE2;padding:16px 20px}
+.wa24-prevbox .wa24-lab{margin:0 0 8px}
+.wa24-bub{background:#fff;border-radius:10px 10px 10px 3px;padding:11px 13px;max-width:380px;box-shadow:0 1px 1px rgba(16,24,40,.06);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:13.5px}
+.wa24-bub .h{display:block;font-weight:700;margin-bottom:6px}
+.wa24-bub .f{display:block;font-size:12px;color:#667085;margin-top:8px}
+.wa24-bub .v{background:#DBEAFE;color:#1E3A8A;border-radius:4px;padding:0 3px}
+.wa24-bub .e{border:1px dashed #F79009;color:#B54708;border-radius:4px;padding:0 4px;font-size:12.5px}
+.wa24-btns{display:flex;flex-direction:column;gap:4px;max-width:380px;margin-top:4px}
+.wa24-btns span{background:#fff;border-radius:8px;padding:8px;text-align:center;color:#0B84D8;font-weight:500;font-size:13.5px}
+.wa24-fields{flex-shrink:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px 20px 4px;border-top:1px solid #F2F4F7;max-height:40%;overflow-y:auto}
+.wa24-fields:empty{display:none}
+.wa24-fields label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;color:#344054}
+.wa24-fields input{font:inherit;font-size:14px;font-weight:400;border:1px solid #D0D5DD;border-radius:10px;padding:10px 12px;width:100%;box-sizing:border-box}
+.wa24-fields .wa24-none{grid-column:1/-1;font-size:13px;font-weight:400;color:#667085;padding:4px 0}
+.wa24-foot{display:flex;align-items:center;gap:12px;padding:12px 20px;border-top:1px solid #F2F4F7}
+.wa24-ready{flex:1;font-size:13px;color:#667085}
+.wa24-cancel{border:1px solid #D0D5DD;background:#fff;border-radius:10px;padding:11px 16px;font:inherit;font-size:14px;font-weight:600;color:#344054;cursor:pointer;min-height:44px}
+@media(max-width:760px){
+  .wa24-bar{flex-wrap:wrap;padding:12px 14px}
+  .wa24-open{width:100%}
+  .wa24-panel{position:fixed;height:92vh;z-index:1000}
+  .wa24-main{flex-direction:column;overflow-y:auto}
+  .wa24-side{width:auto;border-right:0;border-bottom:1px solid #F2F4F7;max-height:210px}
+  .wa24-prevbox{flex:none;overflow:visible}
+  .wa24-fields{grid-template-columns:minmax(0,1fr);max-height:none}
+  .wa24-foot{flex-wrap:wrap}.wa24-ready{flex-basis:100%}.wa24-cancel,.wa24-send{flex:1}
 }
 </style>
 <script>
 (function(){
   var box=document.getElementById('waWindowBox'); if(!box) return;
-  var list=document.getElementById('wa24List'), go=document.getElementById('wa24Go'), send=document.getElementById('wa24Send');
-  var form=document.getElementById('wa24Form'), first=box.getAttribute('data-first')||'';
+  var panel=document.getElementById('wa24Panel'), chat=box.closest('.inbox-chat');
+  /* Slide up over the chat and the customer details beside it, so the message has room (16 Dec 2026). */
+  var grid=chat&&chat.closest('.inbox-grid');
+  if(grid){ grid.appendChild(panel); var place=function(){ panel.style.left=(window.innerWidth>760?chat.offsetLeft:0)+'px'; }; place(); window.addEventListener('resize',place); }
+  else if(chat) chat.appendChild(panel);
+  var list=document.getElementById('wa24List'), q=document.getElementById('wa24Q'), bub=document.getElementById('wa24Bub'),
+      btns=document.getElementById('wa24Btns'), fields=document.getElementById('wa24Fields'), ready=document.getElementById('wa24Ready'),
+      send=document.getElementById('wa24Send'), form=document.getElementById('wa24Form'), first=box.getAttribute('data-first')||'';
+  var tpls=[], sel=-1, vals={}, loaded=false;
   function esc(t){return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-  function note(html){ list.innerHTML='<p class="wa24-note">'+html+'</p>'; go.hidden=true; }
-  var tpls=[], LB='{'+'{', RB='}'+'}';
-  function fill(t, vals, text){
-    return esc(text).replace(/\{\{\s*(\d+)\s*\}\}/g,function(m,n){ var v=vals[n]; return v?'<b>'+esc(v)+'</b>':m; });
+  function nice(n){ var s=String(n||'').replace(/_/g,' ').trim(); return s.charAt(0).toUpperCase()+s.slice(1); }
+  function label(t,n){
+    if(n===1&&t.name_blank) return 'Customer’s name';
+    var i=t.body.indexOf('{'+'{'+n+'}'+'}'), b=i>0?t.body.slice(0,i).replace(/[*_~\n]/g,' ').trim().split(/\s+/).slice(-5).join(' ').replace(/[:,.;-]+$/,''):'';
+    return b? b.charAt(0).toUpperCase()+b.slice(1)+'…' : 'Fill in blank '+n;
   }
-  function previewFor(i){
-    var t=tpls[i], opt=list.querySelector('[data-i="'+i+'"]'); if(!opt) return;
-    var vals={}, hval='';
-    opt.querySelectorAll('input[data-n]').forEach(function(x){ vals[x.getAttribute('data-n')]=x.value.trim(); });
-    var h=opt.querySelector('input[name=header_text]'); if(h) hval=h.value.trim();
-    var top=t.header_text ? (t.header_blank ? fill(t,{1:hval},t.header_text) : esc(t.header_text))+'\n\n' : '';
-    opt.querySelector('.wa24-prev').innerHTML=top+fill(t,vals,t.body);
+  function v(n){ var k=sel+'-'+n; if(vals[k]===undefined) return (n===1&&tpls[sel].name_blank)?first:''; return vals[k]; }
+  function fillText(t,text,useHeader){
+    return esc(text).replace(/\*?\{\{\s*(\d+)\s*\}\}\*?/g,function(m,n){
+      n=+n; var x=useHeader?(document.querySelector('#wa24Fields input[name=header_text]')||{}).value||'':v(n);
+      var lab=useHeader?'Title':label(t,n).replace('…','');
+      return x? '<span class="v"'+(m.charAt(0)==='*'?' style="font-weight:700"':'')+'>'+esc(x)+'</span>' : '<span class="e">'+esc(lab)+'</span>';
+    }).replace(/\*([^*\n]+)\*/g,'<b>$1</b>');
+  }
+  function preview(){
+    var t=tpls[sel]; if(!t){ bub.innerHTML=''; btns.innerHTML=''; return; }
+    var h=t.header_text?'<span class="h">'+(t.header_blank?fillText(t,t.header_text,true):esc(t.header_text))+'</span>':'';
+    bub.innerHTML=h+fillText(t,t.body,false)+(t.footer?'<span class="f">'+esc(t.footer)+'</span>':'');
+    btns.innerHTML=(t.buttons||[]).map(function(b){return '<span>'+esc(b)+'</span>';}).join('');
   }
   function check(){
-    var picked=list.querySelector('input[type=radio]:checked');
-    var ok=!!picked && [].every.call(list.querySelectorAll('.wa24-blanks input'),function(x){return x.value.trim();});
-    send.disabled=!ok;
+    var t=tpls[sel]; if(!t){ send.disabled=true; ready.textContent='Pick a message on the left.'; return; }
+    var miss=[].filter.call(fields.querySelectorAll('input'),function(x){return !x.value.trim();}).length;
+    send.disabled=miss>0;
+    ready.textContent=miss?(miss===1?'1 thing left to fill in.':miss+' things left to fill in.'):'Ready to send to '+(first||'the customer')+' on WhatsApp.';
   }
   function choose(i){
-    var t=tpls[i];
+    sel=i; var t=tpls[i];
     form.elements.template_name.value=t.name; form.elements.language_code.value=t.language;
-    list.querySelectorAll('.wa24-blanks').forEach(function(b){ b.remove(); });
-    var opt=list.querySelector('[data-i="'+i+'"] .wa24-body'), h='';
-    if(t.header_blank) h+='<label>Fill in the title<input type="text" name="header_text" maxlength="60" required autocomplete="off"></label>';
-    for(var n=1;n<=t.blanks;n++){
-      var v=(n===1&&t.name_blank&&first)?first:'';
-      h+='<label>Fill in '+LB+n+RB+((n===1&&t.name_blank)?' (the customer’s name)':'')
-        +'<input type="text" name="blank_'+n+'" data-n="'+n+'" maxlength="1000" required autocomplete="off" value="'+esc(v)+'"></label>';
-    }
-    if(h){ opt.insertAdjacentHTML('beforeend','<div class="wa24-blanks">'+h+'</div>');
-      opt.querySelectorAll('.wa24-blanks input').forEach(function(x){ x.addEventListener('input',function(){ previewFor(i); check(); }); }); }
-    go.hidden=false; previewFor(i); check();
+    list.querySelectorAll('.wa24-opt').forEach(function(o){ o.setAttribute('aria-selected', String(+o.getAttribute('data-i')===i)); });
+    var h='';
+    if(t.header_blank) h+='<label>Title<input type="text" name="header_text" maxlength="60" required autocomplete="off"></label>';
+    for(var n=1;n<=t.blanks;n++) h+='<label>'+esc(label(t,n))+'<input type="text" name="blank_'+n+'" data-n="'+n+'" maxlength="1000" required autocomplete="off" value="'+esc(v(n))+'"></label>';
+    fields.innerHTML=h||'<div class="wa24-none">This message has nothing to fill in. It is sent exactly as shown.</div>';
+    fields.querySelectorAll('input').forEach(function(x){ x.addEventListener('input',function(){ var n=x.getAttribute('data-n'); if(n) vals[sel+'-'+n]=x.value; preview(); check(); }); });
+    preview(); check();
   }
-  fetch(box.getAttribute('data-url'),{credentials:'same-origin',cache:'no-store'})
-    .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
-    .then(function(x){
-      if(!x.ok||x.d.error){ note(esc((x.d&&x.d.error)||'Couldn’t load your approved messages just now. Reload the page to try again.')); return; }
-      tpls=x.d.templates||[];
-      if(!tpls.length){
-        note('You don’t have an approved message yet. <a href="'+esc(x.d.templates_url)+'">Create one on the WhatsApp Templates page</a>');
-        return;
-      }
-      list.innerHTML=tpls.map(function(t,i){
-        var foot=t.footer?'<span class="wa24-foot">'+esc(t.footer)+'</span>':'';
-        var btns=(t.buttons||[]).length?'<span class="wa24-foot">'+t.buttons.map(function(b){return '[ '+esc(b)+' ]';}).join('  ')+'</span>':'';
-        return '<label class="wa24-opt" data-i="'+i+'"><input type="radio" name="wa24pick" value="'+i+'">'
-          +'<span class="wa24-body"><span class="wa24-name">'+esc(t.name.replace(/_/g,' '))+'</span>'
-          +'<span class="wa24-prev"></span>'+foot+btns+'</span></label>';
-      }).join('');
-      tpls.forEach(function(t,i){ previewFor(i); });
-      list.querySelectorAll('input[type=radio]').forEach(function(r){
-        r.addEventListener('change',function(){ choose(parseInt(r.value,10)); });
-      });
-      if(tpls.length===1){ var r=list.querySelector('input[type=radio]'); r.checked=true; choose(0); }
-      go.hidden=false; check();
-    })
-    .catch(function(){ note('Couldn’t load your approved messages just now. Reload the page to try again.'); });
+  function drawList(){
+    var f=(q.value||'').toLowerCase().trim(), any=false;
+    list.innerHTML=tpls.map(function(t,i){
+      if(f && (nice(t.name)+' '+t.body).toLowerCase().indexOf(f)<0) return '';
+      any=true;
+      var meta=[t.blanks?(t.blanks+(t.blanks===1?' thing':' things')+' to fill in'):'Ready to send', (t.buttons||[]).length?(t.buttons.length+' reply button'+(t.buttons.length===1?'':'s')):''].filter(Boolean).join(' · ');
+      var snip=t.body.replace(/\{\{\s*1\s*\}\}/, first||'…').replace(/\{\{\s*\d+\s*\}\}/g,'…').replace(/[*_~]/g,'').replace(/\s+/g,' ');
+      return '<button type="button" class="wa24-opt" role="option" data-i="'+i+'" aria-selected="'+(i===sel)+'"><span class="wa24-on">'+esc(nice(t.name))+'</span><span class="wa24-os">'+esc(snip)+'</span><span class="wa24-om">'+esc(meta)+'</span></button>';
+    }).join('') || '<p class="wa24-note">'+(tpls.length?'No approved message matches your search.':'')+'</p>';
+    list.querySelectorAll('.wa24-opt').forEach(function(o){ o.addEventListener('click',function(){ choose(+o.getAttribute('data-i')); }); });
+  }
+  function note(html){ list.innerHTML='<p class="wa24-note">'+html+'</p>'; check(); }
+  function load(){
+    if(loaded) return; loaded=true;
+    fetch(box.getAttribute('data-url'),{credentials:'same-origin',cache:'no-store'})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+      .then(function(x){
+        if(!x.ok||x.d.error){ loaded=false; note(esc((x.d&&x.d.error)||'Couldn’t load your approved messages just now. Close this and try again.')); return; }
+        tpls=x.d.templates||[];
+        document.getElementById('wa24N').textContent=tpls.length?'('+tpls.length+')':'';
+        if(!tpls.length){ note('You don’t have an approved message yet. <a href="'+esc(x.d.templates_url)+'">Create one on the WhatsApp Templates page</a>'); return; }
+        drawList(); choose(0);
+      })
+      .catch(function(){ loaded=false; note('Couldn’t load your approved messages just now. Close this and try again.'); });
+  }
+  function open(){ panel.hidden=false; load(); setTimeout(function(){ q.focus(); },50); }
+  function close(){ panel.hidden=true; document.getElementById('wa24Open').focus(); }
+  document.getElementById('wa24Open').addEventListener('click',open);
+  document.getElementById('wa24Close').addEventListener('click',close);
+  document.getElementById('wa24Cancel').addEventListener('click',close);
+  panel.addEventListener('keydown',function(e){ if(e.key==='Escape') close(); });
+  q.addEventListener('input',drawList);
+  check();
   form.addEventListener('submit',function(e){
     if(send.disabled){ e.preventDefault(); return; }
     setTimeout(function(){ send.disabled=true; send.textContent='Sending…'; },0);

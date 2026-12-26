@@ -243,16 +243,24 @@ def _waiting_for_team(tenant_id: int, session_id: str) -> bool:
         cur.close(); conn.close()
 
 
-def plugin_reply(tenant_id: int, session_id: str, text: str) -> dict:
+def plugin_reply(tenant_id: int, session_id: str, text: str, no_ai: bool = False, quiet_ok: bool = False) -> dict:
     """The WordPress plugin's /chat call while the AI is off: keep the
     message for the team and answer politely. handoff_triggered makes the
-    plugin show its own name / phone / email form (it does so once)."""
+    plugin show its own name / phone / email form (it does so once).
+    no_ai (23 Dec 2026): the plan has no AI replies or they have run out: the
+    approved message goes once, then the chat waits quietly for the team."""
     saved = save_visitor_message(tenant_id, session_id, text)
     c = saved["contact"]
     import reply_language
-    reply = reply_language.text("team_will_reply", text)
+    if no_ai:
+        import no_ai_notice
+        notice = no_ai_notice.message(tenant_id, "web", session_id, text)
+        if not notice:
+            return {"reply": "" if quiet_ok else reply_language.text("team_will_reply", text), "session_id": session_id,
+                    "product_recommendations": [], "handoff_triggered": False, "team_chat": True, "taken_over": True}
+    reply = notice if no_ai else reply_language.text("team_will_reply", text)
     if not (c["email"] or c["phone"]):
         reply += " " + reply_language.text("leave_contact", text)
     return {"reply": reply, "session_id": session_id, "product_recommendations": [],
             "handoff_triggered": not (c["email"] or c["phone"]), "team_chat": True,
-            "reply_lang": reply_language.detect(text)}
+            "team_message": no_ai, "reply_lang": reply_language.detect(text)}

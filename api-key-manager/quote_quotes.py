@@ -15,6 +15,7 @@ buyer's answer (Phase 3) carry on as before. The quotation is English; the
 covering message is in the buyer's language.
 """
 import html as _html
+import json
 import re
 from datetime import date, datetime, timedelta
 
@@ -23,6 +24,7 @@ import psycopg2.extras
 from db import get_db_connection
 import data_crypto   # message words encrypted at rest (10 Nov 2026)
 import quote_design as qd
+import selling_currency
 import quote_requests as qr
 
 MAX_LINES = 200
@@ -211,9 +213,21 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
                 if ln.get("fit") == "held":
                     # phase 5 (C): an item the customer is still checking stays off the quotation
                     waiting.append(f"Item {ln.get('n')} ({ln.get('what') or 'an item'}): we'll add this once you "
-                                   f"confirm the {ln.get('missing') or 'detail'}.")
+                                   f"confirm the {(ln.get('missing') or 'detail').lower()}.")
                     continue
                 p = products.get(ln.get("product_id"))
+                if ln.get("mto"):
+                    # Autonomous RFQ Agent (17 Dec 2026): made to the customer's details;
+                    # no list price, the team types it (Part 1).
+                    import rfq_agent as _rfq
+                    # Part 2: the price from the product's price rules, when it has them
+                    rp = ln.get("price") if ln.get("price_by") == "rules" else None
+                    lines.append({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
+                                  "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": rp,
+                                  "price": rp, "disc": 0, "note": _rfq.details_text(ln) or (ln.get("note") or ""),
+                                  "mto": True, "details": ln.get("details") or {},
+                                  **({"price_by": "rules"} if rp is not None else {})})
+                    continue
                 lines.append(dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
                               "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "",
                               "list_price": float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None,
@@ -222,11 +236,15 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
             cur.execute("""SELECT data->'tax' AS tax FROM quotations WHERE tenant_id=%s AND status='sent'
                             ORDER BY sent_at DESC LIMIT 1""", (tenant_id,))
             last = cur.fetchone()
-            data = {"lines": lines, "charges": [], "tax": (last or {}).get("tax") or dict(TAX_DEFAULT),
+            import rfq_agent as _rfq
+            data = {"lines": lines, "charges": _rfq.rules_charges(req["lines"]), "tax": (last or {}).get("tax") or dict(TAX_DEFAULT),
                     "valid_until": (valid_until or date.today() + timedelta(days=s["valid_days"])).isoformat(),
                     "deliver_place": req.get("deliver_to") or "", "deliver_terms": "",
                     "note": "\n".join(waiting), "plan": [], "prepared_by": _person(cur, tenant_id, req.get("assigned_key"),
                                                                    req.get("assigned_to") or actor["label"])}
+            _told = _rfq.rules_told(req["lines"])
+            if _told is not None:
+                data["rules_total"] = _told     # what the price rules gave (the chat price on Growth and Scale)
         currency = req.get("currency")
         if not prev:
             # Shopify Part 5: a recognised trade customer's own site prices.
@@ -315,12 +333,124 @@ def replace_line(tenant_id: int, request_id: int, old_name: str, new: dict) -> b
         cur.close(); conn.close()
 
 
+HELD_WORDS = "we'll add this once you confirm the"
+
+
+def _photo_quote_line(ln: dict, products: dict) -> dict:
+    """A quote request line from the customer's photos as a quotation line (as start() makes it)."""
+    p = products.get(ln.get("product_id"))
+    price = float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None
+    return dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
+                 "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": price, "price": price,
+                 "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln))
+
+
+def _apply_photo_lines(d: dict, req_lines: list, products: dict) -> dict:
+    """The quotation data with the photo items as the request now has them: an item
+    the customer settled replaces what stood for it (its Option A/B lines), an item
+    still on hold stays off with its "we'll add this" line, and that line goes once
+    the item is on the quotation. Lines the team added are kept."""
+    d = json.loads(json.dumps(d))
+    lines = list(d.get("lines") or [])
+    held = {}
+    settled_n = {int(x["n"]) for x in req_lines if str(x.get("n") or "").isdigit() and x.get("fit") not in (None, "held")}
+    for ln in req_lines:
+        n = int(ln["n"]) if str(ln.get("n") or "").isdigit() else None
+        if ln.get("fit") == "held":
+            if n is not None and n not in settled_n:
+                held[n] = f"Item {n} ({ln.get('what') or 'an item'}): {HELD_WORDS} {(ln.get('missing') or 'detail').lower()}."
+            continue
+        if not ln.get("fit") or ln.get("mto"):
+            continue                          # not from the photos: the draft already has it as made
+        new = _photo_quote_line(ln, products)
+        if n is not None and new.get("option"):   # Option A / B: both lines stand for one item
+            same = lambda x: x.get("photo_n") == n and x.get("option") in (new["option"], None)   # noqa: E731
+        elif n is not None:                   # one photo item = its own line(s), even if two items are one product
+            same = lambda x: x.get("photo_n") == n   # noqa: E731
+        else:
+            same = lambda x: ((x.get("product_id") and x.get("product_id") == new.get("product_id"))   # noqa: E731
+                              or (not x.get("product_id") and (x.get("name") or "").strip().lower() == new["name"].strip().lower()))
+        old = [x for x in lines if same(x)]
+        if (len(old) == 1 and old[0].get("product_id") == new.get("product_id")
+                and (old[0].get("option") or "") == (new.get("option") or "")):
+            continue                          # already there: keep the approver's own changes (qty, price, discount)
+        if not new.get("option") and n is not None:
+            old += [x for x in lines if x.get("photo_n") == n and x.get("option") and x not in old]   # its A/B lines go
+            same_n = same
+            same = lambda x: same_n(x) or (x.get("photo_n") == n and x.get("option"))   # noqa: E731
+        first = lines.index(old[0]) if old else len(lines)
+        lines = [x for x in lines if not same(x)]
+        lines.insert(min(first, len(lines)), new)
+    d["lines"] = lines
+    note = [x for x in str(d.get("note") or "").split("\n")
+            if not (HELD_WORDS in x and re.match(r"Item (\d+) \(", x) and int(re.match(r"Item (\d+) \(", x).group(1)) not in held)]
+    for n, words in held.items():
+        if not any(x.startswith(f"Item {n} (") and HELD_WORDS in x for x in note):
+            note.append(words)
+    d["note"] = "\n".join(x for x in note if x.strip())
+    return d
+
+
+def add_photo_lines(tenant_id: int, request_id: int, req_lines: list, actor: dict, new_version: bool = False) -> dict:
+    """The customer settled more items from their photos after the draft was made
+    (user 22 Dec 2026): the draft quotation gets them at once. new_version: the
+    quotation was already sent, so a new version is made with them (it then goes
+    up for approval and your AI Agent sends it). Returns {qid, changed, new_version}."""
+    products = qr.products_for(tenant_id, [ln.get("product_id") for ln in req_lines if ln.get("product_id")])
+    conn, cur = _db()
+    try:
+        cur.execute("""SELECT id, data FROM quotations WHERE tenant_id=%s AND request_id=%s AND status='draft'
+                        ORDER BY id DESC LIMIT 1""", (tenant_id, request_id))
+        q = cur.fetchone()
+        if not q and new_version:
+            cur.execute("""SELECT data FROM quotations WHERE tenant_id=%s AND request_id=%s AND status='sent'
+                            ORDER BY version DESC LIMIT 1""", (tenant_id, request_id))
+            last = cur.fetchone()
+            if not last or _apply_photo_lines(last["data"], req_lines, products) == json.loads(json.dumps(last["data"])):
+                conn.commit()
+                return {"qid": None, "changed": False, "new_version": False}
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    made = False
+    if not q:
+        if not new_version:
+            return {"qid": None, "changed": False, "new_version": False}
+        req = qr.get(tenant_id, request_id)
+        qid = start(tenant_id, req, actor)
+        made = True
+    else:
+        qid = q["id"]
+    conn, cur = _db()
+    try:
+        cur.execute("SELECT id, request_id, number, version, data, currency, sent_at, created_at FROM quotations "
+                    "WHERE id=%s AND status='draft' FOR UPDATE", (qid,))
+        q = cur.fetchone()
+        if not q:
+            conn.commit()
+            return {"qid": None, "changed": False, "new_version": False}
+        d = _apply_photo_lines(q["data"], req_lines, products)
+        changed = d != json.loads(json.dumps(q["data"]))
+        if changed:
+            total = to_doc(tenant_id, {**q, "data": d}, qd.get(tenant_id), req={})["total"]
+            cur.execute("UPDATE quotations SET data=%s, total=%s, updated_at=NOW() WHERE id=%s",
+                        (psycopg2.extras.Json(d), total, qid))
+            qr._event(cur, request_id, ("Your AI Agent made a new version of the quotation with the items the customer "
+                                        "confirmed from their photos" if made else
+                                        "Your AI Agent added the items the customer confirmed from their photos to the "
+                                        "draft quotation"), actor["label"])
+        conn.commit()
+        return {"qid": qid, "changed": changed or made, "new_version": made}
+    finally:
+        cur.close(); conn.close()
+
+
 def _num(v, lo=0.0, hi=1e12):
     try:
         x = float(str(v).replace(",", "").strip())
     except (TypeError, ValueError):
         return None
-    return round(x, 4) if lo <= x <= hi else None
+    return round(x, 10) if lo <= x <= hi else None
 
 
 def _why(v) -> str:
@@ -364,6 +494,15 @@ def clean_form(raw: dict) -> dict:
                              "qty_fixed": re.sub(r"\s+", " ", str(ln.get("qty_fixed") or "")).strip()[:200]})
         _keep_ai_line(ln, out["lines"][-1])
         out["lines"][-1].update(photo_keys(ln))
+        if ln.get("mto") is True:
+            # RFQ Agent (17 Dec 2026): the customer's details stay on the line (and in its longer note)
+            det = ln.get("details") if isinstance(ln.get("details"), dict) else {}
+            out["lines"][-1]["mto"] = True
+            if ln.get("price_by") == "rules":
+                out["lines"][-1]["price_by"] = "rules"     # Part 2: priced from the price rules
+            out["lines"][-1]["details"] = {re.sub(r"\s+", " ", str(k)).strip()[:80]: re.sub(r"\s+", " ", str(v)).strip()[:300]
+                                           for k, v in list(det.items())[:25] if str(k).strip() and str(v).strip()}
+            out["lines"][-1]["note"] = re.sub(r"\s+", " ", str(ln.get("note") or "")).strip()[:600]
         if str(ln.get("photo_n") or "").isdigit() and int(ln["photo_n"]) < 100:
             out["lines"][-1]["photo_n"] = int(ln["photo_n"])
         else:
@@ -375,6 +514,8 @@ def clean_form(raw: dict) -> dict:
         price = _num(c.get("price"))
         if name and price is not None:
             out["charges"].append({"name": name, "qty": _num(c.get("qty"), 0, 1e6) or 1, "price": price})
+            if c.get("rules") is True:
+                out["charges"][-1]["rules"] = True        # from the price rules (follows the customer's changes)
             if isinstance(c.get("ai"), dict):
                 out["charges"][-1]["ai"] = {"why": _why(c["ai"].get("why"))}
     for st in (raw.get("plan") or [])[:6]:
@@ -419,6 +560,8 @@ def save(tenant_id: int, qid: int, raw: dict, actor: dict) -> tuple:
     if q["data"].get("approval"):
         # kept: its fingerprint shows whether the approval still covers the quotation
         d["approval"] = q["data"]["approval"]
+    if q["data"].get("rules_total") is not None:
+        d["rules_total"] = q["data"]["rules_total"]   # what the price rules gave (the chat price)
     keep_shopify(q["data"], d)
     _fill_new_shopify_lines(tenant_id, q, d)
     doc = to_doc(tenant_id, {**q, "data": d}, qd.get(tenant_id))
@@ -514,7 +657,7 @@ def make_order(tenant_id: int, request_id: int, actor: dict) -> tuple:
             if src.get("option") == "A":
                 ln = dict(ln, name=line_name(src))
             qty = float(ln["qty"] or 0)
-            unit = round(float(ln["price"]) * (1 - float(ln.get("disc") or 0) / 100), 2)
+            unit = selling_currency.exact_sum(float(ln["price"]) * (1 - float(ln.get("disc") or 0) / 100))
             u = (ln.get("unit") or "").strip()
             if qty == int(qty):
                 name = ln["name"] + (f" ({u})" if u and u.lower() not in ln["name"].lower() else "")
@@ -994,11 +1137,46 @@ def _send(tenant_id, q, req, via, to, subject, message, actor) -> tuple:
             ok_x, xero = _X.prepare_quotation(tenant_id, q, req, actor)
             if not ok_x:
                 return False, xero
+
     except Exception as e:
         print(f"⚠️ quotation via Xero {qid}:", e)
         return False, "Couldn't make the quotation in Xero just now. Nothing was sent. Please try again."
+    # Business Central (21 Dec 2026): "Business Central's quote PDF" chosen → the sales
+    # quote is made first and the buyer gets Business Central's own PDF.
+    bcx = None
     try:
-        pdf = xero["pdf"] if xero else make_pdf(tenant_id, q, req)
+        import bc_link as _B
+        if not xero and _B.bc_pdf(tenant_id):
+            if via == "whatsapp":
+                ok_wa, why_wa = wa_ready(tenant_id, to)
+                if not ok_wa:
+                    return False, why_wa          # before anything is made in Business Central
+            ok_b, bcx = _B.prepare_quotation(tenant_id, q, req, actor)
+            if not ok_b:
+                return False, bcx
+    except Exception as e:
+        print(f"⚠️ quotation via Business Central {qid}:", e)
+        return False, "Couldn't make the quotation in Business Central just now. Nothing was sent. Please try again."
+    # 22 Dec 2026 (user): "Quote prepared in HubSpot" → the buyer gets the HubSpot quote:
+    # its PDF and its HubSpot page in place of PhiXtra's online link.
+    hsq = None
+    try:
+        import hubspot_link as _H
+        # A Xero copy (products from Xero) doesn't stop it: only Xero's own PDF does (22 Dec 2026).
+        if not (xero and xero.get("pdf")) and not bcx and _H.sends_hubspot_quote(tenant_id):
+            if via == "whatsapp":
+                ok_wa, why_wa = wa_ready(tenant_id, to)
+                if not ok_wa:
+                    return False, why_wa          # before anything is published in HubSpot
+            ok_h, hsq = _H.prepare_quotation(tenant_id, q, req, actor)
+            if not ok_h:
+                return False, hsq
+            message = _hubspot_link_in(tenant_id, q, message, hsq["link"])
+    except Exception as e:
+        print(f"⚠️ quotation via HubSpot {qid}:", e)
+        return False, "Couldn't make the HubSpot quote just now. Nothing was sent. Please try again."
+    try:
+        pdf = xero["pdf"] if xero and xero.get("pdf") else (bcx["pdf"] if bcx else (hsq["pdf"] if hsq else make_pdf(tenant_id, q, req)))
     except Exception as e:
         print(f"⚠️ quotation PDF {qid}:", e)
         return False, "The PDF couldn't be made just now. Please try again in a minute."
@@ -1029,6 +1207,13 @@ def _send(tenant_id, q, req, via, to, subject, message, actor) -> tuple:
         if not ok:
             return False, why
         to = re.sub(r"\D", "", to)
+    elif via == "chat":
+        # Core flow (22 Dec 2026): your AI Agent puts the quotation in the buyer's website chat
+        # (message with the online link) when that is the only way to reach them.
+        import rfq_ai_send as _ras
+        ok_c, why_c = _ras._post_chat(tenant_id, to, message, label=biz)
+        if not ok_c:
+            return False, f"The website chat didn't take the message ({why_c})."
     else:
         return False, "Choose email or WhatsApp."
     conn, cur = _db()
@@ -1055,8 +1240,40 @@ def _send(tenant_id, q, req, via, to, subject, message, actor) -> tuple:
         except Exception as e:
             print(f"⚠️ quotation via Xero finish {qid}:", e)
             xnote = " The buyer has it, but Xero wasn't updated: mark the quote Sent in Xero."
-    return True, (f"Quotation {full_number(q)} sent by {'email' if via == 'email' else 'WhatsApp'}. "
+    # HubSpot (19 Dec 2026): the sent quotation goes onto the buyer's deal in HubSpot.
+    try:
+        import hubspot_link as _H
+        if hsq:
+            xnote += f" It's HubSpot quote {hsq.get('number') or ''} on the buyer's deal.".replace("  ", " ")
+        elif _H.quotes_to_hubspot(tenant_id):
+            xnote += _H.push_quotation(tenant_id, q, req, actor) or ""
+    except Exception as e:
+        print(f"⚠️ quotation to HubSpot {qid}:", e)
+        xnote += " HubSpot wasn't updated just now."
+    # Business Central (21 Dec 2026): the sent quotation is a BC sales quote.
+    try:
+        import bc_link as _B
+        if bcx:
+            xnote += _B.finish_quotation(tenant_id, q["request_id"], bcx["view"], via, actor) or ""
+        elif not xero and _B.quotes_to_bc(tenant_id):
+            xnote += _B.push_quotation(tenant_id, q, req, actor) or ""
+    except Exception as e:
+        print(f"⚠️ quotation to Business Central {qid}:", e)
+        xnote += " Business Central wasn't updated just now."
+    return True, (f"Quotation {full_number(q)} sent by {({'email': 'email', 'chat': 'website chat'}).get(via, 'WhatsApp')}. "
                   + (msg if ok else "") + xnote)
+
+
+def _hubspot_link_in(tenant_id: int, q: dict, message: str, hs_link: str) -> str:
+    """The covering message points to the HubSpot quote page, not PhiXtra's online link."""
+    try:
+        import quote_online as qon
+        own = qon.link_for_quotation(tenant_id, q)
+    except Exception:
+        own = None
+    if own and own in message:
+        return message.replace(own, hs_link)
+    return (message.rstrip() + "\n\nView your quotation: " + hs_link) if hs_link not in message else message
 
 
 def _send_wa_document(tenant_id, num, phone, pdf, fname, caption, actor) -> tuple:
