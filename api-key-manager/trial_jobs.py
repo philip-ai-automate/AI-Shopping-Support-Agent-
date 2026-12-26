@@ -192,3 +192,9 @@ def run():
 
 if __name__ == "__main__":
     run()
+    # Cancelled Flutterwave plans end with their paid period (26 Dec 2026).
+    try:
+        import plan_flutterwave
+        print("flutterwave plans ended:", plan_flutterwave.end_due())
+    except Exception as e:
+        print("⚠️ flutterwave plans end_due:", e)

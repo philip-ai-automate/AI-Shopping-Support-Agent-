@@ -249,6 +249,7 @@ FOUNDER_DISPLAY_OFFSET = 27  # pre-claimed spots shown for urgency; real sign-up
 from ai_default_instruction import DEFAULT_SYSTEM_PROMPT, default_instruction  # shared with ai-backend
 import labels_core as _lbl  # private / group / business labels
 import plan_set as _plan_set  # one plan set, add-ons, extra seats + AI messages (6 Dec 2026)
+import plan_flutterwave as _plan_fw  # the same for plans paid through Flutterwave (26 Dec 2026)
 import plan_stripe as _plan_stripe  # tell Stripe about cancelled and replaced plans (26 Dec 2026)
 import columns_core as _cols  # people's own columns on Leads + Pipeline
 
@@ -15708,15 +15709,18 @@ def settings_cancel_plan():
     """, (tenant_id,))
     key_row = cur.fetchone()
 
-    # A plan paid by card: tell Stripe to stop at the end of the paid period
-    # (26 Dec 2026). If Stripe can't be told, the request goes to support below.
+    # A plan paid by card: tell Stripe or Flutterwave to stop at the end of the paid period
+    # (26 Dec 2026). If they can't be told, the request goes to support below.
     card_plan, card_end = False, None
     try:
         card_plan = _plan_stripe.has_card_plan(tenant_id)
         if card_plan:
             card_end = _plan_stripe.cancel_at_period_end(tenant_id)
+        elif _plan_fw.has_plan(tenant_id):
+            card_plan = True
+            card_end  = _plan_fw.cancel_at_period_end(tenant_id)
     except Exception as _ce:
-        print("⚠️ settings_cancel_plan: Stripe error:", _ce)
+        print("⚠️ settings_cancel_plan: payment provider error:", _ce)
 
     if not key_row and not card_plan:
         cur.close(); conn.close()
@@ -38449,18 +38453,23 @@ def _plan_checkout_replaced(tx_ref) -> bool:
 
 
 def _end_replaced_card_plans(tenant_id: int, keep_sub_id) -> None:
-    """The new plan replaces the old one: stop the old card payment in Stripe.
-    If Stripe can't be told, support gets an email so nobody pays twice."""
+    """The new plan replaces the old one: stop the old card payment.
+    If Stripe or Flutterwave can't be told, support gets an email so nobody pays twice."""
     try:
         failed = _plan_stripe.end_replaced(tenant_id, keep_sub_id)
     except Exception as e:
         print("⚠️ _end_replaced_card_plans error:", e)
         failed = ["not known"]
+    try:
+        failed += _plan_fw.end_replaced(tenant_id, keep_sub_id)
+    except Exception as e:
+        print("⚠️ _end_replaced_card_plans Flutterwave error:", e)
+        failed.append("Flutterwave, not known")
     if failed:
         try:
-            send_email("support@phixtra.com", "Action needed: old plan still charging in Stripe",
+            send_email("support@phixtra.com", "Action needed: old plan still charging",
                        f"<p>Business {tenant_id} changed plan, but the old payment could not be stopped. "
-                       f"Please cancel it in Stripe: <b>{', '.join(failed)}</b></p>")
+                       f"Please cancel it in Stripe or Flutterwave: <b>{', '.join(failed)}</b></p>")
         except Exception as e:
             print("⚠️ old plan email failed:", e)
 
@@ -38469,8 +38478,11 @@ def _activate_plan_subscription(tenant_id: int, plan_id: int, cycle: str,
                                 currency: str, provider: str,
                                 provider_subscription_id: str | None,
                                 provider_customer_id: str | None,
-                                tx_ref: str | None, amount) -> None:
-    """Update tenant plan + upsert plan_subscriptions record."""
+                                tx_ref: str | None, amount, fw: dict | None = None) -> None:
+    """Update tenant plan + upsert plan_subscriptions record.
+    fw = Flutterwave's payment plan and the credit taken off (26 Dec 2026)."""
+    if fw:
+        _plan_fw.ensure()
     from datetime import date as _d, timedelta as _td
     conn = get_db_connection()
     cur  = conn.cursor()
@@ -38508,6 +38520,12 @@ def _activate_plan_subscription(tenant_id: int, plan_id: int, cycle: str,
     """, (tenant_id, plan_id, cycle, currency, provider,
           provider_subscription_id, provider_customer_id, tx_ref,
           amount, now, period_end))
+    if fw:
+        cur.execute("UPDATE plan_subscriptions SET fw_plan_id=%s, fw_credit=%s WHERE tx_ref=%s",
+                    (fw.get("plan_id"), fw.get("credit") or 0, tx_ref))
+        if fw.get("renews"):      # the same payment goes on: nothing to stop on last month's row
+            cur.execute("UPDATE plan_subscriptions SET ends_at_period_end=TRUE WHERE id=%s AND tx_ref IS DISTINCT FROM %s",
+                        (fw["renews"], tx_ref))
 
     conn.commit(); cur.close(); conn.close()
     _sync_wa_ai_to_plan([tenant_id])
@@ -38599,6 +38617,14 @@ def billing_plan_upgrade():
             flash("Could not initialise payment plan. Please try again.", "danger")
             return redirect(url_for("portal.billing_plans"))
 
+        # Unused days of the plan in use come off the first payment (26 Dec 2026).
+        try:
+            amount_ngn, fw_credit = _plan_fw.first_payment(tenant_id, amount_ngn)
+        except Exception as e:
+            print("⚠️ billing_subscribe FW credit error:", e)
+            flash("Could not reach payment provider. Please try again.", "danger")
+            return redirect(url_for("portal.billing_plans"))
+
         import requests as _req, time as _time
         tx_ref = f"PHIX-{tenant_id}-{plan_slug}-{cycle}-{int(_time.time())}"
 
@@ -38626,6 +38652,8 @@ def billing_plan_upgrade():
                         "plan_slug":  plan_slug,
                         "cycle":      cycle,
                         "amount_ngn": str(amount_ngn),
+                        "credit_ngn": str(fw_credit),
+                        "fw_plan_id": str(fw_plan_id),
                     },
                 },
                 timeout=15,
@@ -38839,6 +38867,52 @@ def billing_seats_remove():
     return redirect(url_for("portal.team_page"))
 
 
+def _fw_activate_checkout(txn: dict) -> None:
+    """Switches on the plan of a Flutterwave checkout that was checked as paid.
+    Used when the customer comes back and by the webhook, whichever is first;
+    a payment already recorded is never used again (26 Dec 2026)."""
+    meta, tx_ref = txn.get("meta") or {}, txn.get("tx_ref")
+    conn = get_db_connection()
+    cur  = conn.cursor()
+    cur.execute("SELECT 1 FROM plan_subscriptions WHERE tx_ref=%s", (tx_ref,))
+    seen = cur.fetchone()
+    cur.close(); conn.close()
+    if seen:
+        return
+    tenant_id = int(meta["tenant_id"])
+    email     = (txn.get("customer") or {}).get("email")
+    fw_plan   = meta.get("fw_plan_id") or None
+    sub_id = None
+    try:
+        sub_id = _plan_fw.find_sub(email, fw_plan, txn.get("id"),
+                                   _plan_fw._known(_plan_fw._rows(tenant_id)))
+    except Exception as e:
+        print("⚠️ Flutterwave subscription lookup:", e)      # looked up again when it is needed
+    _activate_plan_subscription(
+        tenant_id=tenant_id, plan_id=int(meta["plan_id"]), cycle=meta.get("cycle", "monthly"),
+        currency="NGN", provider="flutterwave",
+        provider_subscription_id=sub_id, provider_customer_id=email, tx_ref=tx_ref,
+        amount=float(meta.get("amount_ngn") or txn.get("amount") or 0),
+        fw={"plan_id": fw_plan, "credit": float(meta.get("credit_ngn") or 0)},
+    )
+
+
+def _fw_checkout_from_webhook(transaction_id, tx_ref) -> None:
+    """The payment message of a plan checkout: check it with Flutterwave, then
+    switch on the plan that was bought (never the plan in use before)."""
+    import requests as _req
+    data = _req.get(f"https://api.flutterwave.com/v3/transactions/{int(transaction_id)}/verify",
+                    headers=_fw_headers(), timeout=15).json()
+    txn  = data.get("data") or {}
+    meta = txn.get("meta") or {}
+    if (data.get("status") == "success" and txn.get("status") == "successful" and txn.get("tx_ref") == tx_ref
+            and (txn.get("currency") or "").upper() == "NGN" and meta.get("tenant_id") and meta.get("plan_id")
+            and float(txn.get("amount") or 0) + 0.01 >= float(meta.get("amount_ngn") or 0)):
+        _fw_activate_checkout(txn)
+    else:
+        print("⚠️ plan payment message not matched:", tx_ref, txn.get("status"), txn.get("amount"))
+
+
 @portal_bp.route("/billing/plan-upgrade/callback")
 @public_route
 def billing_plan_upgrade_callback():
@@ -38894,17 +38968,7 @@ def billing_plan_upgrade_callback():
             flash("We couldn't match this payment to your plan. Contact support and we'll sort it out.", "danger")
             return redirect(url_for("portal.billing_plans"))
 
-        _activate_plan_subscription(
-            tenant_id=tenant_id,
-            plan_id=plan_id,
-            cycle=cycle,
-            currency="NGN",
-            provider="flutterwave",
-            provider_subscription_id=None,
-            provider_customer_id=txn.get("customer", {}).get("email"),
-            tx_ref=tx_ref,
-            amount=amount_ngn,
-        )
+        _fw_activate_checkout(txn)
         flash(f"🎉 You're now on the {plan_slug.title()} plan! Subscription activated.", "success")
     except Exception as e:
         print("⚠️ billing_subscribe_callback error:", e)
@@ -39025,9 +39089,13 @@ def billing_flutterwave_webhook():
             conn.commit(); cur.close(); conn.close()
         return "ok", 200
 
+    # ── subscription.cancelled — portal: the plan ends with its paid period ───
+    if event == "subscription.cancelled":
+        _plan_fw.on_cancelled(txn_data)
+        return "ok", 200
+
     # ── charge.completed — portal ─────────────────────────────────────────────
     if event == "charge.completed" and txn_data.get("status") == "successful":
-        fw_plan   = txn_data.get("plan")
         email     = (txn_data.get("customer") or {}).get("email", "")
 
         # Idempotency: skip if this tx_ref already processed
@@ -39040,15 +39108,22 @@ def billing_flutterwave_webhook():
                 return "ok", 200
             cur.close(); conn.close()
 
+        # A new plan checkout says itself which plan was bought (26 Dec 2026).
+        if _re.fullmatch(r"PHIX-\d+-.+-(monthly|annual)-\d+", tx_ref_wh or ""):
+            _fw_checkout_from_webhook(txn_data.get("id"), tx_ref_wh)
+            return "ok", 200
+
         # Find tenant by customer email
         if email:
+            _plan_fw.ensure()
             conn = get_db_connection()
             cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
             cur.execute("""
-                SELECT ps.tenant_id, ps.plan_id, ps.billing_cycle, ps.currency
+                SELECT ps.id, ps.tenant_id, ps.plan_id, ps.billing_cycle, ps.currency,
+                       ps.provider_subscription_id, ps.fw_plan_id
                   FROM plan_subscriptions ps
                   JOIN customers c ON c.tenant_id = ps.tenant_id
-                 WHERE c.email=%s AND ps.status='active'
+                 WHERE c.email=%s AND ps.status='active' AND ps.payment_provider='flutterwave'
                  ORDER BY ps.created_at DESC LIMIT 1
             """, (email,))
             row = cur.fetchone()
@@ -39062,10 +39137,11 @@ def billing_flutterwave_webhook():
                     cycle=row["billing_cycle"],
                     currency=row["currency"],
                     provider="flutterwave",
-                    provider_subscription_id=str(fw_plan) if fw_plan else None,
+                    provider_subscription_id=row["provider_subscription_id"],
                     provider_customer_id=email,
                     tx_ref=tx_ref_wh or None,
                     amount=amount,
+                    fw={"plan_id": row["fw_plan_id"], "renews": row["id"]},
                 )
 
     return "ok", 200
