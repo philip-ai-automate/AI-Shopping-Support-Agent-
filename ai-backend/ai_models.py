@@ -25,6 +25,7 @@ LIGHT = {
     "guard_hold_text", "about_draft",
     # api-key-manager
     "same_customer", "ask_phixtra", "chat_translate", "fit_read", "photo_answer", "photo_decide", "photo_match_check", "photo_fit",
+    "product_questions",   # the choices a product's own description leaves open
 }
 
 

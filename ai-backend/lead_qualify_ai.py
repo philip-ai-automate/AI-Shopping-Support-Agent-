@@ -14,6 +14,7 @@ PhiXtra's own account, with AI Lead Qualification switched on.
 import os
 import re
 import time
+from datetime import datetime, timezone
 
 from db import get_db_connection
 
@@ -34,29 +35,6 @@ LEAD_COLS = {"company": "customer_name", "business_type": "business_type", "requ
              "authority": "decision_maker_engaged"}
 
 _cache = {}   # tenant_id -> (expires, settings or None)
-
-# Quotations (Intelligent RFQ Phase 2, 30 Oct 2026): how soon the business
-# promises a quotation (Quotations › Quotation settings), in the buyer's words.
-QUOTE_WHEN = {"30m": "within about 30 minutes in working hours", "1h": "within about an hour in working hours",
-              "2h": "within about 2 hours in working hours", "4h": "within about 4 hours in working hours",
-              "same_day": "by the end of the working day", "next_day": "by the end of the next working day"}
-
-
-def _quote_when(tenant_id: int) -> str:
-    conn = get_db_connection()
-    try:
-        cur = conn.cursor()
-        try:
-            cur.execute("SELECT settings->>'target' FROM quote_settings WHERE tenant_id=%s", (tenant_id,))
-            r = cur.fetchone()
-        except Exception:
-            conn.rollback()
-            r = None
-        cur.close()
-    finally:
-        conn.close()
-    return QUOTE_WHEN.get((r or [None])[0] or "1h", QUOTE_WHEN["1h"])
-
 
 def _settings(tenant_id: int):
     hit = _cache.get(tenant_id)
@@ -89,7 +67,6 @@ def _settings(tenant_id: int):
             if not s["enabled"]:
                 s = None
             else:
-                s["quote_when"] = _quote_when(tenant_id)
                 # Quote requests only for a business with a product list (PhiXtra's own plans: none).
                 try:
                     cur.execute("SELECT 1 FROM products WHERE tenant_id=%s AND is_active LIMIT 1", (tenant_id,))
@@ -154,7 +131,7 @@ def _quote_mode(tenant_id: int, lead_id) -> str:
     try:
         cur = conn.cursor()
         try:
-            cur.execute("""SELECT status, assigned_to, quote_number, ref_no FROM quote_requests
+            cur.execute("""SELECT status, assigned_to, quote_number, ref_no, due_at FROM quote_requests
                             WHERE tenant_id=%s AND lead_id=%s AND status IN ('to_quote','quote_sent')
                               -- 18 Dec 2026 (user): not while a made-to-order request still misses details
                               AND NOT (COALESCE(rfq, FALSE) AND status='to_quote'
@@ -169,13 +146,21 @@ def _quote_mode(tenant_id: int, lead_id) -> str:
         conn.close()
     if not q:
         return ""
-    status, person, number, ref_no = q
+    status, person, number, ref_no, due = q
     who = (person or "").split()[0] if person and not person.startswith(("+", "Owner")) else "our sales team"
     if status == "to_quote":
+        by = ""
+        try:
+            import quote_time
+            r = quote_time.rules(int(tenant_id))
+            if due and due > datetime.now(timezone.utc):
+                by = f" by {quote_time.moment(r, due)}. Say this time exactly as written here"
+        except Exception as e:
+            print("⚠️ lead_qualify_ai quotation time:", e)
         return ("\n\nTHIS CUSTOMER'S QUOTATION: their quote request (R-%s) has been handed to %s, who is preparing the "
-                "quotation. If they ask about it, say it is being prepared and will be sent to them. You may add products "
+                "quotation. If they ask about it, say it is being prepared and will be sent to them%s. You may add products "
                 "they ask for to their request, but never give a final price, a discount, a delivery cost or a delivery "
-                "date: those come in the quotation." % (ref_no, who))
+                "date: those come in the quotation." % (ref_no, who, by))
     return ("\n\nTHIS CUSTOMER'S QUOTATION: a quotation (%s) has been sent to them by %s. Do NOT discuss, explain, "
             "change or negotiate its prices, discounts, payment terms or delivery, and never say whether a lower price "
             "is possible. If they ask about any of that, or accept or decline it, thank them and say you have passed "
@@ -227,7 +212,7 @@ def _quotes_without_crm(tenant_id: int) -> bool:
 
 def quote_state(tenant_id: int, session_id: str):
     """For quote_process.py (18 Dec 2026): None when the listed-products quotation
-    part isn't added, else {"when", "after"}. Added with AI Lead Qualification (as
+    part isn't added, else {"after"}. Added with AI Lead Qualification (as
     block 4 was) and, since 18 Dec, for every business with Quotations and products.
     Never raises."""
     try:
@@ -235,9 +220,9 @@ def quote_state(tenant_id: int, session_id: str):
         if not (s and s.get("quotes")):
             if not _quotes_without_crm(int(tenant_id)):
                 return None
-            s = {"quote_when": _quote_when(int(tenant_id))}
+            s = {}
         known = _known(int(tenant_id), session_id or "") if session_id else {}
-        return {"when": s.get("quote_when", QUOTE_WHEN["1h"]), "after": _quote_mode(int(tenant_id), known.get("lead_id"))}
+        return {"after": _quote_mode(int(tenant_id), known.get("lead_id"))}
     except Exception as e:
         print("⚠️ lead_qualify_ai.quote_state:", e)
         return None
@@ -256,17 +241,7 @@ def addon(tenant_id: int, session_id: str, quote_part: bool = True, quote_proces
         s = _settings(int(tenant_id))
         if not s:
             return ""
-        quote = "" if not s.get("quotes") else (
-            "\n\nQUOTE REQUESTS: when the customer asks for prices or a quotation for specific products, make sure "
-            "you know, for each product, how many they need; then where it must be delivered and by when; and, on "
-            "website chat, the email address to send the quotation to (on WhatsApp it can come here). Ask only for "
-            "what is missing, one short question per reply, in the customer's language. Once you have it, tell them "
-            "their request has gone to the sales team and the quotation will be sent to them "
-            + s.get("quote_when", QUOTE_WHEN["1h"]) + ". You may give list prices exactly as listed, but never "
-            "offer a discount, a final price, a delivery cost or a delivery date of your own: those come in the "
-            "quotation from the sales team. Always ask when they need it if they haven't said (board 14, 9 Dec "
-            "2026), and never promise a date for the order or its delivery."
-        )
+        quote = ""
         known = _known(int(tenant_id), session_id or "") if session_id else {}
         if s.get("quotes"):
             mode = _quote_mode(int(tenant_id), known.get("lead_id"))

@@ -1,0 +1,19 @@
+{% extends "portal/base.html" %}
+{# Close a request with a reason (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB, screen request-close). #}
+{% import "portal/_rx.html" as x %}
+{% block title %}Close R-{{ r.ref_no }} — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-wide{% endblock %}
+{% block head %}{% include "portal/_rx_css.html" %}{% endblock %}
+{% block content %}
+{% set back = url_for('portal.quotes_request_detail', request_id=r.id) %}
+<div class="rx">
+  <div class="x-ph"><div class="x-bk"><a class="x-lk" href="{{ back }}" data-tip="Goes back without closing.">← R-{{ r.ref_no }}</a></div>
+    <div class="x-pt"><h1>{{ 'Close this request as lost' if quoted else 'Close this request without a quotation' }}</h1><p class="x-sub">{{ 'Pick the reason. Reminders stop.' if quoted else 'Pick the reason. Nothing is sent to the buyer.' }}</p></div></div>
+  <form method="post"><section class="x-card" style="max-width:620px"><div class="x-p x-col">
+    {% for l, t in reasons %}{{ x.rad('reason', l, l, t, loop.first) }}{% endfor %}
+    {{ x.area('Note (optional)', 'note', '', 'For your team only.', 2, '', 'maxlength="200"') }}
+    <div class="x-row"><a class="x-btn" href="{{ back }}" data-tip="Goes back without closing.">Cancel</a><button class="x-btn x-pri" data-tip="Closes the request.">{{ 'Mark as lost' if quoted else 'Close the request' }}</button></div>
+  </div></section></form>
+</div>
+{{ x.js() }}
+{% endblock %}

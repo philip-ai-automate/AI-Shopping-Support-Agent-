@@ -1,180 +1,234 @@
 {% extends "portal/base.html" %}
-{% block title %}{{ 'Edit' if mode == 'edit' else 'Add' }} {{ 'Service' if (product.is_service if product else service_default) else 'Product' }} — PhiXtra Portal{% endblock %}
-
-{% block head %}
+{% import "portal/_rx.html" as x %}
+{% block title %}{{ product.name if product else 'Add a product or service' }} — PhiXtra Portal{% endblock %}
+{% block head %}{% include 'portal/_rx_css.html' %}{% include 'portal/_photo_gallery_css.html' %}
 <style>
-  .form-card{max-width:640px}
-  .img-preview-wrap{margin-top:8px}
-  .img-preview{max-width:180px;max-height:180px;object-fit:cover;
-    border-radius:12px;border:1px solid var(--line);display:block}
-  .img-or{font-size:12px;color:var(--muted);margin:10px 0 6px;font-weight:600;
-    text-transform:uppercase;letter-spacing:.05em}
-  .stock-hint{font-size:12px;color:var(--muted);margin-top:4px}
-  .svc-box{display:flex;gap:12px;align-items:flex-start;background:#E8EEF8;border:1px solid #C9D3E6;border-radius:12px;padding:14px 16px;margin-bottom:18px}
-  .svc-box input{width:20px;height:20px;margin:1px 0 0;accent-color:#0B1D40;flex:none}
-  .svc-box label{font-weight:800;color:#0B1D40;margin:0}
-  .svc-hint{font-size:12.5px;color:var(--muted);margin-top:3px;line-height:1.5}
-  .por{display:flex;gap:8px;align-items:flex-start;margin-top:8px}
-  .por input{width:18px;height:18px;margin:1px 0 0;accent-color:#0B1D40;flex:none}
-  .por label{font-size:13px;font-weight:700;margin:0}
-  .svc-stock-note{font-size:13px;color:var(--muted);border:1px dashed #C9D3E6;border-radius:10px;padding:11px 12px;background:#F5F7FB}
-
-
-  .pf-wrap{max-width:880px;display:flex;flex-direction:column;gap:16px}
-  .pf-back{font-size:13px;color:var(--muted);text-decoration:none}
-  .pf-h1{margin:0;font-size:26px;font-weight:800;color:#0B1D40}
-  .pf-form{display:flex;flex-direction:column;gap:16px;margin:0}
-  .pf-card{background:#fff;border:1px solid var(--line,#E4E7EC);border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
-  .pf-card[hidden]{display:none}
-  .pf-h{font-size:16px;font-weight:800;color:#0B1D40;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-  .pf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
-  .pf-l{display:flex;align-items:center;gap:4px;font-size:13px;font-weight:700;color:#0B1D40;margin-bottom:6px}
-  .pf-opt{font-weight:400;color:var(--muted)}
-  .pf-hint{font-size:12.5px;color:var(--muted);margin-top:6px}
-  .pf-check{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-top:10px;cursor:pointer}
-  .pf-check input{width:17px;height:17px;margin:0;accent-color:#0B1D40;flex:none}
-  .pf-kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
-  .pf-kind{border:1px solid var(--line,#E4E7EC);border-radius:12px;padding:14px;display:flex;gap:10px;align-items:flex-start;cursor:pointer;margin:0;font-weight:400}
-  .pf-kind:has(input:checked){border:2px solid #1D4ED8;background:#EFF4FF;padding:13px}
-  .pf-kind input{width:18px;height:18px;margin:2px 0 0;accent-color:#1D4ED8;flex:none}
-  .pf-kind b{display:block;font-size:14px;color:#0B1D40}
-  .pf-kind span span{display:block;font-size:13px;color:#475467;margin-top:2px;line-height:1.45}
-  .pf-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  .pf-del{margin:0;align-self:flex-start}
-  .pf-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #CBD5E1;color:#475467;background:#fff;font-size:10px;font-weight:700;font-style:normal;cursor:help;flex:none;margin-left:2px}
-  .pf-tipbox{display:none;position:absolute;z-index:40;top:22px;left:50%;transform:translateX(-50%);width:270px;max-width:80vw;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px;text-align:left;white-space:normal}
-  .pf-tip:hover .pf-tipbox,.pf-tip:focus .pf-tipbox{display:block}
-  /* Category datalist suggestions */
-  input[list]{cursor:pointer}
+.rx .x-q{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 0;border-top:1px solid #EAEEF4}
+.rx .x-q:first-child{border-top:0}
+.rx .x-q .x-ck{flex:1 1 180px}.rx .x-q small{color:var(--mut);display:block;font-weight:400}
+.rx .x-ed{border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:12px;background:#FAFBFD;width:100%}
+.rx .x-ops{display:flex;flex-wrap:wrap;gap:6px}.rx .x-op{display:inline-flex;gap:4px;align-items:center;background:#E8EEF8;border-radius:99px;padding:3px 6px 3px 11px;font-size:13px;font-weight:600}
+.rx .x-op button{border:0;background:none;padding:4px 6px;line-height:1}
+.rx .x-ex{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-start}.rx .x-ex>.x-f{flex:1 1 150px}.rx .x-ex>.x-mon{flex:0 1 110px}.rx .x-ex>.x-sm{flex:0 1 95px}
+.rx .x-err{background:#FEF3F2;border:1px solid #F5C2BD;color:#912018;border-radius:9px;padding:11px 14px;font-weight:600}
+@media(max-width:760px){.rx .x-ex{justify-content:flex-end}.rx #exBody td{display:block}.rx #exBody .x-cv{text-align:left;margin-top:4px}}
 </style>
-{% include 'portal/_photo_gallery_css.html' %}
 {% endblock %}
 
 {% block content %}
-{#- 21 Dec 2026 redesign (mock-up S9d1HVKkvuzMhPnSbaMSCG, approved): one "What is it?"
-    choice (radio cards) instead of two tick boxes; sections as cards; tooltips. -#}
-{% set is_svc = (product.is_service if product else service_default) %}
-{% set _is_mto = mto_allowed and ((mto is not none) or mto_default) %}
-{% set _kind = 'mto' if _is_mto else ('service' if is_svc else 'stock') %}
-{% macro tip(t) %}<span class="pf-tip" tabindex="0" aria-label="{{ t }}">i<span class="pf-tipbox" role="tooltip">{{ t }}</span></span>{% endmacro %}
-
-<div class="pf-wrap">
-  <a href="{{ url_for('portal.products') }}" class="pf-back">← Back to My Products &amp; Services</a>
-  <h1 class="pf-h1" id="formHeading">{% if mode == 'edit' %}{{ product.name }}{% else %}Add a product or service{% endif %}</h1>
-
-  <form method="POST" enctype="multipart/form-data" class="pf-form"
-        action="{{ url_for('portal.product_edit', product_id=product.id) if mode == 'edit' else url_for('portal.product_add') }}">
-
-    {% if src %}
-    {# Board 1c (17 Dec 2026): a product from a connected app — read-only here #}
-    <section class="pf-card">
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <b style="font-size:16px;color:#0B1D40">{{ product.name }}</b>
-        <span style="font-size:11.5px;font-weight:700;color:#C2410C;background:#FFF1E8;border-radius:999px;padding:3px 9px">From {{ src.name }}</span>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:13px">
-        <div><div class="muted" style="font-size:12px">Price</div><b>{% set tp = product|tier_prices %}{% if tp %}{% for x in tp.list %}{{ x }}<br>{% endfor %}{% elif product.price_on_request or not product.price %}On request{% else %}{{ product.price|unit_price(product.currency) }}{% endif %}</b></div>
-        <div><div class="muted" style="font-size:12px">Category</div><b>{{ product.category or '—' }}</b></div>
-        <div><div class="muted" style="font-size:12px">Product code</div><b>{{ src.code or '—' }}</b></div>
-      </div>
-      <div class="muted" style="font-size:12.5px">Name, price and description come from {{ src.name }} and stay in step with it. Change them in {{ src.name }}. Only the made-to-order details below are kept in PhiXtra.</div>
-    </section>
-    <div {% if mto %}hidden{% endif %}>{% with part = 'box' %}{% include 'portal/_mto_section.html' %}{% endwith %}</div>
-    {% else %}
-
-    <section class="pf-card" aria-labelledby="pfKindH">
-      <div class="pf-h" id="pfKindH">What is it?{{ tip("Choose one. It decides what your AI Agent says about the price and whether it is available.") }}</div>
-      <div class="pf-kinds" role="radiogroup" aria-labelledby="pfKindH">
-        <label class="pf-kind"><input type="radio" name="kind" value="stock" {% if _kind == 'stock' %}checked{% endif %}>
-          <span><b>A product you stock</b><span>Has a price and a stock count.</span></span></label>
-        <label class="pf-kind"><input type="radio" name="kind" value="service" {% if _kind == 'service' %}checked{% endif %}>
-          <span><b>A service</b><span>Something you do, like a repair. Has a price, always available.</span></span></label>
-        {% if mto_allowed %}
-        <label class="pf-kind"><input type="radio" name="kind" value="mto" id="kind_mto" {% if _kind == 'mto' %}checked{% endif %}>
-          <span><b>Made to order</b><span>Made to each customer's size or design. Priced per request.</span></span></label>
-        {% endif %}
-      </div>
-    </section>
-
-    <section class="pf-card" aria-labelledby="pfNameH">
-      <div class="pf-h" id="pfNameH">Name and description{{ tip("What your AI Agent calls this product and tells customers about it.") }}</div>
-      <div class="pf-grid">
-        <div><label for="name" class="pf-l">Name</label>
-          <input type="text" id="name" name="name" required value="{{ product.name if product else '' }}" placeholder="e.g. Leather laptop bag"></div>
-        <div><label for="category" class="pf-l">Category <span class="pf-opt">(optional)</span>{{ tip("The group the product belongs to. Image to Quotation uses categories for what must be confirmed before quoting.") }}</label>
-          <input type="text" id="category" name="category" list="category-suggestions" value="{{ product.category if product and product.category else '' }}" placeholder="e.g. Bags">
-          <datalist id="category-suggestions">
-            <option value="Clothing"><option value="Shoes"><option value="Accessories"><option value="Electronics">
-            <option value="Food & Drinks"><option value="Beauty & Skincare"><option value="Home & Kitchen"><option value="Baby & Kids">
-            <option value="Books & Stationery"><option value="Health & Wellness"><option value="Sports & Fitness"><option value="Auto Parts">
-          </datalist></div>
-      </div>
-      <div><label for="description" class="pf-l">Description <span class="pf-opt">(optional)</span>{{ tip("Your AI Agent uses it when answering customer questions about this product.") }}</label>
-        <textarea id="description" name="description" rows="3" placeholder="What the customer should know about it">{{ product.description if product and product.description else '' }}</textarea></div>
-      {% if mode != 'edit' %}
-      <div><label for="photos" class="pf-l">Photos <span class="pf-opt">(optional)</span>{{ tip("Choose several photos at once: front, back, side, close-ups, colours. The first one is the main photo. After saving you'll check what each photo shows.") }}</label>
-        <input type="file" id="photos" name="photos" accept="image/*" multiple style="padding:8px;font-size:13px"></div>
-      {% endif %}
-    </section>
-
-    <section class="pf-card" id="priceCard" aria-labelledby="pfPriceH" {% if _kind == 'mto' %}hidden{% endif %}>
-      <div class="pf-h" id="pfPriceH"><span id="priceTitle">{{ 'Price' if _kind == 'service' else 'Price and stock' }}</span></div>
-      <div class="pf-grid">
-        {% set tp = (product|tier_prices) if product else None %}
-        {% if tp %}
-        <div><span class="pf-l">Price by quantity{{ tip(tp.how ~ " These prices come from HubSpot. Change them there.") }}</span>
-          <div style="line-height:1.8">{% for x in tp.list %}{{ x }}<br>{% endfor %}</div>
-          <input type="hidden" id="price" name="price" value=""><input type="hidden" id="price_on_request" name="price_on_request" value="1"></div>
-        {% else %}
-        <div><label for="price" class="pf-l">Price ({{ cur_sign(product.currency if product else None) }}){{ tip("The price your AI Agent gives customers.") }}</label>
-          <input type="text" id="price" name="price" inputmode="decimal"
-                 value="{{ '{:f}'.format(product.price.normalize()) if product and product.price and not product.price_on_request else '' }}" placeholder="e.g. 120">
-          <label class="pf-check"><input type="checkbox" id="price_on_request" name="price_on_request" value="1" {% if product and product.price_on_request %}checked{% endif %}>
-            Price on request: your team confirms the price{{ tip("For prices that depend on the job. Your AI Agent tells the customer your team will confirm the price, and passes the chat to them.") }}</label></div>
-        {% endif %}
-        <div id="stockGroup" {% if _kind == 'service' %}hidden{% endif %}>
-          <label for="stock_quantity" class="pf-l">Stock quantity{{ tip("At 0, your AI Agent tells customers it is out of stock.") }}</label>
-          <input type="number" id="stock_quantity" name="stock_quantity" min="0" max="99999" value="{{ product.stock_quantity if product else '0' }}" placeholder="e.g. 25">
-          <div class="pf-hint">0 = out of stock. 999 = unlimited.</div></div>
-      </div>
-    </section>
-
-    {% endif %}
-    {% with part = 'section' %}{% include 'portal/_mto_section.html' %}{% endwith %}
-
-    <div class="pf-actions">
-      <button type="submit" class="btn btn-primary" id="saveBtn">{{ 'Save made-to-order details' if src else ('Save changes' if mode == 'edit' else 'Add it') }}</button>
-      <a href="{{ url_for('portal.products') }}" class="btn">Cancel</a>
+{# RFQ Agent merge (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB, "Product added by hand"): everything about
+   one product on one page. Saved and priced by product_hand.py. Photos and details stay below, as before. #}
+<div class="rx" style="margin-bottom:16px">
+  <div class="x-ph">
+    <a class="x-lk x-bk" href="{{ url_for('portal.products', tab='own') }}" data-tip="Back to the product list.">← My Products &amp; Services</a>
+    <div class="x-pt"><h1>{{ product.name if product else 'Add a product or service' }}</h1><p class="x-sub">Everything about this product is on one page.</p></div>
+    <div class="x-row">
+      {% if product and staff_can_open('portal.product_delete') %}<form method="POST" action="{{ url_for('portal.product_delete', product_id=product.id) }}" onsubmit="return confirm('Remove this product from your list?')"><button type="submit" class="x-btn" data-tip="Takes it off your list. Your AI Agent stops offering it.">Remove product</button></form>{% endif %}
+      <button type="submit" form="pfForm" class="x-btn x-pri" id="saveBtn" data-tip="Saves it. Your AI Agent uses it straight away.">Save product</button>
     </div>
-  </form>
-  {% if mode == 'edit' and not src and staff_can_open('portal.product_delete') %}
-  <form method="POST" action="{{ url_for('portal.product_delete', product_id=product.id) }}" class="pf-del"
-        onsubmit="return confirm('Remove this product from your catalogue?')">
-    <button type="submit" class="btn btn-danger btn-sm">Remove product</button>
-  </form>
-  {% endif %}
-</div>
+  </div>
+  <p class="x-err" id="pfErr" role="alert" hidden></p>
+  <form method="POST" enctype="multipart/form-data" id="pfForm" action="{{ url_for('portal.product_edit', product_id=product.id) if product else url_for('portal.product_add') }}">
+  <input type="hidden" name="sizes"><input type="hidden" name="extras"><input type="hidden" name="questions">
+  <div class="x-two">
+    <div class="x-col" style="flex:3 1 480px">
+      {% call x.sec('Name and details', 'What the product is. Your AI Agent matches buyers’ requests against this.') %}
+        <div class="x-row">{{ x.fld('Name', 'name', product.name if product else '', 'What your customers call it.', attrs='required maxlength="255"') }}{{ x.fld('SKU', 'sku', sku, 'Your own product code. Optional.', attrs='maxlength="80"') }}</div>
+        {{ x.area('Description', 'description', product.description if product else '', 'Sizes, material and finish help your AI Agent find the right product.', 3) }}
+        <div class="x-row">{{ x.fld('Category', 'category', product.category if product else '', 'The group it belongs to. Optional.', attrs='maxlength="100"') }}
+          {% if not product %}<div class="x-fl"><label for="x-photos">Photos</label>{{ x.tip('Choose several at once. The first one is the main photo. Optional.') }}<input id="x-photos" type="file" name="photos" accept="image/*" multiple class="x-f"></div>{% endif %}</div>
+        <div class="x-row">
+          {% if rfq_on %}<span id="mkRow" class="x-row">{{ x.rad('make', 'stock', 'Count stock', 'You keep it on the shelf. Type how many you have.', not kind.made) }}{{ x.rad('make', 'order', 'Made when ordered', 'You make it for each order, so there is no stock to count.', kind.made) }}</span>{% endif %}
+          {{ x.chk('is_service', 'This is a service', 'Tick for work you do, such as cutting or fitting.', kind.service) }}
+        </div>
+        <div class="x-row" id="stockRow">{{ x.fld('In stock', 'stock_quantity', product.stock_quantity if product else 0, 'How many you have now. 0 = out of stock. 999 = always available.', attrs='inputmode="numeric" style="max-width:180px;display:block"') }}</div>
+        {% if rfq_on %}<div class="x-row" id="leadRow">{{ x.fld('Days to make it', 'lead_days', mto.lead_days if mto and mto.lead_days is not none else '', 'Your AI Agent never promises an earlier date: it says your team will check. Optional.', attrs='inputmode="numeric" style="max-width:180px;display:block"') }}</div>{% endif %}
+      {% endcall %}
 
+      <section class="x-card">{{ x.head('Price by order size', 'Your AI Agent uses the price for the quantity the buyer asks for. The first row is your smallest order.') }}
+        <table class="x-t">{{ x.th([('From', 22, 'Smallest quantity for this price.'), ('To', 22, 'Largest quantity for this price.'), ('Price each', 28, 'Before VAT.'), ('Remove', 28, 'Take this row away.')]) }}<tbody id="szBody"></tbody></table>
+        <div class="x-p"><button type="button" class="x-btn" id="szAdd" data-tip="Adds a row for a bigger order.">+ Add an order size</button></div>
+      </section>
+
+      {% if rfq_on %}
+      <section class="x-card">{{ x.head('Extras', 'Added to the price when the buyer’s answer matches, or on every order.') }}
+        <table class="x-t">{{ x.th([('When', 50, 'What makes this extra apply.'), ('Add', 50, 'The amount, before VAT.')]) }}<tbody id="exBody"></tbody></table>
+        <div class="x-p"><button type="button" class="x-btn" id="exAdd" data-tip="Adds a cost for an answer, or for every order.">+ Add an extra</button></div>
+      </section>
+      {% endif %}
+    </div>
+
+    {% if rfq_on %}
+    <div class="x-col" style="flex:2 1 320px">
+      {% call x.sec('What your AI Agent asks', 'Filled in from the product details. A quotation waits until the ticked ones are answered.', 'Filled in for you. Change anything.') %}
+        <div>
+          <div class="x-q">{{ x.chk('q_qty', 'Quantity', 'Always needed for a price.', true, 'disabled') }}</div>
+          <div id="qList"></div>
+        </div>
+        <p class="x-sub" id="qBusy" role="status" hidden>Reading your description…</p>
+        <div class="x-row"><button type="button" class="x-btn" id="qAdd" data-tip="Add your own question for the buyer.">+ Add a question</button></div>
+      {% endcall %}
+      {% call x.sec('Try it', 'See the price your AI Agent would quote. Nothing is sent.') %}
+        <div class="x-row">{{ x.fld('Quantity', 'try_qty', '', 'Type any quantity.', attrs='inputmode="numeric" form="none"') }}<span id="tryF" style="display:contents"></span></div>
+        <div id="tryO" aria-live="polite"></div>
+      {% endcall %}
+    </div>
+    {% endif %}
+  </div>
+  </form>
+
+  <template id="qEd"><div class="x-ed">
+    <div class="x-row"><div class="x-fl"><label>Question</label>{{ x.tip('What the answer is about, in a few words.') }}<input class="x-f" data-k="name" maxlength="80" placeholder="e.g. Finish"></div>
+      <div class="x-fl"><label>Type</label>{{ x.tip('The kind of answer. It decides how your AI Agent asks and what it checks.') }}<select class="x-f" data-k="type">{% for k, w in rfq.TYPES %}<option value="{{ k }}">{{ w }}</option>{% endfor %}</select></div></div>
+    <div data-for="list" class="x-col"><div class="x-fl"><label>Choices</label>{{ x.tip('What the buyer can pick from.') }}<div class="x-ops" data-k="options" style="margin-top:5px"></div>
+      <div class="x-row" style="margin-top:6px;flex-wrap:nowrap"><input class="x-f" data-k="opt" maxlength="80" placeholder="Add a choice" data-tip="Type one choice, then press Add."><button type="button" class="x-btn" data-a="opt" data-tip="Adds this choice.">Add</button></div></div>
+      <div class="x-ck"><input type="checkbox" data-k="multi" id="qe-multi"><label for="qe-multi">The buyer can pick more than one</label>{{ x.tip('Leave it off when only one choice fits.') }}</div></div>
+    <div data-for="number" class="x-row"><div class="x-fl"><label>Smallest</label>{{ x.tip('The smallest number you accept. Optional.') }}<input class="x-f" type="number" step="any" data-k="min"></div><div class="x-fl"><label>Largest</label>{{ x.tip('The largest number you accept. Optional.') }}<input class="x-f" type="number" step="any" data-k="max"></div><div class="x-fl"><label>Unit</label>{{ x.tip('For example kg.') }}<input class="x-f" data-k="unit" maxlength="20"></div></div>
+    <div data-for="size" class="x-col"><div class="x-row"><div class="x-fl"><label>Measures</label>{{ x.tip('Which sides your AI Agent asks for.') }}<select class="x-f" data-k="measure">{% for k, w in rfq.MEASURES %}<option value="{{ k }}">{{ w }}</option>{% endfor %}</select></div><div class="x-fl"><label>Unit</label>{{ x.tip('The unit for the size.') }}<select class="x-f" data-k="unit_size">{% for u in rfq.UNITS %}<option>{{ u }}</option>{% endfor %}</select></div></div>
+      <div class="x-row"><div class="x-fl"><label>Smallest side</label>{{ x.tip('The smallest you can make. Optional.') }}<input class="x-f" type="number" step="any" data-k="min_size"></div><div class="x-fl"><label>Largest side</label>{{ x.tip('The largest you can make. Optional.') }}<input class="x-f" type="number" step="any" data-k="max_size"></div></div>
+      <div class="x-ck"><input type="checkbox" data-k="from_photo" id="qe-fp"><label for="qe-fp">Read the size from a photo or sketch</label>{{ x.tip('Your AI Agent reads it, then checks it with the buyer.') }}</div></div>
+    <div data-for="split" class="x-row"><div class="x-fl"><label>Split the quantity by</label>{{ x.tip('For example colour.') }}<input class="x-f" data-k="by" maxlength="60"></div><div class="x-fl"><label>Smallest total</label>{{ x.tip('The least you take over all choices. Optional.') }}<input class="x-f" type="number" step="any" data-k="min_total"></div></div>
+    <div data-for="text" class="x-fl"><label>Longest answer (characters)</label>{{ x.tip('Optional.') }}<input class="x-f" type="number" min="1" max="2000" data-k="max_len"></div>
+    <div data-for="file" class="x-fl"><label>What the buyer sends</label>{{ x.tip('For example your logo as a PDF.') }}<input class="x-f" data-k="what" maxlength="160"></div>
+    <div data-for="place" class="x-fl"><label>Ask for</label>{{ x.tip('How much of the address you need.') }}<select class="x-f" data-k="ask">{% for k, w in rfq.PLACE_ASK %}<option value="{{ k }}">{{ w }}</option>{% endfor %}</select></div>
+    <div class="x-fl"><label>How your AI Agent asks</label>{{ x.tip('Extra help for your AI Agent. Optional.') }}<input class="x-f" data-k="hint" maxlength="300"></div>
+    <div class="x-row"><button type="button" class="x-btn x-pri" data-a="ok" data-tip="Keeps this question. Save the product to use it.">Done</button><button type="button" class="x-btn" data-a="no" data-tip="Leaves it as it was.">Cancel</button></div>
+  </div></template>
+</div>
+{{ x.js() }}
 <script>
 (function(){
-  var kinds = document.querySelectorAll('input[name=kind]');
-  if (!kinds.length) return;   // a product from a connected app: no own fields here
-  var por = document.getElementById('price_on_request'), price = document.getElementById('price'),
-      card = document.getElementById('priceCard'), stock = document.getElementById('stockGroup'),
-      title = document.getElementById('priceTitle');
-  function kind(){ var k = 'stock'; kinds.forEach(function(r){ if (r.checked) k = r.value; }); return k; }
-  function sync(){
-    var k = kind();
-    card.hidden = k === 'mto'; stock.hidden = k !== 'stock';
-    title.textContent = k === 'service' ? 'Price' : 'Price and stock';
-    price.required = k !== 'mto' && !por.checked; price.disabled = k === 'mto' || por.checked;
-    if (por.checked) price.value = '';
+  var $=function(q,r){return (r||document).querySelector(q)}, $$=function(q,r){return [].slice.call((r||document).querySelectorAll(q))};
+  var form=$('#pfForm'), rfq={{ rfq_on|tojson }}, sym={{ sym|tojson }}, token=($('meta[name="csrf-token"]')||{}).content||{{ csrf_token()|tojson }};
+  var S={{ sizes|tojson }}, X={{ extras|tojson }}, Q={{ questions|tojson }}, isNew={{ (not product)|tojson }}, touched={}, dirty=false;
+  var PT=['list','number','size','file','text'], ed=-1;
+  function esc(t){var d=document.createElement('div');d.textContent=t==null?'':t;return d.innerHTML.replace(/"/g,'&quot;')}
+  function tip(t){return '<button type="button" class="x-tip" data-tip="'+esc(t)+'" aria-label="'+esc(t)+'">i</button>'}
+  function post(u,b){return fetch(u,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':token,'X-CSRF-Token':token},body:JSON.stringify(Object.assign({csrf_token:token},b))}).then(function(r){return r.json()})}
+  function changed(){dirty=true;later()}
+
+  /* ── price by order size ── */
+  function drawS(){
+    $('#szBody').innerHTML=S.map(function(r,i){return '<tr data-i="'+i+'">'
+      +'<td><input class="x-f" inputmode="numeric" aria-label="From" data-s="from" value="'+esc(r.from)+'" data-tip="Smallest quantity for this price."></td>'
+      +'<td><input class="x-f" inputmode="numeric" aria-label="To" data-s="to" value="'+esc(r.to)+'" placeholder="No limit" data-tip="Largest quantity for this price."></td>'
+      +'<td><span class="x-mon">'+esc(sym)+'<input class="x-f" inputmode="decimal" aria-label="Price each" data-s="price" value="'+esc(r.price)+'" data-tip="Price for one, before VAT."></span></td>'
+      +'<td><button type="button" class="x-btn" data-rm'+(S.length<2?' disabled':'')+' data-tip="Removes this order size.">Remove</button></td></tr>'}).join('');
+    rxCells($('#szBody').closest('.rx').parentNode)}
+  $('#szBody').addEventListener('input',function(e){var k=e.target.dataset.s;if(!k)return;S[+e.target.closest('tr').dataset.i][k]=e.target.value;changed()});
+  $('#szBody').addEventListener('change',function(e){ /* one order size ends where the next one starts */
+    var k=e.target.dataset.s,i=+e.target.closest('tr').dataset.i,n=parseInt(String(e.target.value).replace(/,/g,''),10);if(!n)return;
+    if(k==='from'&&i>0)S[i-1].to=String(n-1);else if(k==='to'&&S[i+1])S[i+1].from=String(n+1);else return;drawS();later()});
+  $('#szBody').addEventListener('click',function(e){if(!e.target.closest('[data-rm]'))return;var i=+e.target.closest('tr').dataset.i;S.splice(i,1);if(i===S.length&&S.length)S[i-1].to='';else if(i>0)S[i-1].to=String(parseInt(S[i].from,10)-1);drawS();changed()});
+  $('#szAdd').onclick=function(){var l=S[S.length-1],a=parseInt(l.from,10)||1,b=parseInt(l.to,10);if(!b){b=a<100?99:a*5-1;l.to=String(b)}S.push({from:String(b+1),to:'',price:''});drawS();changed();$$('[data-s=price]').pop().focus()};
+
+  function live(){return Q.filter(function(d){return d.name})}
+  if(rfq){
+    /* ── what your AI Agent asks ── */
+    var MEAS={{ rfq.MEASURES|tojson }}, PLACE={{ rfq.PLACE_ASK|tojson }}, g=function(v){return v===null||v===undefined?'':String(+v)};
+    function word(a,k){for(var i=0;i<a.length;i++)if(a[i][0]===k)return a[i][1];return ''}
+    function sub(d){var k=d.type,r=g(d.min)&&g(d.max)?g(d.min)+' to '+g(d.max):'';
+      if(k==='list'){var o=d.options||[];return o.length<5?'':o.length+' choices'}
+      if(k==='number')return [r,d.unit||''].filter(Boolean).join(' ');
+      if(k==='size')return word(MEAS,d.measure||'wh')+' in '+(d.unit||'cm')+(r?', '+r+' '+(d.unit||'cm'):'');
+      if(k==='split')return 'Split by '+(d.by||'choice')+(g(d.min_total)?', at least '+g(d.min_total)+' in all':'');
+      if(k==='text')return d.max_len?'Up to '+d.max_len+' characters':'';if(k==='file')return d.what||'';
+      if(k==='date')return 'Checked against the days to make it';if(k==='place')return d.ask&&d.ask!=='address'?word(PLACE,d.ask):'';return ''}
+    function lab(d){var o=d.options||[];return d.name+(d.type==='list'&&o.length&&o.length<5?': '+(o.length>1?o.slice(0,-1).join(', ')+' or '+o[o.length-1]:o[0]).toLowerCase():'')}
+    function why(d){return d.std&&d.type==='place'?'Needed when you deliver.':d.std&&d.type==='file'?'Tick if you can’t quote without one.':d.found?'Found in your description.':'Your own question. Untick it if a quotation can go without the answer.'}
+    function drawQ(){var L=$('#qList');L.innerHTML='';Q.forEach(function(d,i){var r=document.createElement('div');r.className='x-q';
+      if(i===ed){r.appendChild(editor(d,i));L.appendChild(r);return}
+      r.innerHTML='<div class="x-ck"><input type="checkbox" id="q'+i+'"'+(d.must?' checked':'')+'><label for="q'+i+'">'+esc(lab(d))+(sub(d)?'<small>'+esc(sub(d))+'</small>':'')+'</label>'+tip(why(d))+'</div>'
+        +'<button type="button" class="x-lk" data-a="ed" data-tip="Change this question.">Change</button>'+(d.std?'':'<button type="button" class="x-lk" data-a="rm" data-tip="Take this question away.">Remove</button>');
+      $('input',r).onchange=function(){d.must=this.checked;touched[d.name.toLowerCase()]=1;changed()};
+      $('[data-a=ed]',r).onclick=function(){ed=i;drawQ()};
+      var rm=$('[data-a=rm]',r);if(rm)rm.onclick=function(){touched[d.name.toLowerCase()]=1;Q.splice(i,1);ed=-1;drawQ();drawX();drawT();changed()};
+      L.appendChild(r)})}
+    function editor(d,i){var el=$('#qEd').content.firstElementChild.cloneNode(true),q=function(k){return $('[data-k='+k+']',el)},ops=(d.options||[]).slice(),n=d.type==='number',z=d.type==='size';
+      q('name').value=d.name||'';q('type').value=d.type||'list';q('multi').checked=!!d.multi;q('min').value=n?g(d.min):'';q('max').value=n?g(d.max):'';q('unit').value=n?d.unit||'':'';
+      q('measure').value=d.measure||'wh';q('unit_size').value=z?d.unit||'cm':'cm';q('min_size').value=z?g(d.min):'';q('max_size').value=z?g(d.max):'';q('from_photo').checked=!!d.from_photo;
+      q('by').value=d.by||'';q('min_total').value=g(d.min_total);q('max_len').value=d.max_len||'';q('what').value=d.what||'';q('ask').value=d.ask||'address';q('hint').value=d.hint||'';
+      function show(){$$('[data-for]',el).forEach(function(b){b.hidden=b.dataset.for!==q('type').value})}
+      function opts(){q('options').innerHTML=ops.map(function(o,j){return '<span class="x-op">'+esc(o)+'<button type="button" data-o="'+j+'" aria-label="Remove '+esc(o)+'" data-tip="Takes this choice away.">×</button></span>'}).join('')}
+      function add(){var v=q('opt').value.trim();if(v&&ops.map(function(o){return o.toLowerCase()}).indexOf(v.toLowerCase())<0)ops.push(v);q('opt').value='';opts()}
+      q('options').onclick=function(e){var b=e.target.closest('[data-o]');if(b){ops.splice(+b.dataset.o,1);opts()}};
+      $('[data-a=opt]',el).onclick=function(){add();q('opt').focus()};
+      el.addEventListener('keydown',function(e){if(e.key!=='Enter'||e.target.tagName!=='INPUT')return;e.preventDefault();e.target===q('opt')?add():keep()});
+      q('type').onchange=show;show();opts();
+      function num(k){return q(k).value===''?null:+q(k).value}
+      function keep(){var t=q('type').value,name=q('name').value.trim();if(!name){q('name').focus();return false}add();
+        if(t==='list'&&!ops.length){q('opt').focus();return false}
+        var o={name:name,type:t,must:d.must!==false,hint:q('hint').value.trim()};
+        if(d.std&&t===d.type)o.std=true;
+        if(t==='list'){o.options=ops;o.multi=q('multi').checked}if(t==='number'){o.min=num('min');o.max=num('max');o.unit=q('unit').value.trim()}
+        if(t==='size'){o.measure=q('measure').value;o.unit=q('unit_size').value;o.min=num('min_size');o.max=num('max_size');o.from_photo=q('from_photo').checked}
+        if(t==='split'){o.by=q('by').value.trim();o.min_total=num('min_total')}if(t==='text')o.max_len=num('max_len');if(t==='file')o.what=q('what').value.trim();if(t==='place')o.ask=q('ask').value;
+        if(d.name&&d.name!==name)X.forEach(function(e){var c;try{c=JSON.parse(e.cond)}catch(_){return}if(c.d===d.name){c.d=name;e.cond=key(c)}});
+        touched[name.toLowerCase()]=1;if(d.name)touched[d.name.toLowerCase()]=1;Q[i]=o;ed=-1;drawQ();drawX();drawT();changed();return true}
+      el.keep=keep;$('[data-a=ok]',el).onclick=keep;$('[data-a=no]',el).onclick=function(){if(!Q[i].name)Q.splice(i,1);ed=-1;drawQ()};
+      setTimeout(function(){q('name').focus()},0);return el}
+    $('#qAdd').onclick=function(){if(ed>=0)return;Q.push({name:'',type:'list',must:true});ed=Q.length-1;drawQ()};
+    /* filled in from the description: only what the person has not changed */
+    var seen=isNew?'':(form.description.value||'').trim();
+    form.description.addEventListener('change',function(){var t=this.value.trim();if(t===seen)return;seen=t;$('#qBusy').hidden=false;
+      post({{ url_for('portal.product_questions')|tojson }},{name:form.name_()||'',description:t}).then(function(r){$('#qBusy').hidden=true;if(!r.ok||seen!==t||ed>=0)return;
+        Q=Q.filter(function(d){return !d.found||touched[d.name.toLowerCase()]});var have=Q.map(function(d){return (d.name||'').toLowerCase()});
+        Q=r.found.filter(function(d){var n=d.name.toLowerCase();return have.indexOf(n)<0&&!touched[n]}).concat(Q);drawQ();drawX();drawT();changed()}).catch(function(){$('#qBusy').hidden=true})});
+
+    /* ── extras ── */
+    function key(c){var o={};Object.keys(c).sort().forEach(function(k){o[k]=c[k]});return JSON.stringify(o)}
+    function norm(k){try{return k==='always'?k:key(JSON.parse(k))}catch(_){return ''}}
+    function conds(){var o=[['always','Every order']];live().forEach(function(d){var n=d.name;if(PT.indexOf(d.type)<0)return;
+      if(d.type==='list')(d.options||[]).forEach(function(v){o.push([key({d:n,op:'is',v:v}),n+' is '+v])});
+      else if(d.type==='number'||d.type==='size'){o.push([key({d:n,op:'over'}),n+' over']);o.push([key({d:n,op:'under'}),n+' under'])}
+      else o.push([key({d:n,op:'given'}),n+' given'])});return o}
+    function drawX(){var C=conds();$('#exBody').innerHTML=X.length?X.map(function(e,i){
+      var amt='<span class="x-mon">'+esc(sym)+'<input class="x-f" inputmode="decimal" aria-label="Amount" data-x="price" value="'+esc(e.price)+'"'+(e.kind==='zone'?' placeholder="Team adds"':'')+' data-tip="The amount, before VAT."></span>';
+      var rm='<button type="button" class="x-btn" data-rm data-tip="Takes this extra away.">Remove</button>';
+      if(e.kind==='zone')return '<tr data-i="'+i+'"><td><div class="x-ex"><input class="x-f" aria-label="Delivery to" data-x="label" value="'+esc(e.label)+'" data-tip="The name of this delivery area."><input class="x-f" aria-label="Towns or postcodes" data-x="covers" value="'+esc(e.covers)+'" placeholder="Everywhere else" data-tip="Towns or the start of postcodes, with commas. Empty: everywhere else."></div></td><td><div class="x-ex">'+amt+'<span>delivery, once</span>'+rm+'</div></td></tr>';
+      var k=norm(e.cond),ok=!k||C.some(function(c){return c[0]===k}),fig=/"op":"(over|under)"/.test(k);
+      return '<tr data-i="'+i+'"><td><div class="x-ex"><select class="x-f" aria-label="When" data-x="cond" data-tip="The answer that adds this cost, or every order."><option value="">Choose…</option>'+C.map(function(c){return '<option value="'+esc(c[0])+'"'+(c[0]===k?' selected':'')+'>'+esc(c[1])+'</option>'}).join('')+'</select>'
+        +(fig?'<input class="x-f x-sm" inputmode="decimal" aria-label="Figure" data-x="v" value="'+esc(g(e.v))+'" data-tip="The figure to compare with.">':'')
+        +(e.per==='once'?'<input class="x-f" aria-label="Name on the quotation" data-x="label" value="'+esc(e.label)+'" placeholder="Name, e.g. Tooling" data-tip="How this cost is named on the quotation.">':'')+'</div></td>'
+        +'<td><div class="x-ex">'+amt+'<select class="x-f x-sm" aria-label="Each or once" data-x="per" data-tip="Each: for every item. Once: one time for the order."><option value="each">each</option><option value="once"'+(e.per==='once'?' selected':'')+'>once</option></select>'+rm+'</div></td></tr>';
+      }).join(''):'<tr><td colspan="2" class="x-sub">No extras.</td></tr>';rxCells($('#exBody').closest('.rx').parentNode)}
+    $('#exBody').addEventListener('input',function(e){var k=e.target.dataset.x;if(!k)return;X[+e.target.closest('tr').dataset.i][k]=e.target.value;if(e.target.tagName==='SELECT')drawX();changed()});
+    $('#exBody').addEventListener('click',function(e){if(!e.target.closest('[data-rm]'))return;X.splice(+e.target.closest('tr').dataset.i,1);drawX();changed()});
+    $('#exAdd').onclick=function(){X.push({kind:'extra',cond:'',label:'',price:'',per:'each'});drawX();$$('#exBody [data-x=cond]').pop().focus()};
+
+    /* ── try it ── */
+    var ans={};
+    function drawT(){var h='';live().forEach(function(d){if(PT.indexOf(d.type)<0||!X.some(function(e){try{return JSON.parse(e.cond).d===d.name}catch(_){return false}}))return;
+        h+='<div class="x-fl"><label>'+esc(d.name)+'</label>'+tip(d.type==='list'?'Choose one.':'The buyer’s answer.')+(d.type==='list'?'<select class="x-f" data-t="'+esc(d.name)+'">'+(d.options||[]).map(function(o){return '<option'+(ans[d.name]===o?' selected':'')+'>'+esc(o)+'</option>'}).join('')+'</select>':'<input class="x-f" data-t="'+esc(d.name)+'" value="'+esc(ans[d.name]||'')+'">')+'</div>'});
+      var z=X.filter(function(e){return e.kind==='zone'});if(z.length)h+='<div class="x-fl"><label>Delivery to</label>'+tip('Choose the area.')+'<select class="x-f" data-t="__zone">'+z.map(function(e,i){return '<option value="'+i+'"'+(ans.__zone===String(i)?' selected':'')+'>'+esc(e.label)+'</option>'}).join('')+'</select></div>';
+      $('#tryF').innerHTML=h}
+    var no=0;
+    function run(){var q=form.querySelector('#x-try_qty')||$('#x-try_qty');var a={},zone='';$$('[data-t]').forEach(function(e){if(e.dataset.t==='__zone')zone=e.value;else a[e.dataset.t]=e.value});
+      if(!q.value.trim()){$('#tryO').innerHTML='<p class="x-sub">Type a quantity to see the price.</p>';return}
+      var me=++no;post({{ url_for('portal.product_try')|tojson }},{sizes:S,extras:X,questions:live(),qty:q.value,answers:a,zone:zone}).then(function(r){if(me!==no)return;
+        $('#tryO').innerHTML=r.ok?'<div class="x-tot" style="padding:0;border:0;justify-content:space-between">'+r.lines.map(function(l){return '<span style="text-align:left">'+esc(l.a)+'</span><span>'+esc(l.b)+'</span>'}).join('')+'<span class="x-b" style="text-align:left">Before VAT</span><span class="x-b">'+esc(r.total)+'</span></div>':'<p>'+esc(r.why)+'</p>'}).catch(function(){})}
+    document.addEventListener('input',function(e){if(e.target.id==='x-try_qty'||e.target.dataset&&e.target.dataset.t){if(e.target.dataset.t)ans[e.target.dataset.t]=e.target.value;later2()}});
+    var tm;function later2(){clearTimeout(tm);tm=setTimeout(run,350)}
+    window._pfRun=function(){drawT();later2()};
+    if(!$('#x-try_qty').value)$('#x-try_qty').value=(S[1]||S[0]||{}).price?(S[1]||S[0]).from:'';
+    drawQ();drawX();window._pfRun();
   }
-  kinds.forEach(function(r){ r.addEventListener('change', sync); }); por.addEventListener('change', sync); sync();
+  function later(){if(window._pfRun)window._pfRun()}
+  form.name_=function(){return $('#x-name').value};
+  /* stock, or made when ordered, or a service */
+  function kind(){var s=$('#x-is_service-1').checked,m=$('#x-make-order'),o=m&&m.checked&&!s;if($('#mkRow')){$('#mkRow').hidden=s}$('#stockRow').hidden=s||o;if($('#leadRow'))$('#leadRow').hidden=!o}
+  $$('[name=make],[name=is_service]').forEach(function(e){e.addEventListener('change',kind)});kind();drawS();
+  form.addEventListener('input',function(){dirty=true});
+  form.addEventListener('submit',function(e){e.preventDefault();var o=$('#qList .x-ed');if(o&&!o.keep())return;
+    form.sizes.value=JSON.stringify(S);form.extras.value=JSON.stringify(rfq?X:[]);form.questions.value=JSON.stringify(rfq?live():[]);
+    var b=$('#saveBtn'),err=$('#pfErr'),f=new FormData(form);if(!f.get('csrf_token'))f.append('csrf_token',token);b.disabled=true;err.hidden=true;
+    function bad(t){b.disabled=false;err.textContent=t;err.hidden=false;err.scrollIntoView({block:'center'})}
+    fetch(form.action,{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':token},body:f}).then(function(r){return r.json()}).then(function(r){if(r.ok){dirty=false;location.href=r.go;if(r.go.indexOf('#')>0&&r.go.split('#')[0]===location.pathname)location.reload()}else bad(r.error)}).catch(function(){bad('It couldn’t be saved. Check your connection and try again.')})});
+  window.addEventListener('beforeunload',function(e){if(dirty){e.preventDefault();e.returnValue=''}});
 })();
 </script>
 
-{% if mode == 'edit' and not src %}
+{% if mode == 'edit' %}
 {# ── Photo gallery (2026-10-25). Plain forms, so it works without scripts. ── #}
 <div class="card pg-card" id="photos">
   <div class="pg-head">
@@ -241,19 +295,5 @@
 {% endif %}
 
 {% if mode == 'edit' and fit %}{% include "portal/_fit_details_card.html" %}{% endif %}
-
-<script>
-function previewImage(input) {
-  const wrap = document.getElementById('uploadPreview');
-  const img  = document.getElementById('uploadPreviewImg');
-  if (input.files && input.files[0]) {
-    const reader = new FileReader();
-    reader.onload = e => { img.src = e.target.result; wrap.style.display = 'block'; };
-    reader.readAsDataURL(input.files[0]);
-  } else {
-    wrap.style.display = 'none';
-  }
-}
-</script>
 
 {% endblock %}

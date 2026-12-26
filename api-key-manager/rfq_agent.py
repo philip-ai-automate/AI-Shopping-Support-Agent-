@@ -74,7 +74,7 @@ def ensure_tables():
                                     AND table_name='quote_requests'
                                     AND column_name IN ('rfq','rfq_summary','rfq_missing')) = 3
                               AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'
-                                    AND table_name='product_mto' AND column_name='rules') AS ok""")
+                                    AND table_name='product_mto' AND column_name='made') AS ok""")
         if cur.fetchone()["ok"]:
             _tables_ok = True
             return
@@ -91,6 +91,8 @@ def ensure_tables():
                            PRIMARY KEY (tenant_id, product_id))""")
         # Part 2: the product's price rules (rfq_price.py)
         cur.execute("ALTER TABLE product_mto ADD COLUMN IF NOT EXISTS rules JSONB NOT NULL DEFAULT '{}'::jsonb")
+        # 26 Dec 2026: FALSE = kept in stock (or a service), with extras or questions of its own
+        cur.execute("ALTER TABLE product_mto ADD COLUMN IF NOT EXISTS made BOOLEAN NOT NULL DEFAULT TRUE")
         cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS rfq BOOLEAN NOT NULL DEFAULT FALSE")
         cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS rfq_summary VARCHAR(300)")
         cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS rfq_missing JSONB")
@@ -224,13 +226,14 @@ def get(tenant_id: int, product_id: str):
 
 
 def all_for(tenant_id: int, ids=None) -> dict:
-    """{product_id: mto row} for this business (only active products)."""
+    """{product_id: mto row} for this business: active products added by hand. A product from an app
+    or a store follows what the business set up there (26 Dec 2026)."""
     ensure_tables()
     conn, cur = _db()
     try:
         cur.execute("""SELECT m.*, p.name FROM product_mto m JOIN products p ON p.id::text = m.product_id
                                                               AND p.tenant_id = m.tenant_id
-                        WHERE m.tenant_id=%s AND COALESCE(p.is_active, TRUE)
+                        WHERE m.tenant_id=%s AND COALESCE(p.is_active, TRUE) AND COALESCE(p.source_ref, '') = ''
                           AND (%s::text[] IS NULL OR m.product_id = ANY(%s::text[]))""",
                     (tenant_id, [str(i) for i in ids] if ids is not None else None,
                      [str(i) for i in ids] if ids is not None else None))
@@ -243,96 +246,14 @@ def all_for(tenant_id: int, ids=None) -> dict:
         cur.close(); conn.close()
 
 
-def save_from_form(tenant_id: int, product_id: str, form, by_label: str) -> None:
-    """Product form (add / edit): the "This is made to order" box and its
-    section. Ticked → saved; unticked → removed. Never raises."""
-    try:
-        if not allowed(tenant_id):
-            return
-        ensure_tables()
-        # 21 Dec 2026: the product form's "What is it?" choice (kind=mto) or the box on a connected-app product.
-        on = form.get("made_to_order") == "1" or form.get("kind") == "mto"
-        conn, cur = _db()
-        try:
-            if not on:
-                cur.execute("DELETE FROM product_mto WHERE tenant_id=%s AND product_id=%s", (tenant_id, str(product_id)))
-                conn.commit()
-                return
-            try:
-                raw = json.loads(form.get("mto_details") or "[]")
-            except (TypeError, ValueError):
-                raw = []
-            details = [x for x in (clean_detail(d) for d in (raw if isinstance(raw, list) else [])) if x][:MAX_DETAILS]
-            min_qty = _num(form.get("mto_min_qty"), 0, 1e9)
-            lead = _num(form.get("mto_lead_days"), 0, 365)
-            import rfq_price as RP
-            method = "rules" if form.get("mto_price_method") == "rules" and RP.instant_allowed(tenant_id) else "team"
-            cur.execute("""INSERT INTO product_mto (tenant_id, product_id, details, min_qty, lead_days, price_method,
-                                                    updated_by, updated_at)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,NOW())
-                           ON CONFLICT (tenant_id, product_id) DO UPDATE SET details=EXCLUDED.details,
-                                  min_qty=EXCLUDED.min_qty, lead_days=EXCLUDED.lead_days,
-                                  price_method=EXCLUDED.price_method,
-                                  updated_by=EXCLUDED.updated_by, updated_at=NOW()""",
-                        (tenant_id, str(product_id), psycopg2.extras.Json(details), min_qty,
-                         int(lead) if lead is not None else None, method, by_label[:200]))
-            # a rule whose detail was removed, or no longer "Changes the price", goes
-            cur.execute("SELECT rules FROM product_mto WHERE tenant_id=%s AND product_id=%s", (tenant_id, str(product_id)))
-            old = (cur.fetchone() or {}).get("rules") or {}
-            if old:
-                cur.execute("UPDATE product_mto SET rules=%s WHERE tenant_id=%s AND product_id=%s",
-                            (psycopg2.extras.Json(RP.clean_rules(old, details)), tenant_id, str(product_id)))
-            conn.commit()
-        finally:
-            cur.close(); conn.close()
-    except Exception as e:
-        print("⚠️ rfq_agent.save_from_form:", e)
 
-
-def set_switch(tenant_id: int, product_id: str, on: bool, by_label: str) -> bool:
-    """The Made to order switch on My Products & Services (board 1a). Switching
-    off keeps nothing; switching on starts with no details (Set up opens the form)."""
-    ensure_tables()
-    conn, cur = _db()
-    try:
-        cur.execute("SELECT 1 FROM products WHERE tenant_id=%s AND id::text=%s", (tenant_id, str(product_id)))
-        if not cur.fetchone():
-            return False
-        if on:
-            cur.execute("""INSERT INTO product_mto (tenant_id, product_id, updated_by) VALUES (%s,%s,%s)
-                           ON CONFLICT (tenant_id, product_id) DO NOTHING""", (tenant_id, str(product_id), by_label[:200]))
-        else:
-            cur.execute("DELETE FROM product_mto WHERE tenant_id=%s AND product_id=%s", (tenant_id, str(product_id)))
-        conn.commit()
-        return True
-    finally:
-        cur.close(); conn.close()
-
-
-def save_rules(tenant_id: int, product_id: str, raw: dict, by_label: str) -> dict:
-    """RFQ Agent › Price rules: Save. → the stored rules."""
-    import rfq_price as RP
-    ensure_tables()
-    m = get(tenant_id, product_id)
-    if not m:
-        raise ValueError("This product is not made to order.")
-    rules = RP.clean_rules(raw, m.get("details") or [])
-    conn, cur = _db()
-    try:
-        cur.execute("""UPDATE product_mto SET rules=%s, updated_by=%s, updated_at=NOW()
-                        WHERE tenant_id=%s AND product_id=%s""",
-                    (psycopg2.extras.Json(rules), by_label[:200], tenant_id, str(product_id)))
-        conn.commit()
-    finally:
-        cur.close(); conn.close()
-    return rules
 
 
 def rules_price(tenant_id: int, m: dict, ln: dict) -> dict:
     """The price rules' figures for one request line, or {} when the product's
-    price is typed by the team (or the plan has no price rules)."""
+    price is typed by the team. Order-size prices and extras are on every plan (26 Dec 2026)."""
     import rfq_price as RP
-    if not RP.uses_rules(m) or not RP.instant_allowed(tenant_id):
+    if not RP.uses_rules(m):
         return {}
     det = m.get("details") or []
     ans = ln.get("details") or {}
@@ -359,7 +280,7 @@ def read_brief(tenant_id: int) -> str:
                               "worked out from a model or item they name, with that name in brackets)" if d.get("type") == "size"
                               else f" (a number in {d['unit']})" if d.get("type") == "number" and d.get("unit") else "")
                  for d in (m.get("details") or [])]
-        rows.append(f'- "{m["name"]}": details {json.dumps(names)}')
+        rows.append(f'- "{m["name"]}"{"" if m.get("made", True) else " (kept in stock, not made to order)"}: details {json.dumps(names)}')
     return ("\nMADE-TO-ORDER PRODUCTS (made to the customer's own size or design; there is no fixed price):\n"
             + "\n".join(rows) +
             "\nFor these, add an item when the buyer wants one made or quoted, even without asking for a price, "
@@ -471,7 +392,7 @@ def after_change(tenant_id: int, request_id: int, was_collecting: bool) -> None:
                             (qr.due_at(datetime.now(tz), s, tz), request_id))
                 _priced = all(ln.get("price_by") == "rules" for ln in req.get("lines") or [] if ln.get("mto"))
                 qr._event(cur, request_id, "Your AI Agent has every detail it must ask: "
-                          + ("priced from your price rules" if _priced else "ready for the price"),
+                          + ("priced from your order sizes and extras" if _priced else "ready for the price"),
                           qr.AUTO_ACTOR["label"])
                 conn.commit()
             finally:

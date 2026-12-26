@@ -441,13 +441,13 @@
       if(r.got&&r.got.length)line('✓ Collected:',r.got.join(' · '));
       if(r.need&&r.need.length)line('Still needed:',r.need.join(', '));
       if(r.lines&&r.lines.length){
-        var h=document.createElement('span');var hb=document.createElement('b');hb.textContent='Price from your price rules ';h.appendChild(hb);
-        var a=document.createElement('a');a.href='{{ url_for("rfq.price_rules") }}';a.target='_blank';a.rel='noopener';a.textContent='(Price rules)';h.appendChild(a);box.appendChild(h);
+        var h=document.createElement('span');var hb=document.createElement('b');hb.textContent='Price from your order sizes and extras ';h.appendChild(hb);
+        box.appendChild(h);
         var tb=document.createElement('table');
         r.lines.forEach(function(l){var tr=tb.insertRow();tr.insertCell().textContent=l.a;tr.insertCell().textContent=l.b});
         var tt=tb.insertRow();tt.className='tot';tt.insertCell().textContent='Total (excl. VAT)';tt.insertCell().textContent=r.total;
         box.appendChild(tb);
-        line('Quotation:',r.ai_send?'your AI Agent sends it when the customer confirms the details and price.':'waits for your staff to approve it, then your AI Agent sends it (RFQ Agent › Settings).');
+        line('Quotation:','waits for your team to approve it, then your AI Agent sends it.');
       }
       m.appendChild(box);
     });

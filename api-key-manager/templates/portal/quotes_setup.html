@@ -1,0 +1,90 @@
+{% extends "portal/base.html" %}
+{% import "portal/_rx.html" as x %}
+{% block title %}Set up quotations — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-wide{% endblock %}
+{% block head %}{% include "portal/_rx_css.html" %}
+<style>.rx .x-steps button:disabled{cursor:default;opacity:.6}.rx .x-picks form{display:contents}.rx a.x-pick{text-decoration:none;color:inherit;display:block}.rx .x-frame{width:100%;height:720px;border:1px solid #CDD5E1;border-radius:8px;background:#EEF2F7;display:block}.rx .x-logo{max-height:44px;max-width:150px}</style>{% endblock %}
+{% block content %}
+{# RFQ Agent merge, 26 Dec 2026 (mock-up VZKJdNtoNSPKM3gGzSdVKB, Set up). Logic: quote_setup.py #}
+{% set _here = url_for('portal.rfq_setup') %}
+<div class="rx">
+<div class="x-ph"><div class="x-pt"><h1>Set up quotations</h1><p class="x-sub">{{ intro }}</p></div></div>
+<ol class="x-steps">{% for l, s in steps %}{% set k = loop.index %}{% set skip = k == 2 and not fields %}
+<li class="{{ 'x-cur' if k == step else 'x-done' if k < step and not skip }}"><button type="button" {{ 'disabled' if skip }} {{ 'aria-current=step' if k == step }} onclick="location.href='{{ _here }}?step={{ k }}'" data-tip="{{ 'Not needed: your products are used as they are.' if skip else 'Go to step ' ~ k ~ ': ' ~ l|lower ~ '.' }}"><i>{{ '✓' if k < step and not skip else k }}</i><span><b>{{ l }}</b><small>{{ s }}</small></span></button></li>{% endfor %}</ol>
+
+{% if step == 1 %}
+{% call x.sec('Where do your products come from?', 'Choose one place. Your AI Agent reads products and prices from there and nowhere else.') %}
+<div class="x-picks">{% for p in picks %}{% set body %}<b>{{ p.name }}</b><small>{{ p.sub }}</small>{% endset %}
+{% if p.on %}<button type="button" class="x-pick" aria-pressed="true" data-tip="{{ p.tip }}">{{ body }}</button>
+{% elif p.need and not staff_can_open(p.need) %}<button type="button" class="x-pick" disabled data-tip="Ask the account owner to change where products come from.">{{ body }}</button>
+{% elif p.post %}<form method="post" action="{{ p.post }}" onsubmit="return confirm({{ p.ask|tojson|forceescape }})"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ _here }}">{% if p.field %}<input type="hidden" name="{{ p.field[0] }}" value="{{ p.field[1] }}">{% endif %}<button class="x-pick" aria-pressed="false" data-tip="{{ p.tip }}">{{ body }}</button></form>
+{% elif p.href %}<a class="x-pick" href="{{ p.href }}" {% if p.out %}target="_blank" rel="noopener"{% endif %} data-tip="{{ p.tip }}">{{ body }}</a>
+{% else %}<button type="button" class="x-pick" disabled data-tip="{{ p.tip }}">{{ body }}</button>{% endif %}{% endfor %}</div>
+{% if src.hand %}<p class="x-note"><b>You add and change products here in PhiXtra.</b></p>
+{% elif src.key == 'list' %}<p class="x-note"><b>Your uploaded list is used.</b> Upload it again when something changes.</p>
+{% else %}<p class="x-note"><b>{{ src.name }} is the only place to change products.</b> PhiXtra shows them read-only and updates by itself.</p>{% endif %}
+{% endcall %}
+<form method="post"><input type="hidden" name="step" value="1"><div class="x-row x-end">
+{% if src.hand and not own_count %}<button class="x-btn x-pri" data-tip="Opens a new product.">Next: add your products</button>
+{% elif fields %}<button class="x-btn x-pri" data-tip="Goes to step 2.">Next: check your fields</button>
+{% else %}<button class="x-btn x-pri" data-tip="Your products and prices are used as they are, so step 2 is skipped.">Next: approval time</button>{% endif %}</div></form>
+
+{% elif step == 2 %}
+{% if fields == 'hubspot' %}
+<form method="post" action="{{ url_for('hubspot.go_live') }}"><input type="hidden" name="next" value="{{ _here }}?step=3"><input type="hidden" name="back" value="{{ _here }}?step=2">
+<section class="x-card">{{ x.head('Check your fields', 'Your AI Agent looked at your HubSpot products and matched each field it needs.', 'Your own HubSpot fields come in by themselves. You don’t set anything up twice.') }}
+{% if hs.lines %}<table class="x-t">{{ x.th([('PhiXtra needs', 28, 'What your AI Agent must know to quote a product.'), ('Your HubSpot field', 44, 'The field it is read from. Open the list to pick another.'), ('Result', 28, 'Matched means the field was found.')]) }}<tbody>
+{% for ln in hs.lines %}<tr><td><b>{{ ln.label }}</b>{% if ln.tip %}{{ x.tip(ln.tip ~ '.') }}{% endif %}</td><td><select class="x-f" name="map_{{ ln.key }}" aria-label="HubSpot field for {{ ln.label }}" data-tip="Pick another HubSpot field if this one is wrong." {{ 'required' if ln.must }}><option value="">{{ 'Choose a field' if ln.must else 'None' }}</option>{% for c in ln.choices %}<option value="{{ c.name }}" {{ 'selected' if c.name == ln.now }}>{{ c.label }}</option>{% endfor %}</select></td><td>{{ 'Matched' if ln.now else 'Choose a field' if ln.must else 'Not used' }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<div class="x-p"><p>PhiXtra is still reading your HubSpot fields. Open this step again in a minute.</p></div>{% endif %}</section>
+<div class="x-row x-btw"><a class="x-btn" href="{{ _here }}?step=1" data-tip="Goes back to step 1.">Back</a>{% if hs.lines %}<button class="x-btn x-pri" data-tip="Goes to step 3." {{ 'disabled' if not can_fields }}>Fields are right, next</button>{% endif %}</div></form>
+{% else %}
+<section class="x-card">{{ x.head('Check your columns', 'Your AI Agent looked at your sheet and matched each column it needs.', 'Your products are read from ' ~ (sheet.file or src.name) ~ '.') }}
+<table class="x-t">{{ x.th([('PhiXtra needs', 28, 'What your AI Agent must know to quote a product.'), ('Your column', 44, 'The column it is read from.'), ('Result', 28, 'Matched means the column was found.')]) }}<tbody>
+{% for l, must, now in sheet.lines %}<tr><td><b>{{ l }}</b></td><td>{{ now or 'None' }}</td><td>{{ 'Matched' if now else 'Choose a column' if must else 'Not used' }}</td></tr>{% endfor %}</tbody></table>
+<div class="x-p"><a class="x-btn" href="{{ sheet.url }}" data-tip="Opens your sheet’s settings, where you pick another column.">Change a column</a></div></section>
+<form method="post"><input type="hidden" name="step" value="2"><div class="x-row x-btw"><a class="x-btn" href="{{ _here }}?step=1" data-tip="Goes back to step 1.">Back</a><button class="x-btn x-pri" data-tip="Goes to step 3.">Columns are right, next</button></div></form>
+{% endif %}
+
+{% elif step == 3 %}
+<form method="post"><input type="hidden" name="step" value="3">
+{% include "portal/_rx_approval.html" %}
+<div class="x-row x-btw"><a class="x-btn" href="{{ _here }}?step={{ 2 if fields else 1 }}" data-tip="Goes back to step {{ 2 if fields else 1 }}.">Back</a><button class="x-btn x-pri" data-tip="Goes to step 4.">Next: your details</button></div></form>
+
+{% else %}
+<form method="post" id="suForm" enctype="multipart/form-data"><input type="hidden" name="step" value="4">
+<div class="x-two"><div class="x-col" style="flex:1 1 400px">
+{% call x.sec('Your details', 'These print at the top and bottom of every quotation.') %}
+{% set ro = not is_owner %}
+<div class="x-row">{{ x.fld('Business name', 'biz_name', d.name, 'Printed at the top of every quotation.' if not ro else 'Only the account owner can change this.', ro=ro, attrs='maxlength="200"') }}
+{{ x.fld('Address', 'biz_line1', d.line1, 'Printed under your business name.' if not ro else 'Only the account owner can change this.', ro=ro, attrs='maxlength="200"') }}</div>
+<div class="x-row">{{ x.fld('Town or city', 'biz_city', d.city, 'Printed after your address.', ro=ro, attrs='maxlength="100"') }}
+{{ x.fld('Postcode', 'biz_postcode', d.postcode, 'Printed after your town or city.', ro=ro, attrs='maxlength="20"') }}
+{% if ro %}{{ x.fld('Country', 'biz_country_ro', countries|selectattr(0, 'equalto', d.country)|map(attribute=1)|first|default(''), 'Printed at the end of your address.', ro=true) }}{% else %}{{ x.sel('Country', 'biz_country', countries, d.country, 'Printed at the end of your address.') }}{% endif %}</div>
+<div class="x-row">{{ x.fld('Email on quotations', 'email', s.email, 'Buyers reply to this address.', ty='email', attrs='maxlength="160"') }}
+{{ x.fld('Payment terms', 'payment_terms', s.payment_terms, 'Printed under How to accept. Your AI Agent gives buyers the same terms.', ph='30 days from invoice', attrs='maxlength="300"') }}</div>
+<div class="x-row">{{ x.area('Bank details', 'bank_details', s.bank_details, 'Printed at the bottom of the quotation.', rows=2, ph='Bank, sort code, account number', attrs='maxlength="600"') }}</div>
+<div class="x-row">{{ x.fld('Valid for (days)', 'valid_days', s.valid_days, 'How long a buyer can accept a quotation.', ty='number', attrs='min="1" max="365"') }}</div>
+<div class="x-row"><input type="file" name="logo" id="suLogo" accept="image/png,image/jpeg,image/webp" hidden aria-label="Logo file"><button type="button" class="x-btn" id="suUp" data-tip="PNG or JPG, up to 3 MB. Without a logo, your initials show.">Upload logo</button>
+{% if s.has_logo %}<img class="x-logo" src="{{ url_for('portal.quotes_design_logo') }}" alt="Your logo">{% else %}<span class="x-sub">No logo yet: your initials show.</span>{% endif %}</div>
+{% endcall %}</div>
+<div class="x-col" style="flex:1 1 330px"><h2 class="x-cap">Your quotation{{ x.tip('The real document your buyers get.') }}</h2>
+<iframe class="x-frame" id="suPrev" title="Your quotation" sandbox="allow-same-origin" srcdoc="{{ preview_html|e }}"></iframe></div></div>
+<div class="x-row x-btw"><a class="x-btn" href="{{ _here }}?step=3" data-tip="Goes back to step 3.">Back</a><button class="x-btn x-pri" name="finish" value="1" data-tip="Opens Requests. Your AI Agent starts drafting quotations.">Finish set-up</button></div></form>
+<script>
+(function () {
+  var f = document.getElementById('suForm'), p = document.getElementById('suPrev'), l = document.getElementById('suLogo'), t
+  document.getElementById('suUp').addEventListener('click', function () { l.click() })
+  l.addEventListener('change', function () { if (l.files.length) f.submit() })
+  f.addEventListener('input', function (e) {
+    if (e.target === l) return
+    clearTimeout(t); t = setTimeout(function () {
+      var d = new FormData(f); d.delete('logo')
+      fetch({{ url_for('portal.rfq_setup_preview')|tojson }}, {method: 'POST', body: d, credentials: 'same-origin'}).then(function (r) { return r.ok ? r.text() : '' }).then(function (h) { if (h) p.srcdoc = h }).catch(function () {})
+    }, 400)
+  })
+})()
+</script>
+{% endif %}
+</div>
+{{ x.js() }}
+{% endblock %}

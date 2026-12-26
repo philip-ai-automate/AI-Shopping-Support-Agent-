@@ -1,15 +1,14 @@
 """
 due_again.py — Enquiry to order, step 5 "Due again" (9 Dec 2026).
 
-A past customer is due to order again when their usual time between orders
-has passed. Worked out only from the business's own Won opportunities: a
-customer (same company, else same email, else same WhatsApp / phone number)
-with at least two Won orders has a usual gap (the middle one of the gaps
-between orders). Once that gap has passed since the last Won order, and the
-customer has nothing open, PhiXtra adds a new opportunity at Due again,
-assigned to whoever had the last order. The AI Agent follow-ups then write a
-follow-up for staff to approve (stage_followups "due_again"). Nothing is sent
-here. Once a day; never twice for the same last order.
+A past customer is due to order again when the business's own number of days
+since their last order has passed (Follow-up settings › Time to order again,
+26 Dec 2026; before that, their usual time between orders). Read from the
+business's own Won opportunities, per customer (same company, else same email,
+else same WhatsApp / phone number). When the customer has nothing open, PhiXtra
+adds a new opportunity at Due again, assigned to whoever had the last order, and
+that person is reminded in Follow-ups › Needs your team. Nothing is sent to the
+customer. Once a day; never twice for the same last order.
 """
 import re
 from datetime import date
@@ -18,7 +17,7 @@ import psycopg2.extras
 
 from db import get_db_connection
 
-MIN_GAP_DAYS = 7          # gaps shorter than a week are one order split in parts, not a habit
+LATE_DAYS = 14            # passed longer ago than this (e.g. just switched on): not started
 MAX_PER_RUN = 500
 
 
@@ -54,18 +53,14 @@ def customer_key(r: dict) -> str:
     return ("p" + d[-10:]) if len(d) >= 8 else ""
 
 
-def usual_gap(days: list) -> int:
-    """The middle gap between orders (days), or 0 if there is no habit yet."""
-    days = sorted(set(days))
-    gaps = sorted(b - a for a, b in zip(days, days[1:]) if (b - a) >= MIN_GAP_DAYS)
-    if not gaps:
-        return 0
-    return gaps[len(gaps) // 2]
-
-
 def find_due(cur, tenant_id: int, today: date = None) -> list:
     """Customers due again: [{key, last (won row), gap, due_on}]."""
     today = today or date.today()
+    import stage_followups as SF
+    conf = SF.settings(tenant_id)["stages"]["due_again"]
+    if not conf["on"]:
+        return []
+    gap = conf["days"][0]
     cur.execute("""SELECT id, customer_name, contact_person, email, phone, whatsapp_number, wa_contact_id,
                           company_id, assigned_key, assigned_to, currency, product_interest, contact_channel,
                           COALESCE(won_date, updated_at::date, created_at::date) AS won_on
@@ -98,15 +93,10 @@ def find_due(cur, tenant_id: int, today: date = None) -> list:
                 made[k] = max(made.get(k) or r["made_on"], r["made_on"])
     out = []
     for k, rows in groups.items():
-        if len(rows) < 2:
-            continue
         rows.sort(key=lambda r: r["won_on"])
-        gap = usual_gap([r["won_on"].toordinal() for r in rows])
-        if not gap:
-            continue
         last = rows[-1]
         due_on = date.fromordinal(last["won_on"].toordinal() + gap)
-        if due_on > today:
+        if due_on > today or (today - due_on).days > LATE_DAYS:
             continue
         other = {"e" + last["email"].strip().lower()} if (last.get("email") or "").strip() else set()
         d = _digits(last.get("whatsapp_number")) or _digits(last.get("phone"))
@@ -132,8 +122,8 @@ def add(cur, tenant_id: int, item: dict) -> int:
                  last.get("assigned_key"), last.get("assigned_to"), last.get("currency"),
                  last.get("product_interest"), last.get("contact_channel")))
     lead_id = cur.fetchone()["id"]
-    note = (f"Moved by itself: usually orders about every {item['gap']} days "
-            f"({item['orders']} orders); last order {last['won_on'].strftime('%d %b %Y')}.")
+    note = (f"Moved by itself: {item['gap']} days since the last order "
+            f"({last['won_on'].strftime('%d %b %Y')}).")
     cur.execute("""INSERT INTO merchant_pipeline_stage_history (lead_id, from_stage, to_stage, changed_by, notes)
                    VALUES (%s, NULL, 'due_again', 'PhiXtra', %s)""", (lead_id, note))
     return lead_id

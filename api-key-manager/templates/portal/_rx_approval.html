@@ -1,0 +1,35 @@
+{# Approval time: Quotation settings › Approval and Set up quotations, step 3 (26 Dec 2026). #}
+{% import "portal/_rx.html" as x %}
+{% set _m = ap_rules.mins if ap_rules.set else none %}{% set _chips = [(30, '30 minutes'), (60, '1 hour'), (120, '2 hours'), (240, '4 hours')] %}
+<div class="x-two"><div class="x-col" style="flex:3 1 460px">
+{% call x.sec('How long does your team need to approve a quotation?', 'Required. Your AI Agent tells the buyer a real time worked out from this.') %}
+<div class="x-row" role="group" aria-label="Approval time">
+<input type="hidden" name="approve_mins" id="apMins" value="{{ _m or '' }}">
+{% for m, l in _chips %}<button type="button" class="x-btn x-chip" data-apt="{{ m }}" aria-pressed="{{ 'true' if _m == m else 'false' }}" data-tip="Buyers are told {{ l }}, counted in your working hours.">{{ l }}</button>{% endfor %}
+<span class="x-oth"><input class="x-f" type="number" min="5" max="2400" name="approve_other" id="apOther" value="{{ _m if _m and _m not in (30, 60, 120, 240) else '' }}" aria-label="Other time in minutes" placeholder="Other" data-tip="Type any other time, in minutes."> minutes</span></div>
+<p><b>Working hours:</b> {{ ap_week }}.{{ x.tip('These are the hours you set in Set up your AI Agent. Change them there.' if ap_rules.from_setup else 'Set your own hours in Set up your AI Agent, and they are used here.') }} <a class="x-lk" href="{{ url_for('about.page') }}#sec-hours" data-tip="Opens Set up your AI Agent.">Change</a></p>
+<div class="x-row">{{ x.sel('First approver', 'approve_first', ([] if s.approve_first else [('', 'Choose a person')]) + ap_people, s.approve_first, 'Gets every quotation first. The time starts when it arrives.') }}
+{{ x.sel('Backup approver', 'approve_backup', [('', 'Nobody')] + ap_people, s.approve_backup, 'Also asked when the time is nearly up.') }}</div>
+{% endcall %}</div>
+<div class="x-col" style="flex:2 1 300px">
+{% call x.sec('Alerts to your team', 'Worked out from your approval time. They go in the app and by email.') %}<ul class="x-hist" id="apAlerts">{% for a, b in ap_examples.alerts %}<li><time>{{ a }}</time><span>{{ b }}</span></li>{% endfor %}</ul>{% endcall %}
+{% call x.sec('What the buyer is told', 'Your AI Agent uses your working hours, so a buyer who writes at night gets a true time.') %}<div id="apTold" class="x-col">{% for a, b in ap_examples.told %}<p><b>Asked {{ a }}:</b> “{{ b }}”</p>{% endfor %}</div>{% endcall %}
+</div></div>
+<script>
+(function () {
+  var h = document.getElementById('apMins'), o = document.getElementById('apOther'), chips = document.querySelectorAll('[data-apt]')
+  function esc(s) { var d = document.createElement('i'); d.textContent = s; return d.innerHTML }
+  function draw() {
+    var m = o.value || h.value
+    chips.forEach(function (c) { c.setAttribute('aria-pressed', !o.value && c.dataset.apt === h.value ? 'true' : 'false') })
+    if (!m) return
+    fetch({{ url_for('portal.quotes_approval_example')|tojson }} + '?mins=' + encodeURIComponent(m), {credentials: 'same-origin'}).then(function (r) { return r.json() }).then(function (d) {
+      if (!d.ok) return
+      document.getElementById('apAlerts').innerHTML = d.alerts.map(function (a) { return '<li><time>' + esc(a[0]) + '</time><span>' + esc(a[1]) + '</span></li>' }).join('')
+      document.getElementById('apTold').innerHTML = d.told.map(function (a) { return '<p><b>Asked ' + esc(a[0]) + ':</b> “' + esc(a[1]) + '”</p>' }).join('')
+    }).catch(function () {})
+  }
+  chips.forEach(function (c) { c.addEventListener('click', function () { h.value = c.dataset.apt; o.value = ''; draw() }) })
+  o.addEventListener('input', draw)
+})()
+</script>

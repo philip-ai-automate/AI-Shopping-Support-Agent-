@@ -39,7 +39,7 @@
     <button type="button" class="btn btn-sm" id="fitAdd" style="margin-top:10px" title="Add another detail, for example Material or Part number">+ Add detail</button>
     <p class="muted" style="font-size:12.5px;line-height:1.5;margin:12px 0">
       {% if fit_category %}Must-confirm details for {{ fit_category }} are set in{% else %}Give this item a category to choose its must-confirm details in{% endif %}
-      <a href="{{ url_for('portal.quotes_settings') }}#photo-enquiries">Quotation settings › Image to Quotation</a>.</p>
+      <a href="{{ url_for('portal.quotes_settings', tab='general') }}">Quotation settings › General</a>.</p>
     <button type="submit" class="btn btn-primary" title="Save the fit details for this item">Save fit details</button>
   </form>
 </div>

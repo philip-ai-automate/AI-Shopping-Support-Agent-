@@ -178,7 +178,7 @@
         <li>Press Save.</li></ol>
        <p>To turn the chat off, go to the same place, switch PhiXtra chat off and press Save.</p>
       </div></details></div><div id="h-cact"><button class="btn sec" id="b-chat">Turn on</button></div></li>
-    <li id="h-quotes" class="hide"><div class="n">3</div><div class="t"><b>Quotations <span class="tag">B2B</span></b><span id="h-qtext">Quote requests from your buyers arrive in Quotations › Requests.</span><span class="more hide" id="h-qerr" style="color:#8e1f0b"></span><span class="more hide" id="h-buyers"></span></div><div id="h-qact"><button class="btn sec" data-open="/quotations/requests">Open</button></div></li>
+    <li id="h-quotes" class="hide"><div class="n">3</div><div class="t"><b>Quotations <span class="tag">B2B</span></b><span id="h-qtext">Quote requests from your buyers arrive in RFQ Agent › Requests.</span><span class="more hide" id="h-qerr" style="color:#8e1f0b"></span><span class="more hide" id="h-buyers"></span></div><div id="h-qact"><button class="btn sec" data-open="/quotations/requests">Open</button></div></li>
     <li><div class="n" id="h-wa-n">3</div><div class="t"><b>WhatsApp and email</b><span>Connect your WhatsApp number and email in your PhiXtra account.</span></div><button class="btn sec" data-open="/dashboard">Open PhiXtra</button></li>
    </ul>
   </div>
@@ -340,7 +340,7 @@
         : function () { this.dataset.open = '/billing/plans'; openPhx.call(this); };
       return;
     } else {
-      t.textContent = 'Quote requests from your buyers arrive in Quotations › Requests.';
+      t.textContent = 'Quote requests from your buyers arrive in RFQ Agent › Requests.';
       a.innerHTML = '<button class="btn sec" data-open="/quotations/requests">Open</button>';
     }
     a.querySelectorAll('[data-open]').forEach(b => b.onclick = openPhx);

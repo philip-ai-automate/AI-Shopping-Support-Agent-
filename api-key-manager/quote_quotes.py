@@ -27,7 +27,7 @@ import quote_design as qd
 import selling_currency
 import quote_requests as qr
 
-MAX_LINES = 200
+MAX_LINES = 1000
 TAX_DEFAULT = {"name": "VAT", "rate": 0, "reason": ""}
 
 
@@ -198,6 +198,8 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
             data.pop("ai_draft", None)
             data.pop("approval", None)   # a new version needs its own approval
             data.pop("price_changes", None)
+            for k in ("reminders", "ai_sent", "sent_text_enc"):      # they belong to the version that was sent
+                data.pop(k, None)
             for ln in data.get("lines") or []:
                 for k in ("ai", "ai_suggest", "ai_suggest_why"):
                     ln.pop(k, None)
@@ -1633,6 +1635,10 @@ def _send(tenant_id, q, req, via, to, subject, message, actor) -> tuple:
         cur.execute("""UPDATE quotations SET status='sent', pdf=%s, total=%s, sent_at=NOW(), sent_via=%s, sent_to=%s,
                               sent_by=%s, updated_at=NOW() WHERE id=%s AND status='sending'""",
                     (psycopg2.Binary(pdf), doc["total"], via, to[:255], actor["label"][:200], qid))
+        cur.execute("UPDATE quotations SET data = data || %s WHERE id=%s",       # shown on its Sent page (26 Dec 2026)
+                    (psycopg2.extras.Json({"sent_text_enc": data_crypto.enc(message or "")}), qid))
+        import quote_reminders as _QM      # approving a quotation covers its reminders (26 Dec 2026)
+        _QM.cover(cur, tenant_id, qid)
         if q["version"] > 1:
             cur.execute("""UPDATE quotations SET status='superseded', updated_at=NOW()
                             WHERE tenant_id=%s AND request_id=%s AND status='sent' AND id<>%s""",

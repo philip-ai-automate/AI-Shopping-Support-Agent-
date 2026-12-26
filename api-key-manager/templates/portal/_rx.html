@@ -1,0 +1,42 @@
+{# RFQ Agent merge (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB): the pieces its pages are made of.
+   {% import "portal/_rx.html" as x %} · CSS: _rx_css.html · tooltips: x.js() once at the end. #}
+{% macro tip(t) %}<button type="button" class="x-tip" data-tip="{{ t }}" aria-label="{{ t }}">i</button>{% endmacro %}
+{% macro th(cols) %}<thead><tr>{% for c, w, t in cols %}<th scope="col" style="width:{{ w }}%">{{ c }}{{ tip(t) if c }}</th>{% endfor %}</tr></thead>{% endmacro %}
+{% macro head(h, t, s='') %}<div class="x-p"><h2>{{ h }}{{ tip(t) }}</h2>{% if s %}<p class="x-sub">{{ s }}</p>{% endif %}</div>{% endmacro %}
+{% macro sec(h, t, s='', attrs='') %}<section class="x-card" {{ attrs|safe }}><div class="x-p x-col"><div><h2>{{ h }}{{ tip(t) }}</h2>{% if s %}<p class="x-sub">{{ s }}</p>{% endif %}</div>{{ caller() }}</div></section>{% endmacro %}
+{% macro fld(l, name, v, t, ty='text', ro=false, ph='', attrs='') %}<div class="x-fl"><label for="x-{{ name }}">{{ l }}</label>{{ tip(t) }}<input id="x-{{ name }}" name="{{ name }}" type="{{ ty }}" class="x-f{{ ' x-ro' if ro }}" value="{{ v if v is not none else '' }}" placeholder="{{ ph }}" {{ 'readonly' if ro }} {{ attrs|safe }}></div>{% endmacro %}
+{% macro sel(l, name, opts, v, t, attrs='') %}<div class="x-fl"><label for="x-{{ name }}">{{ l }}</label>{{ tip(t) }}<select id="x-{{ name }}" name="{{ name }}" class="x-f" {{ attrs|safe }}>{% for k, w in opts %}<option value="{{ k }}" {{ 'selected' if k|string == v|string }}>{{ w }}</option>{% endfor %}</select></div>{% endmacro %}
+{% macro area(l, name, v, t, rows=3, ph='', attrs='') %}<div class="x-fl" style="flex-basis:100%"><label for="x-{{ name }}">{{ l }}</label>{{ tip(t) }}<textarea id="x-{{ name }}" name="{{ name }}" class="x-f" rows="{{ rows }}" placeholder="{{ ph }}" {{ attrs|safe }}>{{ v or '' }}</textarea></div>{% endmacro %}
+{% macro rad(name, val, l, t, on=false, attrs='') %}<div class="x-ck"><input type="radio" id="x-{{ name }}-{{ val }}" name="{{ name }}" value="{{ val }}" {{ 'checked' if on }} {{ attrs|safe }}><label for="x-{{ name }}-{{ val }}">{{ l }}</label>{{ tip(t) }}</div>{% endmacro %}
+{% macro chk(name, l, t, on=false, attrs='', val='1') %}<div class="x-ck"><input type="checkbox" id="x-{{ name }}-{{ val }}" name="{{ name }}" value="{{ val }}" {{ 'checked' if on }} {{ attrs|safe }}><label for="x-{{ name }}-{{ val }}">{{ l }}</label>{{ tip(t) }}</div>{% endmacro %}
+{% macro dl(rows) %}<dl class="x-dl">{% for a, v in rows if v %}<div><dt>{{ a }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>{% endmacro %}
+{% macro js() %}
+<script>
+(function () {
+  if (window._rxTips) return; window._rxTips = 1;
+  /* on a phone each table row is a card: every cell carries its column's name */
+  window.rxCells = function (root) {
+    (root || document).querySelectorAll('.rx .x-t').forEach(function (t) {
+      var h = [].map.call(t.querySelectorAll('thead th'), function (c) { return (c.firstChild && c.firstChild.nodeType === 3 ? c.firstChild.textContent : '').trim() });
+      t.querySelectorAll('tbody tr').forEach(function (r) { [].forEach.call(r.children, function (c, i) {
+        if (c.hasAttribute('data-l') || c.colSpan > 1) return; c.setAttribute('data-l', h[i] || '');
+        var w = document.createElement('div'); w.className = 'x-cv'; while (c.firstChild) w.appendChild(c.firstChild);
+        if (!w.textContent.trim() && !w.querySelector('input,select,button,img,a')) w.textContent = ''; c.appendChild(w) }) }) }) };
+  rxCells();
+  var box;
+  function hide() { if (box) { box.remove(); box = null } }
+  function show(el) {
+    hide(); var t = el.getAttribute('data-tip'); if (!t) return;
+    box = document.createElement('div'); box.id = 'x-tt'; box.setAttribute('role', 'tooltip'); box.textContent = t; document.body.appendChild(box);
+    var r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+    box.style.left = Math.max(8, Math.min(innerWidth - b.width - 8, r.left + r.width / 2 - b.width / 2)) + 'px';
+    box.style.top = (r.bottom + b.height + 12 < innerHeight ? r.bottom + 8 : r.top - b.height - 8) + 'px';
+  }
+  document.addEventListener('mouseover', function (e) { var el = e.target.closest && e.target.closest('[data-tip]'); el ? show(el) : hide() });
+  document.addEventListener('focusin', function (e) { var el = e.target.closest && e.target.closest('[data-tip]'); if (el && el.matches(':focus-visible')) show(el) });
+  document.addEventListener('focusout', hide); window.addEventListener('scroll', hide, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide() });
+  document.addEventListener('click', function (e) { var el = e.target.closest && e.target.closest('.x-tip'); if (el) { e.preventDefault(); show(el) } });
+})();
+</script>
+{% endmacro %}

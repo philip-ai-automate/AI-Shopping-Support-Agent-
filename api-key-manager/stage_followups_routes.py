@@ -492,3 +492,26 @@ def fu_read(item_id: int):
                            pos=(pos + 1) if pos is not None else None, total=len(urls), nxt=nxt,
                            since_words=since_words, late=late,
                            may=_may_decide(tid, item, me), is_open=item["status"] in ("waiting", "todo"))
+
+
+@sfu_bp.route("/follow-ups/ai/<int:item_id>/talk")
+@team_feature(FU_VIEW)
+def fu_talk(item_id):
+    """The last messages with this customer, shown beside the follow-up (26 Dec 2026)."""
+    customer, tid, me, err = _fu_guard()
+    if err:
+        return err
+    from portal_routes import _lead_visible
+    it = SE.get(tid, item_id)
+    if not it or not _lead_visible(tid, it["lead_id"]):
+        return jsonify({"ok": False, "error": "This follow-up is no longer there."}), 404
+    import sfu_send
+    conn, cur = SE._db()
+    try:
+        lead = sfu_send._lead(cur, tid, it["lead_id"])
+        sit = SE.situation(cur, tid, lead) if lead else {"convo": []}
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    return jsonify({"ok": True, "talk": [{"in": m["by"] == "customer", "text": (m["text"] or "")[:400]}
+                                         for m in sit["convo"] if m.get("text") and m["by"] != "team_note"][-4:]})

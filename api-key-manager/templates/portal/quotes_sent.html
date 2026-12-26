@@ -1,0 +1,24 @@
+{% extends "portal/base.html" %}
+{# Approved and sent (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB, screen quotation-sent). #}
+{% import "portal/_rx.html" as x %}
+{% import "portal/_rfq_bits.html" as b with context %}
+{% block title %}Quotation {{ qq.full_number(q) }} · {{ buyer }} — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-wide{% endblock %}
+{% block head %}{% include "portal/_rx_css.html" %}{% endblock %}
+{% block content %}
+{% set pdf = url_for('portal.quotes_quotation_pdf', qid=q.id) %}
+<div class="rx">
+  <div class="x-ph"><div class="x-bk"><a class="x-lk" href="{{ url_for('portal.quotes_request_detail', request_id=req.id) }}" data-tip="Back to the request.">← R-{{ req.ref_no }}</a></div>
+    <div class="x-pt"><h1>Quotation {{ q.number }}{{ ' v%d' % q.version if q.version > 1 }} {{ 'was replaced' if q.status == 'superseded' else 'is being sent' if q.status == 'sending' else 'is sent' }}</h1><p class="x-sub">{{ sub }}</p></div>
+    <div class="x-row">{% if live_url %}<a class="x-btn" href="{{ live_url }}" target="_blank" rel="noopener" data-tip="Opens the buyer’s side.">See what the buyer gets</a>{% endif %}<a class="x-btn x-pri" href="{{ url_for('portal.quotes_requests') }}" data-tip="Shows all requests.">Back to Requests</a></div></div>
+  <div class="x-two">
+    <div class="x-col" style="flex:1 1 420px">
+      {% call x.sec('Sent to the buyer', 'The message that went with the quotation.') %}{% if words %}{{ b.chat([{'in': False, 'text': words}]) }}{% else %}<p>It went {{ 'by email' if q.sent_via == 'email' else 'in the website chat' if q.sent_via == 'chat' else 'on WhatsApp' }} to {{ q.sent_to }}.</p>{% endif %}
+        <div class="x-row"><a class="x-u" href="{{ pdf }}" target="_blank" rel="noopener" data-tip="The document, kept exactly as sent.">{{ qq.full_number(q) }} PDF</a></div>{% endcall %}
+      {% if nexts %}{% call x.sec('What happens next', 'No work for you unless the buyer asks something.') %}<ul class="x-hist">{% for a, v in nexts %}<li><time>{{ a }}</time><span>{{ v }}</span></li>{% endfor %}</ul>{% endcall %}{% endif %}
+    </div>
+    <div class="x-col" style="flex:1 1 320px">{% call b.doc(url_for('portal.quotes_quotation_document', qid=q.id), 'The document sent') %}A change makes a new version. The PDF is kept exactly as sent.{% endcall %}</div>
+  </div>
+</div>
+{{ x.js() }}
+{% endblock %}

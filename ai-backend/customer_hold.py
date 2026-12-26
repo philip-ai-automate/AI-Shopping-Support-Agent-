@@ -67,9 +67,9 @@ def without_when(statuses: list) -> list:
 
 def without_time(text: str) -> str:
     """The quotation rules without the time the business normally gives."""
-    text = re.sub(r"tell them their request has gone to the sales team and the quotation will be sent to them [^.]*\.",
-                  "say the team will review it and that you will send their quotation here once it is ready.", text)
-    text = re.sub(r"who is preparing the quotation\. If they ask about it, say it is being prepared and will be sent to them\.",
+    text = re.sub(r"tell them, in their language, that you are preparing their quotation.*?This is not a hand-over",
+                  "say the team will review it and that you will send their quotation here once it is ready. This is not a hand-over", text)
+    text = re.sub(r"who is preparing the quotation\. If they ask about it, say it is being prepared and will be sent to them[^.]*\.(?: Say this time exactly as written here\.)?",
                   "who will review it. If they ask about it, say the team will review it and that you will send the quotation "
                   "here once it is ready.", text)
     return text.replace("Say the team checks the quotation before it is sent.",

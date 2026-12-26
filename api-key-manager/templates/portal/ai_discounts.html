@@ -138,7 +138,7 @@
 
   {% if state == 'b2b' %}
     <div class="dc-banner info">Discounts in chat is for Retail plans. Your trade buyers get their price through a quotation.</div>
-    <div class="dc-actions"><a class="btn btn-secondary" href="{{ url_for('portal.quotes_requests') }}">Go to Quotations</a></div>
+    <div class="dc-actions"><a class="btn btn-secondary" href="{{ url_for('portal.quotes_requests') }}">Go to Requests</a></div>
   {% elif state == 'free' %}
     <div class="dc-banner info">Discounts in chat comes with Retail Starter and above.</div>
     <div class="dc-actions"><a class="btn btn-primary" href="{{ plans_url }}" target="_top" rel="noopener">See plans</a></div>

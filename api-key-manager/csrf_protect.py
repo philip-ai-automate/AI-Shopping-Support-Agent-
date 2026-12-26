@@ -61,8 +61,6 @@ EXEMPT = {
     "portal.internal_fw_checkout_link": "Bearer PHIXTRA_INTERNAL_TOKEN",
     "portal.internal_inbox_waiting": "Bearer PHIXTRA_INTERNAL_TOKEN (gateway: iPhone app icon number)",
     "portal.internal_photo_intake_on": "Bearer PHIXTRA_INTERNAL_TOKEN (photo intake, 13 Dec 2026)",
-    "rfq.internal_rfq_ai_send_check": "Bearer PHIXTRA_INTERNAL_TOKEN (RFQ Agent AI sends, 18 Dec 2026)",
-    "rfq.internal_rfq_ai_send_go": "Bearer PHIXTRA_INTERNAL_TOKEN (RFQ Agent AI sends, 18 Dec 2026)",
     "portal.internal_photo_intake_add": "Bearer PHIXTRA_INTERNAL_TOKEN (photo intake, 13 Dec 2026)",
     "portal.internal_photo_intake_close": "Bearer PHIXTRA_INTERNAL_TOKEN (photo intake, 13 Dec 2026)",
     "portal.internal_photo_intake_answer": "Bearer PHIXTRA_INTERNAL_TOKEN (photo intake reply check, 13 Dec 2026)",

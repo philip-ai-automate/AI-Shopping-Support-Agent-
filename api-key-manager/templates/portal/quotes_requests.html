@@ -1,93 +1,41 @@
 {% extends "portal/base.html" %}
-{% block title %}Requests to quote — PhiXtra Portal{% endblock %}
+{% import "portal/_rx.html" as x %}
+{% block title %}Requests — PhiXtra Portal{% endblock %}
 {% block wrap_class %}page-wide{% endblock %}
-{% block head %}{% include "portal/_quotes_css.html" %}{% endblock %}
+{% block head %}{% include "portal/_rx_css.html" %}{% endblock %}
 {% block content %}
-<div class="qt">
-  <div class="qt-top">
-    <div>
-      <h1>Requests to quote</h1>
-      <div class="qt-sub">Buyers waiting for a quotation. Once it is sent, follow the deal in <a href="{{ url_for('portal.sales_pipeline') }}">Sales Pipeline</a>. Your AI Agent drafts a quote for each request: click a request to check and approve it, and your AI Agent sends it.
-        Target: {{ target_words[s.target]|lower }} (working hours).</div>
-    </div>
-    <a class="qt-btn dark" href="{{ url_for('portal.quotes_request_new') }}">+ New request</a>
+{% set m = (k.median_secs / 60)|round|int if k.median_secs is not none else none %}
+<div class="rx">
+  <div class="x-ph">
+    <div class="x-pt"><h1>Requests</h1><p class="x-sub">Every request for a quotation, from every channel. Your AI Agent drafts it, you approve it, your AI Agent sends it.</p></div>
+    <div class="x-row"><a class="x-btn x-pri" href="{{ url_for('portal.quotes_request_new') }}" data-tip="Add a request that came by phone or in person.">+ New request</a></div>
   </div>
-  {% if to_approve %}
-  <div class="qt-card" style="border-color:#0B1D40">
-    <b style="font-size:14px;color:var(--navy)">Waiting for your approval</b>
-    {% for a in to_approve %}<a class="qt-ai" style="display:flex;justify-content:space-between;gap:10px;text-decoration:none;color:inherit" href="{{ url_for('portal.quotes_quotation', qid=a.qid) }}">
-      <span><b style="display:inline">{{ a.number }} · {{ a.buyer }}</b> — {{ a.asked_by }} asks: {{ a.reasons|join('; ') }}</span><span style="font-weight:700;white-space:nowrap">Open →</span></a>{% endfor %}
+  <div class="x-grid x-k3">
+    {% for a, v, t in [('Waiting for approval', counts.approve, 'Drafts ready for you to check and approve.'), ('Requests this month', k.requests or 0, 'Every request received since the 1st.'),
+                       ('Usual time to send', ('–' if m is none else m ~ ' min' if m < 60 else (m / 60)|round(1) ~ ' hours' if m < 2880 else (m / 1440)|round|int ~ ' days'), 'The middle time from request to quotation sent.')] %}
+    <section class="x-card"><div class="x-p"><p class="x-sub">{{ a }}{{ x.tip(t) }}</p><p class="x-num">{{ v }}</p></div></section>{% endfor %}
   </div>
-  {% endif %}
-
-  <div class="qt-kpis">
-    <div class="qt-kpi"><span class="qt-kl">Requests this month</span><span class="qt-kv">{{ k.requests or 0 }}</span>
-      <span class="qt-small">{% for c, n in k.by_channel %}{{ n }} {{ c|lower }}{% if not loop.last %} · {% endif %}{% else %}None yet{% endfor %}</span></div>
-    <div class="qt-kpi"><span class="qt-kl">Request to quote sent</span>
-      <span class="qt-kv">{% if k.median_secs is not none %}{% set m = (k.median_secs / 60)|round|int %}{% if m < 60 %}{{ m }} min{% elif m < 2880 %}{{ (m / 60)|round(1) }} h{% else %}{{ (m / 1440)|round|int }} days{% endif %}{% else %}—{% endif %}</span>
-      <span class="qt-small">median{% if k.quoted %} · {{ k.on_time }} of {{ k.quoted }} on time{% endif %}</span></div>
-    <div class="qt-kpi"><span class="qt-kl">Waiting to be quoted</span><span class="qt-kv">{{ counts.to_quote }}</span>
-      <span class="qt-small">Sent, won and lost: <a href="{{ url_for('portal.sales_pipeline') }}">Sales Pipeline</a></span></div>
-  </div>
-
-  <div class="qt-card">
-    <div class="qt-row">
-      <b style="font-size:14px">To quote · {{ counts.to_quote }}</b>
-      <form method="get" class="qt-btns" style="margin:0">
-        <input type="hidden" name="status" value="{{ status }}">
-        <span style="position:relative;display:inline-block;max-width:100%"><input type="search" id="rqQ" name="q" value="{{ q }}" placeholder="Buyer, email, R-1001 or quote no." aria-label="Search requests"
-               style="font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-height:38px;width:250px;max-width:100%;margin:0"></span>
-      </form>
-    </div>
-
+  <section class="x-card">
+    <nav class="x-tabs" aria-label="Stages">{% for key, l, t in tabs %}<a class="x-tab" href="{{ url_for('portal.quotes_requests', tab=key if key != 'all' else none, q=q or none) }}" {% if key == tab %}aria-current="page"{% endif %} data-tip="{{ t }}">{{ l }} <span class="x-pill">{{ counts[key] }}</span></a>{% endfor %}</nav>
+    <form method="get" role="search"><div class="x-p">{% if tab != 'all' %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+      <span style="display:block;max-width:420px;position:relative"><input type="search" class="x-f" id="rqQ" name="q" value="{{ q }}" aria-label="Search requests" placeholder="Search by buyer, company, product or number" data-tip="Type a name, a product, or a number such as R-1042."></span></div></form>
     {% if rows %}
-    <div class="qt-scroll"><table>
-      <thead><tr><th>Request</th><th>Buyer</th><th>Came in by</th>
-        {% if status == 'to_quote' %}<th class="r">Estimate</th><th>Time left</th>
-        {% elif status == 'quote_sent' %}<th class="r">Quote</th><th>Sent</th><th>Valid until</th>
-        {% else %}<th class="r">Value</th><th>Result</th>{% endif %}
-        <th>Salesperson</th>{% if status == 'to_quote' %}<th>Action</th>{% endif %}</tr></thead>
-      <tbody>
-      {% for r in rows %}
-        {% set _open = url_for('portal.quotes_quotation', qid=r.draft_qid) if r.draft_qid else url_for('portal.quotes_request_detail', request_id=r.id) %}
-        <tr class="link" onclick="location.href='{{ _open }}'">
-          <td><a class="rowlink" href="{{ _open }}" title="{{ 'Open the draft quote to check and approve it' if r.draft_qid else 'Open the request' }}">R-{{ r.ref_no }}</a>
-            <span class="s">{{ r.lines|length }} line{{ 's' if r.lines|length != 1 }}</span></td>
-          <td><b>{{ r.buyer_company or r.buyer_name or '—' }}</b>
-            <span class="s">{% if r.buyer_company and r.buyer_name %}{{ r.buyer_name }}{% endif %}{% if r.buyer_country %}{{ ' · ' if r.buyer_company and r.buyer_name }}{{ address_country_name(r.buyer_country) }}{% endif %}</span></td>
-          <td>{{ qr.CHANNEL_WORDS.get(r.channel, r.channel) }}<span class="s">{{ dt(r.created_at) }}</span></td>
-          {% if status == 'to_quote' %}
-          <td class="r">{{ qr.money(r.estimate, r.currency) if r.estimate is not none else '—' }}</td>
-          <td>{% if r.clock.text %}<span class="qt-pill {{ 'p-bad' if r.clock.tone == 'late' else ('p-warn' if r.clock.tone == 'soon' else 'p-ok') }}">{{ r.clock.text }}</span>{% endif %}</td>
-          {% elif status == 'quote_sent' %}
-          <td class="r">{{ qr.money(r.quote_value, r.quote_currency) }}{% if r.quote_number %}<span class="s">{{ r.quote_number }}</span>{% endif %}</td>
-          <td>{{ dt(r.quote_sent_at) }}</td>
-          <td>{% if r.quote_valid_until %}{{ r.quote_valid_until.strftime('%d %b %Y') }}{% else %}—{% endif %}</td>
-          {% else %}
-          <td class="r">{{ qr.money(r.quote_value, r.quote_currency) if r.quote_value is not none else '—' }}</td>
-          <td>{% if r.status == 'won' %}<span class="qt-pill p-ok">Won</span>{% else %}<span class="qt-pill p-bad">{{ (r.close_reason or 'Lost').split(':')[0] }}</span>
-            <span class="s">{{ (r.close_reason or '').split(': ', 1)[1] if ': ' in (r.close_reason or '') else '' }}</span>{% endif %}</td>
-          {% endif %}
-          <td>{{ r.assigned_to|who(r.assigned_key) if r.assigned_to else '—' }}</td>
-          {% if status == 'to_quote' %}<td onclick="event.stopPropagation()">{% if r.draft_qid %}
-            <form method="post" action="{{ url_for('portal.quotes_quotation', qid=r.draft_qid) }}" style="margin:0"
-                  onsubmit="return confirm('Delete the draft quote for R-{{ r.ref_no }}? Nothing is sent to the buyer, and its number is not used again.');">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
-              <input type="hidden" name="action" value="delete"><input type="hidden" name="back" value="list">
-              <button type="submit" class="qt-btn sm bad" title="Delete the AI Agent's draft quote. Nothing is sent to the buyer." style="white-space:nowrap">Delete draft</button>
-            </form>{% else %}—{% endif %}</td>{% endif %}
-        </tr>
-      {% endfor %}
+    <div class="x-scr"><table class="x-t" style="min-width:760px">
+      {{ x.th([('Request', 25, 'What the buyer asked for. Standard and made-to-order products are in the same list.'), ('Buyer', 17, 'Who asked, and their company.'),
+               ('Came in by', 11, 'The channel the buyer used. The quotation goes back the same way.'), ('Stage', 19, 'Where the request is now. Your AI Agent moves it by itself.'),
+               ('Before VAT', 10, 'The quotation total before VAT.'), ('Approve by', 10, 'Worked out from your approval time and working hours.'), ('Action', 8, 'Open the request.')]) }}
+      <tbody>{% for r in rows %}
+        {% set go = url_for('portal.quotes_quotation', qid=r.qid) if r.open_draft else url_for('portal.quotes_request_detail', request_id=r.id) %}
+        <tr><td><div class="x-it">{% if r.photo %}<img src="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=r.photo) }}" alt="The buyer’s photo" width="46" height="46" loading="lazy">{% endif %}<div><b>R-{{ r.ref_no }}</b><br><span class="x-sub">{{ r.what }}</span></div></div></td>
+          <td><b>{{ r.buyer_name or r.buyer_company or '–' }}</b>{% if r.buyer_name and r.buyer_company %}<br>{{ r.buyer_company }}{% endif %}</td>
+          <td>{{ {'website': 'Website', 'manual': 'By hand', 'phone': 'Phone'}.get(r.channel) or qr.CHANNEL_WORDS.get(r.channel, r.channel) }}</td>
+          <td>{{ r.word }}{% if r.detail %}<br><span class="x-sub">{{ r.detail }}</span>{% endif %}</td>
+          <td>{{ r.net or '' }}</td><td>{{ r.by }}{% if r.late %}<br><span class="x-sub">Late</span>{% endif %}</td>
+          <td><a class="x-btn{{ ' x-pri' if loop.first and r.stage in ('approve', 'answer') }}" href="{{ go }}" data-tip="Opens this request." aria-label="{{ 'Answer' if r.stage == 'answer' else 'Open' }} R-{{ r.ref_no }}">{{ 'Answer' if r.stage == 'answer' else 'Open' }}</a></td></tr>{% endfor %}
       </tbody></table></div>
-    {% elif q %}
-    <div class="qt-empty">Nothing matches "{{ q }}" here. Clear the search, or look for sent quotations in Sales Pipeline.</div>
-    {% elif status == 'to_quote' %}
-    <div class="qt-empty">No requests waiting for a quotation. When a buyer asks for prices by email, WhatsApp or phone,
-      click <b>+ New request</b>, add what they asked for, and hand it to a salesperson.</div>
-    {% else %}
-    <div class="qt-empty">Nothing here yet.</div>
-    {% endif %}
-  </div>
+    {% else %}<p class="x-p x-sub">{{ 'Nothing matches.' if q else 'Nothing here yet.' }}</p>{% endif %}
+  </section>
 </div>
-{% set ss_kind = "requests" %}{% set ss_input = "rqQ" %}{% set ss_align = "right" %}{% include "portal/_search_suggest.html" %}
+{{ x.js() }}
+{% set ss_kind = "requests" %}{% set ss_input = "rqQ" %}{% include "portal/_search_suggest.html" %}
 {% endblock %}

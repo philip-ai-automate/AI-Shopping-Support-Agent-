@@ -1,0 +1,35 @@
+{% extends "portal/base.html" %}
+{% import "portal/_rx.html" as x %}
+{% block title %}My daily follow-up list — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-wide{% endblock %}
+{% block head %}{% include "portal/_rx_css.html" %}{% endblock %}
+{% block content %}
+{# RFQ Agent merge, 26 Dec 2026 (mock-up VZKJdNtoNSPKM3gGzSdVKB, My daily list). #}
+<div class="rx">
+<div class="x-ph"><a class="x-lk x-bk" href="{{ url_for('portal.follow_ups_page', tab='approve') }}" data-tip="Back without saving.">‹ To approve</a><div class="x-pt"><h1>My daily follow-up list</h1><p class="x-sub">Each person chooses their own time and days.</p></div></div>
+<section class="x-card" style="max-width:720px"><form id="ml"><div class="x-p x-col">
+{{ x.chk('on', 'Send me a daily list', 'Switch your list on or off.', my_list.p.on) }}
+{% set o = [] %}{% for t in my_list.times %}{% set _ = o.append((t, t)) %}{% endfor %}<div class="x-row">{{ x.sel('Time', 'time', o, my_list.p.time, 'When it arrives, in your business’s time zone (' ~ my_list.tz ~ ').') }}</div>
+<div><b>Days</b>{{ x.tip('The days your list arrives.') }}<div class="x-row" style="margin-top:8px">{% for d, n in my_list.day_names %}<div class="x-ck"><input type="checkbox" id="md{{ d }}" name="days" value="{{ d }}" data-tip="Send it on {{ n }}." {{ 'checked' if d in my_list.p.days }}><label for="md{{ d }}">{{ n }}</label></div>{% endfor %}</div></div>
+<div><b>How</b>{{ x.tip('Choose one or both.') }}<div class="x-row" style="margin-top:8px">{{ x.chk('email', 'By email', 'Goes to ' ~ (my_list.email or 'your own email address') ~ '.', my_list.p.email) }}{{ x.chk('app', 'In the PhiXtra app', 'Needs the app on your phone.' if not my_list.device else 'On your ' ~ my_list.device ~ '.', my_list.p.app) }}</div></div>
+{% if not my_list.device and (ios_app_url() or android_app_url()) %}<div class="x-row">{% if ios_app_url() %}<a class="x-btn" href="{{ ios_app_url() }}" target="_blank" rel="noopener" data-tip="Opens the App Store.">iPhone</a>{% endif %}{% if android_app_url() %}<a class="x-btn" href="{{ android_app_url() }}" target="_blank" rel="noopener" data-tip="Opens Google Play.">Android</a>{% endif %}</div>{% endif %}
+<div class="x-row"><a class="x-btn" href="{{ url_for('portal.follow_ups_page', tab='approve') }}" data-tip="Goes back without saving.">Cancel</a><button type="button" class="x-btn" id="mlT" data-tip="Sends today’s list now.">Send me a test now</button><button class="x-btn x-pri" data-tip="Saves your choice.">Save</button><span id="mlO" role="status" class="x-sub"></span></div>
+</div></form></section></div>
+<script>
+(function () {
+  var f = document.getElementById('ml'), out = document.getElementById('mlO')
+  function post(u, b) { return fetch(u, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b || {})}).then(function (r) { return r.json() }) }
+  f.addEventListener('submit', function (e) {
+    e.preventDefault(); out.textContent = 'Saving…'
+    var d = [].map.call(f.querySelectorAll('[name=days]:checked'), function (y) { return y.value }).join('')
+    post('{{ url_for("portal.follow_ups_my_list") }}', {on: f.elements.on.checked, time: f.elements.time.value, days: d, email: f.elements.email.checked, app: f.elements.app.checked})
+      .then(function (r) { if (!r.ok) throw new Error(r.error || 'Didn’t save. Try again.'); location.href = '{{ url_for("portal.follow_ups_page", tab="approve") }}' }).catch(function (x) { out.textContent = x.message })
+  })
+  document.getElementById('mlT').onclick = function () {
+    var b = this; b.disabled = true; out.textContent = 'Sending…'
+    post('{{ url_for("portal.follow_ups_my_list_test") }}').then(function (r) { out.textContent = r.message || r.error || '' }).catch(function () { out.textContent = 'Didn’t send. Try again.' }).then(function () { b.disabled = false })
+  }
+})()
+</script>
+{{ x.js() }}
+{% endblock %}

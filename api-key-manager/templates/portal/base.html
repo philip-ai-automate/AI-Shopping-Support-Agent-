@@ -1064,7 +1064,7 @@
                                               'portal.whatsapp_segments', 'portal.whatsapp_segment_detail',
                                               'portal.sales_pipeline', 'portal.opportunity_detail', 'portal.report_pipeline_overview',
                                               'portal.sales_pipeline_settings', 'portal.lead_labels_page',
-                                              'portal.lead_labels_import_bounces', 'bookings.demos', 'portal.follow_ups_page',
+                                              'portal.lead_labels_import_bounces', 'bookings.demos',
                                               'portal.leads_page', 'portal.lead_detail', 'portal.lead_scoring_explainer',
                                               'portal.leads_check_these', 'portal.leads_same_customer',
                                               'leadfinder.page', 'leadfinder.job') %}
@@ -1109,14 +1109,6 @@
         <a href="{{ url_for('leadfinder.page') }}"
            class="{% if request.endpoint in ('leadfinder.page', 'leadfinder.job') %}active{% endif %}">
           Find New Leads
-        </a>
-        {% endif %}
-        {# Follow-ups moved here from Leads (user 2026-10-23) #}
-        {% if staff_can_open('portal.follow_ups_page') %}
-        <a href="{{ url_for('portal.follow_ups_page') }}"
-           class="{% if request.endpoint == 'portal.follow_ups_page' %}active{% endif %}">
-          Follow-ups
-          {% if 'leads.page' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         </a>
         {% endif %}
         {# AI Email Drafts (2026-11-04, PhiXtra pilot): AI writes Outlook drafts, a person checks + sends #}
@@ -1166,66 +1158,55 @@
 
     <!-- Leads menu removed (Enquiry to order, 9 Dec 2026): Lead is the first step of CRM › Pipeline;
          Leads Overview, Lead Qualification and Team performance moved to Reports; Find New Leads to CRM. -->
-    <!-- Quotations (2026-10-30, Intelligent RFQ): its own menu after Leads —
-         where a sale goes next. B2B plan + PhiXtra only, like AI Lead Qualification. -->
+    <!-- RFQ Agent (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB): one menu for every quotation, standard and
+         made-to-order products together. Follow-ups has its own menu. -->
     {% if quotes_on() and staff_can_open('portal.quotes_requests') %}
-    {% set _quotes_group = request.endpoint in ('portal.quotes_requests', 'portal.quotes_request_new', 'portal.quotes_request_detail', 'portal.quotes_request_edit', 'portal.quotes_settings', 'portal.quotes_design', 'portal.quotes_quotation', 'portal.quotes_quotation_send') %}
-    {% set _qmc = quotes_menu_counts() %}
-    {# One request's pages (request, edit, quotation, send) sit under Requests to quote. #}
-    {% set _qreq = r if request.endpoint == 'portal.quotes_request_detail'
-                   else (editing if request.endpoint == 'portal.quotes_request_edit'
-                   else (req if request.endpoint in ('portal.quotes_quotation', 'portal.quotes_quotation_send') else none)) %}
+    {% set _rfq_req = request.endpoint in ('portal.quotes_requests', 'portal.quotes_request_new', 'portal.quotes_request_detail', 'portal.quotes_request_edit', 'portal.quotes_request_close_page', 'portal.quotes_quotation', 'portal.quotes_quotation_send') %}
+    {% set _rfq_group = _rfq_req or request.endpoint in ('portal.quotes_settings', 'portal.quotes_design', 'portal.rfq_setup') %}
     <div class="sb-group">
-      <div class="sb-group-toggle {% if _quotes_group %}open{% endif %}" data-tour="nav-quotes" onclick="sbToggle(this)">
+      <div class="sb-group-toggle {% if _rfq_group %}open{% endif %}" data-tour="nav-rfq" onclick="sbToggle(this)">
         <span class="sb-gtitle">
-          <span class="sb-icon">🧾</span> Quotations
+          <span class="sb-icon">🧾</span> RFQ Agent
         </span>
         <span class="sb-arrow">▾</span>
       </div>
-      <div class="sb-sub {% if _quotes_group %}open{% endif %}">
-        <!-- One Pipeline (2026-11-10): Quotations is where a quote is made and approved;
-             sent, won and lost quotations are followed on the opportunity in CRM › Pipeline. -->
-        <a href="{{ url_for('portal.quotes_requests') }}"
-           class="{% if request.endpoint in ('portal.quotes_requests', 'portal.quotes_request_new') or _qreq %}active{% endif %}">
-          Requests to quote
-          {# 22 Dec 2026 (user): no "waiting to be quoted" count: your AI Agent drafts every quote straight away. #}
-          {% set _qta = quotes_to_approve() %}{% if _qta %}<span class="sb-count" title="{{ _qta }} waiting for your approval" aria-label="{{ _qta }} waiting for your approval">{{ _qta }}</span>{% endif %}
+      <div class="sb-sub {% if _rfq_group %}open{% endif %}">
+        <a href="{{ url_for('portal.quotes_requests') }}" class="{% if _rfq_req %}active{% endif %}">
+          Requests
+          {% set _qta = quotes_to_approve() %}{% if _qta %}<span class="sb-count" title="{{ _qta }} waiting for you" aria-label="{{ _qta }} waiting for you">{{ _qta }}</span>{% endif %}
         </a>
-        <a href="{{ url_for('portal.quotes_design') }}"
-           class="{% if request.endpoint == 'portal.quotes_design' %}active{% endif %}">
+        <a href="{{ url_for('portal.quotes_design') }}" class="{% if request.endpoint == 'portal.quotes_design' %}active{% endif %}">
           Quotation design
         </a>
-        <a href="{{ url_for('portal.quotes_settings') }}"
-           class="{% if request.endpoint == 'portal.quotes_settings' %}active{% endif %}">
+        <a href="{{ url_for('portal.quotes_settings') }}" class="{% if request.endpoint == 'portal.quotes_settings' %}active{% endif %}">
           Quotation settings
         </a>
       </div>
     </div>
     {% endif %}
 
-    <!-- Autonomous RFQ Agent (17 Dec 2026): its own menu after Quotations. Products
-         opens My Products & Services (one place for products), Made to order filter. -->
-    {% if rfq_on() and staff_can_open('rfq.rfq_requests') %}
-    {% set _rfq_group = request.endpoint in ('rfq.rfq_requests', 'rfq.price_rules', 'rfq.rfq_settings') %}
-    {% set _rmc = rfq_menu_counts() %}
+    {% if staff_can_open('portal.follow_ups_page') %}
+    {% set _fu_group = request.endpoint in ('portal.follow_ups_page', 'portal.follow_ups_daily', 'portal.follow_up_settings', 'portal.follow_up_wording') %}
+    {% set _fu_tab = fu_menu_tab() if _fu_group else '' %}
     <div class="sb-group">
-      <div class="sb-group-toggle {% if _rfq_group %}open{% endif %}" data-tour="nav-rfq" onclick="sbToggle(this)">
+      <div class="sb-group-toggle {% if _fu_group %}open{% endif %}" data-tour="nav-followups" onclick="sbToggle(this)">
         <span class="sb-gtitle">
-          <span class="sb-icon">🤖</span> RFQ Agent
+          <span class="sb-icon">🔁</span> Follow-ups
         </span>
+        {% if 'leads.page' not in granted_features %}<span class="sb-lock" title="Upgrade to unlock">🔒</span>{% endif %}
         <span class="sb-arrow">▾</span>
       </div>
-      <div class="sb-sub {% if _rfq_group %}open{% endif %}">
-        <a href="{{ url_for('rfq.rfq_requests') }}" class="{% if request.endpoint == 'rfq.rfq_requests' %}active{% endif %}">
-          Requests
-          {% if _rmc.get('team') %}<span class="sb-count" title="{{ _rmc.team }} need your team">{{ _rmc.team }}</span>{% endif %}
+      <div class="sb-sub {% if _fu_group %}open{% endif %}">
+        {% set _fmc = fu_menu_counts() %}
+        {% for _k, _w in [('approve', 'To approve'), ('now', 'Needs your team'), ('upcoming', 'Upcoming'), ('done', 'Done')] %}
+        <a href="{{ url_for('portal.follow_ups_page', tab=_k) }}" class="{% if _fu_tab == _k %}active{% endif %}">
+          {{ _w }}
+          {% if _fmc.get(_k) %}<span class="sb-count" title="{{ _fmc[_k] }} waiting" aria-label="{{ _fmc[_k] }} waiting">{{ _fmc[_k] }}</span>{% endif %}
         </a>
-        {% if rfq_price_rules_on() %}
-        <a href="{{ url_for('rfq.price_rules') }}" class="{% if request.endpoint == 'rfq.price_rules' %}active{% endif %}">
-          Price rules
-        </a>
-        <a href="{{ url_for('rfq.rfq_settings') }}" class="{% if request.endpoint == 'rfq.rfq_settings' %}active{% endif %}">
-          Settings
+        {% endfor %}
+        {% if staff_can_open('portal.follow_up_settings') %}
+        <a href="{{ url_for('portal.follow_up_settings') }}" class="{% if request.endpoint in ('portal.follow_up_settings', 'portal.follow_up_wording') %}active{% endif %}">
+          Follow-up settings
         </a>
         {% endif %}
       </div>
@@ -2035,15 +2016,15 @@
     { sel: '[data-tour="nav-channels"]', pos: 'right',
       title: 'Channels',
       body:  'Connect where your customers reach you: your website chat box, WhatsApp, Facebook Messenger and email. Your AI Agent replies on every channel you connect.' },
-    { sel: '[data-tour="nav-quotes"]', pos: 'right',
-      title: 'Quotations',
-      body:  'Your AI Agent sends you a request to quote when a customer is ready. Make the quotation, approve it and send it.{% if tour_photos_on() %} Customers can also send a photo, and your AI Agent finds the matching products and services and shows why they fit.{% endif %}' },
     { sel: '[data-tour="nav-rfq"]', pos: 'right',
       title: 'RFQ Agent',
-      body:  'For products you make to the customer\'s size or design. Your AI Agent replies to every request for quotation, collects every detail it must ask, reads photos and sketches, and drafts the quotation. A manager approves it before it is sent.' },
+      body:  'Every request for a quotation, for the products you keep and the ones you make to order. Your AI Agent collects what is missing and drafts the quotation. You approve it, and your AI Agent sends it.{% if tour_photos_on() %} Customers can also send a photo, and your AI Agent finds the matching products and services and shows why they fit.{% endif %}' },
+    { sel: '[data-tour="nav-followups"]', pos: 'right',
+      title: 'Follow-ups',
+      body:  'Your AI Agent writes each follow-up from the customer\'s own conversation, and you approve it before it is sent. See what is waiting for you, what goes out next and what happened after.' },
     { sel: '[data-tour="nav-contacts"]', pos: 'right',
       title: 'CRM',
-      body:  'Every contact and company, with the full history. The Pipeline shows each enquiry move from Lead to Quote requested, Quote sent and Won. In Follow-ups your AI Agent writes each follow-up and your team approves it before it is sent.' },
+      body:  'Every contact and company, with the full history. The Pipeline shows each enquiry move from Lead to Quote requested, Quote sent and Won.' },
     { sel: '[data-tour="nav-campaigns"]', pos: 'right',
       title: 'Outreach',
       body:  'Bring customers back with WhatsApp campaigns and WhatsApp calls.' },

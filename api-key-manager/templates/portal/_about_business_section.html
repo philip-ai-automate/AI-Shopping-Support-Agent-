@@ -302,10 +302,10 @@
     {# Autonomous RFQ Agent (17 Dec 2026, board 2b): the exact rules the AI Agent is given, from rfq_note.py #}
     <details class="ab-item" style="background:#F5F3FF;border-color:#DDD6FE" title="Set by PhiXtra for the RFQ Agent. The same for every business.">
       <summary style="cursor:pointer;font-weight:700;color:#4C1D95;font-size:13.5px">Added for the RFQ Agent <span style="font-size:11px;font-weight:700;background:#6941C6;color:#fff;border-radius:999px;padding:1px 7px;margin-left:4px">New</span> · show what it does</summary>
-      <div class="ab-hint" style="margin:6px 0">The same for every business. Turned on when you switch on Made to order for a product{% if not one.rfq_products %}: no product is made to order yet, so your AI Agent doesn't use these now{% endif %}.</div>
+      <div class="ab-hint" style="margin:6px 0">The same for every business. Used for a product you added by hand that is made when ordered, or that has its own extras or questions{% if not one.rfq_products %}: you have none yet, so your AI Agent doesn't use these now{% endif %}.</div>
       <b style="font-size:13px;color:#0B1D40">Made-to-order products</b>
       <ul style="margin:4px 0 8px;padding-left:18px;font-size:12.5px;line-height:1.55;color:#1E293B">{% for l in one.rfq_lines %}<li>{{ l }}</li>{% endfor %}</ul>
-      <div class="ab-hint" style="margin:0"><b>Product details are not kept here.</b> When a customer asks for a made-to-order product, PhiXtra adds that product's details from <a href="{{ url_for('portal.products', mto='1', tab='own') }}">My Products &amp; Services</a> to that chat only, with the details still missing{% if one.rfq_price_rules %} and, from your <a href="{{ url_for('rfq.price_rules') }}">price rules</a>, the price{% endif %}. You can see this in <a href="#testChat">Try a test chat</a>.</div>
+      <div class="ab-hint" style="margin:0"><b>Product details are not kept here.</b> When a customer asks for a made-to-order product, PhiXtra adds that product's details from <a href="{{ url_for('portal.products', mto='1', tab='own') }}">My Products &amp; Services</a> to that chat only, with the details still missing{% if one.rfq_price_rules %} and, from its order sizes and extras, the price{% endif %}. You can see this in <a href="#testChat">Try a test chat</a>.</div>
     </details>
     {% endif %}
     <div class="ab-item" style="background:#F8FAFC" title="Set by PhiXtra to protect your business and your customers. They can't be removed.">

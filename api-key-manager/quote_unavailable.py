@@ -848,7 +848,7 @@ def _change(tenant_id: int, request_id: int, mine: list, via: str) -> tuple:
         if (d.get("shopify_site") or {}).get("location_id"):
             qq.refresh_shopify(tenant_id, qid)
         import quote_ai_send as _qas
-        _qas.after_draft(tenant_id, qid, qr.get(tenant_id, request_id), force_rfq=True)
+        _qas.after_draft(tenant_id, qid, qr.get(tenant_id, request_id))
     except Exception as e:
         print(f"⚠️ quote_unavailable approval request={request_id}:", e)
     return done, why

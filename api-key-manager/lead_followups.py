@@ -446,7 +446,7 @@ def no_date_list(tenant_id: int, scope_sql: str = "", scope_params=(), assigned:
         cur.execute(f"SELECT count(*) AS n FROM merchant_pipeline_leads mpl WHERE {where}", params)
         n = cur.fetchone()["n"]
         cur.execute(f"""SELECT mpl.id AS lead_id, mpl.customer_name, mpl.contact_person AS contact_name, mpl.phone,
-                               mpl.whatsapp_number, mpl.email, mpl.assigned_key, mpl.assigned_to, mpl.is_opportunity, mpl.stage
+                               mpl.whatsapp_number, mpl.email, mpl.assigned_key, mpl.assigned_to, mpl.is_opportunity, mpl.stage, mpl.product_interest
                           FROM merchant_pipeline_leads mpl WHERE {where}
                          ORDER BY mpl.updated_at DESC NULLS LAST, mpl.id DESC LIMIT %s""", params + [limit])
         return {"count": n, "rows": cur.fetchall()}

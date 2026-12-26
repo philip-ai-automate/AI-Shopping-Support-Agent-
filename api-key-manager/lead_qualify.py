@@ -569,6 +569,7 @@ Reply with JSON only:
    // ONLY when they ask for prices / a quotation for specific products: one entry per product they named.
    // product = the exact name from the business's product list when it is clearly that product, else what they asked for
    //   TRANSLATED INTO ENGLISH (e.g. "kompostierbare Strohhalme" → "compostable straws").
+   // An extra they want on a product that isn't one of that product's own details (e.g. a logo stamped on it) = an entry of its own.
    // qty = the number they gave for it; unit = the unit in English ("cases", "boxes", "packs", "kg"); note = size/colour/spec they added, in English.
    // In a chat, list everything they asked a price for in the WHOLE conversation (latest quantities win). Otherwise [].{(chr(10) + '''   // These products come in options. Add "option" to their entry: the option the buyer chose, copied exactly from the
    // product's list below; null when they didn't say which, or when what they said fits more than one. Never guess, never
@@ -1839,7 +1840,8 @@ def _add_quote_context(tenant_id, lead_id, known: dict):
         if now:
             known["quote_items_now"] = now
         import quote_unavailable
-        off = quote_unavailable.offers(tenant_id, lead_id)
+        import quote_questions
+        off = quote_unavailable.offers(tenant_id, lead_id) + quote_questions.offers(tenant_id, lead_id)
         if off:
             known["no_longer_available"] = off
     except Exception as e:
@@ -1888,8 +1890,10 @@ def _quote_hook_inner(tenant_id, channel, r, done, source_key, buyer_words):
         # The customer answered about a product that is no longer available (25 Dec 2026).
         if r.get("swap_answers"):
             import quote_unavailable
+            import quote_questions
+            left_out = quote_questions.apply_answers(tenant_id, done["lead_id"], channel, r, source_key)      # "yes, without it" (26 Dec 2026)
             done["swap"] = quote_unavailable.apply_answers(tenant_id, done["lead_id"], channel, r, source_key)
-            if done["swap"] and not r.get("qty_changes") and not r.get("items"):
+            if (done["swap"] or left_out) and not r.get("qty_changes") and not r.get("items"):
                 return
         # The customer changed how many they want (25 Dec 2026): your AI Agent updates the quotation.
         qc = quote_requests.read_qty_changes(tenant_id, done["lead_id"], r)

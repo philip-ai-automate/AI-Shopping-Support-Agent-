@@ -1,0 +1,36 @@
+{% extends "portal/base.html" %}
+{% import "portal/_rx.html" as x %}
+{% block title %}{{ p.name }} — PhiXtra Portal{% endblock %}
+{% block head %}{% include 'portal/_rx_css.html' %}{% endblock %}
+{% block content %}
+{# RFQ Agent merge (26 Dec 2026): a product from a connected app, read-only. Data: product_app.py #}
+<div class="rx">
+  <div class="x-ph">
+    <a class="x-lk x-bk" href="{{ url_for('portal.products') }}" data-tip="Back to the product list.">← My Products &amp; Services</a>
+    <div class="x-pt"><h1>{{ p.name }}</h1><p class="x-sub">Read-only. Change it in {{ v.app }} and PhiXtra updates by itself.</p></div>
+    {% if v.link %}<a class="x-btn" href="{{ v.link }}" target="_blank" rel="noopener" data-tip="Opens {{ 'this product in HubSpot' if v.app == 'HubSpot' else v.app }}, where you change it.">Edit in {{ v.short }}</a>{% endif %}
+  </div>
+  <div class="x-two">
+    <div class="x-col" style="flex:3 1 480px">
+      {% call x.sec('Details from ' ~ v.short, 'Every field you filled in for this product in ' ~ v.app ~ ('' if v.app != 'HubSpot' else ', your own fields too') ~ '.') %}
+        <div class="x-grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
+        {% for l, val, t in v.fields %}{{ x.fld(l, 'f' ~ loop.index, val, t, ro=true) }}{% endfor %}
+        </div>
+        {% if v.desc %}{{ x.area('Description', 'desc', v.desc, 'Your AI Agent matches buyers’ requests against this.', 3, attrs='readonly') }}{% endif %}
+      {% endcall %}
+      <section class="x-card">{{ x.head('Price from ' ~ v.short, v.how) }}
+        {% if v.prices %}
+        <table class="x-t">{{ x.th([('Order size', 50, 'How many the buyer orders.'), ('Price' if 'in total' in v.prices[0][1] else 'Price each', 50, 'Before VAT.')]) }}
+          <tbody>{% for a, b in v.prices %}<tr><td>{{ a }}</td><td>{{ b }}</td></tr>{% endfor %}</tbody></table>
+        {% else %}<div class="x-p" style="padding-top:0"><p class="x-note">It has no price in {{ v.app }}. A quotation with it waits until your team gives one.</p></div>{% endif %}
+      </section>
+    </div>
+    <div class="x-col" style="flex:2 1 320px">
+      {% call x.sec('What the buyer sees', 'How your AI Agent uses this product when a buyer asks.') %}
+        <div class="x-chat">{% for k, m in v.chat %}<div class="x-{{ k }}">{{ m }}</div>{% endfor %}</div>
+      {% endcall %}
+    </div>
+  </div>
+</div>
+{{ x.js() }}
+{% endblock %}

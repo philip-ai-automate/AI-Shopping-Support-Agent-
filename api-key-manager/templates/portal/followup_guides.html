@@ -107,7 +107,7 @@
 {% block content %}
 {% macro tip(text) %}<span class="tip" tabindex="0" aria-label="{{ text }}">i<span class="tipbox" role="tooltip">{{ text }}</span></span>{% endmacro %}
 <div class="fg">
-  <div class="crumb"><a href="{{ url_for('portal.sales_pipeline_settings') }}">Pipeline Settings</a> › <a href="{{ url_for('portal.sales_pipeline_settings') }}#followups">Automatic follow-ups</a> › <b>How follow-ups are written</b></div>
+  <div class="crumb"><a href="{{ url_for('portal.follow_up_settings') }}">Follow-up settings</a> › <b>How follow-ups are written</b></div>
   <h1>How your AI Agent writes follow-ups</h1>
   <p class="lead">There is nothing to set up. Your AI Agent works out each follow-up for each customer by itself. <b>Nothing is sent until your staff approve it.</b></p>
 

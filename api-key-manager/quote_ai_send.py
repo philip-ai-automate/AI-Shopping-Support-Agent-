@@ -73,7 +73,7 @@ def channel_for(tenant_id: int, req: dict) -> dict:
             "why": wa_why or "This buyer has no WhatsApp chat open, email address or website chat to send it to."}
 
 
-def after_draft(tenant_id: int, qid: int, req: dict, alert: bool = True, force_rfq: bool = False):
+def after_draft(tenant_id: int, qid: int, req: dict, alert: bool = True):
     """Right after your AI Agent drafted a quotation: HubSpot draft (if chosen), then ask
     for approval. Never raises (called from auto_draft)."""
     import quote_quotes as qq
@@ -83,17 +83,13 @@ def after_draft(tenant_id: int, qid: int, req: dict, alert: bool = True, force_r
         import customer_sync as CS
         if CS.hold(tenant_id, req["id"]):
             return                               # on hold: carries on when the business restores the customer
-        CS.add_at_draft(tenant_id, req)          # a customer who isn't in the app yet is added now, with the draft
-        if req.get("rfq") and not force_rfq:
-            try:
-                import rfq_ai_send
-                if rfq_ai_send.on(tenant_id):
-                    return          # made-to-order quotations the AI Agent sends by itself (price rules)
-            except Exception:
-                pass
         q = qq.get(tenant_id, qid)
         if not q or q["status"] != "draft":
             return
+        import quote_questions as QN
+        if QN.look(tenant_id, q, req, quiet=not alert) or QN.waiting_choice(req):
+            return                               # no price, or no option chosen yet: the whole quotation waits (26 Dec 2026)
+        CS.add_at_draft(tenant_id, req)          # a customer who isn't in the app yet is added now, with the draft
         if qr.settings(tenant_id).get("draft_in") == "hubspot":
             try:
                 import hubspot_link as H
@@ -249,7 +245,7 @@ def catch_up(tenant_id: int, alert: bool = False) -> dict:
         q = qq.get(tenant_id, drafts[0]["id"])
         if ((q.get("data") or {}).get("approval") or {}).get("status") in ("asked", "approved"):
             continue
-        after_draft(tenant_id, q["id"], req, alert=alert, force_rfq=True)    # old ones: the RFQ chat is over
+        after_draft(tenant_id, q["id"], req, alert=alert)    # old ones: the RFQ chat is over
         if ((qq.get(tenant_id, q["id"]).get("data") or {}).get("approval") or {}).get("status") == "asked":
             out["asked"] += 1
     return out

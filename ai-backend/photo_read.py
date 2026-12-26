@@ -107,14 +107,20 @@ def _fit(cur, tenant_id, key):
 def _rules(cur, tenant_id):
     cur.execute("SELECT category_key, must_confirm, if_unknown FROM photo_enquiry_rules WHERE tenant_id=%s",
                 (int(tenant_id),))
-    out = {}
-    for r in cur.fetchall():
+    out, rows = {}, cur.fetchall()
+    # One choice for every product (RFQ Agent › Quotation settings › General, 26 Dec 2026);
+    # not chosen there yet: the choice saved per category.
+    cur.execute("SELECT settings->>'if_unknown' AS u FROM quote_settings WHERE tenant_id=%s", (int(tenant_id),))
+    one = (cur.fetchone() or {}).get("u")
+    one = one if one in ("wait", "both") else None
+    out[None] = {"must": [], "if_unknown": one or "wait"}
+    for r in rows:
         try:
             must = [m for m in json.loads(r["must_confirm"] or "[]") if m]
         except Exception:
             must = []
         # "manual" removed 22 Dec 2026 (user): anything but wait/both reads as wait.
-        out[r["category_key"]] = {"must": must, "if_unknown": r["if_unknown"] if r["if_unknown"] in ("wait", "both") else "wait"}
+        out[r["category_key"]] = {"must": must, "if_unknown": one or r["if_unknown"] if one or r["if_unknown"] in ("wait", "both") else "wait"}
     return out
 
 
@@ -146,7 +152,7 @@ def _price(doc, tenant_id, on_request):
 def candidate(cur, tenant_id, doc, by_photo, rules):
     """A product as the photo reading and the customer's answers use it."""
     key, category, por = _product_info(cur, tenant_id, doc)
-    rule = rules.get(category.lower()) or {"must": [], "if_unknown": "wait"}
+    rule = rules.get(category.lower()) or rules[None]
     c = {"id": doc["id"], "name": (doc["title"] or "").strip(), "category": category,
          "price": _price(doc, tenant_id, por), "in_stock": bool(doc.get("in_stock", True)),
          "sku": doc.get("sku") or "", "fit": _fit(cur, tenant_id, key), "must": rule["must"],
@@ -697,12 +703,12 @@ def _note(items, n_photos, b2b):
     if lists:
         real = [it for it in items if it["status"] != "not_product"]
         if all(it.get("list") and it["status"] == "confirmed" and it.get("qty") is not None for it in real):
-            lines.append("Everything on the list is clear: end by saying you'll get their quotation ready, and the "
-                         "team will check it and send it over. This is the normal process for photo enquiries, NOT "
+            lines.append("Everything on the list is clear: end by saying "
+                         "you are preparing their quotation, with the time given under FOR EVERY QUOTATION REQUEST. This is the normal process for photo enquiries, NOT "
                          "a hand-over: keep needs_handoff false.")
         else:
-            lines.append("End by saying that once these are clear you'll get their quotation ready, and the team "
-                         "will check it and send it over.")
+            lines.append("End by saying that once these are clear you'll prepare "
+                         "their quotation.")
     return " ".join(lines)
 
 

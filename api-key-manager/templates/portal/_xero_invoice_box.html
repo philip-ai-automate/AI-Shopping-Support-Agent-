@@ -29,7 +29,7 @@
   <div class="xr-small">Puts this quotation in your Xero as an accepted quote, with the same items, prices and tax. You then turn it into an invoice in Xero. Sent once only.</div>
 </form>
 {% elif xr and xr.state == 'no_quote' %}
-{% if xr.why == 'own_software' %}<div class="xr-small">Your quotes are made in {{ xr.software or 'your own software' }} (Quotations › Settings), so PhiXtra only has the quote's value, not its items. {% if xr.software == 'Xero' %}The quote is already in Xero: mark it Accepted there and create the invoice from it.{% else %}Create the invoice in your accounting software as usual.{% endif %}</div>
+{% if xr.why == 'own_software' %}<div class="xr-small">Your quotes are made in {{ xr.software or 'your own software' }} (RFQ Agent › Quotation settings), so PhiXtra only has the quote's value, not its items. {% if xr.software == 'Xero' %}The quote is already in Xero: mark it Accepted there and create the invoice from it.{% else %}Create the invoice in your accounting software as usual.{% endif %}</div>
 {% elif xr.why == 'draft' %}<div class="xr-warn">The quotation is still a draft in PhiXtra. Send it to the buyer first (Open quotation › Send); then you can send it to Xero.</div>
 {% else %}<div class="xr-warn">This deal is Won, but no quotation was made in PhiXtra, so there is nothing to send to Xero. Make and send the quotation in PhiXtra (Open quotation), or create the invoice directly in Xero.</div>{% endif %}
 {% elif xr and xr.state == 'reconnect' %}

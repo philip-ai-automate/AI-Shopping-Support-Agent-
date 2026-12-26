@@ -425,6 +425,8 @@ def _release(cur, contact_id, request_id=None) -> list:
     rs = cur.fetchall()
     for r in rs:
         cur.execute("UPDATE quote_requests SET due_at = due_at + (NOW() - %s) WHERE id=%s AND due_at IS NOT NULL", (r["held_at"], r["id"]))
+        import quote_approval
+        quote_approval.shift(cur, r["id"], datetime.now(timezone.utc) - r["held_at"])
         cur.execute("INSERT INTO quote_request_events (request_id, what, by_label) VALUES (%s,'No longer on hold. The quotation carries on',%s)",
                     (r["id"], ACTOR))
     return rs

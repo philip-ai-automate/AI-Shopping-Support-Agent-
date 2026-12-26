@@ -63,7 +63,7 @@ def cond_choices(details: list) -> list:
 
 def cond_label(c: dict, details: list = None) -> str:
     if not c or c.get("op") == "always":
-        return "Always"
+        return "Every order"
     n, op = c.get("d") or "", c.get("op")
     if op == "is":
         return f"{n} is {c.get('v')}"
@@ -114,12 +114,14 @@ def clean_rules(raw, details: list) -> dict:
     for b in (raw.get("bands") or [])[:MAX_ROWS]:
         mn, pr = _num((b or {}).get("min"), 0, 1e9), _num((b or {}).get("price"), 0, 1e9)
         if mn is not None and pr is not None and mn not in seen:
-            seen.add(mn); out["bands"].append({"min": mn, "price": pr})
+            mx = _num(b.get("max"), mn, 1e9)              # only the largest order size can end
+            seen.add(mn); out["bands"].append({"min": mn, "price": pr, **({"max": mx} if mx is not None else {})})
     out["bands"].sort(key=lambda b: b["min"])
     for x in (raw.get("extras") or [])[:MAX_ROWS]:
-        c, pr = _clean_cond((x or {}).get("cond"), details, False), _num((x or {}).get("price"), -1e9, 1e9)
+        c, pr = _clean_cond((x or {}).get("cond"), details, True), _num((x or {}).get("price"), -1e9, 1e9)
+        label = re.sub(r"\s+", " ", str((x or {}).get("label") or "")).strip()[:80]
         if c and pr is not None:
-            out["extras"].append({"cond": c, "price": pr})
+            out["extras"].append({"cond": c, "price": pr, **({"label": label} if label else {})})
     for o in (raw.get("oneoffs") or [])[:MAX_ROWS]:
         label = re.sub(r"\s+", " ", str((o or {}).get("label") or "")).strip()[:80]
         c, pr = _clean_cond((o or {}).get("cond"), details, True), _num((o or {}).get("price"), -1e9, 1e9)
@@ -227,6 +229,9 @@ def work_out(name: str, details: list, rules: dict, qty, answers: dict, address:
         out["why"] = f"below the smallest quantity band ({_g(bands[0]['min'])})"
         return out
     band = band[-1]
+    if band.get("max") and q > band["max"]:
+        out["why"] = f"above the largest order size with a price ({_g(band['max'])})"
+        return out
     each = band["price"]
     out["lines"].append({"label": f"{name}, from {_g(band['min'])}", "calc": f"{_g(q)} × {_g(band['price'])}",
                          "amount": _r2(q * band["price"]), "kind": "band"})
@@ -235,7 +240,7 @@ def work_out(name: str, details: list, rules: dict, qty, answers: dict, address:
             each += x["price"]
             out["lines"].append({"label": cond_label(x["cond"], details), "calc": f"{_g(q)} × {_g(x['price'])}",
                                  "amount": _r2(q * x["price"]), "kind": "extra"})
-    each = _r2(each)
+    each = round(each, 8)                 # every decimal the business set (26 Dec 2026)
     goods = _r2(q * each)
     total = goods
     for o in rules.get("oneoffs") or []:
@@ -264,12 +269,21 @@ def work_out(name: str, details: list, rules: dict, qty, answers: dict, address:
     return out
 
 
+def unit_money(amount, currency: str) -> str:
+    """A price for one, with every decimal the business set: £3.20 · £0.0375."""
+    try:
+        from selling_currency import currency_label, unit_digits
+        return currency_label(currency)["prefix"] + unit_digits(round(float(amount), 8))
+    except Exception:
+        return money(amount, currency)
+
+
 def chat_text(name: str, res: dict, currency: str, unit: str = "") -> str:
     """For the AI Agent: the price as a short list, the figures exactly as PhiXtra worked them out."""
     if not res.get("ok"):
         return ""
     each_word = f"a {unit}" if unit else "each"
-    rows = [f"- {_g(res['qty'])} × {name} at {money(res['each'], currency)} {each_word}: {money(res['goods'], currency)}"]
+    rows = [f"- {_g(res['qty'])} × {name} at {unit_money(res['each'], currency)} {each_word}: {money(res['goods'], currency)}"]
     for c in res["charges"]:
         rows.append(f"- {c['name']}{' (one-off)' if c['kind'] == 'oneoff' else ''}: {money(c['price'], currency)}")
     if res.get("delivery_team"):
@@ -277,7 +291,7 @@ def chat_text(name: str, res: dict, currency: str, unit: str = "") -> str:
     rows.append(f"- Total: {money(res['total'], currency)} excluding VAT" + (", plus delivery" if res.get("delivery_team") else ""))
     if res.get("next"):
         n = res["next"]
-        rows.append(f"At {_g(n['qty'])}: {money(n['each'], currency)} {each_word}, {money(n['total'], currency)} in total"
+        rows.append(f"At {_g(n['qty'])}: {unit_money(n['each'], currency)} {each_word}, {money(n['total'], currency)} in total"
                     + (" plus delivery" if res.get("delivery_team") else "") + ".")
     return "\n".join(rows)
 
@@ -300,7 +314,7 @@ def biz_name(tenant_id) -> str:
         cur.close(); conn.close()
 
 
-def chat_message(biz: str, name: str, res: dict, currency: str, details: dict, unit: str = "") -> str:
+def chat_message(biz: str, name: str, res: dict, currency: str, details: dict, unit: str = "", made: bool = True) -> str:
     """The price in the chat laid out like a quotation (user 18 Dec 2026, mock-up Da1HUGLWYa6WoKaadh9nP4):
     only bold, '- ' lists, line breaks; WhatsApp turns them into its own (whatsapp-gateway/wa_format.py)."""
     if not res.get("ok"):
@@ -308,11 +322,11 @@ def chat_message(biz: str, name: str, res: dict, currency: str, details: dict, u
     each_word = f"a {unit}" if unit else "each"
     plus = ", plus delivery" if res.get("delivery_team") else ""
     rows = [f"**Price for your order: {biz}**" if biz else "**Price for your order**", "",
-            f"**{name} (made to order)**"]
+            f"**{name}{' (made to order)' if made else ''}**"]
     based = "; ".join(f"{k}: {v}" for k, v in (details or {}).items() if str(v or "").strip())
     if based:
         rows.append(f"Based on: {based}")
-    rows += ["", f"- {_g(res['qty'])} × {money(res['each'], currency)} {each_word}: **{money(res['goods'], currency)}**"]
+    rows += ["", f"- {_g(res['qty'])} × {unit_money(res['each'], currency)} {each_word}: **{money(res['goods'], currency)}**"]
     for c in res["charges"]:
         rows.append(f"- {c['name']}{' (one-off)' if c['kind'] == 'oneoff' else ''}: **{money(c['price'], currency)}**")
     if res.get("delivery_team"):
@@ -320,7 +334,7 @@ def chat_message(biz: str, name: str, res: dict, currency: str, details: dict, u
     rows += ["", f"**Total: {money(res['total'], currency)} excluding VAT{plus}**"]
     if res.get("next"):
         n = res["next"]
-        rows.append(f"At {_g(n['qty'])}: {money(n['each'], currency)} {each_word}, {money(n['total'], currency)} in total"
+        rows.append(f"At {_g(n['qty'])}: {unit_money(n['each'], currency)} {each_word}, {money(n['total'], currency)} in total"
                     + (" plus delivery" if res.get("delivery_team") else "") + ".")
     return "\n".join(rows)
 
@@ -335,7 +349,8 @@ def _db():
 
 
 def instant_allowed(tenant_id) -> bool:
-    """Growth and Scale (plan tick rfq.price_rules); PhiXtra always."""
+    """The price in the chat straight away: Growth and Scale (plan tick rfq.price_rules); PhiXtra always.
+    Order-size prices and extras on quotations are on every plan (26 Dec 2026)."""
     import os
     pid = (os.environ.get("PLATFORM_TENANT_ID") or "").strip()
     try:

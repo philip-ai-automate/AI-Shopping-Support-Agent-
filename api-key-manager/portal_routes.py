@@ -8073,6 +8073,8 @@ def store_info_website_read_products():
     customer  = _get_customer(_customer_id())
     tenant_id = int(customer["tenant_id"])
     back = url_for("portal.dashboard") if request.form.get("back") == "dashboard" else url_for("portal.store_info_website_sync")
+    if request.form.get("next") == url_for("portal.rfq_setup"):
+        back = url_for("portal.rfq_setup", step=1)
     src = _website_source(tenant_id)
     if not src:
         flash("Connect your website first.", "warning")
@@ -19395,6 +19397,19 @@ def _money_exact_filter(val, code=None):
 def _unit_price_filter(val, code=None):
     """A product's price exactly as the business set it, every decimal (25 Dec 2026)."""
     return _selling_currency.format_price(val or 0, (code or _biz_currency() or "NGN").upper())
+
+
+@portal_bp.app_template_filter("product_sku")
+def _product_sku_filter(product) -> str:
+    import product_hand
+    return product_hand.sku(product)
+
+
+@portal_bp.app_template_filter("tiers_first")
+def _tiers_first_filter(attributes):
+    """The price of the smallest order size."""
+    import price_tiers
+    return (price_tiers.of({"attributes": attributes}) or {"tiers": [[1, None, 0]]})["tiers"][0][2]
 
 
 @portal_bp.app_template_filter("tier_prices")
@@ -31639,8 +31654,9 @@ def _get_products(tenant_id, q="", category="", page=1, per_page=40, only_ids=No
         params = [tenant_id]
         if q:
             like = f"%{q}%"
-            where += " AND (name LIKE %s OR description LIKE %s OR category LIKE %s)"
-            params += [like, like, like]
+            # the SKU too, wherever it comes from (26 Dec 2026)
+            where += " AND (name ILIKE %s OR description ILIKE %s OR category ILIKE %s OR attributes ~* %s)"
+            params += [like, like, like, r'"(sku|hubspot_sku|xero_code|bc_number)": "[^"]*' + _re.escape(q)]
         if category:
             where += " AND category = %s"
             params.append(category)
@@ -31668,7 +31684,7 @@ def _get_products(tenant_id, q="", category="", page=1, per_page=40, only_ids=No
         cur.execute(f"""
             SELECT id, name, description, price, stock_quantity,
                    reserved_quantity, category, image_url, is_active, created_at, currency,
-                   is_service, price_on_request, attributes
+                   is_service, price_on_request, attributes, source_ref
             FROM products {where}
             ORDER BY created_at DESC
             LIMIT %s OFFSET %s
@@ -31801,7 +31817,7 @@ def products():
         return redirect(url_for("portal.products_store"))
     product_list, total, categories = _get_products(
         tenant_id, q=q, category=category, page=page,
-        only_ids=(set(mto_map) if mto_filter else (_unl if photos_filter else None)),
+        only_ids=({k for k, m in mto_map.items() if m.get("made")} if mto_filter else (_unl if photos_filter else None)),
         only_ref=_only_ref,
     )
     _pc = get_db_connection()
@@ -31834,6 +31850,8 @@ def products():
         wa_stats        = wa_stats,
         mto_allowed     = rfq_on,
         mto_map         = mto_map,
+        made_n          = sum(1 for m in mto_map.values() if m.get("made")),
+        own_sizes       = {str(p["id"]): __import__("product_hand").sizes(p, mto_map.get(str(p["id"]))) for p in product_list if not p.get("source_ref")},
         mto_filter      = mto_filter,
         list_names      = list_names,
     )
@@ -31878,6 +31896,68 @@ def _product_app_source(tenant_id: int):
 _APP_REF = {"HubSpot": "hubspot:", "Xero": "xero:", "Business Central": "bc:", "Excel": "xl:", "Google Sheets": "gs:"}
 
 
+def _product_page(customer, tenant_id, product=None):
+    """The page of a product added by hand (product_hand.py), new or existing."""
+    import product_hand as PH, rfq_agent as _rfq, rfq_price as _rp
+    rfq_on = _rfq.allowed(tenant_id)
+    mto = _rfq.get(tenant_id, product["id"]) if product and rfq_on else None
+    extra = {}
+    if product:
+        _gc = get_db_connection()
+        try:
+            _gcur = _gc.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            _pp.adopt_legacy(_gcur, tenant_id, f"p:{product['id']}", product.get("image_url"))
+            _pp.fill_suggestions(_gcur, tenant_id, f"p:{product['id']}")
+            _gc.commit()
+            extra = {"gallery": _pp.photos(_gcur, tenant_id, f"p:{product['id']}"), "photo_limit": _pp.limit_for(_gcur, tenant_id),
+                     "photo_views": _pp.VIEWS}
+        finally:
+            _gc.close()
+        extra.update(_fit_context(tenant_id, f"p:{product['id']}", product.get("category"),
+                                  url_for("portal.product_fit_details", product_id=product["id"])))
+    kind = {"service": bool(product["is_service"]) if product else request.args.get("service") == "1",
+            "made": bool(mto and mto.get("made", True)) if product else request.args.get("mto") == "1"}
+    return render_template("portal/product_form.html", customer=customer, product=product, mode="edit" if product else "add",
+                           rfq_on=rfq_on, mto=mto, rfq=_rfq, kind=kind, sku=PH.sku(product), sizes=PH.sizes(product, mto),
+                           extras=PH.extras(mto), questions=PH.questions(mto, new=not product),
+                           sym=cur_sign(product["currency"] if product else None), **extra)
+
+
+def _product_save(customer, tenant_id, product=None):
+    """Save product (the page posts it and shows a mistake where it is). → JSON {ok, go} or {ok, error}."""
+    import product_hand as PH, rfq_agent as _rfq
+    rfq_on, by = _rfq.allowed(tenant_id), _current_actor(customer)["label"]
+    try:
+        d = PH.read_form(request.form, rfq_on)
+        if not product and _products_left(tenant_id) == 0:
+            raise ValueError(_limit_msg("products", 0))
+        pid = product["id"] if product else str(_uuid.uuid4())
+        if rfq_on:
+            _rfq.ensure_tables()
+        PH.save(tenant_id, pid, d, by, new=not product, rfq=rfq_on)
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)})
+    except psycopg2.errors.UniqueViolation:
+        return jsonify({"ok": False, "error": f"You already have a product called “{(request.form.get('name') or '').strip()}”. Give this one another name."})
+    except Exception as e:
+        print("⚠️ product save:", e)
+        return jsonify({"ok": False, "error": "It couldn't be saved. Please try again."})
+    try:
+        import own_products_ai
+        own_products_ai.sync(tenant_id)
+    except Exception as e:
+        print("⚠️ product → AI product list:", e)
+    files = [f for f in request.files.getlist("photos") if f and f.filename]
+    added, problems = _photo_uploads(tenant_id, pid, files, customer) if files else (0, [])
+    flash(f"{d['name']} saved." + ("" if d["has_price"] else " It has no price yet: a quotation with it waits until your team gives one."), "success")
+    for p in problems[:5]:
+        flash(p, "warning")
+    if added:
+        flash(f"{added} photo{'s' if added != 1 else ''} saved. Check what each one shows below.", "success")
+        return jsonify({"ok": True, "go": url_for("portal.product_edit", product_id=pid) + "#photos"})
+    return jsonify({"ok": True, "go": url_for("portal.products", tab="own")})
+
+
 @portal_bp.route("/products/add", methods=["GET", "POST"])
 @team_feature("ecom.products_create")
 def product_add():
@@ -31897,104 +31977,7 @@ def product_add():
         flash(f"Your products come from {_app}, so a product added here wouldn't be used. "
               f"Add it in {_app}: PhiXtra reads it within 5 minutes.", "warning")
         return redirect(url_for("portal.products"))
-
-    if request.method == "POST":
-        name        = (request.form.get("name") or "").strip()
-        price_raw   = (request.form.get("price") or "0").strip().replace(",", "")
-        stock_raw   = (request.form.get("stock_quantity") or "0").strip()
-        description = (request.form.get("description") or "").strip() or None
-        category    = (request.form.get("category") or "").strip() or None
-        image_url   = (request.form.get("image_url") or "").strip() or None
-        # Services (2026-10-25): no stock count, always available; a price
-        # can be "on request" (the AI then passes the question to the team).
-        is_service  = request.form.get("is_service") == "1"
-        on_request  = request.form.get("price_on_request") == "1"
-        # Autonomous RFQ Agent (17 Dec 2026): a made-to-order product has no set
-        # price or stock; the RFQ Agent collects its details and the team prices it.
-        import rfq_agent as _rfq
-        mto_on = request.form.get("made_to_order") == "1" and _rfq.allowed(tenant_id)
-        # 21 Dec 2026 (mock-up S9d1HVKkvuzMhPnSbaMSCG): one "What is it?" choice instead of two tick boxes.
-        _kind = request.form.get("kind")
-        if _kind in ("stock", "service", "mto"):
-            is_service = _kind == "service"
-            mto_on = _kind == "mto" and _rfq.allowed(tenant_id)
-        if mto_on:
-            on_request, price_raw, stock_raw, is_service = True, "0", "0", False
-
-        if not name:
-            flash("Product name is required.", "danger")
-            return redirect(url_for("portal.product_add"))
-
-        try:
-            price = 0.0 if on_request else float(price_raw)
-            if not abs(price) <= 1e9:             # also refuses nan and inf
-                raise ValueError
-        except ValueError:
-            flash("Price must be a valid number, up to 1 billion.", "danger")
-            return redirect(url_for("portal.product_add"))
-        if not on_request and price <= 0:
-            flash("Add a price, or tick Price on request.", "danger")
-            return redirect(url_for("portal.product_add"))
-
-        try:
-            stock = 0 if is_service else int(stock_raw)
-        except ValueError:
-            stock = 0
-
-        uploaded_file = request.files.get("image_file")
-        if uploaded_file and uploaded_file.filename:
-            saved = _save_product_image(uploaded_file)
-            if saved:
-                image_url = saved
-            elif not image_url:
-                flash("Invalid image format. Supported: JPG, PNG, WebP, GIF.", "warning")
-
-        _left = _products_left(tenant_id)
-        if _left == 0:
-            flash(_limit_msg("products", 0), "warning")
-            return redirect(url_for("portal.products"))
-
-        product_id = str(_uuid.uuid4())
-        try:
-            conn = get_db_connection()
-            cur  = conn.cursor()
-            cur.execute("""
-                INSERT INTO products
-                  (id, tenant_id, name, description, price,
-                   stock_quantity, category, image_url, is_service, price_on_request)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """, (product_id, tenant_id, name, description, price,
-                  stock, category, image_url, is_service, on_request))
-            conn.commit()
-            cur.close(); conn.close()
-            _rfq.save_from_form(tenant_id, product_id, request.form, _current_actor(customer)["label"])
-            # Photo gallery (2026-10-25): every photo chosen goes in; the
-            # business then checks each one's label on the edit page.
-            files = [f for f in request.files.getlist("photos") if f and f.filename]
-            if image_url:
-                _cp = get_db_connection(); _cpc = _cp.cursor()
-                _pp.adopt_legacy(_cpc, tenant_id, f"p:{product_id}", image_url); _cp.commit(); _cpc.close(); _cp.close()
-            added, problems = _photo_uploads(tenant_id, product_id, files, customer)
-            if added or problems:
-                flash(f"'{name}' added. " + (f"{added} photo{'s' if added != 1 else ''} saved — check each photo's label below."
-                                             if added else ""), "success")
-                for p in problems[:5]:
-                    flash(p, "warning")
-                return redirect(url_for("portal.product_edit", product_id=product_id) + "#photos")
-            flash(f"'{name}' added to your catalogue.", "success")
-            return redirect(url_for("portal.products"))
-        except Exception as e:
-            print("⚠️ product_add error:", e)
-            flash("Failed to save product — please try again.", "danger")
-            return redirect(url_for("portal.product_add"))
-
-    import rfq_agent as _rfq
-    return render_template("portal/product_form.html",
-                           customer=customer, product=None, mode="add",
-                           service_default=request.args.get("service") == "1",
-                           mto_allowed=_rfq.allowed(tenant_id), mto=None, rfq=_rfq,
-                           rp=__import__("rfq_price"), price_rules_ok=__import__("rfq_price").instant_allowed(tenant_id),
-                           mto_default=request.args.get("mto") == "1")
+    return _product_save(customer, tenant_id) if request.method == "POST" else _product_page(customer, tenant_id)
 
 
 @portal_bp.route("/products/<product_id>/edit", methods=["GET", "POST"])
@@ -32014,113 +31997,57 @@ def product_edit(product_id: str):
     if not product:
         flash("Product not found.", "danger")
         return redirect(url_for("portal.products"))
+    if product.get("source_ref"):            # from a connected app: read-only, changed there
+        return redirect(url_for("portal.product_view", product_id=product_id))
+    return _product_save(customer, tenant_id, product) if request.method == "POST" else _product_page(customer, tenant_id, product)
 
-    # A product from Xero (board 1c, 17 Dec 2026): its name, price and description
-    # stay in step with Xero; only the made-to-order details are kept in PhiXtra.
-    _src = _product_source_info(product)
-    if _src and request.method == "POST":
-        import rfq_agent as _rfq
-        if _rfq.allowed(tenant_id):
-            _rfq.save_from_form(tenant_id, product_id, request.form, _current_actor(customer)["label"])
-            try:
-                import own_products_ai
-                own_products_ai.sync(tenant_id)
-            except Exception as _e:
-                print("⚠️ product_edit (source) → AI product list:", _e)
-            flash(f"Made-to-order details for '{product.get('name')}' saved.", "success")
-        return redirect(url_for("portal.products", mto="1", tab="own"))
 
-    if request.method == "POST":
-        name        = (request.form.get("name") or "").strip()
-        price_raw   = (request.form.get("price") or "0").strip().replace(",", "")
-        stock_raw   = (request.form.get("stock_quantity") or "0").strip()
-        description = (request.form.get("description") or "").strip() or None
-        category    = (request.form.get("category") or "").strip() or None
-        image_url   = (request.form.get("image_url") or "").strip() or None
-        # Services (2026-10-25): no stock count, always available; a price
-        # can be "on request" (the AI then passes the question to the team).
-        is_service  = request.form.get("is_service") == "1"
-        on_request  = request.form.get("price_on_request") == "1"
-        # Autonomous RFQ Agent (17 Dec 2026): a made-to-order product has no set
-        # price or stock; the RFQ Agent collects its details and the team prices it.
-        import rfq_agent as _rfq
-        mto_on = request.form.get("made_to_order") == "1" and _rfq.allowed(tenant_id)
-        # 21 Dec 2026 (mock-up S9d1HVKkvuzMhPnSbaMSCG): one "What is it?" choice instead of two tick boxes.
-        _kind = request.form.get("kind")
-        if _kind in ("stock", "service", "mto"):
-            is_service = _kind == "service"
-            mto_on = _kind == "mto" and _rfq.allowed(tenant_id)
-        if mto_on:
-            on_request, price_raw, stock_raw, is_service = True, "0", "0", False
+@portal_bp.route("/products/<product_id>")
+@team_feature("ecom.products_view")
+def product_view(product_id: str):
+    """A product from a connected app, read-only (mock-up screen "Product from HubSpot")."""
+    r = _require_login() or _require_team_permission("ecom.products_view")
+    if r: return r
+    customer  = _get_customer(_customer_id())
+    tenant_id = int(customer["tenant_id"])
+    r2 = _require_plan_sub_feature(customer, "ecom.products_view", "My Products & Services")
+    if r2: return r2
+    product = _get_product(tenant_id, product_id)
+    if not product:
+        flash("Product not found.", "danger")
+        return redirect(url_for("portal.products"))
+    if not product.get("source_ref"):
+        return redirect(url_for("portal.product_edit", product_id=product_id))
+    import product_app
+    return render_template("portal/product_view.html", customer=customer, p=product, v=product_app.view(tenant_id, product))
 
-        if not name:
-            flash("Product name is required.", "danger")
-            return redirect(url_for("portal.product_edit", product_id=product_id))
 
-        try:
-            price = 0.0 if on_request else float(price_raw)
-            if not abs(price) <= 1e9:             # also refuses nan and inf
-                raise ValueError
-        except ValueError:
-            flash("Price must be a valid number, up to 1 billion.", "danger")
-            return redirect(url_for("portal.product_edit", product_id=product_id))
-        if not on_request and price <= 0:
-            flash("Add a price, or tick Price on request.", "danger")
-            return redirect(url_for("portal.product_edit", product_id=product_id))
-
-        try:
-            stock = 0 if is_service else int(stock_raw)
-        except ValueError:
-            stock = 0
-
-        uploaded_file = request.files.get("image_file")
-        if uploaded_file and uploaded_file.filename:
-            saved = _save_product_image(uploaded_file)
-            if saved:
-                image_url = saved
-
-        if not image_url:
-            image_url = product.get("image_url")
-
-        try:
-            conn = get_db_connection()
-            cur  = conn.cursor()
-            cur.execute("""
-                UPDATE products
-                   SET name=%s, description=%s, price=%s,
-                       stock_quantity=%s, category=%s,
-                       image_url=%s, is_service=%s, price_on_request=%s, updated_at=NOW()
-                 WHERE id=%s AND tenant_id=%s
-            """, (name, description, price, stock, category,
-                  image_url, is_service, on_request, product_id, tenant_id))
-            conn.commit()
-            cur.close(); conn.close()
-            _rfq.save_from_form(tenant_id, product_id, request.form, _current_actor(customer)["label"])
-            flash(f"'{name}' updated successfully.", "success")
-            return redirect(url_for("portal.products"))
-        except Exception as e:
-            print("⚠️ product_edit error:", e)
-            flash("Failed to update product — please try again.", "danger")
-
-    _gc = get_db_connection()
+@portal_bp.route("/products/try", methods=["POST"])
+@team_feature("ecom.products_view")
+def product_try():
+    """Try it: the price for what is on the page now. Nothing is saved or sent."""
+    r = _require_login() or _require_team_permission("ecom.products_view")
+    if r: return jsonify({"ok": False, "why": "Please reload the page."}), 403
+    import product_hand as PH
     try:
-        _gcur = _gc.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        _pp.adopt_legacy(_gcur, tenant_id, f"p:{product_id}", product.get("image_url"))
-        _pp.fill_suggestions(_gcur, tenant_id, f"p:{product_id}")
-        _gc.commit()
-        gallery = _pp.photos(_gcur, tenant_id, f"p:{product_id}")
-        photo_limit = _pp.limit_for(_gcur, tenant_id)
-    finally:
-        _gc.close()
-    import rfq_agent as _rfq
-    return render_template("portal/product_form.html",
-                           customer=customer, product=product, mode="edit",
-                           mto_allowed=_rfq.allowed(tenant_id), mto=_rfq.get(tenant_id, product_id), rfq=_rfq,
-                           rp=__import__("rfq_price"), price_rules_ok=__import__("rfq_price").instant_allowed(tenant_id),
-                           mto_default=False, src=_src,
-                           gallery=gallery, photo_limit=photo_limit, photo_views=_pp.VIEWS,
-                           **_fit_context(tenant_id, f"p:{product_id}", product.get("category"),
-                                          url_for("portal.product_fit_details", product_id=product_id)))
+        return jsonify(PH.try_it(int(_get_customer(_customer_id())["tenant_id"]), request.get_json(silent=True) or {}))
+    except ValueError as e:
+        return jsonify({"ok": False, "why": str(e)})
+
+
+@portal_bp.route("/products/questions", methods=["POST"])
+@team_feature("ecom.products_edit")
+def product_questions():
+    """What your AI Agent asks, filled in from the description."""
+    r = _require_login() or _require_team_permission("ecom.products_edit")
+    if r: return jsonify({"ok": False}), 403
+    import product_hand as PH
+    d = request.get_json(silent=True) or {}
+    try:
+        return jsonify({"ok": True, "found": PH.find_questions(str(d.get("name") or ""), str(d.get("description") or ""))})
+    except Exception as e:
+        print("⚠️ product questions:", e)
+        return jsonify({"ok": False})
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -40283,12 +40210,11 @@ def follow_ups_page():
     assigned = actor["key"] if who == "me" else (None if who == "all" else who)
     tab = request.args.get("tab") if request.args.get("tab") in ("approve", "now", "upcoming", "nodate", "done") else None
     ai = _sfu_followups_context(tenant_id, customer, actor, "" if assigned == "none" else assigned, tab)
-    if tab == "approve" and not ai["on"]:
-        tab = "now"
     _hands = any(x["kind"] == "hand" for x in ai.get("todo", []))
     tab = tab or ("now" if _hands else ("approve" if ai["n_approve"] else "now"))
-    if tab == "nodate" and ai.get("on"):
-        tab = "upcoming"     # board 12: your AI Agent sets every customer's date
+    if tab == "nodate":
+        tab = "upcoming"     # 26 Dec 2026: "No date set" is one of the filters of Upcoming
+    g.fu_tab = tab
     scope_sql, scope_params = _lead_scope("mpl")
     data = _fu.due_list(tenant_id, scope_sql, scope_params, assigned=assigned, days_ahead=60)
     nodate = _fu.no_date_list(tenant_id, scope_sql, scope_params, assigned=assigned)
@@ -40338,67 +40264,12 @@ def follow_ups_page():
     fu_email = _fu_email_context(tenant_id, customer)
     view = _fu_page_view(tenant_id, tab, ai, data, nodate, done, li_urls, last_notes,
                          see_all and who != "me", assigned, scope_sql, scope_params)
-    return render_template("portal/follow_ups.html", my_list=my_list, fu_email=fu_email, d=data, nodate=nodate, done=done, upcoming=upcoming, view=view,
+    up = _fu_upcoming(tenant_id, assigned, scope_sql, scope_params, data, ai) if tab == "upcoming" else None
+    sent = _fu_done(tenant_id, assigned, scope_sql, scope_params, done) if tab == "done" else None
+    return render_template("portal/follow_ups.html", up=up, sent=sent, my_list=my_list, fu_email=fu_email, d=data, nodate=nodate, done=done, upcoming=upcoming, view=view,
                            tab=tab, who=who, who_name=who_name, people=people, see_all=see_all,
                            team_rows=team_rows, me_sum=me_sum or {}, li_urls=li_urls, last_notes=last_notes,
                            tz=_tp.tz_for(tenant_id), ai=ai, **_fu_ui_context(tenant_id))
-
-
-def _fu_quote_drafts(tenant_id: int, assigned) -> list:
-    """Board 14 (9 Dec 2026): quotations your AI Agent prepared by itself that
-    nobody has sent yet, oldest first."""
-    import psycopg2.extras as _pe
-    import quote_quotes as _qqm
-    import quote_approval as _qa
-    conn = get_db_connection()
-    try:
-        cur = conn.cursor(cursor_factory=_pe.RealDictCursor)
-        q = """SELECT q.id FROM quotations q JOIN quote_requests r ON r.id=q.request_id AND r.tenant_id=q.tenant_id
-                WHERE q.tenant_id=%s AND q.status='draft' AND (q.data->>'auto_ai')::boolean IS TRUE
-                  AND r.status='to_quote'"""
-        args = [tenant_id]
-        if assigned is not None:
-            q += " AND COALESCE(r.assigned_key,'') = %s"
-            args.append(assigned)
-        cur.execute(q + " ORDER BY q.created_at LIMIT 100", args)
-        ids = [r["id"] for r in cur.fetchall()]
-    finally:
-        conn.close()
-    tz = _tp.tz_for(tenant_id)
-    can = _can_approve()
-    out = []
-    for qid in ids:
-        qq = _qqm.get(tenant_id, qid)
-        req = _qr.get(tenant_id, qq["request_id"]) if qq else None
-        if not req:
-            continue
-        chk = _qqm.checks(tenant_id, qq, req)
-        bad = [t for lvl, t in chk if lvl == "bad"]
-        blocked = _qa.blocks_send(tenant_id, qq, req, can)
-        cov = _qqm.ai_cover(qq, tenant_id) or {}
-        doc = _qqm.to_doc(tenant_id, qq, _qqm._design(tenant_id, qq), req)
-        cur_code = qq.get("currency") or req.get("currency") or ""
-        lines = []
-        for ln in (qq["data"] or {}).get("lines") or []:
-            p = ln.get("price")
-            lines.append(f"{_qqm.line_name(ln)} × {'%g' % float(ln.get('qty') or 0)} {ln.get('unit') or ''}".strip()
-                         + (f" — {cur_code} {_selling_currency.unit_digits(p)}" if p not in (None, "") else " — no price yet"))
-        to = req.get("buyer_email") or req.get("buyer_phone") or ""
-        why_not = ("Needs approval first (Quotation settings)." if blocked else
-                   ("Fill these in first: " + "; ".join(bad)) if bad else "" if to else "No email or WhatsApp number to send it to.")
-        import datetime as _dtm
-        age_m = int((_dtm.datetime.now(_dtm.timezone.utc) - qq["created_at"]).total_seconds() // 60) if qq.get("created_at") else 0
-        out.append({"qid": qid, "request_id": req["id"], "lead_id": req.get("lead_id"), "number": _qqm.full_number(qq),
-                    "name": req.get("buyer_name") or req.get("buyer_company") or "Customer",
-                    "company": req.get("buyer_company") if req.get("buyer_name") else "",
-                    "needed_by": req["needed_by"].strftime("%a %-d %b") if req.get("needed_by") else "",
-                    "deliver_to": req.get("deliver_to") or "", "to": to,
-                    "total": f"{cur_code} {float(doc.get('total') or 0):,.2f}".strip() if doc.get("total") is not None else "",
-                    "missing": "; ".join(bad)[:300], "lines": lines, "cover": cov.get("body") or "",
-                    "subject": cov.get("subject") or "", "ready": not bad and not blocked and bool(to), "why_not": why_not,
-                    "can_send": True,
-                    "age": (f"{age_m} min" if age_m < 60 else f"{age_m // 60} h" if age_m < 2880 else f"{age_m // 1440} days")})
-    return out
 
 
 def _fu_upcoming_sql(assigned, scope_sql):
@@ -40414,60 +40285,188 @@ def _fu_upcoming_sql(assigned, scope_sql):
     return q
 
 
-def _fu_upcoming_count(tenant_id, assigned, scope_sql, scope_params) -> int:
-    try:
-        conn = get_db_connection()
+def _fu_who(r) -> tuple:
+    """(name, company) for the lists."""
+    return (r.get("contact_person") or r.get("contact_name") or r["customer_name"],
+            r["customer_name"] if (r.get("contact_person") or r.get("contact_name")) else "")
+
+
+def _fu_day(d) -> str:
+    return d.strftime("%a %-d %b")
+
+
+def _fu_quotes_out(cur, tenant_id: int, lead_ids: list) -> dict:
+    """{lead_id: "Quotation Q-1036, £96.00 with VAT"} for quotations out now."""
+    if not lead_ids:
+        return {}
+    cur.execute("""SELECT DISTINCT ON (r.lead_id) r.lead_id, r.quote_number, r.ref_no, r.quote_value, r.quote_currency,
+                          q.data->'tax' AS tax
+                     FROM quote_requests r LEFT JOIN quotations q ON q.request_id=r.id AND q.tenant_id=r.tenant_id AND q.status='sent'
+                    WHERE r.tenant_id=%s AND r.lead_id = ANY(%s) AND r.quote_sent_at IS NOT NULL
+                    ORDER BY r.lead_id, r.quote_sent_at DESC""", (tenant_id, lead_ids))
+    out = {}
+    for r in cur.fetchall():
+        t = r["tax"] if isinstance(r["tax"], dict) else {}
         try:
-            cur = conn.cursor()
-            cur.execute("SELECT count(*) " + _fu_upcoming_sql(assigned, scope_sql),
-                        [tenant_id] + list(scope_params) + ([assigned] if assigned is not None else []))
-            return int(cur.fetchone()[0] or 0)
-        finally:
-            conn.close()
-    except Exception as e:
-        print("⚠️ follow-ups upcoming count:", e)
-        return 0
+            rate = float(t.get("rate") or 0)
+        except (TypeError, ValueError):
+            rate = 0
+        out[r["lead_id"]] = (f"Quotation {r['quote_number'] or 'R-' + str(r['ref_no'])}"
+                             + (f", {_qr.money(r['quote_value'], r['quote_currency'])}" if r["quote_value"] is not None else "")
+                             + (f" with {t.get('name') or 'VAT'}" if rate and r["quote_value"] is not None else ""))
+    return out
 
 
-def _fu_upcoming_rows(tenant_id, names, tz, show_who, assigned, scope_sql, scope_params, can_set, stage_name) -> list:
-    """Board 12 (9 Dec 2026): every open customer's next follow-up, the date
-    your AI Agent set (or a person, or the customer's own date)."""
+def _fu_upcoming(tenant_id, assigned, scope_sql, scope_params, data, ai) -> dict:
+    """Follow-ups › Upcoming (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB): what goes
+    out next. kind: q = after a quotation, l = before one, n = nothing planned."""
     import psycopg2.extras as _pe
-    import sfu_temp as _stmp
+    import stage_followups as _sfm
+    tz = _tp.tz_for(tenant_id)
+    nth = ["1st", "2nd", "3rd"]
+    extra = " AND COALESCE(mpl.assigned_key,'') = %s" if assigned is not None else ""
+    args = [tenant_id] + list(scope_params) + ([assigned] if assigned is not None else [])
+    rows, seen = [], set()
     conn = get_db_connection()
     try:
         cur = conn.cursor(cursor_factory=_pe.RealDictCursor)
-        cur.execute("""SELECT n.lead_id, n.due_at, n.stage AS fu_stage, n.step, n.set_by, mpl.customer_name, mpl.contact_person,
-                              mpl.is_opportunity, mpl.stage, mpl.assigned_to, mpl.email """ + _fu_upcoming_sql(assigned, scope_sql)
-                    + " ORDER BY n.due_at LIMIT 300",
-                    [tenant_id] + list(scope_params) + ([assigned] if assigned is not None else []))
-        got = cur.fetchall()
+        got = []
+        if ai.get("on"):
+            # approved already, waiting for its sending time
+            cur.execute(f"""SELECT i.lead_id, i.send_at AS due_at, i.stage AS fu_stage, i.step, i.decided_by, i.used, mpl.customer_name,
+                                   mpl.contact_person, mpl.product_interest, TRUE AS approved
+                              FROM sfu_items i JOIN merchant_pipeline_leads mpl ON mpl.id=i.lead_id AND mpl.tenant_id=i.tenant_id
+                             WHERE i.tenant_id=%s AND i.status IN ('approved','sending') {scope_sql}{extra}
+                             ORDER BY i.send_at LIMIT 300""", args)
+            got += cur.fetchall()
+            cur.execute("""SELECT n.lead_id, n.due_at, n.stage AS fu_stage, n.step, n.set_by, mpl.customer_name, mpl.contact_person,
+                                  mpl.product_interest, FALSE AS approved """ + _fu_upcoming_sql(assigned, scope_sql)
+                        + " ORDER BY n.due_at LIMIT 300", args)
+            got += cur.fetchall()
+        quotes = _fu_quotes_out(cur, tenant_id, [r["lead_id"] for r in got if r["fu_stage"] == "proposal_sent"])
+        n_days = len(_sfm.settings(tenant_id)["stages"]["proposal_sent"]["days"])
+        import quote_reminders as _qrm
+        for r in got:
+            if r["lead_id"] in seen:
+                continue
+            seen.add(r["lead_id"])
+            q = r["fu_stage"] == "proposal_sent"
+            covered = q and bool(_qrm.current(cur, tenant_id, r["lead_id"]))
+            name, co = _fu_who(r)
+            step = nth[max(0, min(int(r["step"] or 0), 2))]
+            by = r.get("set_by") or ""
+            rows.append({"kind": "q" if q else "l", "lead_id": r["lead_id"], "name": name, "co": co,
+                         "about": quotes.get(r["lead_id"]) or ("Asked about " + r["product_interest"] if r.get("product_interest") else "Asked a question"),
+                         "next": f"{step} of {n_days} reminders" if covered else f"{step} follow-up",
+                         "goes": _fu_day(r["due_at"].astimezone(tz)) if r["due_at"] else "Now", "at": r["due_at"],
+                         "by": "" if by in ("", "ai", "quote") else "The customer’s own date" if by == "customer" else f"Date set by {by}",
+                         "approval": "Approved with the quotation" if covered else "Approved" if r["approved"] else "Comes to you first"})
+        skip = " AND NOT EXISTS (SELECT 1 FROM sfu_items si WHERE si.tenant_id=mpl.tenant_id AND si.lead_id=mpl.id AND si.status IN ('waiting','todo'))" \
+            if ai.get("on") else ""
     finally:
         conn.close()
-    temps = _stmp.show_many(tenant_id, [r["lead_id"] for r in got])
+    for r in data["soon"]:
+        if r["lead_id"] in seen:
+            continue
+        seen.add(r["lead_id"])
+        name, co = _fu_who(r)
+        q = (r.get("stage") or "") == "proposal_sent"
+        rows.append({"kind": "q" if q else "l", "lead_id": r["lead_id"], "name": name, "co": co,
+                     "about": r.get("note") or "Follow-up set by your team", "next": r.get("channel_label") or "Call", "goes": _fu_day(r["due_date"]),
+                     "at": None, "by": "", "approval": "Done by your team"})
+    none = _fu.no_date_list(tenant_id, scope_sql + skip + (" AND mpl.id <> ALL(%s)" if seen else ""),
+                            list(scope_params) + ([list(seen)] if seen else []), assigned=assigned)
+    for r in none["rows"]:
+        name, co = _fu_who(r)
+        rows.append({"kind": "n", "lead_id": r["lead_id"], "name": name, "co": co,
+                     "about": "Asked about " + r["product_interest"] if r.get("product_interest") else r.get("phone") or r.get("email") or "", "next": "No date set", "goes": "", "by": "",
+                     "approval": "", "val": {"leadId": r["lead_id"], "name": r["customer_name"], "opp": bool(r.get("is_opportunity"))}})
+    c = {"q": 0, "l": 0, "n": int(none["count"])}
+    for r in rows:
+        if r["kind"] != "n":
+            c[r["kind"]] += 1
+    return {"rows": rows, "counts": dict(c, all=sum(c.values())), "more": int(none["count"]) > len(none["rows"]), "shown_none": len(none["rows"])}
+
+
+def _fu_done(tenant_id, assigned, scope_sql, scope_params, done) -> list:
+    """Follow-ups › Done (26 Dec 2026): the last 7 days, and what happened next."""
+    import psycopg2.extras as _pe
+    import sfu_engine as _sfe
+    import sfu_moves as _smv
+    import stage_followups as _sfm
+    tz = _tp.tz_for(tenant_id)
+    names = _sfm.stage_names(tenant_id)
+    nth = ["1st", "2nd", "3rd"]
     out = []
+    extra = " AND COALESCE(mpl.assigned_key,'') = %s" if assigned is not None else ""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor(cursor_factory=_pe.RealDictCursor)
+        got = []
+        if _sfe.is_on(tenant_id):
+            cur.execute(f"""SELECT i.id, i.lead_id, i.stage AS fu_stage, i.step, i.kind, i.channel, i.status, i.sent_at, i.decided_at, i.updated_at,
+                                   i.replied_at, i.reject_reason, i.stop_reason, i.decided_by, i.used, mpl.customer_name, mpl.contact_person,
+                                   mpl.outcome, mpl.dropped_reason, mpl.dropped_at, mpl.won_date
+                              FROM sfu_items i JOIN merchant_pipeline_leads mpl ON mpl.id=i.lead_id AND mpl.tenant_id=i.tenant_id
+                             WHERE i.tenant_id=%s AND i.status IN ('sent','rejected','skipped','stopped','done','failed')
+                               AND i.updated_at > NOW() - INTERVAL '7 days' {scope_sql}{extra}
+                             ORDER BY COALESCE(i.sent_at, i.updated_at) DESC LIMIT 300""",
+                        [tenant_id] + list(scope_params) + ([assigned] if assigned is not None else []))
+            got = cur.fetchall()
+        quotes = _fu_quotes_out(cur, tenant_id, [r["lead_id"] for r in got if r["fu_stage"] == "proposal_sent"])
+    finally:
+        conn.close()
     for r in got:
-        due = r["due_at"].astimezone(tz)
-        by = r["set_by"] or "ai"
-        by_words = {"ai": "your AI Agent", "customer": "the customer's own date"}.get(by, by)
-        tp = temps.get(r["lead_id"]) or ("", "")
-        nth = ["1st", "2nd", "3rd"][max(0, min(int(r["step"] or 0), 2))]
-        F = [["Step", stage_name(r)], ["Hot / Warm / Cold", tp[0], "up" if tp[1] == "up" else ("warn" if tp[1] == "down" else "strong")],
-             ["Follow-up", f"{nth} of 3"], ["Date", due.strftime("%a %-d %b"), "strong"],
-             ["Date set by", by_words, "link" if by == "ai" else ""], ["Owner", r.get("assigned_to") if show_who else ""]]
-        acts = []
-        if can_set:
-            acts.append({"t": "Change date", "do": "attr", "attr": "data-fx-resched", "primary": True,
-                         "val": {"leadId": r["lead_id"], "name": r["customer_name"], "due": due.date().isoformat(),
-                                 "opp": bool(r.get("is_opportunity"))},
-                         "tip": "Pick another day. Your AI Agent follows your date. It can be moved, never left empty."})
-        out.append({"id": f"up{r['lead_id']}", "group": "", "name": r.get("contact_person") or r["customer_name"],
-                    "sub": r["customer_name"] if r.get("contact_person") else "", "stage": stage_name(r),
-                    "time": due.strftime("%a %-d %b"), "hot": False, "dot": "date", "badge": ["Next follow-up", "ai"],
-                    "fields": [f for f in F if f[1]], "block": None,
-                    "links": [{"t": "Open opportunity" if r.get("is_opportunity") else "Open lead",
-                               "url": url_for("portal.lead_detail", lead_id=r["lead_id"])}],
-                    "actions": acts, "check": False})
+        name, co = _fu_who(r)
+        step = nth[max(0, min(int(r["step"] or 0), 2))]
+        chan = _sfe.CHANNEL_LABEL.get(r["channel"], r["channel"])
+        used = r["used"] if isinstance(r["used"], list) else []
+        if r["kind"] == "hand":
+            msg = "Handed over to your team"
+        elif r["kind"] in ("call", "remind", "noreach"):
+            msg = "Call" if r["kind"] == "call" else "Reminder for your team"
+        elif r["fu_stage"] == "proposal_sent":
+            qn = (str(used[0]) if used and str(used[0]).startswith("Quotation ") else quotes.get(r["lead_id"], "a quotation").split(",")[0])
+            msg = f"{step} reminder for {qn[0].lower() + qn[1:]}"
+        elif int(r["step"]) == _sfe.ASK_STEP:
+            msg = "A question to be sure"
+        else:
+            msg = f"{step} follow-up, {names.get(r['fu_stage'], '')}"
+        by = f" by {r['decided_by']}" if r.get("decided_by") else ""
+        if r["status"] == "sent":
+            closed = (r["dropped_at"] or r["updated_at"]).astimezone(tz)
+            if r["outcome"] == "won":
+                what = "Accepted the quotation" if r["fu_stage"] == "proposal_sent" else "Ordered"
+            elif r["outcome"] == "lost" and not r["replied_at"]:
+                what = f"No reply. Marked lost on {closed.strftime('%-d %b')}"
+            elif r["replied_at"]:
+                what = f"Replied on {_fu_day(r['replied_at'].astimezone(tz))}"
+            elif r["outcome"]:
+                what = "Closed"
+            else:
+                what = "No reply yet"
+        else:
+            what = {"rejected": "Not sent" + (f": {r['reject_reason'].lower()}" if r["reject_reason"] else "") , "skipped": "Skipped" + by,
+                    "stopped": "Not sent: " + (r["stop_reason"] or "no longer needed")[:1].lower() + (r["stop_reason"] or "no longer needed")[1:],
+                    "failed": r["stop_reason"] or "Not sent", "done": "Done" + by}[r["status"]]
+        at = r["sent_at"] or r["decided_at"] or r["updated_at"]
+        out.append({"lead_id": r["lead_id"], "name": name, "co": co, "msg": msg, "chan": chan if r["kind"] == "ai" else "",
+                    "at": at, "day": _fu_day(at.astimezone(tz)), "what": what})
+    if _sfe.is_on(tenant_id):
+        # customers your AI Agent moved by itself, with Undo (board 13)
+        for m in _smv.recent(tenant_id):
+            if (assigned is not None and (m.get("assigned_key") or "") != assigned) or not _lead_visible(tenant_id, m["lead_id"]):
+                continue
+            name, co = _fu_who(m)
+            out.append({"lead_id": m["lead_id"], "name": name, "co": co, "msg": m.get("reason") or "", "chan": "", "at": m["at"],
+                        "day": _fu_day(m["at"].astimezone(tz)), "words": m.get("words") or "",
+                        "what": (f"Undone by {m['undone_by']}" if m.get("undone_at") else f"Moved to {m['outcome_word']} by your AI Agent"),
+                        "undo": None if m.get("undone_at") else m["id"]})
+    for r in done:
+        name, co = _fu_who(r)
+        out.append({"lead_id": r["lead_id"], "name": name, "co": co, "msg": r.get("note") or r.get("channel_label") or "Follow-up", "chan": "",
+                    "at": r["done_at"], "day": _fu_day(r["done_local"]), "what": (r.get("done_label") or "Done") + " by " + (r.get("done_by_name") or "the team")})
+    out.sort(key=lambda x: x["at"], reverse=True)
     return out
 
 
@@ -40518,32 +40517,6 @@ def _fu_page_view(tenant_id: int, tab: str, ai: dict, data: dict, nodate: dict, 
     temps = _stmp.show_many(tenant_id, [x["lead_id"] for x in ai.get("approve", []) + ai.get("todo", [])]) \
         if ai.get("on") and tab in ("now", "approve") else {}
 
-    def quote_row(x):
-        """Board 14: a quotation your AI Agent prepared. Approve and send / Edit / Reject."""
-        F = [["Step", names.get("qualified", "Quote requested")], ["Quotation", x["number"], "strong"],
-             ["Needed by", x["needed_by"] or "Not given yet"], ["Deliver to", x["deliver_to"] or "Not given yet"],
-             ["Total", x["total"]], ["Missing", x["missing"], "warn"], ["Send to", x["to"] or "No email or WhatsApp yet", "" if x["to"] else "warn"]]
-        lines = "\n".join(x["lines"])
-        block = {"type": "email", "head": "Cover message by your AI Agent", "subject": x["subject"],
-                 "text": (x["cover"] or "") + ("\n\n" + lines if lines else ""),
-                 "tip": "Prices come only from your product list or this customer's last accepted quote. Nothing is sent until you approve."}
-        acts = []
-        if x["can_send"]:
-            acts.append({"t": "Approve and send", "do": "post", "url": f"/quotations/q/{x['qid']}/approve-send", "primary": True,
-                         "off": not x["ready"], "done": "Quotation sent. Your AI Agent sets the first follow-up date.",
-                         "tip": "Sends the quotation with this cover message" if x["ready"] else x["why_not"]})
-        acts.append({"t": "Edit", "do": "link", "url": f"/quotations/q/{x['qid']}", "primary": not x["ready"],
-                     "tip": "Open the quotation to change prices, lines or the message"})
-        if x["can_send"]:
-            acts.append({"t": "Reject", "do": "post", "url": f"/quotations/q/{x['qid']}/reject-draft",
-                         "confirm": "Delete this draft quotation? The request stays in Quotations.", "done": "Draft deleted.",
-                         "tip": "Delete this draft. The quote request stays, so someone can make it by hand."})
-        return {"id": f"qt{x['qid']}", "group": "", "name": x["name"], "sub": x["company"], "stage": names.get("qualified", "Quote requested"),
-                "time": x["age"], "hot": True, "dot": "ai", "badge": ["Quotation to approve", "ai"],
-                "fields": [f for f in F if f[1]], "block": block,
-                "links": [{"t": "Open request", "url": f"/quotations/requests/{x['request_id']}"}],
-                "actions": acts, "check": False}
-
     def ai_row(x, group=""):
         F = []
         block = None
@@ -40573,13 +40546,13 @@ def _fu_page_view(tenant_id: int, tab: str, ai: dict, data: dict, nodate: dict, 
                      "head": "Written by your AI Agent", "subject": x["subject"], "text": x["body"],
                      "tip": "Written from the conversation and checked against your Handoff Rules. Nothing is sent until you approve."}
             if x["can"]:
-                acts = [{"t": "Approve", "do": "approve", "primary": True, "tip": "Sends at the time shown"},
+                acts = [{"t": "Approve and send", "do": "approve", "primary": True, "tip": "Your AI Agent sends it in your sending hours."},
                         {"t": "Edit", "do": "edit", "tip": "Change the words before you approve"}]
                 if x["rewrites_left"] > 0:
-                    acts.append({"t": "Write again", "do": "rewrite", "tip": "Ask your AI Agent to write it another way"})
-                acts.append({"t": "Reject", "do": "reject", "tip": "Don't send it. Your reason helps your AI Agent next time."})
+                    acts.append({"t": "Write it again", "do": "rewrite", "tip": "Your AI Agent writes a new one."})
+                acts.append({"t": "Don’t send", "do": "reject", "tip": "Skips this follow-up only."})
             else:
-                F.append(["Approves", "The person who approves this opportunity's follow-ups (Pipeline Settings)"])
+                F.append(["Approves", "The person who approves this opportunity's follow-ups (Follow-up settings)"])
         elif x["status"] == "todo" and x["kind"] == "noreach":
             badge = ["No way to reach them", "done"]
             F = [["Step", x["stage"]], ["Channel", x["chan"]], ["Email", "Not given"], ["Phone", "Not given"],
@@ -40592,7 +40565,7 @@ def _fu_page_view(tenant_id: int, tab: str, ai: dict, data: dict, nodate: dict, 
                 acts.append({"t": "Call", "do": "link", "url": "tel:" + x["phone"].replace(" ", ""), "primary": True,
                              "tip": "Call this customer from your phone"})
             if x["can"]:
-                acts.append({"t": "Save what happened", "do": "attr", "attr": "data-fx-log", "primary": not x.get("phone"),
+                acts.append({"t": "Log what happened", "do": "attr", "attr": "data-fx-log", "primary": not x.get("phone"),
                              "val": {"leadId": x["lead_id"], "name": x["name"],
                                      "kind": "call" if x["channel"] == "phone" else x["channel"]},
                              "tip": "Save how it went to the customer's timeline, and set the next step"})
@@ -40611,7 +40584,7 @@ def _fu_page_view(tenant_id: int, tab: str, ai: dict, data: dict, nodate: dict, 
             F.insert(1, ["Hot / Warm / Cold", tp[0], "up" if tp[1] == "up" else ("warn" if tp[1] == "down" else "strong")])
         return {"id": f"ai{x['id']}", "ai_id": x["id"], "group": group, "name": x["name"],
                 "sub": " · ".join(v for v in (x.get("company"), x["chan"]) if v), "stage": x["stage"],
-                "time": x["waiting"] if x["kind"] == "hand" and x["status"] == "todo" else
+                "time": x["waiting"] if x["kind"] in ("hand", "ai") and x["status"] in ("waiting", "todo") else
                         (x["due"] if x["status"] in ("waiting", "todo") else x.get("decided_short") or ""),
                 "hot": x["kind"] == "hand" and x["status"] == "todo", "dot": x["kind"] if x["status"] in ("waiting", "todo") else "done",
                 "badge": badge, "fields": [f for f in F if f[1]], "block": block,
@@ -40635,7 +40608,7 @@ def _fu_page_view(tenant_id: int, tab: str, ai: dict, data: dict, nodate: dict, 
         acts.append({"t": "Log what happened", "do": "attr", "attr": "data-fx-log", "primary": True,
                      "val": {"leadId": r["lead_id"], "name": r["customer_name"], "hasEmail": bool(r.get("email")),
                              "kind": how, "opp": bool(r.get("is_opportunity"))},
-                     "tip": "Save what happened and set the next follow-up"})
+                     "tip": "Write down the call and set the next date."})
         if can_set:
             acts.append({"t": "Reschedule", "do": "attr", "attr": "data-fx-resched",
                          "val": {"leadId": r["lead_id"], "name": r["customer_name"], "due": r["due_date"].isoformat(),
@@ -40662,71 +40635,7 @@ def _fu_page_view(tenant_id: int, tab: str, ai: dict, data: dict, nodate: dict, 
             rows += [dict(date_row(r, "overdue"), group="rest") for r in data["overdue"]]
             rows += [dict(date_row(r, "today"), group="rest") for r in data["today"]]
     elif tab == "approve":
-        rows += [quote_row(x) for x in ai.get("quotes", [])]
         rows += [ai_row(x) for x in ai.get("approve", [])]
-    elif tab == "upcoming" and ai.get("on"):
-        rows += _fu_upcoming_rows(tenant_id, names, tz, show_who, assigned, scope_sql, scope_params, can_set, stage_name)
-    elif tab == "upcoming":
-        rows += [date_row(r, "later") for r in data["soon"]]
-    elif tab == "nodate":
-        for r in nodate["rows"]:
-            acts = []
-            c = contact_action(r, "call")
-            if c:
-                acts.append(c)
-            acts.append({"t": "Log what happened", "do": "attr", "attr": "data-fx-log", "primary": True,
-                         "val": {"leadId": r["lead_id"], "name": r["customer_name"], "hasEmail": bool(r.get("email")),
-                                 "opp": bool(r.get("is_opportunity"))}, "tip": "Save what happened and set the next follow-up"})
-            if can_set:
-                acts.append({"t": "Set date", "do": "attr", "attr": "data-fx-resched",
-                             "val": {"leadId": r["lead_id"], "name": r["customer_name"], "opp": bool(r.get("is_opportunity"))},
-                             "tip": "Choose when to follow up"})
-            ph = r.get("phone") or r.get("whatsapp_number") or ""
-            rows.append({"id": f"nd{r['lead_id']}", "group": "", "name": r.get("contact_name") or r["customer_name"],
-                         "sub": r["customer_name"] if r.get("contact_name") else (ph or ""), "stage": stage_name(r), "time": "—",
-                         "hot": False, "dot": "none", "badge": ["No date", "none"],
-                         "fields": [f for f in [["Step", stage_name(r)], ["Phone", ph], ["Email", r.get("email") or ""],
-                                                ["Owner", r.get("who") if show_who else ""],
-                                                ["Follow-up", "No date set"]] if f[1]],
-                         "block": None, "links": [{"t": "Open opportunity" if r.get("is_opportunity") else "Open lead",
-                                                   "url": lead_url(r) + "#followup"}], "actions": acts, "check": False})
-    else:
-        rows += [ai_row(x) for x in ai.get("done", [])]
-        if ai.get("on"):
-            # Board 13: customers your AI Agent moved by itself, with their words and Undo.
-            import sfu_moves as _smv
-            for m in _smv.recent(tenant_id):
-                if (assigned is not None and (m.get("assigned_key") or "") != assigned) or not _lead_visible(tenant_id, m["lead_id"]):
-                    continue
-                at = m["at"].astimezone(tz)
-                acts = [] if m.get("undone_at") else [
-                    {"t": "Undo", "do": "post", "url": f"/follow-ups/moved/{m['id']}/undo", "primary": False,
-                     "done": "Back on the step it was on. Follow-ups start again.",
-                     "tip": "Wrong move? Puts the customer back on the step they were on and follow-ups start again."}]
-                rows.append({"id": f"mv{m['id']}", "group": "", "name": m.get("contact_person") or m["customer_name"],
-                             "sub": m["customer_name"] if m.get("contact_person") else "",
-                             "stage": stage_name({"stage": m.get("from_stage"), "is_opportunity": m.get("is_opportunity")}),
-                             "time": at.strftime("%a %-d %b"), "hot": False, "dot": "done",
-                             "badge": [("Undone: " if m.get("undone_at") else "") + f"Moved to {m['outcome_word']} by your AI Agent", "done"],
-                             "fields": [f for f in [["Reason", m.get("reason") or ""],
-                                                    ["Their words", f"\u201c{m['words']}\u201d" if m.get("words") else ""],
-                                                    ["When", at.strftime("%a %-d %b, %H:%M")],
-                                                    ["Undone by", m.get("undone_by") or ""],
-                                                    ["Owner", m.get("assigned_to") if show_who else ""]] if f[1]],
-                             "block": None, "links": [{"t": "Open opportunity" if m.get("is_opportunity") else "Open lead",
-                                                       "url": url_for("portal.lead_detail", lead_id=m["lead_id"])}],
-                             "actions": acts, "check": False})
-        for r in done:
-            rows.append({"id": f"dn{r.get('id') or r['lead_id']}{r['due_date'].isoformat()}", "group": "",
-                         "name": r.get("contact_name") or r["customer_name"],
-                         "sub": r["customer_name"] if r.get("contact_name") else "", "stage": stage_name(r) if r.get("stage") else "",
-                         "time": r["done_local"].strftime("%a %-d %b"), "hot": False, "dot": "done",
-                         "badge": ["On time" if r.get("on_time") else f"{r.get('late_days')} day{'s' if r.get('late_days') != 1 else ''} late", "done"],
-                         "fields": [f for f in [["Due", r["due_date"].strftime("%a %-d %b")],
-                                                ["Done", (r.get("done_label") or "Done") + " by " + (r.get("done_by_name") or "the team")],
-                                                ["When", r["done_local"].strftime("%a %-d %b, %H:%M")],
-                                                ["Owner", r.get("who") if show_who else ""]] if f[1]],
-                         "block": None, "links": [{"t": "Open lead", "url": lead_url(r)}], "actions": [], "check": False})
 
     # ── From enquiry to Won: customers being followed up at each step ──
     steps = [("lead", names.get("lead", "Lead")), ("qualified", names.get("qualified", "Quote requested")),
@@ -40764,8 +40673,7 @@ def _fu_page_view(tenant_id: int, tab: str, ai: dict, data: dict, nodate: dict, 
                 "tip": f"Customers at {n} with a follow-up waiting or planned. Click to show only them."} for k, n in steps]
     journey.append({"key": "won", "name": names.get("won", "Won") if names.get("won") else "Won", "n": won,
                     "tip": "Won this month after a follow-up from your AI Agent."})
-    n_up = _fu_upcoming_count(tenant_id, assigned, scope_sql, scope_params) if ai.get("on") else len(data["soon"])
-    return {"rows": rows, "journey": journey, "n_upcoming": n_up}
+    return {"rows": rows, "journey": journey}
 
 
 def _fu_email_context(tenant_id: int, customer: dict):
@@ -40814,6 +40722,24 @@ def _my_list_context(tenant_id: int, customer: dict, actor: dict):
     except Exception as e:
         print("⚠️ my daily list:", e)
         return None
+
+
+@portal_bp.route("/follow-ups/daily-list")
+@team_feature("leads.page")
+def follow_ups_daily():
+    """My daily follow-up list, on its own page (26 Dec 2026)."""
+    r = _require_login()
+    if r: return r
+    r = _require_team_permission("leads.page")
+    if r: return r
+    customer = _get_customer(_customer_id())
+    r = _require_plan_sub_feature(customer, "leads.page", "Leads")
+    if r: return r
+    g.fu_tab = "approve"
+    m = _my_list_context(int(customer["tenant_id"]), customer, _current_actor(customer))
+    if not m:
+        return redirect(url_for("portal.follow_ups_page"))
+    return render_template("portal/follow_up_daily.html", my_list=m)
 
 
 @portal_bp.route("/follow-ups/my-list", methods=["POST"])
@@ -40910,7 +40836,7 @@ def _sfu_followups_context(tenant_id: int, customer: dict, actor: dict, assigned
                                                          it["holdup_at"].astimezone(tz_biz).strftime("%a %-d %b %H:%M")
                                                          if it.get("holdup_at") else "") if v),
                     "inbox": _sho.inbox_url(it) if it["kind"] == "hand" else "",
-                    "waiting": _ago(it.get("anchor")) if it["kind"] == "hand" else "",
+                    "waiting": _ago(it.get("anchor")),
                     "decided_short": it["decided_at"].astimezone(tz_biz).strftime("%a %-d %b") if it.get("decided_at") else ""}
 
         def _ago(at):
@@ -40929,10 +40855,8 @@ def _sfu_followups_context(tenant_id: int, customer: dict, actor: dict, assigned
         waiting = _visible(_se.items(tenant_id, ("waiting",), assigned=assigned, channel=chan or None))
         todo = _visible(_se.items(tenant_id, ("todo",), assigned=assigned, channel=chan or None))
         out["approve"] = [_pack(r) for r in waiting]
-        # Board 14: quotations your AI Agent prepared, waiting for approval (top of To approve).
-        out["quotes"] = [x for x in _fu_quote_drafts(tenant_id, assigned) if not x["lead_id"] or _lead_visible(tenant_id, x["lead_id"])]
         out["todo"] = [_pack(r) for r in todo]
-        out["n_approve"], out["n_todo"] = len(waiting) + len(out.get("quotes") or []), len(todo)
+        out["n_approve"], out["n_todo"] = len(waiting), len(todo)
         if tab == "done":
             out["done"] = [_pack(r) for r in _visible(_se.items(tenant_id, ("done",), assigned=assigned,
                                                                   channel=chan or None))]
@@ -43580,43 +43504,19 @@ def _suggest_contacts(tenant_id: int, q: str) -> list:
 
 
 def _suggest_requests(tenant_id: int, q: str, scope) -> list:
-    """Search suggestions for Requests (to quote): the page's own search rule."""
-    m = _re.fullmatch(r"(?i)\s*r?\s*-?\s*(\d{1,9})\s*", q)
+    """Search suggestions for RFQ Agent › Requests, every stage: the page's own search rule."""
+    import datetime as _sdt
+    m = _re.fullmatch(r"(?i)\s*[qr]?\s*-?\s*(\d{1,9})\s*", q)
     rows = []
-    for r in _qr.list_requests(tenant_id, "to_quote", scope, q, limit=8):
-        num_hit = bool(m) and str(r["ref_no"]).startswith(m.group(1))
-        rows.append({"name": r.get("buyer_company") or r.get("buyer_name") or r.get("buyer_email") or "Buyer",
-                     "sub": " · ".join(x for x in (r.get("buyer_name") if r.get("buyer_company") else "", r.get("buyer_email"),
-                                                     _qr.CHANNEL_WORDS.get(r.get("channel"), "")) if x),
-                     "stage": _qr.STATUS_WORDS.get(r["status"], r["status"]), "stage_tip": "Request status",
-                     "tag": f"R-{r['ref_no']}", "tag_tip": "Request number", "tag_hit": num_hit,
-                     "url": url_for("portal.quotes_request_detail", request_id=r["id"])})
-    return rows
-
-
-def _suggest_rfq(tenant_id: int, q: str, group: str, scope) -> list:
-    """Search suggestions for RFQ Agent › Requests: the page's own search, in the tab open."""
-    import rfq_agent as RA
-    if not RA.allowed(tenant_id):
-        return []
-    group = group if group in RA.GROUP_WORDS else "all"
-    words = {"team": "Needs your team", "ai": "AI Agent working", "sent": "Quotation sent", "won": "Won"}
-    num = _re.fullmatch(r"(?i)\s*[qr]?\s*-?\s*(\d{1,9})\s*", q)
-    rows = []
-    for r in RA.requests(tenant_id, group, q.strip(), scope, limit=8):
-        summary = (r.get("rfq_summary") or "").strip()
-        if len(summary) > 90:
-            summary = summary[:87].rstrip() + "…"
-        ref_hit = bool(num) and str(r["ref_no"]).startswith(num.group(1))
-        show_q = r["group"] in ("sent", "won") and r.get("qnumber") and not ref_hit
+    for r in _rfq.listing(tenant_id, "all", q.strip(), scope, _sdt.datetime.now(_tp.tz_for(tenant_id)), limit=8):
+        ref_hit = bool(m) and str(r["ref_no"]).startswith(m.group(1))
+        show_q = bool(m) and not ref_hit and r.get("number")
         rows.append({"name": r.get("buyer_company") or r.get("buyer_name") or "Buyer",
-                     "sub": " · ".join(x for x in (r.get("buyer_name") if r.get("buyer_company") else "", summary) if x),
-                     "stage": words.get(r["group"], ""), "stage_tip": "Where this request is",
-                     "tag": r["qnumber"] if show_q else f"R-{r['ref_no']}",
-                     "tag_tip": "Quotation number" if show_q else "Request number",
+                     "sub": " · ".join(x for x in (r.get("buyer_name") if r.get("buyer_company") else "", r["what"]) if x),
+                     "stage": r["word"], "stage_tip": "Where the request is now",
+                     "tag": r["number"] if show_q else f"R-{r['ref_no']}", "tag_tip": "Quotation number" if show_q else "Request number",
                      "tag_hit": ref_hit,
-                     "url": url_for("portal.quotes_quotation", qid=r["qid"]) if r.get("qid")
-                            else url_for("portal.quotes_request_detail", request_id=r["id"])})
+                     "url": url_for("portal.quotes_quotation", qid=r["qid"]) if r["open_draft"] else url_for("portal.quotes_request_detail", request_id=r["id"])})
     return rows
 
 
@@ -43642,9 +43542,7 @@ def search_suggest():
     tenant_id = int(customer["tenant_id"])
     if kind == "contacts":            # All Contacts (22 Dec 2026): same search as the page
         return jsonify({"rows": _suggest_contacts(tenant_id, q)})
-    if kind == "rfq":                 # RFQ Agent › Requests (22 Dec 2026): same search, same tab
-        return jsonify({"rows": _suggest_rfq(tenant_id, q, request.args.get("group"), _quotes_scope(customer))})
-    if kind == "requests":            # Requests to quote (22 Dec 2026): same search as the page
+    if kind == "requests":            # RFQ Agent › Requests: same search as the page
         if not _qr.allowed(tenant_id):
             return jsonify({"rows": []})
         return jsonify({"rows": _suggest_requests(tenant_id, q, _quotes_scope(customer))})
@@ -45139,30 +45037,6 @@ def sales_pipeline_settings():
             cur.close(); conn.close()
             flash("AI Lead Qualification settings saved.", "success")
             return redirect(url_for("portal.sales_pipeline_settings") + "#ai-qualification")
-        elif form_type == "sfu_settings":
-            # AI Agent follow-up for each stage (8 Dec 2026; no ready-made setups, boards 1 + 2).
-            import stage_followups as _sfu
-            actor = _current_actor(customer)["label"]
-            fm = request.form
-            if True:
-                _sfu.save_settings(tenant_id, {
-                    "stages": {st: {"on": fm.get(f"on_{st}") == "1", "days": fm.getlist(f"days_{st}")}
-                               for st in _sfu.STAGES},
-                    "approver": fm.get("approver"), "after_last": fm.get("after_last")}, actor)
-                fs = dict(_af.get_settings(tenant_id))
-                fs.update({"hours_from": fm.get("hours_from"), "hours_to": fm.get("hours_to"),
-                           "days": fm.getlist("days"), "reassign_to": fm.get("reassign_to")})
-                _af.save_settings(tenant_id, fs, actor)
-                # Board 16: notes are edited in place on the plan now.
-                _gd = _sfu.guides(tenant_id, _sfu.settings(tenant_id))
-                for st in _sfu.STAGES:
-                    if f"note_{st}" in fm and st not in _sfu.REMIND_ONLY:
-                        new = (fm.get(f"note_{st}") or "").strip()
-                        if new != ((_gd.get(st) or {}).get("note") or "").strip():
-                            _sfu.save_guide(tenant_id, st, {"note": new}, actor)
-                flash("Follow-up settings saved.", "success")
-            cur.close(); conn.close()
-            return redirect(url_for("portal.sales_pipeline_settings") + "#followups")
         elif form_type in ("fu_rule", "fu_rule_delete", "fu_rule_toggle", "fu_settings"):
             actor = _current_actor(customer)["label"]
             rid = request.form.get("rule_id", type=int)
@@ -45189,7 +45063,7 @@ def sales_pipeline_settings():
                     "send_mode": fm.get("send_mode")}, actor)
                 flash("Follow-up settings saved.", "success")
             cur.close(); conn.close()
-            return redirect(url_for("portal.sales_pipeline_settings") + "#followups")
+            return redirect(url_for("portal.follow_up_settings"))
         cur.close(); conn.close()
         return redirect(url_for("portal.sales_pipeline_settings"))
 
@@ -45204,9 +45078,92 @@ def sales_pipeline_settings():
         score_defaults=PIPELINE_SCORE_TIER_DEFAULTS,
         current_score_labels=pipeline_effective_score_labels(tenant_id),
         **_aiq_settings_context(tenant_id),
-        **_fu_settings_context(customer, tenant_id),
-        **_sfu_context(tenant_id),
     )
+
+
+# ── Follow-up settings + Reminder wording (RFQ Agent merge, 26 Dec 2026, mock-up
+# VZKJdNtoNSPKM3gGzSdVKB): everything about follow-ups in one place, under its own menu. ──
+
+FU_WRITTEN = ("lead", "qualified")      # steps your AI Agent writes for
+
+
+def _fu_settings_guard():
+    r = _require_login()
+    if r: return None, None, r
+    r = _require_team_permission("crm.pipeline_settings_edit" if request.method == "POST" else "crm.pipeline_settings_view")
+    if r: return None, None, r
+    customer = _get_customer(_customer_id())
+    r = _require_plan_sub_feature(customer, "crm.pipeline_settings_view", "Follow-up settings")
+    if r: return None, None, r
+    return customer, int(customer["tenant_id"]), None
+
+
+@portal_bp.route("/follow-ups/settings", methods=["GET", "POST"])
+@team_feature("crm.pipeline_settings_edit", "crm.pipeline_settings_view")
+def follow_up_settings():
+    import stage_followups as _sfu
+    import quote_reminders as _qrm
+    customer, tenant_id, err = _fu_settings_guard()
+    if err: return err
+    if request.method == "POST":
+        fm, actor = request.form, _current_actor(customer)["label"]
+        cur_s = _sfu.settings(tenant_id)
+        _sfu.save_settings(tenant_id, {
+            "stages": {st: {"on": fm.get(f"on_{st}") == "1", "days": [d for d in fm.getlist(f"days_{st}") if d.strip()] or cur_s["stages"][st]["days"]}
+                       for st in _sfu.STAGES},
+            "approver": fm.get("approver"), "after_last": fm.get("after_last")}, actor)
+        fs = dict(_af.get_settings(tenant_id))
+        fs.update({"hours_from": fm.get("hours_from"), "hours_to": fm.get("hours_to"),
+                   "days": fm.getlist("days"), "reassign_to": fm.get("reassign_to")})
+        _af.save_settings(tenant_id, fs, actor)
+        if "note" in fm:
+            note = (fm.get("note") or "").strip()
+            old = _fu_note(_sfu.guides(tenant_id))
+            if note != old:
+                for st in FU_WRITTEN + ("proposal_sent",):
+                    _sfu.save_guide(tenant_id, st, {"note": note}, actor)
+        _qrm.save(tenant_id, {"warn_on": fm.get("warn_on") == "1", "warn_days": fm.get("warn_days"),
+                              "lost_days": fm.get("lost_days") if (fm.get("lost_days") or "").strip() else 0}, actor)
+        flash("Follow-up settings saved.", "success")
+        return redirect(url_for("portal.follow_up_settings"))
+    return render_template("portal/follow_up_settings.html", can_edit=_team_member_has_permission("crm.pipeline_settings_edit"), qrm=_qrm.settings(tenant_id),
+                           quotes=_qr.allowed(tenant_id), written=FU_WRITTEN, fu_note=_fu_note(_sfu.guides(tenant_id)),
+                           note_max=_sfu.MAX_NOTE, **_fu_settings_context(customer, tenant_id), **_sfu_context(tenant_id))
+
+
+def _fu_note(guides: dict) -> str:
+    """One note for every step. Businesses that wrote one per step see them joined."""
+    out = []
+    for st in FU_WRITTEN + ("proposal_sent",):
+        n = ((guides.get(st) or {}).get("note") or "").strip()
+        if n and n not in out:
+            out.append(n)
+    return "\n\n".join(out)
+
+
+@portal_bp.route("/follow-ups/settings/wording", methods=["GET", "POST"])
+@team_feature("crm.pipeline_settings_edit", "crm.pipeline_settings_view")
+def follow_up_wording():
+    import stage_followups as _sfu
+    import quote_reminders as _qrm
+    customer, tenant_id, err = _fu_settings_guard()
+    if err: return err
+    s = _qrm.settings(tenant_id)
+    if request.method == "POST":
+        texts = [request.form.get(f"text_{i}") or "" for i in range(3)]
+        bad = _qrm.problem(texts)
+        if bad:
+            flash(bad, "warning")
+            s["texts"] = [t or s["texts"][i] for i, t in enumerate(texts)]
+        else:
+            _qrm.save(tenant_id, {"texts": texts}, _current_actor(customer)["label"])
+            flash("Reminder wording saved.", "success")
+            return redirect(url_for("portal.follow_up_settings"))
+    import selling_currency as _scx
+    sample = {"First Name": "Daniel", "Quote Number": "Q-1042", "Valid Until": "26 January", "Quote Link": "your quotation",
+              "Quote Value": _scx.format_money(141.6, _scx.tenant_currency(tenant_id))}
+    return render_template("portal/follow_up_wording.html", can_edit=_team_member_has_permission("crm.pipeline_settings_edit"), s=s, sample=sample,
+                           days=_sfu.settings(tenant_id)["stages"]["proposal_sent"]["days"])
 
 
 def _sfu_context(tenant_id: int) -> dict:
@@ -47245,6 +47202,25 @@ def _inject_quotes_menu():
                 print(f"⚠️ quotes to approve: {e}")
         return g._quotes_to_approve
 
+    def fu_menu_tab():
+        """Which Follow-ups page is open, for the side menu (26 Dec 2026)."""
+        return getattr(g, "fu_tab", "")
+
+    def fu_menu_counts():
+        """Side menu › Follow-ups: waiting for approval, and for the team."""
+        if "_fu_menu_counts" not in g:
+            g._fu_menu_counts = {}
+            try:
+                import sfu_engine as _se
+                cust = _get_customer(_customer_id())
+                tid = int(cust["tenant_id"])
+                if _se.is_on(tid):
+                    n = _se.counts(tid, None if _leads_see_all() else _current_actor(cust)["key"])
+                    g._fu_menu_counts = {"approve": n.get("waiting", 0), "now": n.get("todo", 0)}
+            except Exception as e:
+                print(f"⚠️ follow-ups menu counts: {e}")
+        return g._fu_menu_counts
+
     def rfq_on():
         """Autonomous RFQ Agent (17 Dec 2026): plan tick rfq.page + Quotations."""
         if "_rfq_on" not in g:
@@ -47279,7 +47255,7 @@ def _inject_quotes_menu():
 
     return {"quotes_on": quotes_on, "quotes_menu_counts": quotes_menu_counts,
             "quotes_to_approve": quotes_to_approve, "rfq_on": rfq_on, "rfq_menu_counts": rfq_menu_counts,
-            "rfq_price_rules_on": rfq_price_rules_on}
+            "rfq_price_rules_on": rfq_price_rules_on, "fu_menu_tab": fu_menu_tab, "fu_menu_counts": fu_menu_counts}
 
 
 def _quotes_guard():
@@ -47315,8 +47291,8 @@ def _quotes_scope(customer):
     return None if _leads_see_all() else _current_actor(customer)["key"]
 
 
-def _quote_form(tenant_id: int, customer, f, products: dict) -> tuple:
-    """(data, error) from the New request / Edit form."""
+def _quote_form(tenant_id: int, customer, f, products: dict, need_lines: bool = True) -> tuple:
+    """(data, error) from the New request / Edit form. need_lines=False: the lines may still come from the buyer's words or files."""
     try:
         raw_lines = _json.loads(f.get("lines_json") or "[]")
     except (TypeError, ValueError):
@@ -47344,7 +47320,7 @@ def _quote_form(tenant_id: int, customer, f, products: dict) -> tuple:
     if not _leads_see_all():
         key = _current_actor(customer)["key"]
     d["assigned_key"], d["assigned_to"] = (key, people[key]) if key in people else (None, None)
-    if not lines:
+    if need_lines and not lines:
         return d, "Add at least one product the buyer asked for."
     if not (d["buyer_company"] or d["buyer_name"]):
         return d, "Add the buyer's company or name."
@@ -47381,89 +47357,49 @@ def _can_approve() -> bool:
 
 
 @portal_bp.route("/quotations/requests")
+@portal_bp.route("/quotations/overview", endpoint="quotes_overview")
+@team_feature("leads.page")
+def quotes_requests_old():
+    """The old address: one Requests page now, under RFQ Agent (26 Dec 2026)."""
+    return redirect(url_for("portal.quotes_requests", tab=request.args.get("status") or None, q=request.args.get("q") or None))
+
+
+@portal_bp.route("/quotations/sent", endpoint="quotes_sent", defaults={"tab": "sent"})
+@portal_bp.route("/quotations/won", endpoint="quotes_won", defaults={"tab": "won"})
+@portal_bp.route("/quotations/lost", endpoint="quotes_lost", defaults={"tab": "lost"})
+@team_feature("leads.page")
+def quotes_requests_old_tab(tab: str):
+    return redirect(url_for("portal.quotes_requests", tab=tab))
+
+
+@portal_bp.route("/rfq-agent/requests")
 @team_feature("leads.page")
 def quotes_requests():
+    """RFQ Agent › Requests: every request for a quotation, standard and made to order, every stage."""
     _rperm = _require_team_permission("leads.page")
     if _rperm: return _rperm
     customer, tenant_id, err = _quotes_guard()
     if err: return err
+    import quote_setup as _qsu
+    import rfq_flow as _rf
+    if _role_sees_all("leads.see_all"):
+        _s = _qr.settings(tenant_id)
+        if _qsu.needed(tenant_id, _s):              # shown in place of Requests until it is finished
+            return redirect(url_for("portal.rfq_setup", step=_s["setup_step"]))
     scope = _quotes_scope(customer)
-    status = request.args.get("status") or "to_quote"
-    if status in _QUOTE_STATUS_TO_PIPELINE:      # sent / won / lost live on the Sales Pipeline now
-        return _quotes_to_pipeline(status)
-    status = "to_quote"
+    tab = request.args.get("tab") or request.args.get("group") or "all"
+    tab = _rf.OLD_TABS.get(tab, tab)
+    tab = tab if tab in _rf.TAB_WORDS else "all"
     q = (request.args.get("q") or "").strip()[:100]
     _qr.sync_from_deals(tenant_id)
-    tz = _tp.tz_for(tenant_id)
-    now = _tp.now_local(tz)
-    rows = _qr.list_requests(tenant_id, status, scope, q)
-    for r in rows:
-        r["clock"] = _qr.time_left(r, now)
-    # Core flow (22 Dec 2026): a request opens its AI Agent draft straight away; Delete draft per row.
-    _drafts = {}
-    if rows:
-        _c = get_db_connection(); _cu = _c.cursor()
-        try:
-            _cu.execute("""SELECT DISTINCT ON (request_id) request_id, id FROM quotations
-                            WHERE tenant_id=%s AND status='draft' AND request_id = ANY(%s)
-                            ORDER BY request_id, id DESC""", (tenant_id, [r["id"] for r in rows]))
-            _drafts = {a: b for a, b in _cu.fetchall()}
-        finally:
-            _cu.close(); _c.close()
-    for r in rows:
-        r["draft_qid"] = _drafts.get(r["id"])
+    now = _tp.now_local(_tp.tz_for(tenant_id))
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    to_approve = []
-    if _can_approve():
-        import quote_approval as _qa
-        to_approve = _qa.waiting_list(tenant_id, _current_actor(customer)["key"])
-    return render_template("portal/quotes_requests.html", rows=rows, status=status, q=q, to_approve=to_approve,
-                           counts=_qr.counts(tenant_id, scope), k=_qr.kpis(tenant_id, month_start, scope),
-                           s=_qr.settings(tenant_id), qr=_qr, see_all=scope is None,
-                           target_words=dict(_qr.TARGETS), dt=_quote_dt(tz))
-
-
-# One Sales Pipeline (2026-11-10): once a quotation is sent the deal is
-# followed on the Sales Pipeline. The old Quote Sent / Won / Lost / Overview
-# pages (and Requests tabs) send people to the pipeline with the matching
-# Quote status filter, so old links and emails keep working.
-_QUOTE_STATUS_TO_PIPELINE = {
-    "quote_sent": ["sent_unopened", "sent_opened", "replied", "expired"],
-    "won": ["accepted"], "lost": ["declined"],
-}
-
-
-def _quotes_to_pipeline(status: str = None):
-    r = _require_login() or _require_team_permission("leads.page")
-    if r: return r
-    return redirect(url_for("portal.sales_pipeline", quote_status=_QUOTE_STATUS_TO_PIPELINE.get(status) or None))
-
-
-@portal_bp.route("/quotations/sent")
-@team_feature("leads.page")
-def quotes_sent():
-    return _quotes_to_pipeline("quote_sent")
-
-
-@portal_bp.route("/quotations/won")
-@team_feature("leads.page")
-def quotes_won():
-    return _quotes_to_pipeline("won")
-
-
-@portal_bp.route("/quotations/lost")
-@team_feature("leads.page")
-def quotes_lost():
-    return _quotes_to_pipeline("lost")
-
-
-@portal_bp.route("/quotations/overview")
-@team_feature("leads.page")
-def quotes_overview():
-    return _quotes_to_pipeline()
+    return render_template("portal/quotes_requests.html", rows=_rf.listing(tenant_id, tab, q, scope, now), tab=tab, tabs=_rf.TABS, q=q,
+                           counts=_rf.counts(tenant_id, scope), k=_qr.kpis(tenant_id, month_start, scope), qr=_qr)
 
 
 @portal_bp.route("/quotations/requests/new", methods=["GET", "POST"])
+@portal_bp.route("/rfq-agent/requests/new", methods=["GET", "POST"])
 @team_feature("leads.page")
 def quotes_request_new():
     _rperm = _require_team_permission("leads.page")
@@ -47474,21 +47410,42 @@ def quotes_request_new():
     me = _current_actor(customer)
     form = {}
     if request.method == "POST":
-        d, problem = _quote_form(tenant_id, customer, request.form, products)
+        import quote_by_hand as _qbh
+        d, problem = _quote_form(tenant_id, customer, request.form, products, need_lines=False)
         lead_id = request.form.get("lead_id")
         if lead_id and lead_id.isdigit() and _pipeline_lead_owned_by_tenant(int(lead_id), tenant_id):
             d["lead_id"] = int(lead_id)
+        # The buyer's own words, photos and lists are read into lines (mock-up screen "New request").
+        got = {"words": [], "photos": None, "problems": []}
+        if not problem:
+            got = _qbh.read_files(tenant_id, request.files.getlist("files"), d["buyer_company"] or d["buyer_name"] or "")
+            words = "\n\n".join(x for x in [d["buyer_words"] or "", *got["words"]] if x)
+            read = []
+            try:
+                read = _qbh.from_words(tenant_id, words, products) if words else []
+            except Exception as e:
+                print("⚠️ new request words:", e)
+            if got["photos"]:
+                read += _qbh.from_photos(tenant_id, got["photos"], products)
+            d["buyer_words"] = words or None
+            d["lines"] = _qbh.join(d["lines"], read, _qr.MAX_LINES)
+            for x in got["problems"]:
+                flash(x, "warning")
+            if not d["lines"]:
+                problem = ("Your AI Agent couldn\u2019t find a product in what you added. Add a line for each product the buyer asked for."
+                           if words or got["photos"] else "Add at least one product, or the buyer\u2019s own words.")
         if not problem:
             d["currency"] = _biz_currency(tenant_id)
             s = _qr.settings(tenant_id)
             r = _qr.create(tenant_id, d, me, s, _tp.tz_for(tenant_id))
-            flash(f"Request R-{r['ref_no']} saved" + (f" and handed to {r['assigned_to']}." if r.get("assigned_to") else "."),
-                  "success")
+            if got["photos"]:
+                _qbh.link_photos(got["photos"], r["id"])
             # Core flow (22 Dec 2026): your AI Agent drafts the quotation straight away.
-            _qid = _qr.auto_draft(tenant_id, r["id"])
-            if _qid:
-                return redirect(url_for("portal.quotes_quotation", qid=_qid))
-            return redirect(url_for("portal.quotes_request_detail", request_id=r["id"]))
+            _qr.auto_draft(tenant_id, r["id"])
+            flash(f"Request R-{r['ref_no']} saved.", "success")
+            import rfq_flow as _rf
+            stage = _rf.stage_of(tenant_id, r["id"])
+            return redirect(url_for("portal.quotes_requests", tab=stage if stage in _rf.TAB_WORDS else "all"))
         flash(problem, "danger")
         form = dict(request.form)
         form["lines"] = d["lines"]
@@ -47503,13 +47460,15 @@ def quotes_request_new():
                                        or lead.get("phone") or "",
                         "buyer_country": lead.get("addr_country") or "", "assigned_key": lead.get("assigned_key") or ""}
         form.setdefault("assigned_key", me["key"])
-    return render_template("portal/quotes_request_form.html", form=form, editing=None,
+    import quote_by_hand as _qbh
+    return render_template("portal/quotes_request_form.html", form=form, editing=None, accept=_qbh.ACCEPT,
                            products_json=_quote_form_products_json(products), people=_lead_assignees(tenant_id, customer),
                            see_all=_leads_see_all(), countries=_addr.ADDRESS_COUNTRIES,
                            cur=_biz_currency(tenant_id), qr=_qr)
 
 
 @portal_bp.route("/quotations/requests/<int:request_id>")
+@portal_bp.route("/rfq-agent/requests/<int:request_id>")
 @team_feature("leads.page")
 def quotes_request_detail(request_id: int):
     _rperm = _require_team_permission("leads.page")
@@ -47604,17 +47563,99 @@ def quotes_request_detail(request_id: int):
             _woo_state = _wor.for_request(tenant_id, r["id"])
         except Exception as e:
             print("⚠️ quote request woo order:", e)
-    return render_template("portal/quotes_request_detail.html", r=r, lead=lead, clock=_qr.time_left(r, now), online=online,
-                           now_month_start=now.replace(day=1, hour=0, minute=0, second=0, microsecond=0),
-                           shopify_trade=shopify_trade, shopify_trade_lead_id=(lead or {}).get("id"),
-                           events=_qr.events(r["id"]), qr=_qr, tz=tz, lines_text=_qr.lines_text(r),
-                           sent_by=_qr.SENT_BY, lost_reasons=_qr.LOST_REASONS,
-                           not_quoted_reasons=_qr.NOT_QUOTED_REASONS, cur=r.get("currency") or _biz_currency(tenant_id),
-                           country_name=dict(_addr.ADDRESS_COUNTRIES), today=now.date(), dt=_quote_dt(tz),
+    # RFQ Agent merge (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB): one page per stage.
+    import quote_questions as _qn
+    import rfq_pages as _rpg
+    stage = _rfq.stage_of(tenant_id, r["id"])
+    asks = _qn.rows(tenant_id, r["id"]) if stage == "answer" else []
+    answered, real = [], stage
+    if request.args.get("answered") and r["status"] == "to_quote":
+        answered = _qn.last_answer(tenant_id, r["id"])
+        for x in answered:
+            try:
+                x["told"] = data_crypto.dec(x.get("told_text_enc")) if x.get("told_text_enc") else ""
+            except Exception:
+                x["told"] = ""
+        stage = "answered" if answered else stage
+    sent_t, first = None, _rpg.first(r)
+    if sent_q:
+        try:
+            full = _qq.get(tenant_id, sent_q["id"])
+            sent_t = _rpg.table(tenant_id, _qq.to_doc(tenant_id, full, _qd.get(tenant_id), r), full["data"])
+        except Exception as e:
+            print(f"⚠️ request page lines {r['id']}:", e)
+    ai = r.get("ai_answer") or {}
+    if stage == "collect":
+        sub = "Collecting details. You don\u2019t need to do anything."
+    elif stage == "answer":
+        sub = ("One item has no price, so it can\u2019t be quoted yet." if len(asks) == 1 else f"{len(asks)} items have no price, so it can\u2019t be quoted yet.")
+    elif stage == "answered":
+        sub = "Answered. Your AI Agent carried on."
+    elif stage == "approve":
+        sub = "Drafted and waiting for your approval."
+    elif stage == "sent":
+        sub = f"Sent on {_rpg.long_day(r.get('quote_sent_at'), now)}. With the buyer."
+    elif stage == "won":
+        sub = ("Accepted" + (" online" if ai.get("via") == "online" and not ai.get("undone") else "") + f" on {_rpg.long_day(r.get('closed_at'), now)}"
+               + (f" by {r['buyer_name']}" if r.get("buyer_name") else "") + "." + (f" Order number {ai['po']}." if ai.get("po") and not ai.get("undone") else ""))
+    else:
+        why = (r.get("close_reason") or "").replace("Lost: ", "").replace("Not quoted: ", "")
+        sub = f"{'Lost' if r.get('quote_sent_at') else 'Closed without a quotation'} on {_rpg.long_day(r.get('closed_at'), now)}." + (f" {why}." if why else "")
+    if stage == "approve" and not _qq.for_request(tenant_id, r["id"]):
+        sub = "Waiting for a quotation."
+    chat = _rpg.talk(tenant_id, r) if stage in ("collect", "answer", "answered", "approve") else {"rows": [], "inbox": ""}
+    src = _rfq.source(tenant_id)
+    try:
+        import hubspot_link as _H
+        hs_won = r["status"] == "won" and bool(_H._hs_quote(tenant_id, r["id"]).get("won_sent"))
+    except Exception:
+        hs_won = False
+    vu = r.get("quote_valid_until")
+    waiting_no = [x["name"] for x in _qn.rows(tenant_id, r["id"], ("no",))] if stage in ("collect", "answered") else []
+    ev = [{"at": _rpg.short(e["created_at"], now), "what": e["what"] + (f" ({e['by_label']})" if e.get("by_label") and e["by_label"] not in ("Your AI Agent", "PhiXtra") and e["by_label"] not in e["what"] else "")}
+          for e in _qr.events(r["id"])]
+    return render_template("portal/quotes_request_detail.html", r=r, lead=lead, online=online, stage=stage, r_stage=real, sub=sub,
+                           buyer=_rpg.buyer(r), first=first, ch=_rpg.channel(r), received=_rpg.short(r["created_at"], now),
+                           shopify_trade=shopify_trade, shopify_trade_lead_id=(lead or {}).get("id"), talk=chat,
+                           asks=asks, others=len(r["lines"]) > len(asks), src="your products" if src["hand"] else src["name"],
+                           products_url=url_for("portal.products") if src["hand"] else "",
+                           can_reach=bool(_qn._source_key(r)),
+                           answer_words={"first": _qn._first(r), "others": len(r["lines"]) > len(asks), "when": _qn.when(tenant_id)} if asks else None,
+                           answered=answered, any_no=any(x["status"] in ("no", "out") for x in answered),
+                           no_names=_qn._and([x["name"] for x in answered if x["status"] in ("no", "out")] or ["it"]),
+                           told_when=(_rpg.short(answered[0]["answered_at"], now) if answered else ""), waiting_no=waiting_no,
+                           needs=_rpg.needs(r) if stage == "collect" else [], fu=_rpg.next_follow_up(tenant_id, r.get("lead_id")) if stage == "collect" else {},
+                           by=_rfq.day_time(r.get("due_at"), now), opened=_rpg.short((online or {}).get("last_opened_at"), now),
+                           sent_t=sent_t, pics=_rpg.images(tenant_id, r["lines"]), hs_won=hs_won,
+                           more_time=(max(vu, now.date()) + timedelta(days=7)).isoformat() if vu else "",
+                           events=ev, qr=_qr, lines_text=_qr.lines_text(r), sent_by=_qr.SENT_BY, cur=r.get("currency") or _biz_currency(tenant_id),
+                           country_name=dict(_addr.ADDRESS_COUNTRIES), today=now.date(),
                            maker=_qr.settings(tenant_id)["maker"], quotations=_qq.for_request(tenant_id, r["id"]),
                            sent_q=sent_q, shopify_order=shopify_order, woo=_woo_state, xr=_xero_state, qb=_qbo_state, sg=_sage_state,
                            orders_on=_plan_grants_feature(_get_tenant_plan(tenant_id), "ecom.orders_view"),
                            fit_words=_qr.FIT_WORDS, team_lines=_qr.team_to_confirm(r["lines"]))
+
+
+@portal_bp.route("/rfq-agent/requests/<int:request_id>/answer", methods=["POST"])
+@team_feature("leads.page")
+def quotes_request_answer(request_id: int):
+    """No price: the business answers your AI Agent's question (26 Dec 2026)."""
+    _rperm = _require_team_permission("leads.page")
+    if _rperm: return _rperm
+    customer, tenant_id, err = _quotes_guard()
+    if err: return err
+    if not _qr.get(tenant_id, request_id, _quotes_scope(customer)):
+        flash("Request not found.", "danger")
+        return redirect(url_for("portal.quotes_requests"))
+    import quote_questions as _qn
+    said = {int(k[2:]): v for k, v in request.form.items() if k.startswith("q_") and k[2:].isdigit()}
+    ok, msg = _qn.answer(tenant_id, request_id, said, request.form.get("note") or "", _current_actor(customer))
+    if not ok:
+        flash(msg, "warning")
+        return redirect(url_for("portal.quotes_request_detail", request_id=request_id))
+    if msg:
+        flash(msg, "warning")
+    return redirect(url_for("portal.quotes_request_detail", request_id=request_id, answered=1))
 
 
 @portal_bp.route("/quotations/requests/<int:request_id>/photo-fit", methods=["POST"])
@@ -47821,7 +47862,15 @@ def quotes_request_won(request_id: int):
         flash("The order value isn't a number.", "danger")
         return redirect(url_for("portal.quotes_request_detail", request_id=request_id))
     note = " ".join((request.form.get("note") or "").split())[:300]
+    try:     # so that Undo on the Accepted page can put it back (26 Dec 2026)
+        import quote_online as _qon
+        _before = dict(_qon._snapshot(tenant_id, _qr.get(tenant_id, request_id), "accept", ""), via="team")
+    except Exception as e:
+        print("⚠️ won snapshot:", e)
+        _before = None
     ok, msg, lead_id = _qr.mark_won(tenant_id, request_id, value, _current_actor(customer), note)
+    if ok and _before:
+        _qon._save_snapshot(request_id, _before)
     if ok and lead_id:
         _stamp_campaign_converted(lead_id)
         _on_lead_won(tenant_id, lead_id)
@@ -47830,25 +47879,36 @@ def quotes_request_won(request_id: int):
 
 
 @portal_bp.route("/quotations/requests/<int:request_id>/close", methods=["POST"])
+@portal_bp.route("/rfq-agent/requests/<int:request_id>/close", methods=["GET", "POST"])
 @team_feature("leads.page")
 def quotes_request_close(request_id: int):
+    """Its own page with the reasons (26 Dec 2026, mock-up screen request-close)."""
     _rperm = _require_team_permission("leads.page")
     if _rperm: return _rperm
     customer, tenant_id, err = _quotes_guard()
     if err: return err
-    if not _qr.get(tenant_id, request_id, _quotes_scope(customer)):
+    r = _qr.get(tenant_id, request_id, _quotes_scope(customer))
+    if not r:
         flash("Request not found.", "danger")
         return redirect(url_for("portal.quotes_requests"))
-    reason = (request.form.get("reason") or "").strip()
-    if reason == "Other":
-        reason = "Other: " + " ".join((request.form.get("reason_other") or "").split())[:200]
-    if not reason or reason == "Other: " or (reason not in _qr.LOST_REASONS + _qr.NOT_QUOTED_REASONS
-                                              and not reason.startswith("Other: ")):
+    back = redirect(url_for("portal.quotes_request_detail", request_id=request_id))
+    if r["status"] not in ("to_quote", "quote_sent"):
+        flash("This request is already closed.", "warning")
+        return back
+    quoted = r["status"] == "quote_sent"
+    reasons = _qr.LOST_REASONS if quoted else _qr.NOT_QUOTED_REASONS
+    if request.method == "GET":
+        return render_template("portal/quotes_request_close.html", r=r, quoted=quoted, reasons=reasons)
+    reason, note = (request.form.get("reason") or "").strip(), " ".join((request.form.get("note") or "").split())[:200]
+    if reason not in [x for x, _ in reasons]:
         flash("Choose a reason.", "danger")
-        return redirect(url_for("portal.quotes_request_detail", request_id=request_id))
-    ok, msg = _qr.close(tenant_id, request_id, reason, _current_actor(customer))
+        return redirect(url_for("portal.quotes_request_close", request_id=request_id))
+    if reason == "Something else" and not note:
+        flash("Write the reason in the note.", "danger")
+        return redirect(url_for("portal.quotes_request_close", request_id=request_id))
+    ok, msg = _qr.close(tenant_id, request_id, note if reason == "Something else" else reason + (f": {note}" if note else ""), _current_actor(customer))
     flash(msg, "success" if ok else "warning")
-    return redirect(url_for("portal.quotes_request_detail", request_id=request_id))
+    return back
 
 
 @portal_bp.route("/quotations/requests/<int:request_id>/reopen", methods=["POST"])
@@ -47904,9 +47964,19 @@ def quotes_request_extend(request_id: int):
     if _qq.is_on(tenant_id) and req["status"] == "quote_sent" and _qq.latest_sent(tenant_id, request_id):
         # Made in PhiXtra: the new date goes on a new version, so the buyer
         # has a document that says it (Part C).
-        qid = _qq.start(tenant_id, req, _current_actor(customer), valid_until=d)
-        flash(f"New version with the date {d.strftime('%d %b %Y')}. Check it and send it to the buyer.", "success")
-        return redirect(url_for("portal.quotes_quotation_send", qid=qid))
+        # The person extending it approves it, so your AI Agent sends it straight away (26 Dec 2026).
+        import quote_ai_send as _qas
+        actor = _current_actor(customer)
+        qid = _qq.start(tenant_id, req, actor, valid_until=d)
+        if _can_approve():
+            ok, msg = _qas.approve_and_send(tenant_id, qid, actor)
+            flash(msg, "success" if ok else "warning")
+            if ok:
+                return back
+        else:
+            _qas.after_draft(tenant_id, qid, _qr.get(tenant_id, request_id))
+            flash("The new version is waiting for approval. Your AI Agent sends it once it is approved.", "success")
+        return redirect(url_for("portal.quotes_quotation", qid=qid))
     ok, msg = _qr.extend(tenant_id, request_id, d, _current_actor(customer))
     flash(msg, "success" if ok else "warning")
     return back
@@ -48016,60 +48086,100 @@ def quotes_settings():
     if _rperm: return _rperm
     customer, tenant_id, err = _quotes_guard()
     if err: return err
+    # RFQ Agent merge (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB): four tabs, each its own
+    # page and Save; the same settings for standard and made-to-order products.
     can_edit = _role_sees_all("leads.see_all")
+    tab = {"online-quotations": "online"}.get(request.values.get("tab"), request.values.get("tab"))
+    tab = tab if tab in ("general", "approval", "website", "online") else "general"
+    s = _qr.settings(tenant_id)
     if request.method == "POST":
-        # Tabs (2026-11-10): back on the tab the person saved from.
-        _tab = request.form.get("tab") if request.form.get("tab") in (
-            "general", "response-time", "website", "online-quotations", "follow-ups", "approvals", "photo-enquiries") else None
-        back = redirect(url_for("portal.quotes_settings", _anchor=_tab))
+        back = redirect(url_for("portal.quotes_settings", tab=tab))
         if not can_edit:
             flash("Only people who can see all leads can change Quotation settings.", "warning")
             return back
-        f = request.form
-        ws, we = (f.get("work_start") or "").strip(), (f.get("work_end") or "").strip()
-        if ws and we and we <= ws:
-            flash("Working hours must end after they start.", "danger")
-            return back
-        _qr.save_settings(tenant_id, {"target": f.get("target"), "work_start": f.get("work_start"),
-                                      "work_end": f.get("work_end"), "software": f.get("software") or "",
-                                      "alert_new": f.get("alert_new") == "1", "alert_due": f.get("alert_due") == "1",
-                                      "alert_manager": f.get("alert_manager") == "1",
-                                      "website_on": f.get("website_on") == "1",
-                                      "maker": f.get("maker"),
-                                      "draft_in": f.get("draft_in") or _qr.settings(tenant_id).get("draft_in"),
-                                      "website_prices": f.get("website_prices"),
-                                      "online_link": f.get("online_link") == "1",
-                                      "online_accept": f.get("online_accept") == "1",
-                                      "online_open_alert": f.get("online_open_alert") == "1",
-                                      "ai_draft": f.get("ai_draft") == "1",
-                                      "appr_amount_on": f.get("appr_amount_on") == "1", "appr_amount": f.get("appr_amount"),
-                                      "appr_disc_on": f.get("appr_disc_on") == "1", "appr_disc": f.get("appr_disc"),
-                                      "appr_new_buyer": f.get("appr_new_buyer") == "1"},
-                          _current_actor(customer)["label"])
-        # The quote rules are Pipeline Settings rules: same permission as there.
-        if _team_member_has_permission("crm.pipeline_settings_edit"):
-            problem = _quote_fu_save(tenant_id, f)
+        f, new = request.form, dict(s)
+        actor = _current_actor(customer)["label"]
+        if tab == "general":
+            new.update({k: f.get(k) for k in ("draft_in", "if_unknown") if f.get(k)})
+            if "pe_cat_0" in f and _pe.enabled(tenant_id):
+                if _pe.save_rules_from_form(tenant_id, f, actor) < 0:
+                    flash("The details to confirm weren't saved. Please try again.", "danger")
+                    return back
+                _pe.fill_in_background(tenant_id)
+        elif tab == "approval":
+            problem = _approval_from_form(tenant_id, f, new)
             if problem:
-                flash(problem, "warning")
-        # Photo enquiries (Image to Quotation, 13 Dec 2026): must-confirm details per category.
-        if "pe_cat_0" in f and _pe.enabled(tenant_id):
-            if _pe.save_rules_from_form(tenant_id, f, _current_actor(customer)["label"]) < 0:
-                flash("Photo enquiry rules weren't saved. Please try again.", "danger")
-            else:
-                _pe.fill_in_background(tenant_id)   # read any new must-confirm details from product text
-        flash("Quotation settings saved. New requests use them; requests already waiting keep their time.", "success")
+                flash(problem, "danger")
+                return back
+        elif tab == "website":
+            new.update({"website_on": f.get("website_on") == "1", "website_prices": f.get("website_prices")})
+        else:
+            new.update({k: f.get(k) == "1" for k in ("online_link", "online_accept", "online_open_alert")})
+        _qr.save_settings(tenant_id, new, actor)
+        flash("Quotation settings saved.", "success")
         return back
-    _pe_on = _pe.enabled(tenant_id)
     try:
         import hubspot_link as _H
         _hs_on = _H.active_link(tenant_id) is not None
     except Exception:
         _hs_on = False
-    return render_template("portal/quotes_settings.html", s=_qr.settings(tenant_id), qr=_qr, can_edit=can_edit,
-                           hs_connected=_hs_on,
-                           tzname=str(_tp.tz_for(tenant_id)), pe_on=_pe_on,
-                           pe_rows=_pe.settings_rows(tenant_id) if _pe_on else [], pe_if_unknown=_pe.IF_UNKNOWN,
-                           **_quote_fu_context(customer, tenant_id))
+    must = [r for r in _pe.settings_rows(tenant_id)] if tab == "general" and _pe.enabled(tenant_id) else []
+    return render_template("portal/quotes_settings.html", s=s, qr=_qr, can_edit=can_edit, tab=tab, hs_connected=_hs_on,
+                           pe_rows=must if any(r["must"] for r in must) else [],
+                           source=_rfq.source(tenant_id)["name"], **(_approval_context(tenant_id) if tab == "approval" else {}))
+
+
+def _approval_context(tenant_id: int) -> dict:
+    import quote_time as QT
+    r = QT.rules(tenant_id)
+    people = [(w["key"], w["label"]) for w in _qa.everyone(tenant_id)]
+    return {"ap_rules": r, "ap_people": people, "ap_week": QT.week_words(r["week"]),
+            "ap_examples": _approval_examples(r, r["mins"])}
+
+
+def _approval_examples(r: dict, mins: int) -> dict:
+    """What the page shows for a chosen time: the alerts and what three buyers would be told."""
+    import quote_time as QT
+    r = dict(r, mins=mins, legacy="")
+    now = datetime.now(r["tz"])
+    tue = (now + timedelta(days=(1 - now.weekday()) % 7 or 7)).replace(minute=0, second=0, microsecond=0)
+    asks = [("Tuesday at 11am", tue.replace(hour=11)), ("Tuesday at 6pm", tue.replace(hour=18)),
+            ("Saturday at noon", (tue + timedelta(days=4)).replace(hour=12))]
+    return {"told": [[n, f"You\u2019ll have it {QT.told(r, t)}."] for n, t in asks],
+            "alerts": [["Straight away", "First approver"], ["After " + QT.dur(mins / 2), "First approver, a reminder"],
+                       ["After " + QT.dur(mins * 0.75), "First and backup approver"],
+                       ["At " + QT.dur(mins), "Everyone who can approve"]]}
+
+
+def _approval_from_form(tenant_id: int, f, new: dict) -> str:
+    """Approval time and approvers into `new`; returns a problem to show, or ''."""
+    import quote_time as QT
+    try:
+        mins = int(float(f.get("approve_other") or f.get("approve_mins") or 0))
+    except (TypeError, ValueError):
+        mins = 0
+    if not QT.MIN_MINS <= mins <= QT.MAX_MINS:
+        return f"Choose how long your team needs to approve a quotation, from {QT.MIN_MINS} minutes to {QT.MAX_MINS // 60} hours."
+    keys = {w["key"] for w in _qa.everyone(tenant_id)}
+    first, backup = f.get("approve_first") or "", f.get("approve_backup") or ""
+    if first not in keys or (backup and backup not in keys):
+        return "Choose approvers from the list."
+    if first == backup:
+        return "The first and the backup approver must be two different people."
+    new.update({"approve_mins": mins, "approve_first": first, "approve_backup": backup})
+    return ""
+
+
+@portal_bp.route("/quotations/settings/approval-example")
+@team_feature("leads.page")
+def quotes_approval_example():
+    customer, tenant_id, err = _quotes_guard()
+    if err: return err
+    import quote_time as QT
+    m = request.args.get("mins", type=int) or 0
+    if not QT.MIN_MINS <= m <= QT.MAX_MINS:
+        return jsonify({"ok": False})
+    return jsonify({"ok": True, **_approval_examples(QT.rules(tenant_id), m)})
 
 
 def _quote_fu_rules(tenant_id: int) -> list:
@@ -48086,19 +48196,6 @@ def _quote_fu_rules(tenant_id: int) -> list:
             r = dict(r); r["sequence_name"] = seqs.get(r["id"])
         out.append((t, r))
     return out
-
-
-def _quote_fu_context(customer, tenant_id: int) -> dict:
-    conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    try:
-        cur.execute("SELECT id, name FROM team_members WHERE tenant_id=%s", (tenant_id,))
-        team = {f"team:{m['id']}": m["name"] for m in cur.fetchall()}
-    finally:
-        cur.close(); conn.close()
-    owner = " ".join(x for x in (customer.get("first_name"), customer.get("last_name")) if x) or "the account owner"
-    who = lambda k: {"owner": "the deal owner", "account_owner": owner}.get(k) or team.get(k, "the deal owner")
-    return {"qfu": _quote_fu_rules(tenant_id), "qfu_who": who, "qfu_actions": dict(_af.REMIND_ACTIONS),
-            "qfu_can_edit": _team_member_has_permission("crm.pipeline_settings_edit")}
 
 
 def _quote_fu_save(tenant_id: int, f) -> str:
@@ -48133,6 +48230,8 @@ def _quote_fu_save(tenant_id: int, f) -> str:
 # and a test PDF from the same page. Logic: quote_design.py.
 # ══════════════════════════════════════════════════════════════════════════════
 import quote_design as _qd
+import rfq_flow as _rfq
+import quote_approval as _qa
 
 
 def _qd_form(f) -> dict:
@@ -48141,6 +48240,149 @@ def _qd_form(f) -> dict:
             "columns": {k: f.get("col_" + k) == "1" for k in ("code", "unit", "discount")},
             **{k: f.get(k) for k in ("email", "phone", "website", "prefix", "number_format", "next_number", "valid_days",
                                     "title", "opening", "payment_terms", "deposit_pct", "bank_details", "terms", "footer")}}
+
+
+def _may_open(endpoint: str) -> bool:
+    """The side menu's own rule (staff_can_open), asked from a route."""
+    from flask import render_template_string
+    return render_template_string("{{ 1 if staff_can_open(e) }}", e=endpoint) == "1"
+
+
+def _setup_design(f) -> dict:
+    return {k: f.get(k) for k in ("email", "payment_terms", "bank_details", "valid_days") if k in f}
+
+
+@portal_bp.route("/rfq-agent/setup", methods=["GET", "POST"])
+@team_feature("leads.page")
+def rfq_setup():
+    """RFQ Agent › Set up quotations: four short steps (quote_setup.py)."""
+    customer, tenant_id, err = _quotes_guard()
+    if err: return err
+    import product_source_ui as _psu
+    import quote_setup as _qsu
+    if not _role_sees_all("leads.see_all"):
+        flash("Only people who can see all leads can set up quotations.", "warning")
+        return redirect(url_for("portal.quotes_requests"))
+    s, me = _qr.settings(tenant_id), _current_actor(customer)["label"]
+    ps, src = _psu.for_tenant(tenant_id), _rfq.source(tenant_id)
+    fields = _qsu.fields_step(ps, request.args.get("src") or "")
+    own = (ps.get("counts") or {}).get("own") or 0
+    is_owner = not session.get("team_member_id")
+    try:
+        step = int(request.values.get("step") or s["setup_step"])
+    except ValueError:
+        step = 1
+    step = step if step in (1, 2, 3, 4) else 1
+    if step == 2 and not fields:
+        step = 3
+    typed = None
+
+    def go(k, **more):
+        _qr.save_settings(tenant_id, dict(_qr.settings(tenant_id), setup_step=k, **more), me)
+        return redirect(url_for("portal.rfq_setup", step=k))
+
+    if request.method == "POST":
+        f = request.form
+        if step == 1:
+            r = go(2 if fields else 3)
+            if src["hand"] and not own and _may_open("portal.product_add"):
+                return redirect(url_for("portal.product_add"))
+            return r
+        if step == 2:
+            return go(3)
+        if step == 3:
+            new = dict(s)
+            problem = _approval_from_form(tenant_id, f, new)
+            if problem:
+                flash(problem, "danger")
+                return redirect(url_for("portal.rfq_setup", step=3))
+            _qr.save_settings(tenant_id, dict(new, setup_step=4), me)
+            return redirect(url_for("portal.rfq_setup", step=4))
+        up, problem = request.files.get("logo"), ""
+        if up and up.filename:
+            problem = _qd.save_logo(tenant_id, up.read(_qd.MAX_LOGO + 1), me)
+            flash(problem or "Logo saved.", "danger" if problem else "success")
+            typed = f                                  # what was typed stays on the page
+        else:
+            try:
+                det = _qsu.read_details(f, _addr.ADDRESS_COUNTRIES) if is_owner else None
+                if (f.get("email") or "").strip() and not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", f["email"].strip()):
+                    raise ValueError("That email address doesn\u2019t look right.")
+            except ValueError as e:
+                flash(str(e), "danger")
+                typed = f
+            else:
+                if det:
+                    _qsu.save_details(tenant_id, det)
+                _qd.save(tenant_id, _setup_design(f), me)
+                if not s.get("approve_mins") or not s.get("approve_first"):
+                    flash("Choose how long your team needs to approve a quotation.", "danger")
+                    return redirect(url_for("portal.rfq_setup", step=3))
+                _qr.save_settings(tenant_id, dict(s, setup_done=True, setup_step=4), me)
+                flash("Quotations are set up.", "success")
+                return redirect(url_for("portal.quotes_requests"))
+    ctx = {"step": step, "steps": _qsu.STEPS, "fields": fields, "src": src, "own_count": own, "s": s, "is_owner": is_owner,
+           "intro": ["Four short steps. This page goes away when you finish, and Requests opens instead.",
+                     f"Your AI Agent already matched your {_qsu.SHEETS.get(fields, 'HubSpot')} {'columns' if fields in _qsu.SHEETS else 'fields'}. Change one only if it is wrong.",
+                     "Your team approves every quotation. Tell your AI Agent how long that takes.",
+                     "What prints on your quotations. You can change it later in Quotation design."][step - 1]}
+    if step == 3 and s["setup_step"] < 3:               # back from the HubSpot fields, saved on their own route
+        _qr.save_settings(tenant_id, dict(s, setup_step=3), me)
+    if step == 1:
+        off = {"xero": "xero", "bc": "bc", "xl": "excel", "gs": "gsheets"}.get(ps.get("source"), "hubspot")
+        ctx["picks"] = _qsu.picks(ps, {
+            "hubspot": ("hubspot.go_live", url_for("hubspot.page")), "xero": ("hubspot.go_live", url_for("xero.page")),
+            "bc": ("hubspot.go_live", url_for("bc.page")), "xl": ("hubspot.go_live", url_for("excel.page")),
+            "gs": ("hubspot.go_live", url_for("gsheets.page")), "fields": url_for("portal.rfq_setup", step=2, src="hubspot"),
+            "off": url_for(off + ".products_off"), "read_site": url_for("portal.store_info_website_read_products"),
+            "site": ("portal.store_info_website_connect", url_for("portal.store_info_website_connect")),
+            "list": ("portal.data_sources", url_for("portal.data_sources")), "own": ("portal.product_add", url_for("portal.product_add"))})
+    elif step == 2:
+        if fields == "hubspot":
+            import hubspot_link as _H
+            import hubspot_routes as _HR
+            ctx.update(hs=_HR._setup(tenant_id, _H.link_for(tenant_id)), can_fields=_may_open("hubspot.go_live"))
+        else:
+            import excel_link as _XL
+            import gsheets_link as _GS
+            L, page = (_XL, "excel.page") if fields == "xl" else (_GS, "gsheets.page")
+            st = (L.link_for(tenant_id) or {}).get("settings") or {}
+            ctx["sheet"] = {"file": st.get("file_name") or "", "url": url_for(page, edit=1),
+                            "lines": [(lab, must, (st.get("column_map") or {}).get(k) or "") for k, lab, must in L.FIELDS]}
+    elif step == 3:
+        ctx.update(_approval_context(tenant_id))
+    else:
+        s4, det = _qd.get(tenant_id), _qsu.details(tenant_id)
+        if typed is not None:
+            s4 = dict(s4, **{k: v for k, v in _setup_design(typed).items()})
+            if is_owner:
+                det = {k: typed.get("biz_" + k) or "" for k in det}
+        clean = dict(_qd.clean(s4, base=_qd.get(tenant_id)), has_logo=s4["has_logo"])
+        ctx.update(s=s4, d=det, countries=_addr.ADDRESS_COUNTRIES,
+                   preview_html=_qd.render_html(tenant_id, clean, _qd.sample_quote(tenant_id, clean), prof=_setup_prof(tenant_id, det)))
+    return render_template("portal/quotes_setup.html", **ctx)
+
+
+def _setup_prof(tenant_id: int, d: dict) -> dict:
+    """The name and address as typed on step 4, for the preview."""
+    c = dict(_addr.ADDRESS_COUNTRIES).get(d.get("country") or "", "")
+    addr = ", ".join(x for x in (d.get("line1"), " ".join(y for y in (d.get("city"), d.get("postcode")) if y), c if d.get("line1") else "") if x)
+    return dict(_qd.profile(tenant_id), name=d.get("name") or "", address=addr)
+
+
+@portal_bp.route("/rfq-agent/setup/preview", methods=["POST"])
+@team_feature("leads.page")
+def rfq_setup_preview():
+    """Step 4: the quotation with what is typed now (not saved)."""
+    customer, tenant_id, err = _quotes_guard()
+    if err: return err
+    import quote_setup as _qsu
+    now = _qd.get(tenant_id)
+    s = dict(_qd.clean(_setup_design(request.form), base=now), has_logo=now["has_logo"])
+    det = _qsu.details(tenant_id)
+    if not session.get("team_member_id"):
+        det = {k: (request.form.get("biz_" + k) or "").strip()[:200] for k in det}
+    return Response(_qd.render_html(tenant_id, s, _qd.sample_quote(tenant_id, s), prof=_setup_prof(tenant_id, det)), mimetype="text/html")
 
 
 @portal_bp.route("/quotations/design", methods=["GET", "POST"])
@@ -48310,7 +48552,7 @@ def quotes_quotation_start(request_id: int):
         except Exception as e:
             print(f"⚠️ quote AI draft {qid}:", e)
             flash("AI Agent could not prepare a draft this time.", "warning")
-    return redirect(url_for("portal.quotes_quotation", qid=qid))
+    return redirect(url_for("portal.quotes_quotation", qid=qid, edit=1 if not is_new else None))
 
 
 @portal_bp.route("/quotations/q/<int:qid>", methods=["GET", "POST"])
@@ -48425,7 +48667,7 @@ def quotes_quotation(qid: int):
             if _qad.start_again(tenant_id, qid):
                 _app_draft_saved(tenant_id, qid)
                 flash("Started again without the AI Agent.", "success")
-            return redirect(url_for("portal.quotes_quotation", qid=qid))
+            return redirect(url_for("portal.quotes_quotation", qid=qid, edit=1))
         try:
             raw = _json.loads(request.form.get("data_json") or "{}")
         except (TypeError, ValueError):
@@ -48435,11 +48677,12 @@ def quotes_quotation(qid: int):
             if (request.form.get("loaded_at") or "") != (q["updated_at"].isoformat() if q.get("updated_at") else ""):
                 flash("This quotation changed while you had it open. Check the price and accept it again.", "warning")
                 return redirect(url_for("portal.quotes_quotation", qid=qid))
-        ok, msg = _qq.save(tenant_id, qid, raw, _current_actor(customer))
-        if not ok:
-            flash(msg, "warning")
-            return redirect(url_for("portal.quotes_quotation", qid=qid))
-        _app_draft_saved(tenant_id, qid)
+        if raw or action not in ("accept_price", "shopify_refresh"):       # those two come from the check page: nothing typed
+            ok, msg = _qq.save(tenant_id, qid, raw, _current_actor(customer))
+            if not ok:
+                flash(msg, "warning")
+                return redirect(url_for("portal.quotes_quotation", qid=qid, edit=1))
+            _app_draft_saved(tenant_id, qid)
         if action == "accept_price":
             ok, msg = _qq.accept_prices(tenant_id, qid, _shown, _current_actor(customer))
             flash(msg, "success" if ok else "warning")
@@ -48459,36 +48702,38 @@ def quotes_quotation(qid: int):
             _app_draft_saved(tenant_id, qid)
             flash(msg, "success" if ok else "warning")
             return redirect(url_for("portal.quotes_quotation", qid=qid))
-        flash("Draft saved.", "success")
-        return redirect(url_for("portal.quotes_quotation", qid=qid) + ("?preview=1" if action == "preview" else ""))
+        try:       # your team typed the missing price on the line: the question is answered (26 Dec 2026)
+            import quote_ai_send as _qas
+            import quote_questions as _qn
+            if _qn.rows(tenant_id, req["id"], ("open", "no")):
+                _qas.after_draft(tenant_id, qid, req)
+        except Exception as e:
+            print(f"⚠️ quotation save question {qid}:", e)
+        if action == "save_stay":
+            return redirect(url_for("portal.quotes_quotation", qid=qid, edit=1))
+        flash("Changes saved.", "success")
+        return redirect(url_for("portal.quotes_quotation", qid=qid))
     if q["status"] == "draft":
         try:
             _qq.follow_prices(tenant_id, qid)
             q = _qq.get(tenant_id, qid) or q
         except Exception as e:
             print(f"⚠️ quotation page HubSpot prices {qid}:", e)
+    if q["status"] != "draft":
+        return _quotation_sent_page(tenant_id, q, req)
+    if request.args.get("edit") != "1":
+        return _quotation_check_page(customer, tenant_id, q, req)
+    import quote_approval as _qa
+    if _qa.state(q).get("status") == "asked" and not (_can_approve() and _qa_is_approver(tenant_id, _current_actor(customer), _qa.state(q))):
+        return redirect(url_for("portal.quotes_quotation", qid=qid))
     products = _qr.products_for(tenant_id)
     s = _qd.get(tenant_id)
     doc = _qq.to_doc(tenant_id, q, s, req)
-    import quote_approval as _qa
-    _me, _can_appr = _current_actor(customer), _can_approve()
-    appr_why = _qa.reasons(tenant_id, q, req) if q["status"] == "draft" else []
-    # who it would go to: only needed when this person has to ask
-    appr_to = ([w["label"] for w in _qa.approvers(tenant_id, _me.get("team_member_id"))]
-               if appr_why and not _can_appr else [])
     try:
         import rfq_price as _rp     # RFQ Agent Part 2: the customer was given the rules' price in the chat
         _told = q["data"].get("rules_total") is not None and _rp.instant_allowed(tenant_id)
     except Exception:
         _told = False
-    ai_dest = None
-    if q["status"] == "draft":
-        try:
-            import quote_ai_send as _qas
-            ai_dest = _qas.channel_for(tenant_id, req)
-        except Exception as e:
-            print(f"⚠️ quotation page destination {qid}:", e)
-    _ap = _qa.state(q)
     _money = q["currency"] or _biz_currency(tenant_id)
     try:
         import hubspot_mirror as _HM
@@ -48497,17 +48742,125 @@ def quotes_quotation(qid: int):
         print(f"⚠️ quotation page costs {qid}:", e)
         _costs = None
     return render_template("portal/quotes_quotation.html", costs=_costs, gone_msgs=__import__("quote_unavailable").messages(tenant_id, q), q=q, req=req, doc=doc, s=s, qq=_qq, qr=_qr,
-                           rfq_told_in_chat=_told, ai_dest=ai_dest,
-                           may_approve_send=(_can_appr or not appr_why) and not (
-                               _ap.get("status") == "asked" and not _qa_is_approver(tenant_id, _me, _ap)),
-                           checks=_qq.checks(tenant_id, q, req),
-                           products_json=_quote_products_json(products),
-                           appr=_qa.state(q), appr_why=appr_why,
-                           can_approve=_can_appr, me_key=_me["key"], appr_to=appr_to,
-                           versions=_qq.for_request(tenant_id, req["id"]), cur=q["currency"] or _biz_currency(tenant_id),
+                           rfq_told_in_chat=_told, may_approve_send=True, checks=_qq.checks(tenant_id, q, req),
+                           products_json=_quote_products_json(products), appr=_qa.state(q), cur=_money,
                            changes=_qq.changes_from_last(tenant_id, q),
-                           ai_marks=_qq.ai_marks(q["data"] or {}), ai_draft=(q["data"] or {}).get("ai_draft") or {},
-                           open_preview=request.args.get("preview") == "1")
+                           ai_marks=_qq.ai_marks(q["data"] or {}), ai_draft=(q["data"] or {}).get("ai_draft") or {})
+
+
+def _quotation_check_page(customer, tenant_id, q, req):
+    """Check and approve (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB)."""
+    import quote_approval as _qa
+    import quote_ai_send as _qas
+    import quote_reminders as _qrm
+    import quote_unavailable as _un
+    import rfq_pages as _rpg
+    now = _tp.now_local(_tp.tz_for(tenant_id))
+    me, can, ap = _current_actor(customer), _can_approve(), _qa.state(q)
+    why = _qa.reasons(tenant_id, q, req)
+    may = (can or not why) and not (ap.get("status") == "asked" and not _qa_is_approver(tenant_id, me, ap))
+    chk = _qq.checks(tenant_id, q, req)
+    gone, pc = _un.messages(tenant_id, q), _qq.price_changes(q)
+    bad = [t for lv, t in chk if lv == "bad" and not (gone and t.startswith("No longer available"))
+           and not (pc and t.startswith("Accept the new HubSpot price"))]
+    warn = [t for lv, t in chk if lv == "warn"]
+    try:
+        dest = _qas.channel_for(tenant_id, req)
+    except Exception as e:
+        print(f"⚠️ quotation page destination {q['id']}:", e)
+        dest = None
+    d, doc = q["data"], _qq.to_doc(tenant_id, q, _qd.get(tenant_id), req)
+    changed, before = None, ""
+    if q["version"] > 1:
+        last = _qq.latest_sent(tenant_id, req["id"])
+        if last:
+            old = _qq.get(tenant_id, last["id"])
+            changed, before = _rpg.changed_lines(old["data"], d, q["currency"]), _qq.full_number(old)
+    try:
+        import hubspot_link as _H
+        hs = _H.active_link(tenant_id) is not None
+    except Exception:
+        hs = False
+    req["photos"], req["files"] = _pi.request_photos(tenant_id, req["id"]), []
+    try:
+        import email_channel as _ech
+        req["files"] = _ech.request_files(tenant_id, req["id"])
+    except Exception as e:
+        print("⚠️ quotation page files:", e)
+    return render_template("portal/quotes_check.html", q=q, req=req, qq=_qq, doc=doc, t=_rpg.table(tenant_id, doc, d), appr=ap,
+                           buyer=_rpg.buyer(req), whom=", ".join(x for x in (req.get("buyer_name"), req.get("buyer_company")) if x) or "the buyer",
+                           by=_rfq.day_time(req.get("due_at"), now), ch=_rpg.channel(req) + ", " + _rpg.short(req["created_at"], now),
+                           may_approve=may, locked=ap.get("status") == "asked" and not may, bad=bad, warn=warn, gone_msgs=gone, pc=pc,
+                           fit=bool(_qr.team_to_confirm(req.get("lines"))), can_go=_qq.can_send(chk) and not gone and bool(dest and dest["via"]),
+                           dest=dest or {"via": "", "label": "the buyer", "why": ""}, checked=_rpg.checked(tenant_id, q, chk, _rfq.source(tenant_id)) if not pc and not gone else "",
+                           appr_to=[w["label"] for w in _qa.approvers(tenant_id, me.get("team_member_id"))] if not may else [],
+                           version=q["version"] > 1, changed=changed, before_label=before, pics=_rpg.images(tenant_id, d.get("lines")),
+                           hs_choice=hs, made_in="HubSpot" if hs and _qr.settings(tenant_id).get("draft_in") == "hubspot" else "PhiXtra",
+                           plan=_qrm.plan(tenant_id), talk=_rpg.talk(tenant_id, req), made=any(ln.get("mto") for ln in d.get("lines") or []))
+
+
+def _quotation_sent_page(tenant_id, q, req):
+    """Approved and sent, and every earlier version (26 Dec 2026)."""
+    import quote_reminders as _qrm
+    import rfq_pages as _rpg
+    now = _tp.now_local(_tp.tz_for(tenant_id))
+    where = {"email": "by email", "chat": "in the website chat"}.get(q.get("sent_via"), "on WhatsApp")
+    who = "Your AI Agent" if (q["data"] or {}).get("ai_sent") or q.get("sent_by") == "Your AI Agent" else (q.get("sent_by") or "Your team")
+    at = _rfq.day_time(q.get("sent_at"), now)
+    sub = f"{who} sent it to {_rpg.first(req) if _rpg.first(req) != 'The buyer' else 'the buyer'} {where}" + (f" at {at}." if at else ".")
+    if q["status"] == "superseded":
+        sub += " A newer version replaced it."
+    elif req["status"] == "won":
+        sub += " The buyer accepted it."
+    elif req["status"] == "lost":
+        sub += " This request is closed as lost."
+    nexts = []
+    if q["status"] == "sent" and req["status"] == "quote_sent" and q.get("sent_at") and (q["data"] or {}).get("reminders"):
+        p = _qrm.plan(tenant_id, q["sent_at"])
+        name = ["First", "Second", "Third", "Fourth", "Fifth"]
+        nexts = [(d.strftime("%a %-d %b"), f"{name[i] if i < 5 else i + 1} reminder, if there is no reply") for i, d in enumerate(p["dates"]) if d >= now.date()]
+        if p["lost_on"] and p["on"]:
+            nexts.append((p["lost_on"].strftime("%a %-d %b"), f"No reply after {p['lost_days']} days: marked lost"))
+    live = ""
+    if q["status"] == "sent":
+        try:
+            import quote_online as _qon
+            o = _qon.latest_for_request(tenant_id, req["id"])
+            live = o["url"] if o and o.get("live") else ""
+        except Exception as e:
+            print("⚠️ sent page link:", e)
+    return render_template("portal/quotes_sent.html", q=q, req=req, qq=_qq, buyer=_rpg.buyer(req), sub=sub, nexts=nexts,
+                           words=_rpg.sent_words(q), live_url=live)
+
+
+@portal_bp.route("/quotations/q/<int:qid>/dont-send")
+@team_feature("leads.page")
+def quotes_quotation_drop(qid: int):
+    """Don't send a draft: asked once, on its own page (26 Dec 2026)."""
+    _rperm = _require_team_permission("leads.page")
+    if _rperm: return _rperm
+    customer, tenant_id, err = _quotes_guard()
+    if err: return err
+    q, req = _qq_load(customer, tenant_id, qid)
+    if not q or q["status"] != "draft":
+        flash("Only a draft can be deleted." if q else "Quotation not found.", "warning")
+        return redirect(url_for("portal.quotes_requests"))
+    return render_template("portal/quotes_drop.html", q=q, qq=_qq,
+                           whom=", ".join(x for x in (req.get("buyer_name"), req.get("buyer_company")) if x) or "the buyer")
+
+
+@portal_bp.route("/quotations/q/<int:qid>/document")
+@team_feature("leads.page")
+def quotes_quotation_document(qid: int):
+    """The document on the page (the PDF stays the exact copy that was sent)."""
+    _rperm = _require_team_permission("leads.page")
+    if _rperm: return _rperm
+    customer, tenant_id, err = _quotes_guard()
+    if err: return err
+    q, req = _qq_load(customer, tenant_id, qid)
+    if not q:
+        return Response("Not found", status=404)
+    return Response(_qq.render(tenant_id, q, screen=True, req=req), mimetype="text/html")
 
 
 @portal_bp.route("/quotations/q/<int:qid>.pdf")

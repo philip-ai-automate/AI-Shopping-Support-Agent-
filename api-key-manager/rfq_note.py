@@ -52,6 +52,9 @@ EXCEPTION FOR MADE-TO-ORDER PRODUCTS (RFQ Agent, set by PhiXtra):
 - For a made-to-order request, saying the team checks the quotation before it is sent is right and is not a hand-over: set needs_handoff to false for it.
 - When a "PRICE FROM THE PRICE RULES" list is shown above and it has not been given yet in this chat, this reply must include it (the whole list, totals included). PhiXtra's general advice to keep replies short does not cut the list. If the business's own rules limit how long a reply may be, follow them: give the price within that limit (at least the total excluding VAT) and offer the full breakdown."""
 
+# A product kept in stock, or a service, with questions or extras of its own (26 Dec 2026)
+STOCKED = "NOT made to order: never call it that. The rules for made-to-order products apply to it in every other way"
+
 _STOP = {"the", "and", "for", "with", "made", "order", "custom", "a", "an", "of", "in", "to", "your", "our"}
 
 _TYPE_HOW = {
@@ -77,11 +80,11 @@ PLAIN = [
     "It never asks the same question twice. If the customer skips one, it moves on.",
     "If the customer sends a photo or sketch, it reads the sizes and details from it and checks them with the customer.",
     "It collects the details itself, without passing the chat to your team.",
-    "It never works out a price itself. With price rules, it gives the price PhiXtra worked out from your rules, exactly as worked out. Otherwise it says the price comes on the quotation.",
-    "Once it has every must-have detail, it sums them up in a short list. With price rules, it also gives the full price: price each, one-off charges, delivery, the total excluding VAT and the price at the next quantity. It then asks if the customer wants to change anything.",
+    "It never works out a price itself. On Growth and Scale it gives the price PhiXtra worked out from the product's order sizes and extras, exactly as worked out. Otherwise it says the price comes on the quotation.",
+    "Once it has every must-have detail, it sums them up in a short list. On Growth and Scale it also gives the full price: price each, one-off charges, delivery, the total excluding VAT and the price at the next quantity. It then asks if the customer wants to change anything.",
     "It says your team checks the quotation before it is sent, and never says it has been sent. This is not a hand-over: the request reaches your team by itself.",
     "If the customer asks about another quantity or choice, it gives that price straight away. It never says an earlier price was wrong.",
-    "With price rules, it gives the price even when your other settings say prices come only on quotations. Only your own rules can stop it.",
+    "On Growth and Scale it gives the price even when your other settings say prices come only on quotations. Only your own rules can stop it.",
     "If your own rules limit how long a reply may be, it keeps to that limit: it gives at least the total excluding VAT and offers the full breakdown.",
     "Your own rules come first: if they say something different, for example not to give prices in the chat, your AI Agent follows them.",
 ]
@@ -113,9 +116,10 @@ def _products(tenant_id: int) -> list:
         cur.execute("SELECT to_regclass('product_mto') IS NOT NULL AS ok")
         if not cur.fetchone()["ok"] or not _allowed(cur, tenant_id):
             return []
-        cur.execute("""SELECT p.id::text AS id, p.name, m.details, m.min_qty, m.lead_days, m.price_method, m.rules
+        cur.execute("""SELECT p.id::text AS id, p.name, m.details, m.min_qty, m.lead_days, m.price_method, m.rules,
+                              COALESCE((to_jsonb(m)->>'made')::boolean, TRUE) AS made
                          FROM product_mto m JOIN products p ON p.id::text = m.product_id AND p.tenant_id = m.tenant_id
-                        WHERE m.tenant_id=%s AND COALESCE(p.is_active, TRUE)
+                        WHERE m.tenant_id=%s AND COALESCE(p.is_active, TRUE) AND COALESCE(p.source_ref, '') = ''
                         ORDER BY lower(p.name) LIMIT 500""", (tenant_id,))
         return [dict(r) for r in cur.fetchall()]
     except Exception as e:
@@ -207,7 +211,7 @@ def addon(tenant_id: int, session_id: str, message: str, history_text: str = "",
             details = p.get("details") or []
             if isinstance(details, str):
                 details = json.loads(details or "[]")
-            out += f"\n\nPRODUCT NOTE — {p['name']} (made to order). Details to collect, in this order:"
+            out += f"\n\nPRODUCT NOTE — {p['name']} ({'made to order' if p.get('made', True) else STOCKED}). Details to collect, in this order:"
             out += "\n" + "\n".join(_detail_line(d) for d in details) if details else "\n  - (no details set: ask what they need)"
             out += "\n  - Quantity (must have)"
             if p.get("min_qty"):
@@ -361,16 +365,10 @@ def _price_part(tenant_id: int, session_id: str, message: str, matched: list) ->
                             "is collected, so give this price in your reply now). Give it as this message, exactly as "
                             "written, with its line breaks, bold and figures: it is your summary of the details and the "
                             "price, so don't add another list. Then end with your question to the customer:\n"
-                            + RP.chat_message(biz, p["name"], res, cur, ans))
+                            + RP.chat_message(biz, p["name"], res, cur, ans, made=p.get("made", True)))
                     info["lines"] = [{"a": l["label"], "b": RP.money(l["amount"], cur) if l["amount"] is not None else "Team adds"}
                                      for l in res["lines"]]
                     info["total"] = RP.money(res["total"], cur)
-                    try:
-                        import rfq_send_ai as _rs
-                        info["ai_send"] = bool(_rs._check(int(tenant_id), str(session_id), {"total": float(res["total"]),
-                                               "team_lines": bool(res.get("delivery_team")) or any(l.get("amount") is None for l in res["lines"])}))
-                    except Exception:
-                        info["ai_send"] = False
                     if len(priced) == 1 and len(matched) == 1:
                         if len(_PRICED) > 2000:
                             _PRICED.clear()
@@ -386,7 +384,7 @@ def _price_part(tenant_id: int, session_id: str, message: str, matched: list) ->
                         if r2["ok"]:
                             out += (f"\nIf instead ({chg.strip(', ')}) — the customer asks this now: answer with this "
                                     "message, exactly as written, with its line breaks, bold and figures:\n"
-                                    + RP.chat_message(biz, p["name"], r2, cur, a2))
+                                    + RP.chat_message(biz, p["name"], r2, cur, a2, made=p.get("made", True)))
                         else:
                             out += f"\nIf instead ({chg.strip(', ')}): no price from the rules ({r2['why']}); the team sends it on the quotation."
                 else:

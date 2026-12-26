@@ -40,6 +40,29 @@ def _unit_money(v, code) -> str:
     return _selling_currency.currency_label((code or "GBP").upper())["prefix"] + _selling_currency.unit_digits(v)
 
 
+def _own_sku(p) -> str:
+    """The SKU of a product added by hand (an app's SKU is already in its description)."""
+    if p.get("source_ref"):
+        return ""
+    import product_hand
+    return product_hand.sku(p)
+
+
+def _extras_text(m, tiers, currency) -> str:
+    """What is added to the price of a product kept in stock (26 Dec 2026), and its smallest order."""
+    import rfq_price
+    out = []
+    if tiers and tiers["tiers"][0][0] > 1 and not (m or {}).get("min_qty"):
+        out.append(f"Smallest order: {tiers['tiers'][0][0]:,}")
+    r = (m or {}).get("rules") or {}
+    add = [f"{rfq_price.cond_label(x['cond'], m.get('details'))}: {_unit_money(x['price'], currency)} more each" for x in r.get("extras") or []]
+    add += [f"{x['label']}: {_unit_money(x['price'], currency)} once for the order"
+            + ("" if x["cond"].get("op") == "always" else f" when {rfq_price.cond_label(x['cond'], m.get('details'))}") for x in r.get("oneoffs") or []]
+    if add:
+        out.append("Added to the price: " + "; ".join(add))
+    return "\n".join(out)
+
+
 def _mto_text(m) -> str:
     """RFQ Agent (17 Dec 2026): what the customer can choose, written into the
     product's entry so the AI Agent and its reply check both read it as the
@@ -104,9 +127,9 @@ def sync(tenant_id: int) -> tuple[int, int]:
         try:
             cur.execute("SELECT to_regclass('product_mto') IS NOT NULL AS ok")
             if cur.fetchone()["ok"]:
-                cur.execute("SELECT product_id, details, min_qty, lead_days, price_method, rules FROM product_mto WHERE tenant_id=%s", (tenant_id,))
-                mto_rows = {r["product_id"]: r for r in cur.fetchall()}
-                mto_ids = set(mto_rows)
+                cur.execute("SELECT to_jsonb(m) AS m FROM product_mto m WHERE tenant_id=%s", (tenant_id,))
+                mto_rows = {r["m"]["product_id"]: r["m"] for r in cur.fetchall()}
+                mto_ids = {k for k, m in mto_rows.items() if m.get("made", True)}
         except Exception:
             conn.rollback()
         for p in rows:
@@ -117,20 +140,23 @@ def sync(tenant_id: int) -> tuple[int, int]:
             desc = (p["description"] or "").strip()
             # Services (2026-10-25): always available; "Price: on request"
             # tells the AI to pass price questions to the team.
-            mto = str(p["id"]) in mto_ids
+            # what is asked and priced per request is only for products added by hand (26 Dec 2026)
+            row = None if p["source_ref"] else mto_rows.get(str(p["id"]))
+            mto = bool(row) and str(p["id"]) in mto_ids
             off = not p["is_active"]
             tiers = None if (mto or off) else _tiers.of(p)      # HubSpot price tiers (25 Dec 2026)
             lines = (name, "Type: Service" if p["is_service"] else "",
                      ("Made to order: made to the customer's own details; the price is worked out from the "
-                      "business's price rules once every detail is known"
-                      if mto and (mto_rows.get(str(p["id"])) or {}).get("price_method") == "rules"
-                      and ((mto_rows.get(str(p["id"])) or {}).get("rules") or {}).get("bands")
+                      "business's order sizes and extras once every detail is known"
+                      if mto and row.get("price_method") == "rules"
+                      and (row.get("rules") or {}).get("bands")
                       else "Made to order: made to the customer's own details; the team prices each request") if mto else "",
-                     _mto_text(mto_rows.get(str(p["id"]))) if mto else "",
+                     _mto_text(row),
                      # not for made-to-order: "on request" makes the AI Agent hand the chat over (17 Dec test)
                      "Price: on request (the team confirms the price)" if (p["price_on_request"] and not mto and not off and not tiers) else "",
                      _tiers.facts(tiers, lambda v, c=(p["currency"] or currency): _unit_money(v, c)) if tiers else "",
-                     f"Category: {cat}" if cat else "", desc)
+                     "" if mto or off else _extras_text(row, tiers, p["currency"] or currency),
+                     f"SKU: {_own_sku(p)}" if _own_sku(p) else "", f"Category: {cat}" if cat else "", desc)
             want = {
                 "type": "product_inactive" if off else "product",
                 "title": name[:512],

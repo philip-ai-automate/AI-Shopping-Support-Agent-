@@ -1,0 +1,61 @@
+{% extends "portal/base.html" %}
+{# Check and approve (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB, screens quotation, quotation-made, quotation-version). #}
+{% import "portal/_rx.html" as x %}
+{% import "portal/_rfq_bits.html" as b with context %}
+{% block title %}Quotation {{ qq.full_number(q) }} · {{ buyer }} — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-wide{% endblock %}
+{% block head %}{% include "portal/_rx_css.html" %}{% endblock %}
+{% block content %}
+{% set me = url_for('portal.quotes_quotation', qid=q.id) %}
+{% set st = appr.get('status') %}
+{% macro act(name, label, tip, cls='', attrs='') %}<form method="post" action="{{ me }}"><input type="hidden" name="action" value="{{ name }}"><input type="hidden" name="loaded_at" value="{{ q.updated_at.isoformat() if q.updated_at else '' }}"><button class="x-btn {{ cls }}" data-tip="{{ tip }}" {{ attrs|safe }}>{{ label }}</button></form>{% endmacro %}
+<div class="rx">
+  <div class="x-ph">
+    <div class="x-bk"><a class="x-lk" href="{{ url_for('portal.quotes_request_detail', request_id=req.id) if version else url_for('portal.quotes_requests') }}" data-tip="{{ 'Back to the request.' if version else 'Back to all requests.' }}">← {{ 'R-%s' % req.ref_no if version else 'Requests' }}</a></div>
+    <div class="x-pt"><h1>Quotation {{ q.number }}{{ ' v%d' % q.version if q.version > 1 }}</h1><p class="x-sub">For {{ whom }}.{% if version %} Not sent yet.{% endif %}{% if by and may_approve %} Approve by {{ by }}.{% endif %}</p></div>
+    <div class="x-row">
+      {% if not locked %}<a class="x-btn" href="{{ url_for('portal.quotes_quotation_drop', qid=q.id) }}" data-tip="Deletes the draft. The request stays and nothing goes to the buyer.">Don’t send</a>
+      <a class="x-btn" href="{{ url_for('portal.quotes_quotation', qid=q.id, edit=1) }}" data-tip="Change quantities, prices, delivery or the note.">Edit</a>{% endif %}
+      {% if may_approve %}{{ act('approve_send', 'Approve and send', ('Your AI Agent sends it to ' ~ dest.label ~ ' straight away.') if can_go else 'Finish the points below first.', 'x-pri', '' if can_go else 'disabled') }}
+      {% elif locked %}{% if appr.asked_key != 'ai' %}{{ act('appr_withdraw', 'Withdraw the request', 'Takes back your request, so you can change the quotation.') }}{% endif %}
+      {% else %}{{ act('appr_ask', 'Ask for approval', 'Goes to ' ~ (appr_to|join(', ') or 'the account owner') ~ '. Once approved, your AI Agent sends it.', 'x-pri', 'disabled' if bad else '') }}{% endif %}
+    </div>
+  </div>
+  {% if locked %}<p class="x-note"><b>Waiting for approval</b> from {{ (appr.approvers or [])|map(attribute='label')|join(', ') or 'the account owner' }}. Once approved, your AI Agent sends it.</p>{% endif %}
+  {% if st == 'sent_back' %}<p class="x-warn"><b>Sent back by {{ appr.by_label }}.</b>{% if appr.note %} “{{ appr.note }}”{% endif %}</p>{% endif %}
+  {% for m in gone_msgs %}<p class="x-warn"><b>No longer available.</b> {{ m }}</p>{% endfor %}
+  {% if pc %}<div class="x-warn x-col" style="gap:8px"><b>Price changed</b>
+    {% for e in pc %}<span>{{ e.name }}{% if e.tiered %} ({{ '{:,.10g}'.format(e.qty or 0) }}){% endif %} was {{ e.was or 'without a price' }} and {% if e.now %}is now {{ e.now }} in HubSpot.{% else %}has no price in HubSpot now.{% endif %} {% if e.kind == 'new' %}The quotation shows the new price.{% elif e.kind == 'own' %}The price on this quotation stays as it is.{% else %}Press Edit to type your price.{% endif %}</span>{% endfor %}
+    {% if pc|selectattr('kind', 'equalto', 'new')|list and not locked or (may_approve and pc|selectattr('kind', 'equalto', 'new')|list) %}<div class="x-row">{{ act('accept_price', 'Accept the new price', 'Uses the new HubSpot price on this quotation. You can approve it after that.') }}</div>{% endif %}</div>{% endif %}
+  {% set ss = q.data.shopify_site %}{% if ss %}<div class="x-note x-row x-btw"><span><b>Shopify trade customer.</b>
+    {% if ss.needs_site %}{{ ss.company }} buys for several sites. Choose which one on the <a class="x-u" href="{{ url_for('portal.quotes_request_detail', request_id=req.id) }}">request page</a>, then refresh the prices.
+    {% elif ss.unreachable %}{{ ss.company }} ({{ ss.name }}): Shopify couldn’t be reached for their prices.
+    {% else %}Prices are {{ ss.company }}’s own for the {{ ss.name }} site, from Shopify{% if ss.currency %}, in {{ ss.currency }}{% endif %}.{% endif %}</span>{% if not locked %}{{ act('shopify_refresh', 'Refresh Shopify prices', 'Reads their own prices from Shopify again.') }}{% endif %}</div>{% endif %}
+  <div class="x-two">
+    <div class="x-col" style="flex:2 1 480px">
+      {% if changed is not none %}
+      <section class="x-card">{{ x.head('What changed', 'Compared with the version the buyer has now.') }}
+        <div class="x-scr"><table class="x-t">{{ x.th([('Product', 40, 'The changed line.'), ('Before', 30, 'In the version already sent.'), ('Now', 30, 'In this new version.')]) }}<tbody>
+        {% for c in changed %}<tr><td>{{ b.item(c.name, '', pics.get(c.pid)) }}</td><td>{{ c.before }}</td><td>{{ c.now }}</td></tr>{% else %}<tr><td colspan="3">Nothing yet. Press Edit to make the change.</td></tr>{% endfor %}</tbody></table></div>
+        <div class="x-tot">{% for a, v, c in t.tot %}<span class="{{ c }}">{{ a }}</span><span class="{{ c }}">{{ v }}</span>{% endfor %}</div></section>
+      <p class="x-note">When you approve, {{ before_label }} is replaced and the buyer can only accept v{{ q.version }}.</p>
+      {% else %}
+      <section class="x-card">{{ x.head('Quotation', 'Drafted by your AI Agent. Nothing has gone to the buyer yet.' if q.data.auto_ai else 'Nothing has gone to the buyer yet.', 'Valid until ' ~ doc.valid_until.strftime('%-d %B %Y') ~ '.') }}{{ b.lines(t) }}</section>
+      {% endif %}
+      {% if bad %}<div class="x-warn x-col" style="gap:6px"><b>To finish before it can go</b>{% for m in bad %}<span>{{ m }}</span>{% endfor %}{% if fit %}<a class="x-u" href="{{ url_for('portal.quotes_request_detail', request_id=req.id) }}">Check which product fits</a>{% endif %}</div>{% endif %}
+      {% if warn %}<div class="x-note x-col" style="gap:6px"><b>Worth a look</b>{% for m in warn %}<span>{{ m }}</span>{% endfor %}</div>{% endif %}
+      {% if checked %}<p class="x-note"><b>Checked by your AI Agent.</b> {{ checked }}</p>{% endif %}
+      {% if dest and not dest.via and not bad %}<p class="x-warn"><b>Your AI Agent can’t send it yet.</b> {{ dest.why }}</p>{% endif %}
+      {% if hs_choice %}<div class="x-row"><span>Prepared in {{ made_in }}, as you chose.</span><a class="x-btn" href="{{ url_for('portal.quotes_settings', tab='general') }}" data-tip="Opens Quotation settings, General. You approve it here either way.">Change</a></div>{% endif %}
+      <div class="x-row"><a class="x-btn" href="{{ url_for('portal.quotes_quotation_pdf', qid=q.id, v=(q.updated_at.strftime('%Y%m%d%H%M%S%f') if q.updated_at else '')) }}" target="_blank" rel="noopener" data-tip="Opens the quotation as the buyer gets it.">See the document</a></div>
+      {% if plan.on and plan.days %}<p class="x-sub">No reply? Reminders go out on day{{ 's' if plan.days|length > 1 }} {{ plan.days[:-1]|join(', ') ~ ' and ' ~ plan.days[-1] if plan.days|length > 1 else plan.days[0] }}. Your approval covers them.</p>{% endif %}
+    </div>
+    <div class="x-col" style="flex:1 1 320px">
+      {% if talk.rows or req.photos or req.notes %}{% call x.sec('What the buyer said' if version else 'What the buyer asked', 'The buyer’s own message and answers.', ch) %}{{ b.photos(req) }}{{ b.chat(talk.rows) }}{% if req.notes and not talk.rows %}<p style="white-space:pre-line">{{ req.notes }}</p>{% endif %}{{ b.files(req) }}{% if talk.inbox %}<div class="x-row"><a class="x-btn" href="{{ talk.inbox }}" data-tip="Opens the conversation in the Inbox.">Open the chat</a></div>{% endif %}{% endcall %}{% endif %}
+      {% if made %}{% call b.doc(url_for('portal.quotes_quotation_document', qid=q.id), 'The document') %}The real document the buyer gets.{% endcall %}{% endif %}
+    </div>
+  </div>
+</div>
+{{ x.js() }}
+<script>document.querySelectorAll('.rx .x-ph form').forEach(function (f) { f.addEventListener('submit', function () { var k = f.querySelector('button'); setTimeout(function () { k.disabled = true; if (k.textContent === 'Approve and send') k.textContent = 'Sending…'; }, 0); }); });</script>
+{% endblock %}

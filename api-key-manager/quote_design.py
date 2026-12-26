@@ -429,8 +429,8 @@ def _soft(hexcol: str) -> str:
     return "#%02X%02X%02X" % (mix(r), mix(g), mix(b))
 
 
-def render_html(tenant_id: int, s: dict, q: dict, screen: bool = True, logo_uri=None) -> str:
-    prof = profile(tenant_id)
+def render_html(tenant_id: int, s: dict, q: dict, screen: bool = True, logo_uri=None, prof: dict = None) -> str:
+    prof = prof or profile(tenant_id)
     show_code = s["columns"]["code"] and any(ln.get("code") for ln in q["lines"])
     return render_template("portal/quote_doc.html", s=s, q=q, prof=prof, screen=screen,
                            logo=logo_uri if logo_uri is not None else _logo_uri(tenant_id),

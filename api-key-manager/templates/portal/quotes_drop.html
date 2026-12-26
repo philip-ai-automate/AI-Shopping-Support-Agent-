@@ -1,0 +1,20 @@
+{% extends "portal/base.html" %}
+{# Don't send a draft (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB, screen quotation-reject). #}
+{% import "portal/_rx.html" as x %}
+{% block title %}Don’t send {{ qq.full_number(q) }} — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-wide{% endblock %}
+{% block head %}{% include "portal/_rx_css.html" %}{% endblock %}
+{% block content %}
+{% set me = url_for('portal.quotes_quotation', qid=q.id) %}
+<div class="rx">
+  <div class="x-ph"><div class="x-bk"><a class="x-lk" href="{{ me }}" data-tip="Back to the quotation.">← Quotation {{ qq.full_number(q) }}</a></div>
+    <div class="x-pt"><h1>Don’t send {{ qq.full_number(q) }}?</h1><p class="x-sub">For {{ whom }}.</p></div></div>
+  <section class="x-card" style="max-width:620px"><div class="x-p x-col">
+    <p>The draft is deleted and nothing goes to the buyer. The request stays in your list, so you can make a new quotation.</p>
+    <p class="x-sub">{% if q.version > 1 %}The buyer keeps the version they have now.{% else %}The number {{ q.number }} is not used again.{% endif %}</p>
+    <div class="x-row"><a class="x-btn" href="{{ me }}" data-tip="Goes back to the quotation.">Keep the draft</a>
+      <form method="post" action="{{ me }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="back" value="list"><button class="x-btn x-pri" data-tip="The request stays in Requests.">Delete the draft</button></form></div>
+  </div></section>
+</div>
+{{ x.js() }}
+{% endblock %}

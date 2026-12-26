@@ -1,502 +1,226 @@
 {% extends "portal/base.html" %}
-{% block title %}Follow-ups — PhiXtra Portal{% endblock %}
-
-{% block head %}
+{% import "portal/_rx.html" as x %}
+{% set H = {'approve': ('To approve', 'Your AI Agent wrote these from each customer’s own conversation. Nothing goes out until you approve it.'),
+            'now': ('Needs your team', 'Customers a person should contact. Your AI Agent doesn’t message them.'),
+            'upcoming': ('Upcoming', 'What goes out next, and when.'), 'done': ('Done', 'Follow-ups already sent, and what happened next.')}[tab] %}
+{% block title %}{{ H[0] }} — Follow-ups — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-wide{% endblock %}
+{% block head %}{% include "portal/_rx_css.html" %}
 <style>
-  /* Follow-ups (redesign 2026-10-23): a work list. To do now / Upcoming / No date set / Done,
-     each row with its contact button, Log what happened and Reschedule. */
-  .fe-ok { margin:6px 0; font-size:13.5px; color:var(--ink) }
-  .fe-warn { margin:10px 0; max-width:820px; background:#FFF7ED; border:1px solid #FDBA74; border-radius:12px; padding:12px 14px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:14px; line-height:1.5 }
-  .fe-txt { flex:1 1 420px }
-  .fe-wait { font-size:13px; color:#9A3412; margin-top:4px }
-  .fe-btn { font-weight:700; background:#030C18; color:#fff; border-radius:10px; padding:9px 16px; text-decoration:none; white-space:nowrap }
-  .ml { margin:8px 0 4px }
-  .ml-line { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:13.5px; color:var(--ink) }
-  .ml-panel { margin-top:10px; max-width:440px; background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px 18px; display:flex; flex-direction:column; gap:12px; box-shadow:0 8px 24px rgba(3,12,24,.08); font-size:14px }
-  .ml-panel[hidden] { display:none }
-  .ml-h { display:flex; justify-content:space-between; gap:10px; align-items:baseline; flex-wrap:wrap }
-  .ml-h span { font-size:12.5px; color:var(--muted) }
-  .ml-row { display:flex; justify-content:space-between; align-items:center; gap:10px }
-  .ml-col { display:flex; flex-direction:column; gap:6px }
-  .ml-col select { max-width:130px; padding:7px 10px; border:1.5px solid var(--line); border-radius:9px; font:inherit; background:#fff }
-  .ml-days { display:flex; gap:6px; flex-wrap:wrap }
-  .ml-days label { position:relative; cursor:pointer }
-  .ml-days input { position:absolute; opacity:0; width:1px; height:1px }
-  .ml-days span { display:inline-block; border:1px solid #CBD5E1; border-radius:999px; padding:5px 11px; font-size:12.5px; font-weight:600; background:#fff; color:var(--ink) }
-  .ml-days input:checked+span { background:#030C18; border-color:#030C18; color:#fff }
-  .ml-days input:focus-visible+span { outline:2px solid #1D4ED8; outline-offset:2px }
-  .ml-tick { display:flex; gap:10px; align-items:center }
-  .ml-tick small { color:var(--muted); font-size:12.5px }
-  .ml-apps { display:flex; gap:8px }
-  .ml-btns { display:flex; gap:8px; align-items:center; flex-wrap:wrap; border-top:1px solid var(--line); padding-top:12px }
-  .ml-save { font:inherit; font-weight:700; background:#030C18; color:#fff; border:0; border-radius:10px; padding:9px 16px; min-height:40px; cursor:pointer }
-  .ml-link { font:inherit; background:none; border:0; color:#1D4ED8; font-weight:600; padding:9px 6px; cursor:pointer }
-  .ml-out { font-size:12.5px; color:var(--muted) }
-  .fq-head { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; align-items:flex-end; margin-bottom:6px }
-  .fq-title { font-size:22px; font-weight:800; color:var(--ink) }
-  .fq-sub { font-size:13px; color:var(--muted); margin-top:2px }
-  .fq-right { display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap }
-  .fq-who { display:flex; gap:8px; align-items:center }
-  .fq-who label { font-size:12.5px; color:var(--muted); font-weight:600 }
-  .fq-who select { padding:7px 10px; border:1.5px solid var(--line); border-radius:9px; font-size:13px; font-family:inherit; max-width:100%; background:#fff }
-  .fq-ontime { display:grid; gap:5px; min-width:210px; font-size:12.5px; color:var(--muted) }
-  .fq-ontime b { color:var(--ink) }
-  .fq-meter { height:8px; border-radius:99px; background:#E8EEF8; overflow:hidden }
-  .fq-meter i { display:block; height:100%; background:#0B1D40; border-radius:99px }
-  .fq-meter i.low { background:#C2700A }
-  .fq-card { background:#fff; border:1px solid var(--line); border-radius:14px; overflow:hidden; margin-top:14px }
-  .fq-tabs { display:flex; gap:2px; border-bottom:1px solid var(--line); overflow-x:auto; padding:0 12px }
-  .fq-tab { font-size:13.5px; font-weight:700; padding:12px 14px; color:var(--muted); border-bottom:2.5px solid transparent; text-decoration:none;
-            display:inline-flex; gap:7px; align-items:center; white-space:nowrap }
-  .fq-tab.on { color:#0B1D40; border-bottom-color:#0B1D40 }
-  .fq-n { font-variant-numeric:tabular-nums; font-size:12px; border-radius:999px; padding:1px 8px; background:#E8EEF8; color:#0B1D40 }
-  .fq-n.red { background:#FDECEC; color:#B42318 } .fq-n.amber { background:#FFF4E5; color:#92400E }
-  .fq-day { padding:9px 18px; font-size:11.5px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted);
-            background:#F8FAFD; border-bottom:1px solid var(--line) }
-  .fq-day.red { color:#B42318 } .fq-day.amber { color:#92400E }
-  .fq-row { display:grid; grid-template-columns:4px minmax(0,1.4fr) minmax(0,1.5fr) auto; gap:14px; align-items:center;
-            padding:12px 18px 12px 0; border-bottom:1px solid var(--line) }
-  .fq-row:last-child { border-bottom:0 }
-  .fq-sev { align-self:stretch; border-radius:0 3px 3px 0 } .fq-sev.red { background:#B42318 } .fq-sev.amber { background:#F5C98B }
-  .fq-lead a { display:block; font-size:14px; font-weight:700; color:var(--ink); text-decoration:none }
-  .fq-lead a:hover { text-decoration:underline }
-  .fq-lead span { font-size:12.5px; color:var(--muted) }
-  .fq-what { font-size:13.5px; display:grid; gap:4px; min-width:0 }
-  .fq-what .r { display:flex; gap:6px; align-items:center; flex-wrap:wrap }
-  .fq-what small { font-size:12px; color:var(--muted) }
-  .fq-how { display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; color:#0B1D40; background:#E8EEF8; border-radius:7px; padding:3px 8px }
-  .fq-how svg { width:13px; height:13px }
-  .fq-pill { display:inline-block; font-size:11.5px; font-weight:800; border-radius:999px; padding:2px 9px; background:#E8EEF8; color:#0B1D40; white-space:nowrap }
-  .fq-pill.red { background:#FDECEC; color:#B42318 } .fq-pill.amber { background:#FFF4E5; color:#92400E } .fq-pill.green { background:#E7F6EE; color:#12805C }
-  .fq-act { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end }
-  .fq-btn { font:inherit; font-size:12.5px; font-weight:700; border-radius:8px; padding:7px 11px; cursor:pointer; border:1.5px solid var(--line);
-            background:#fff; color:var(--ink); white-space:nowrap; text-decoration:none; display:inline-flex; align-items:center; gap:5px }
-  .fq-btn svg { width:13px; height:13px }
-  .fq-btn.primary { background:#0B1D40; border-color:#0B1D40; color:#fff }
-  .fq-link { background:none; border:0; padding:4px 2px; font:inherit; font-size:12px; font-weight:700; color:#0B1D40; text-decoration:underline; cursor:pointer; white-space:nowrap }
-  .fq-empty { padding:28px 18px; text-align:center; color:var(--muted); font-size:13.5px }
-  .fq-empty b { display:block; color:var(--ink); font-size:15px; margin-bottom:4px }
-  .fq-more { padding:12px 18px; font-size:12.5px; color:var(--muted); background:#F8FAFD; border-top:1px solid var(--line) }
-  .fq-more a { color:#0B1D40; font-weight:700 }
-  .fq-team { width:100%; border-collapse:collapse; font-size:13.5px; font-variant-numeric:tabular-nums }
-  .fq-team th { text-align:left; font-size:11.5px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); font-weight:700;
-                padding:10px 14px; border-bottom:1px solid var(--line); white-space:nowrap }
-  .fq-team td { padding:11px 14px; border-bottom:1px solid var(--line); vertical-align:middle }
-  .fq-team tr:last-child td { border-bottom:0 }
-  .fq-team .n { text-align:right }
-  .fq-team a { color:var(--ink); font-weight:700; text-decoration:none } .fq-team a:hover { text-decoration:underline }
-  .fq-bar { display:flex; align-items:center; gap:8px } .fq-bar .fq-meter { width:100px }
-  .fq-note { font-size:12px; color:var(--muted); margin-top:12px }
-  .fq-last { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden } .fq-last b { color:var(--ink); font-weight:700 }
-  @media (max-width:860px) {
-    .fq-row { grid-template-columns:4px minmax(0,1fr); row-gap:8px }
-    .fq-what, .fq-act { grid-column:2 } .fq-act { justify-content:flex-start }
-  }
-  @media (max-width:640px) { .fq-team.m-cards .fq-bar { display:inline-flex; vertical-align:middle } }
-/* Board 12 (9 Dec 2026): Follow-ups page in the approved layout */
-.fh { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:14px }
-.fh h1 { margin:0; font-size:24px; font-weight:700; color:#0F172A }
-.fh-r { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
-.fh-r label { font-size:12.5px; color:#64748B; font-weight:600; display:flex; gap:6px; align-items:center }
-.fh-r select { height:36px; padding:0 10px; border:1px solid #E2E8F0; border-radius:8px; font:inherit; font-size:13px; background:#fff; color:#0F172A }
-.fh-ot { font-size:12.5px; color:#64748B } .fh-ot b { color:#0F172A }
-.fj { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); background:#fff; border:1px solid #E2E8F0; border-radius:12px; overflow:hidden; margin:14px 0 }
-.fj-s { text-align:left; display:flex; flex-direction:column; gap:2px; padding:14px 20px; border:0; border-left:1px solid #E2E8F0; background:#fff; font:inherit; cursor:pointer }
-.fj-s:first-child { border-left:0 } .fj-s:disabled { cursor:default }
-.fj-s[aria-pressed="true"] { background:#EEF2FF; box-shadow:inset 0 -2px 0 #4F46E5 }
-.fj-n { font-size:12px; font-weight:500; color:#64748B } .fj-v { font-size:22px; font-weight:700; color:#0F172A } .fj-v.won { color:#067647 }
-.fw { background:#fff; border:1px solid #E2E8F0; border-radius:12px; overflow:hidden }
-.fw-tabs { display:flex; gap:24px; padding:0 20px; border-bottom:1px solid #E2E8F0; flex-wrap:wrap; overflow-x:auto }
-.fw-tab { height:46px; display:inline-flex; align-items:center; font-size:13.5px; font-weight:500; color:#64748B; text-decoration:none; white-space:nowrap }
-.fw-tab.on { color:#0F172A; font-weight:600; box-shadow:inset 0 -2px 0 #0B1D40 }
-.fw-n { margin-left:6px; font-size:11.5px; font-weight:600; border-radius:999px; padding:0 6px; line-height:18px; background:#F1F5F9; color:#475569 }
-.fw-n.hot { background:#FEF0C7; color:#93370D } .fw-n.amber { background:#FEF3C7; color:#92400E }
-.fw-paused { display:flex; justify-content:space-between; gap:12px; padding:10px 20px; background:#FFFBEB; border-bottom:1px solid #FDE68A; font-size:13px; color:#78350F }
-.fw-paused a { font-weight:600; color:#92400E }
-.fw-bulk { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 20px; background:#F8FAFC; border-bottom:1px solid #E2E8F0; font-size:13px }
-.fw-bulk[hidden] { display:none }
-.fw-grid { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); min-height:520px }
-.fw-list { border-right:1px solid #E2E8F0; min-width:0 }
-.fw-head { display:grid; grid-template-columns:minmax(0,1fr) 130px 100px; gap:12px; padding:10px 20px; background:#F8FAFC; border-bottom:1px solid #E2E8F0; font-size:11.5px; font-weight:600; color:#64748B; text-transform:uppercase; letter-spacing:.04em }
-.fw-head .r { text-align:right }
-.fw-g { display:flex; align-items:center; padding:10px 20px 6px; font-size:12px; font-weight:600; color:#334155 }
-.fw-g.hand { color:#93370D }
-.fw-r { display:flex; align-items:center; border-bottom:1px solid #F1F5F9; background:#fff }
-.fw-r.on { background:#0B1D40 }
-.fw-c { margin-left:16px; width:16px; height:16px; flex:none }
-.fw-rb { flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1fr) 130px 100px; gap:12px; align-items:center; text-align:left; border:0; background:none; padding:10px 20px; font:inherit; cursor:pointer; color:#0F172A }
-.fw-r:not(.on):hover { background:#F8FAFC }
-.fw-who { display:flex; align-items:center; gap:10px; min-width:0 }
-.fw-dot { flex:none; width:8px; height:8px; border-radius:50%; background:#CBD5E1 }
-.fw-dot.hand { background:#DC6803 } .fw-dot.ai { background:#4F46E5 } .fw-dot.call, .fw-dot.remind { background:#0E9384 } .fw-dot.date { background:#64748B } .fw-dot.done { background:#94A3B8 }
-.fw-nm { display:flex; flex-direction:column; min-width:0 }
-.fw-nm b { font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.fw-nm small { font-size:12.5px; color:#64748B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.fw-st { font-size:13px; color:#334155; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.fw-t { font-size:13px; color:#334155; text-align:right; white-space:nowrap } .fw-t.hot { color:#B54708; font-weight:600 }
-.fw-r.on .fw-nm b, .fw-r.on .fw-st, .fw-r.on .fw-t { color:#fff } .fw-r.on .fw-nm small { color:#C7D2FE } .fw-r.on .fw-t.hot { font-weight:600 }
-.fw-empty { padding:48px 20px; text-align:center; font-size:13.5px; color:#64748B }
-.fw-more { padding:12px 20px; font-size:12.5px; color:#64748B; background:#F8FAFC; border-top:1px solid #E2E8F0 }
-.fw-i { display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; margin-left:6px; border-radius:50%; border:1px solid #CBD5E1; color:#64748B; background:#fff; font-size:9.5px; font-weight:700; font-style:normal; cursor:help; text-transform:none; letter-spacing:0 }
-.fw-pane { min-width:0; background:#EEF2F7 }
-.fp-h { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:18px 22px; background:#0B1D40; flex-wrap:wrap }
-.fp-t { display:flex; align-items:center; gap:10px; flex-wrap:wrap } .fp-t h2 { margin:0; font-size:18px; font-weight:700; color:#fff }
-.fp-s { font-size:13px; color:#C7D2FE; margin-top:2px }
-.fp-badge { font-size:11.5px; font-weight:600; border-radius:999px; padding:2px 8px; background:#F1F5F9; color:#334155 }
-.fp-badge.hand { background:#FFF4E5; color:#93370D } .fp-badge.ai { background:#EEF2FF; color:#3730A3 } .fp-badge.call { background:#E6F6F4; color:#0B5F57 }
-.fp-badge.done { background:#ECFDF3; color:#05603A } .fp-badge.date { background:#F1F5F9; color:#334155 }
-.fp-acts { display:flex; gap:8px; flex-wrap:wrap }
-.fp-b { height:34px; padding:0 14px; border-radius:8px; font:inherit; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; display:inline-flex; align-items:center; text-decoration:none; background:transparent; color:#fff; border:1px solid rgba(255,255,255,.45) }
-.fp-b.primary { background:#fff; color:#0B1D40; border-color:#fff }
-.fp-b:disabled { opacity:.6; cursor:default }
-.fp-body { padding:16px 22px 22px; display:flex; flex-direction:column; gap:16px }
-.fp-f { margin:0; display:grid; grid-template-columns:140px minmax(0,1fr); padding:6px 16px; background:#fff; border-radius:10px }
-.fp-f dt { padding:9px 0; font-size:13px; color:#64748B; border-bottom:1px solid #F1F5F9 }
-.fp-f dd { margin:0; padding:9px 0; font-size:13px; color:#0F172A; border-bottom:1px solid #F1F5F9; overflow-wrap:anywhere }
-.fp-f dt:nth-last-of-type(1), .fp-f dd:last-child { border-bottom:0 }
-.fp-f dd.warn { color:#B54708; font-weight:600 } .fp-f dd.up { color:#067647; font-weight:600 } .fp-f dd.link { color:#1E3A8A; font-weight:500 } .fp-f dd.strong { font-weight:600 }
-.fp-blk { display:flex; flex-direction:column; gap:8px }
-.fp-bh { display:flex; justify-content:space-between; font-size:12px; color:#64748B } .fp-bh span:first-child { font-weight:600; text-transform:uppercase; letter-spacing:.04em; display:flex; align-items:center }
-.fp-q { font-size:14px; line-height:1.55; color:#fff; background:#334155; border-radius:10px; padding:12px 14px; white-space:pre-line }
-.fp-mail { background:#fff; border-radius:10px; overflow:hidden }
-.fp-sub { padding:10px 14px; background:#E0E7FF; font-size:14px; font-weight:600; color:#1E1B4B }
-.fp-txt { padding:12px 14px; font-size:14px; line-height:1.6; white-space:pre-line; color:#1E293B }
-.fp-in { display:block; width:100%; box-sizing:border-box; border:0; border-bottom:1px solid #E2E8F0; padding:10px 14px; font:inherit; font-size:14px; font-weight:600 }
-.fp-ta { display:block; width:100%; box-sizing:border-box; border:0; padding:12px 14px; font:inherit; font-size:14px; line-height:1.6; resize:vertical }
-.fp-rej { background:#fff; border:1px solid #FECACA; border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; font-size:13.5px }
-.fp-chips { display:flex; gap:6px; flex-wrap:wrap }
-.fp-chip { font:inherit; font-size:13px; background:#fff; border:1px solid #FCA5A5; color:#7F1D1D; border-radius:999px; padding:6px 12px; cursor:pointer }
-.fp-lnk { align-self:flex-start; background:none; border:0; padding:0; font:inherit; font-size:13px; color:#1E3A8A; cursor:pointer }
-.fp-links { display:flex; gap:16px; font-size:13px } .fp-links a { color:#1E3A8A; font-weight:500 }
-.fw-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:50; display:flex; gap:16px; align-items:center; background:#0F172A; color:#fff; border-radius:8px; padding:10px 14px; font-size:13.5px }
-.fw-toast[hidden] { display:none } .fw-toast button { background:none; border:0; color:#A5B4FC; font:inherit; font-weight:600; cursor:pointer; padding:0 }
-.fw-b.primary { height:32px; padding:0 12px; border-radius:8px; border:0; background:#0B1D40; color:#fff; font:inherit; font-size:13px; font-weight:600; cursor:pointer }
-@media (max-width:900px) {
-  .fw-grid { grid-template-columns:1fr } .fw-list { border-right:0; border-bottom:1px solid #E2E8F0 }
-  .fj { grid-template-columns:repeat(2,minmax(0,1fr)) } .fj-s:nth-child(3) { border-left:0 }
-  .fw-head, .fw-rb { grid-template-columns:minmax(0,1fr) 90px 80px }
-}
-</style>
-{% endblock %}
-
+.rx .fu-st{border:0;background:none;text-align:left;width:100%;padding:12px 18px;border-bottom:3px solid transparent;font-size:15px}
+.rx .fu-st:not(:disabled):hover{background:#F7F9FC}.rx .fu-st[aria-pressed=true]{background:var(--soft);border-color:var(--blue)}.rx .fu-st:disabled{cursor:default}
+.rx .x-st>.fu-c{padding:0;position:relative}.rx .fu-c>.x-tip{position:absolute;top:14px;right:12px}
+.rx .fu-g{padding:9px 14px;background:#F7F9FC;font-size:13px;font-weight:700;color:#3B475C;border-bottom:1px solid #EAEEF4}
+.rx .fu-list tr:has(.fu-ck){position:relative}.rx .fu-ck{margin:2px 10px 0 0}.rx .fu-nm{display:flex}
+.rx .fu-toast{position:fixed;right:20px;bottom:20px;z-index:60;background:#0F172A;color:#fff;border-radius:10px;padding:12px 16px;display:flex;gap:14px;align-items:center;max-width:calc(100vw - 40px)}
+.rx .fu-toast button{border:0;background:none;color:#BFD4FF;font-weight:700;text-decoration:underline}
+.rx .fu-b{padding:18px;display:flex;flex-direction:column;gap:14px}.rx .fu-w{white-space:pre-wrap;overflow-wrap:anywhere}
+.rx .x-t .up{color:#067647}.rx dd.warn{color:#B42318}.rx .fu-why{color:#B42318}
+@media(max-width:760px){.rx .fu-list .x-t td:first-child{cursor:pointer}}
+</style>{% endblock %}
 {% block content %}
-{% set _can_set = staff_can_open('portal.lead_followup_set') %}
-{% macro qs(t) %}{{ url_for('portal.follow_ups_page', tab=t, who=who, chan=ai.chan or None) }}{% endmacro %}
-<div class="fh">
-  <h1>{{ 'Follow-ups' if who == 'me' else 'Follow-ups · ' ~ who_name }}</h1>
-  <div class="fh-r">
-    {% if me_sum.due_week %}<span class="fh-ot" title="Follow-ups done on or before their day this week"><b>On time this week: {{ me_sum.pct }}%</b> · {{ me_sum.on_time }} of {{ me_sum.due_week }}</span>{% endif %}
-    {% if see_all %}
-    <form method="GET" class="fq-who">
-      <input type="hidden" name="tab" value="{{ tab }}">
-      <label for="fqWho" title="Your own follow-ups, everyone's, or one person's">Showing
-      <select id="fqWho" name="who" onchange="this.form.submit()">
-        <option value="me" {{ 'selected' if who == 'me' }}>Just mine</option>
-        <option value="all" {{ 'selected' if who == 'all' }}>Everyone</option>
-        {% for p in people %}<option value="{{ p.key }}" {{ 'selected' if who == p.key }}>{{ p.display }}</option>{% endfor %}
-        <option value="none" {{ 'selected' if who == 'none' }}>Unassigned leads</option>
-      </select></label>
-      <noscript><button type="submit" class="fq-btn">Show</button></noscript>
-      {% if ai.chan %}<input type="hidden" name="chan" value="{{ ai.chan }}">{% endif %}
-    </form>
-    {% endif %}
-    {% if ai.on and tab in ('approve', 'now', 'done') %}
-    <form method="GET" class="fq-who">
-      <input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="who" value="{{ who }}">
-      <label for="fqChan" title="Show your AI Agent's follow-ups for one channel only">Channel
-      <select id="fqChan" name="chan" onchange="this.form.submit()">
-        <option value="">All channels</option>
-        {% for k, v in ai.channels %}<option value="{{ k }}" {{ 'selected' if ai.chan == k }}>{{ v }}</option>{% endfor %}
-      </select></label>
-      <noscript><button type="submit" class="fq-btn">Show</button></noscript>
-    </form>
-    {% endif %}
-  </div>
-</div>
-{% if my_list %}
-{# My daily list (8 Dec 2026, mock-up screen 7): each person changes their own time and days here. #}
-<div class="ml">
-  <div class="ml-line">
-    <span title="When your daily follow-up list arrives, and how. Late follow-ups also go on the owner's and your line manager's next list.">🔔 <b>My daily list:</b> <span id="mlSum">{{ my_list.summary }}</span></span>
-    <button type="button" class="fq-btn" id="mlOpen" aria-expanded="false" aria-controls="mlPanel" title="Change the time, days and how you get your list">Change</button>
-  </div>
-  <form class="ml-panel" id="mlPanel" hidden>
-    <div class="ml-h"><b>My daily follow-up list</b><span id="mlNext">Next: {{ my_list.next }}</span></div>
-    <label class="ml-row"><span>Send me a daily list</span><input type="checkbox" name="on" value="1" {% if my_list.p.on %}checked{% endif %} title="Turn your daily list on or off"></label>
-    <label class="ml-col"><b>Time</b>
-      <select name="time" title="When your list arrives, in your business's time zone ({{ my_list.tz }})">
-        {% for t in my_list.times %}<option value="{{ t }}" {% if t == my_list.p.time %}selected{% endif %}>{{ t }}</option>{% endfor %}
-      </select></label>
-    <div class="ml-col"><b>Days</b><div class="ml-days" role="group" aria-label="Days" title="A follow-up due on a day off comes on your next list, at the top.">{% for d, n in my_list.day_names %}<label><input type="checkbox" name="days" value="{{ d }}" {% if d in my_list.p.days %}checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div></div>
-    <label class="ml-tick"><input type="checkbox" name="email" value="1" {% if my_list.p.email %}checked{% endif %}> <span>By email <small>{{ my_list.email or 'no email address' }}</small></span></label>
-    <label class="ml-tick"><input type="checkbox" name="app" value="1" {% if my_list.p.app %}checked{% endif %}> <span>In the PhiXtra app <small>{{ ('on your ' ~ my_list.device) if my_list.device else 'Not installed yet' }}</small></span></label>
-    {% if not my_list.device and (ios_app_url() or android_app_url()) %}
-    <div class="ml-apps">{% if ios_app_url() %}<a class="fq-btn" href="{{ ios_app_url() }}" target="_blank" rel="noopener" title="Opens the App Store">iPhone</a>{% endif %}{% if android_app_url() %}<a class="fq-btn" href="{{ android_app_url() }}" target="_blank" rel="noopener" title="Opens Google Play">Android</a>{% endif %}</div>
-    {% endif %}
-    <div class="ml-btns">
-      <button type="submit" class="ml-save" title="Saves your time, days and how you get it">Save</button>
-      <button type="button" class="fq-btn" id="mlCancel" title="Closes without changing anything">Cancel</button>
-      <button type="button" class="ml-link" id="mlTest" title="Sends your list as it is now, to you only">Send me a test now</button>
-      <span class="ml-out" id="mlOut" aria-live="polite"></span>
-    </div>
-  </form>
-</div>
-<script>
-(function(){
-  var open = document.getElementById('mlOpen'), panel = document.getElementById('mlPanel'), out = document.getElementById('mlOut');
-  function toggle(v){ panel.hidden = !v; open.setAttribute('aria-expanded', v ? 'true' : 'false'); if (!v) { panel.reset(); out.textContent = ''; } }
-  open.addEventListener('click', function(){ toggle(panel.hidden); });
-  document.getElementById('mlCancel').addEventListener('click', function(){ toggle(false); });
-  function post(url, body){
-    return fetch(url, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})})
-      .then(function(r){ return r.json(); });
-  }
-  panel.addEventListener('submit', function(e){
-    e.preventDefault();
-    var f = panel, days = Array.prototype.map.call(f.querySelectorAll('input[name=days]:checked'), function(x){ return x.value; }).join('');
-    out.textContent = 'Saving…';
-    post('{{ url_for("portal.follow_ups_my_list") }}', {on: f.on.checked, time: f.time.value, days: days, email: f.email.checked, app: f.app.checked})
-      .then(function(r){
-        if (!r.ok) throw new Error(r.error || "Didn't save.");
-        document.getElementById('mlSum').textContent = r.summary; document.getElementById('mlNext').textContent = 'Next: ' + r.next;
-        Array.prototype.forEach.call(f.elements, function(el){ if (el.type === 'checkbox') el.defaultChecked = el.checked;
-          if (el.tagName === 'SELECT') Array.prototype.forEach.call(el.options, function(o){ o.defaultSelected = o.selected; }); });
-        out.textContent = 'Saved.';
-      })
-      .catch(function(err){ out.textContent = err.message; });
-  });
-  document.getElementById('mlTest').addEventListener('click', function(){
-    var b = this; b.disabled = true; out.textContent = 'Sending…';
-    post('{{ url_for("portal.follow_ups_my_list_test") }}').then(function(r){ out.textContent = r.message || r.error || ''; })
-      .catch(function(){ out.textContent = "Didn't send. Try again."; }).then(function(){ b.disabled = false; });
-  });
-})();
-</script>
-{% endif %}
+{# RFQ Agent merge, 26 Dec 2026 (mock-up VZKJdNtoNSPKM3gGzSdVKB, Follow-ups): one page per list, from the side menu.
+   Quotations are approved in RFQ Agent › Requests, never here. #}
+{% macro qs(t) %}{{ url_for('portal.follow_ups_page', tab=t, who=who) }}{% endmacro %}
+<div class="rx">
+<div class="x-ph"><div class="x-pt"><h1>{{ H[0] }}</h1><p class="x-sub">{{ H[1] }}</p></div>
+<div class="x-row x-act">
+  {% if me_sum.due_week %}<span><b>On time this week: {{ me_sum.pct }}%</b>{{ x.tip('How many follow-ups were done by their date: ' ~ me_sum.on_time ~ ' of ' ~ me_sum.due_week ~ '.') }}</span>{% endif %}
+  {% if see_all or (ai.on and tab in ('approve', 'now')) %}<form method="get"><input type="hidden" name="tab" value="{{ tab }}">
+  {% if see_all %}<label for="fuWho">Showing</label><select id="fuWho" name="who" class="x-f" style="width:auto;max-width:200px" onchange="this.form.submit()" data-tip="Show one person’s follow-ups, or everyone’s.">
+    <option value="all" {{ 'selected' if who == 'all' }}>Everyone</option><option value="me" {{ 'selected' if who == 'me' }}>Just mine</option>
+    {% for p in people %}<option value="{{ p.key }}" {{ 'selected' if who == p.key }}>{{ p.display }}</option>{% endfor %}<option value="none" {{ 'selected' if who == 'none' }}>Nobody’s yet</option></select>{% endif %}
+  {% if ai.on and tab in ('approve', 'now') %}<select name="chan" class="x-f" style="width:auto" aria-label="Channel" onchange="this.form.submit()" data-tip="Show one channel only."><option value="">All channels</option>{% for k, v in ai.channels %}<option value="{{ k }}" {{ 'selected' if ai.chan == k }}>{{ v }}</option>{% endfor %}</select>{% endif %}
+  <noscript><button class="x-btn">Show</button></noscript></form>{% endif %}
+</div></div>
+{% if my_list %}<div class="x-row"><span>🔔 <b>My daily list:</b> {{ my_list.summary }}</span><a class="x-btn" href="{{ url_for('portal.follow_ups_daily') }}" data-tip="Choose when your list arrives.">Change</a></div>{% endif %}
+{% if fu_email and tab in ('approve', 'upcoming') %}{% if fu_email.email %}<p>✉️ Your follow-up emails go from <b>{{ fu_email.email }}</b>{{ x.tip('Your AI Agent’s follow-up emails go through this email. Change it in Channels › Email.') }}</p>
+{% else %}<div class="x-warn x-row x-btw" role="status"><span>{% if fu_email.reconnect %}<b>Microsoft has signed your email out.</b> Your follow-up emails wait until you connect it again.{% else %}<b>Your AI Agent can’t follow up by email yet.</b> Follow-up emails go through the email you use for your customers. Connect it to turn them on.{% endif %}
+{% if fu_email.waiting %}<br>Waiting: {{ fu_email.waiting[:5]|join(', ') }}{% if fu_email.waiting|length > 5 %} and {{ fu_email.waiting|length - 5 }} more{% endif %}{% endif %}</span>
+<a class="x-btn x-pri" href="{{ fu_email.url }}" data-tip="Opens Channels › Email.">{{ 'Connect it again' if fu_email.reconnect else 'Connect your email' }}</a></div>{% endif %}{% endif %}
+<section class="x-card" aria-label="From enquiry to Won"><div class="x-st">{% for j in view.journey %}<div class="fu-c"><button type="button" class="fu-st" data-stage="{{ j.name }}" aria-pressed="false" {{ 'disabled' if j.key == 'won' or tab not in ('approve', 'now') }}><span class="x-sub">{{ j.name }}</span><br><span class="x-num">{{ '{:,}'.format(j.n) }}</span></button>{{ x.tip(j.tip if tab in ('approve', 'now') else j.tip|replace(' Click to show only them.', '')) }}</div>{% endfor %}</div></section>
 
-{% if fu_email %}{# Boards 8 + 9 (8 Dec 2026): follow-up emails only through a connected email #}
-{% if fu_email.email %}
-<div class="fe-ok" title="Your AI Agent's follow-up emails go through this email. Change it in Channels › Email.">✉️ Your follow-up emails go from <b>{{ fu_email.email }}</b></div>
-{% else %}
-<div class="fe-warn" role="status">
-  <div class="fe-txt">
-    {% if fu_email.reconnect %}<b>Microsoft has signed your email out.</b> Your follow-up emails wait until you connect it again.
-    {% else %}<b>Your AI Agent can't follow up by email yet.</b> Follow-up emails go through the email you use for your customers. Connect it to turn them on.{% endif %}
-    {% if fu_email.waiting %}<div class="fe-wait">Waiting: {{ fu_email.waiting[:5]|join(', ') }}{% if fu_email.waiting|length > 5 %} and {{ fu_email.waiting|length - 5 }} more{% endif %}</div>{% endif %}
-  </div>
-  <a class="fe-btn" href="{{ fu_email.url }}" title="Opens Channels › Email to connect the email you use for your customers">{{ 'Connect it again' if fu_email.reconnect else 'Connect your email' }}</a>
-</div>
-{% endif %}
-{% endif %}
-
-{# ── Board 12 (9 Dec 2026, mock-up WaucrJbDvUV47FJm8tGnr4 version 1796836399-bb6a): From enquiry to Won strip,
-     one list (Customer / Step / time) and a details panel of labelled fields for every tab. Hand-overs
-     (your Handoff Rules) sit at the top of Needs your team. ── #}
-<section class="fj" aria-label="From enquiry to Won">
-  {% for j in view.journey %}
-  <button type="button" class="fj-s" data-stage="{{ j.name }}" title="{{ j.tip }}" aria-pressed="false" {% if j.key == 'won' %}disabled{% endif %}>
-    <span class="fj-n">{{ j.name }}</span><span class="fj-v {{ 'won' if j.key == 'won' }}">{{ '{:,}'.format(j.n) }}</span>
-  </button>
-  {% endfor %}
-</section>
-
-<section class="fw">
-  <nav class="fw-tabs" aria-label="Follow-up lists">
-    {% set n_hand = ai.todo|selectattr('kind', 'equalto', 'hand')|list|length %}
-    {% set n_now = (ai.n_todo if ai.on else d.overdue|length + d.today|length + ai.n_todo) %}
-    {% if ai.on %}<a class="fw-tab {{ 'on' if tab == 'approve' }}" href="{{ qs('approve') }}" title="Follow-ups your AI Agent has written. Nothing is sent until you approve.">To approve{% if ai.n_approve %}<span class="fw-n amber">{{ '{:,}'.format(ai.n_approve) }}</span>{% endif %}</a>{% endif %}
-    <a class="fw-tab {{ 'on' if tab == 'now' }}" href="{{ qs('now') }}" title="The only work left for people: customers handed over to your team, customers who gave only a phone number, and your team's own follow-up dates.">Needs your team{% if n_now %}<span class="fw-n {{ 'hot' if n_hand }}">{{ '{:,}'.format(n_now) }}</span>{% endif %}</a>
-    <a class="fw-tab {{ 'on' if tab == 'upcoming' }}" href="{{ qs('upcoming') }}" title="{{ 'Every open customer\'s next follow-up. Your AI Agent sets the date; you can change it, but it is never left empty.' if ai.on else 'Follow-up dates in the next 60 days.' }}">Upcoming{% if view.n_upcoming %}<span class="fw-n">{{ '{:,}'.format(view.n_upcoming) }}</span>{% endif %}</a>
-    {% if not ai.on %}<a class="fw-tab {{ 'on' if tab == 'nodate' }}" href="{{ qs('nodate') }}" title="Open leads and opportunities with no follow-up date. Give each one a date so nobody is forgotten.">No date set{% if nodate.count %}<span class="fw-n">{{ '{:,}'.format(nodate.count) }}</span>{% endif %}</a>{% endif %}
-    <a class="fw-tab {{ 'on' if tab == 'done' }}" href="{{ qs('done') }}" title="The last 7 days: sent, rejected, handled, and customers your AI Agent moved to another step.">Done</a>
-  </nav>
-  {% if tab == 'approve' and n_hand %}
-  <div class="fw-paused" role="status"><span>{{ n_hand }} follow-up{{ 's' if n_hand != 1 }} paused: waiting for your team</span>
-    <a href="{{ qs('now') }}" title="Open the customers waiting for a person">View</a></div>
-  {% endif %}
-  <div class="fw-bulk" id="fwBulk" hidden>
-    <span id="fwBulkN"></span>
-    <button type="button" class="fw-b primary" id="fwBulkGo" title="Approve every ticked follow-up. Each sends at its own time.">Approve ticked</button>
-  </div>
-  <div class="fw-grid">
-    <div class="fw-list">
-      <div class="fw-head"><span>Customer</span><span>Step</span><span class="r">{{ {'now': 'Waiting / due', 'approve': 'Sends', 'upcoming': ('Date' if ai.on else 'Due'), 'nodate': 'Due', 'done': 'When'}[tab] }}</span></div>
-      <div id="fwRows" role="list"></div>
-      {% if tab == 'nodate' and nodate.count > nodate.rows|length %}
-      <div class="fw-more">The {{ nodate.rows|length }} most recently updated of {{ '{:,}'.format(nodate.count) }}. <a href="{{ url_for('portal.leads_page', followup='none') }}">See them all on Leads</a></div>
-      {% endif %}
-    </div>
-    <div class="fw-pane" id="fwPane" aria-live="polite"></div>
-  </div>
-</section>
-<div class="fw-toast" id="fwToast" role="status" hidden><span></span><button type="button">Undo</button></div>
-<script type="application/json" id="fwData">{{ {'rows': view.rows, 'tab': tab, 'reasons': ai.reasons, 'undo': ai.undo_minutes}|tojson }}</script>
+{% if tab == 'upcoming' %}
+<section class="x-card"><div class="x-tabs" role="group" aria-label="Show">{% for k, l, t in [('all', 'All', 'Everything coming up.'), ('q', 'After a quotation', 'Reminders for a quotation already sent.'), ('l', 'Before a quotation', 'Customers who asked but have no quotation yet.'), ('n', 'No date set', 'Customers with nothing planned.')] %}<button type="button" class="x-tab" data-uf="{{ k }}" aria-pressed="{{ 'true' if k == 'all' else 'false' }}" data-tip="{{ t }}">{{ l }} <span class="x-pill">{{ '{:,}'.format(up.counts[k]) }}</span></button>{% endfor %}</div>
+{% if up.rows %}<div class="x-scr"><table class="x-t" id="fuUp" style="min-width:820px">
+{{ x.th([('Customer', 25, 'Who gets it.'), ('About', 25, 'The quotation or question it follows.'), ('Next message', 18, 'Which one in the row.'), ('Goes out', 14, 'Sent only in your sending hours.'), ('Approval', 18, 'Whether you approved it already.')]) }}
+<tbody>{% for r in up.rows %}<tr data-u="{{ r.kind }}"><td><a class="x-lk" href="{{ url_for('portal.lead_detail', lead_id=r.lead_id) }}#followup" data-tip="Opens the customer. You can change the date there."><b>{{ r.name }}</b></a>{% if r.co %}<br>{{ r.co }}{% endif %}</td><td>{{ r.about }}</td><td>{{ r.next }}</td><td>{{ r.goes }}{% if r.by %}<br><span class="x-sub">{{ r.by }}</span>{% endif %}</td>
+<td>{% if r.kind == 'n' %}{% if staff_can_open('portal.lead_followup_set') %}<button type="button" class="x-btn" data-fx-resched="{{ r.val|tojson|forceescape }}" data-tip="Pick a day for this customer.">Set a date</button>{% endif %}{% else %}{{ r.approval }}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+<p class="x-p x-sub" id="fuNone" hidden>Nothing here.</p>
+{% if up.more %}<p class="x-p x-sub">The {{ up.shown_none }} most recent customers with no date are shown. <a class="x-lk" href="{{ url_for('portal.leads_page', followup='none') }}" data-tip="Opens CRM, Leads.">See them all on Leads</a></p>{% endif %}
+{% else %}<p class="x-p x-sub">Nothing is planned.</p>{% endif %}</section>
 <script>
 (function () {
-  const D = JSON.parse(document.getElementById('fwData').textContent);
-  const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
-  const L = document.getElementById('fwRows'), P = document.getElementById('fwPane');
-  let rows = D.rows, stage = '', sel = null, checked = {}, editing = false, rejecting = false, busy = false;
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-  const tip = (t) => '<span class="fw-i" tabindex="0" title="' + esc(t) + '" aria-label="' + esc(t) + '">i</span>';
-  const GROUPS = {hand: ['Handed over', 'Handed over because one of your Handoff Rules fits. No follow-ups until someone replies or marks it handled.'],
-                  rest: {% if ai.on %}['Calls', 'Customers who gave only a phone number, or left no way to reach them.']{% else %}['Calls and dates', 'Calls, and your team\'s own follow-up dates due today or late.']{% endif %}};
-  const shown = () => rows.filter((r) => !stage || r.stage === stage);
+  document.querySelectorAll('[data-uf]').forEach(function (b) { b.onclick = function () {
+    var k = b.dataset.uf, n = 0
+    document.querySelectorAll('[data-uf]').forEach(function (y) { y.setAttribute('aria-pressed', y === b ? 'true' : 'false') })
+    document.querySelectorAll('#fuUp tbody tr').forEach(function (r) { r.hidden = k !== 'all' && r.dataset.u !== k; n += !r.hidden })
+    var e = document.getElementById('fuNone'); if (e) e.hidden = n > 0
+  } })
+})()
+</script>
+{% elif tab == 'done' %}
+<section class="x-card">{% if sent %}<div class="x-scr"><table class="x-t" style="min-width:760px">
+{{ x.th([('Customer', 28, 'Who got it.'), ('Message', 30, 'What it was about.'), ('Sent', 17, 'The day it went out.'), ('What happened', 25, 'The customer’s next step.')]) }}
+<tbody>{% for r in sent %}<tr><td><a class="x-lk" href="{{ url_for('portal.lead_detail', lead_id=r.lead_id) }}" data-tip="Opens the customer."><b>{{ r.name }}</b></a>{% if r.co %}<br>{{ r.co }}{% endif %}</td><td>{{ r.msg }}{% if r.words %}<br><span class="x-sub">“{{ r.words }}”</span>{% elif r.chan %}<br><span class="x-sub">{{ r.chan }}</span>{% endif %}</td><td>{{ r.day }}</td>
+<td>{{ r.what }}{% if r.undo %}<div class="x-row"><button type="button" class="x-btn" data-undo="{{ r.undo }}" data-tip="Puts the customer back on the step they were on. Follow-ups start again.">Undo</button></div>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="x-p x-sub">Nothing in the last 7 days.</p>{% endif %}</section>
+<script>
+document.querySelectorAll('[data-undo]').forEach(function (b) { b.onclick = async function () {
+  b.disabled = true
+  try {
+    var r = await fetch('/follow-ups/moved/' + b.dataset.undo + '/undo', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': (document.querySelector('meta[name="csrf-token"]') || {}).content || ''}, body: '{}'})
+    var j = await r.json(); if (!r.ok || !j.ok) throw new Error(j.error || 'Something went wrong. Please try again.'); location.reload()
+  } catch (e) { alert(e.message); b.disabled = false }
+} })
+</script>
+{% else %}
+{% if tab == 'approve' and not ai.on %}<section class="x-card"><p class="x-p x-sub">Follow-ups written by your AI Agent aren’t switched on. {% if staff_can_open('portal.follow_up_settings') %}<a class="x-lk" href="{{ url_for('portal.follow_up_settings') }}" data-tip="Choose the days and save.">Follow-up settings</a>{% endif %}</p></section>{% else %}
+<div class="x-note x-row" id="fuBulk" hidden><b id="fuBulkN"></b><button type="button" class="x-btn x-pri" id="fuBulkGo" data-tip="Each one goes out in your sending hours.">Approve and send</button></div>
+<section class="x-card"><div class="x-spl"><div class="fu-list" id="fuRows"></div><div class="x-pn" id="fuPane" aria-live="polite"></div></div></section>
+{% endif %}
+{% if tab == 'approve' %}<p class="x-note">Reminders for a quotation you already approved don’t come here. Your approval covered them.</p>{% endif %}
+<div class="fu-toast" id="fuToast" role="status" hidden><span></span><button type="button">Undo</button></div>
+<script type="application/json" id="fuData">{{ {'rows': view.rows, 'tab': tab, 'reasons': ai.reasons}|tojson }}</script>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById('fuData').textContent), csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || ''
+  var L = document.getElementById('fuRows'), P = document.getElementById('fuPane'); if (!L) return
+  var rows = D.rows, stage = '', sel = null, checked = {}, rejecting = false, busy = false, words = {}, talk = {}
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c] }) }
+  function tip(t) { return '<button type="button" class="x-tip" data-tip="' + esc(t) + '" aria-label="' + esc(t) + '">i</button>' }
+  var AP = D.tab === 'approve'
+  var HEAD = AP ? [['Customer', 'Click a name to see the follow-up.'], ['Step', 'Where the customer is in your pipeline.'], ['Waiting', 'How long the customer has been quiet.']]
+                : [['Customer', 'Who to contact, and how.'], ['Step', 'Where the customer is in your pipeline.'], ['Due', 'The day it should be done.']]
+  function shown() { return rows.filter(function (r) { return !stage || r.stage === stage }) }
   async function post(url, body) {
-    const r = await fetch(url, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify(body || {})});
-    let j = {}; try { j = await r.json(); } catch (e) {}
-    if (!r.ok || !j.ok) throw new Error(j.error || 'Something went wrong. Please try again.');
-    return j;
+    var r = await fetch(url, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify(body || {})})
+    var j = {}; try { j = await r.json() } catch (e) {}
+    if (!r.ok || !j.ok) throw new Error(j.error || 'Something went wrong. Please try again.')
+    return j
   }
   function toast(msg, ids) {
-    const t = document.getElementById('fwToast'), b = t.querySelector('button');
-    t.querySelector('span').textContent = msg; b.hidden = !(ids && ids.length); t.hidden = false;
-    b.onclick = async () => { try { await post('/follow-ups/ai/undo', {ids}); location.reload(); } catch (e) { t.querySelector('span').textContent = e.message; b.hidden = true; } };
-    clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 12000);
+    var t = document.getElementById('fuToast'), b = t.querySelector('button')
+    t.querySelector('span').textContent = msg; b.hidden = !(ids && ids.length); t.hidden = false
+    b.onclick = async function () { try { await post('/follow-ups/ai/undo', {ids: ids}); location.reload() } catch (e) { t.querySelector('span').textContent = e.message; b.hidden = true } }
+    clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true }, 12000)
   }
   function gone(ids) {
-    const list = shown(), i = list.findIndex((r) => ids.includes(r.id));
-    rows = rows.filter((r) => !ids.includes(r.id));
-    ids.forEach((id) => delete checked[id]);
-    const left = shown(); sel = left.length ? left[Math.min(Math.max(i, 0), left.length - 1)].id : null;
-    editing = rejecting = false; draw();
+    var i = shown().findIndex(function (r) { return ids.includes(r.id) })
+    rows = rows.filter(function (r) { return !ids.includes(r.id) }); ids.forEach(function (k) { delete checked[k] })
+    var left = shown(); sel = left.length ? left[Math.min(Math.max(i, 0), left.length - 1)].id : null; rejecting = false; draw()
   }
   function drawList() {
-    const list = shown();
-    if (!list.length) { L.innerHTML = '<div class="fw-empty">Nothing here.</div>'; return; }
-    let h = '', seen = {};
-    list.forEach((r) => {
-      if (r.group && !seen[r.group] && D.tab === 'now') {
-        seen[r.group] = 1;
-        h += '<div class="fw-g ' + r.group + '">' + esc(GROUPS[r.group][0]) + tip(GROUPS[r.group][1]) + '</div>';
-      }
-      const on = r.id === sel;
-      h += '<div class="fw-r' + (on ? ' on' : '') + '" role="listitem">'
-        + (r.check ? '<input type="checkbox" class="fw-c" data-chk="' + esc(r.id) + '" ' + (checked[r.id] ? 'checked' : '') + ' aria-label="Tick ' + esc(r.name) + '" title="Tick to approve several at once">' : '')
-        + '<button type="button" class="fw-rb" data-id="' + esc(r.id) + '" aria-current="' + on + '" title="Open ' + esc(r.name) + '">'
-        + '<span class="fw-who"><span class="fw-dot ' + esc(r.dot) + '"></span><span class="fw-nm"><b>' + esc(r.name) + '</b><small>' + esc(r.sub) + '</small></span></span>'
-        + '<span class="fw-st">' + esc(r.stage) + '</span><span class="fw-t' + (r.hot ? ' hot' : '') + '">' + esc(r.time) + '</span></button></div>';
-    });
-    L.innerHTML = h;
-    L.querySelectorAll('.fw-rb').forEach((b) => b.onclick = () => { sel = b.dataset.id; editing = rejecting = false; draw(); });
-    L.querySelectorAll('[data-chk]').forEach((c) => c.onchange = () => { checked[c.dataset.chk] = c.checked; drawBulk(); });
+    var list = shown()
+    if (!list.length) { L.innerHTML = '<p class="x-p x-sub">Nothing here.</p>'; return }
+    var h = '<table class="x-t"><thead><tr>' + HEAD.map(function (c, i) { return '<th scope="col" style="width:' + [46, 27, 27][i] + '%">' + c[0] + tip(c[1]) + '</th>' }).join('') + '</tr></thead><tbody>'
+    list.forEach(function (r) {
+      var on = r.id === sel
+      h += '<tr class="x-sr" tabindex="0" data-id="' + esc(r.id) + '" aria-pressed="' + on + '"><td data-l=""><div class="x-cv fu-nm">'
+        + (r.check ? '<input type="checkbox" class="fu-ck" data-chk="' + esc(r.id) + '"' + (checked[r.id] ? ' checked' : '') + ' aria-label="Tick ' + esc(r.name) + '" data-tip="Tick several to approve them together.">' : '')
+        + '<div><b>' + esc(r.name) + '</b><br><span class="x-sub">' + esc(r.sub) + '</span></div></div></td><td data-l="Step"><div class="x-cv">' + esc(r.stage) + '</div></td><td data-l="' + HEAD[2][0] + '"><div class="x-cv">' + esc(r.time) + '</div></td></tr>'
+    })
+    L.innerHTML = h + '</tbody></table>'
+    L.querySelectorAll('tr[data-id]').forEach(function (t) {
+      function pick() { sel = t.dataset.id; rejecting = false; draw() }
+      t.onclick = function (e) { if (!e.target.closest('input,.x-tip')) { pick(); if (innerWidth < 761) P.scrollIntoView({block: 'start'}) } }
+      t.onkeydown = function (e) { if (e.target === t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick() } }
+    })
+    L.querySelectorAll('[data-chk]').forEach(function (c) { c.onchange = function () { checked[c.dataset.chk] = c.checked; bulk() } })
   }
-  function drawBulk() {
-    const ids = Object.keys(checked).filter((k) => checked[k]), bar = document.getElementById('fwBulk');
-    bar.hidden = !ids.length; document.getElementById('fwBulkN').textContent = ids.length + ' ticked';
+  function bulk() {
+    var ids = Object.keys(checked).filter(function (k) { return checked[k] })
+    document.getElementById('fuBulk').hidden = !ids.length; document.getElementById('fuBulkN').textContent = ids.length + ' ticked'
   }
-  document.getElementById('fwBulkGo').onclick = async function () {
-    const ids = rows.filter((r) => checked[r.id]).map((r) => r.ai_id); this.disabled = true;
-    try { const j = await post('/follow-ups/ai/approve-many', {ids}); gone(j.ids.map((i) => 'ai' + i)); toast(j.ids.length + ' approved. Each sends at its own time.', j.ids); }
-    catch (e) { alert(e.message); } this.disabled = false; drawBulk();
-  };
+  document.getElementById('fuBulkGo').onclick = async function () {
+    var ids = rows.filter(function (r) { return checked[r.id] }).map(function (r) { return r.ai_id }); this.disabled = true
+    try { var j = await post('/follow-ups/ai/approve-many', {ids: ids}); gone(j.ids.map(function (i) { return 'ai' + i })); toast(j.ids.length + ' approved. Each goes out in your sending hours.', j.ids) }
+    catch (e) { alert(e.message) } this.disabled = false; bulk()
+  }
+  function btn(a, i) {
+    var c = 'x-btn' + (a.primary ? ' x-pri' : ''), t = a.tip ? ' data-tip="' + esc(a.tip) + '"' : ''
+    if (a.do === 'link') return '<a class="' + c + '" href="' + esc(a.url) + '"' + (a.blank ? ' target="_blank" rel="noopener"' : '') + t + '>' + esc(a.t) + '</a>'
+    if (a.do === 'attr') return '<button type="button" class="' + c + '" ' + a.attr + '="' + esc(JSON.stringify(a.val)) + '"' + t + '>' + esc(a.t) + '</button>'
+    return '<button type="button" class="' + c + '" data-act="' + i + '"' + t + (a.off ? ' disabled' : '') + '>' + esc(a.t) + '</button>'
+  }
+  function bubbles(id) { return (talk[id] || []).map(function (m) { return '<div class="' + (m.in ? 'x-in' : 'x-out') + '">' + esc(m.text) + '</div>' }).join('') }
   function drawPane() {
-    const r = shown().find((x) => x.id === sel);
-    if (!r) { P.innerHTML = shown().length ? '<div class="fw-empty">Pick a customer on the left.</div>' : ''; return; }
-    let h = '<div class="fp-h"><div class="fp-hn"><div class="fp-t"><h2>' + esc(r.name) + '</h2>'
-      + (r.badge && r.badge[0] ? '<span class="fp-badge ' + esc(r.badge[1]) + '">' + esc(r.badge[0]) + '</span>' : '') + '</div>'
-      + '<div class="fp-s">' + esc(r.sub) + '</div></div><div class="fp-acts">';
-    (r.actions || []).forEach((a, i) => {
-      const cls = 'fp-b' + (a.primary ? ' primary' : '');
-      const t = a.tip ? ' title="' + esc(a.tip) + '"' : '';
-      if (a.do === 'link') h += '<a class="' + cls + '" href="' + esc(a.url) + '"' + (a.blank ? ' target="_blank" rel="noopener"' : '') + t + '>' + esc(a.t) + '</a>';
-      else if (a.do === 'attr') h += '<button type="button" class="' + cls + '" ' + a.attr + '="' + esc(JSON.stringify(a.val)) + '"' + t + '>' + esc(a.t) + '</button>';
-      else h += '<button type="button" class="' + cls + '" data-act="' + i + '"' + t + (a.off ? ' disabled' : '') + '>' + esc(a.do === 'edit' && editing ? 'Stop editing' : a.t) + '</button>';
-    });
-    h += '</div></div><div class="fp-body"><dl class="fp-f">';
-    (r.fields || []).forEach((f) => { h += '<dt>' + esc(f[0]) + '</dt><dd class="' + esc(f[2] || '') + '">' + esc(f[1]) + '</dd>'; });
-    h += '</dl>';
-    const b = r.block;
-    if (b && b.type === 'quote') {
-      h += '<div class="fp-blk"><div class="fp-bh"><span>' + esc(b.head) + '</span><span>' + esc(b.when) + '</span></div><div class="fp-q">' + esc(b.text) + '</div></div>';
-    } else if (b) {
-      h += '<div class="fp-blk"><div class="fp-bh"><span>' + esc(b.head) + (b.tip ? tip(b.tip) : '') + '</span></div><div class="fp-mail">';
-      if (editing) {
-        if (b.type === 'email') h += '<input class="fp-in" id="fpSub" value="' + esc(b.subject) + '" aria-label="Subject">';
-        h += '<textarea class="fp-ta" id="fpBody" rows="9" aria-label="Words">' + esc(b.text) + '</textarea>';
-      } else {
-        if (b.type === 'email' && b.subject) h += '<div class="fp-sub">' + esc(b.subject) + '</div>';
-        h += '<div class="fp-txt">' + esc(b.text) + '</div>';
-      }
-      h += '</div></div>';
+    var r = shown().find(function (y) { return y.id === sel })
+    if (!r) { P.innerHTML = ''; return }
+    var write = AP && r.block, acts = (r.actions || []).map(function (a, i) { return [a, i] })
+    var top = acts.filter(function (q) { return !write || q[0].do === 'approve' }), low = acts.filter(function (q) { return write && q[0].do !== 'approve' && q[0].do !== 'edit' })
+    var h = '<header><div><h2>' + esc(r.name) + '</h2><p>' + esc(r.sub) + '</p></div><div class="x-row">' + top.map(function (q) { return btn(q[0], q[1]) }).join('') + '</div></header><div class="fu-b">'
+    var F = r.fields || [], b = r.block
+    if (write) {
+      var W = words[r.id] || (words[r.id] = {s: b.subject || '', t: b.text}), why = (F.find(function (f) { return f[0] === 'Reason' }) || [])[1]
+      var can = acts.some(function (q) { return q[0].do === 'approve' }), ch = (r.sub || '').split(' · ').pop()
+      h += '<div class="x-card" id="fuTalk"' + ((talk[r.id] || []).length ? '' : ' hidden') + '><div class="x-p"><div class="x-chat">' + bubbles(r.id) + '</div></div></div>'
+      if (b.type === 'email') h += '<div class="x-fl"><label for="fuS">Subject</label>' + tip('The subject of the email.') + '<input id="fuS" class="x-f" value="' + esc(W.s) + '"' + (can ? '' : ' readonly') + '></div>'
+      h += '<div class="x-fl"><label for="fuT">Follow-up on ' + esc(ch) + '</label>' + tip('Change any word before you approve.') + '<textarea id="fuT" class="x-f" rows="' + (b.type === 'email' ? 9 : 4) + '"' + (can ? '' : ' readonly') + '>' + esc(W.t) + '</textarea></div>'
+      if (why) h += '<p><b>Why your AI Agent wrote this:</b> ' + esc(why) + '</p>'
+      F = F.filter(function (f) { return ['Hot / Warm / Cold', 'Holding up', 'Sends', 'Approves'].includes(f[0]) && !(f[0] === 'Holding up' && /^Not clear yet/.test(f[1])) })
     }
-    if (rejecting) {
-      h += '<div class="fp-rej"><b>Why not send it?' + tip('Your answer helps your AI Agent write better follow-ups next time.') + '</b><div class="fp-chips">';
-      D.reasons.forEach((x) => { h += '<button type="button" class="fp-chip" data-reason="' + esc(x) + '">' + esc(x) + '</button>'; });
-      h += '</div><button type="button" class="fp-lnk" id="fpNoRej">Cancel</button></div>';
+    if (F.length) h += '<dl class="x-dl">' + F.map(function (f) { return '<div><dt>' + esc(f[0]) + '</dt><dd class="' + (f[2] === 'warn' ? 'warn' : '') + '">' + esc(f[1]) + '</dd></div>' }).join('') + '</dl>'
+    if (b && !write) h += '<div class="x-card"><div class="x-p"><b>' + esc(b.head) + '</b>' + (b.when ? ' <span class="x-sub">' + esc(b.when) + '</span>' : '') + '<p class="fu-w" style="margin-top:6px">' + esc(b.text) + '</p></div></div>'
+    if (rejecting) h += '<div class="x-card"><div class="x-p x-col"><b>Why not send it?' + tip('Your answer helps your AI Agent write better follow-ups next time.') + '</b><div class="x-row">' + D.reasons.map(function (y) { return '<button type="button" class="x-btn" data-reason="' + esc(y) + '" data-tip="Skips this follow-up only.">' + esc(y) + '</button>' }).join('') + '<button type="button" class="x-lk" id="fuNo">Cancel</button></div></div></div>'
+    else if (low.length) h += '<div class="x-row">' + low.map(function (q) { return btn(q[0], q[1]) }).join('') + '</div>'
+    if ((r.links || []).length) h += '<div class="x-row">' + r.links.map(function (l) { return '<a class="x-btn" href="' + esc(l.url) + '" data-tip="Opens it in CRM.">' + esc(l.t) + '</a>' }).join('') + '</div>'
+    P.innerHTML = h + '</div>'
+    P.querySelectorAll('[data-act]').forEach(function (el) { el.onclick = function () { act(r, r.actions[+el.dataset.act], el) } })
+    P.querySelectorAll('[data-reason]').forEach(function (el) { el.onclick = function () { decide(r, 'reject', {reason: el.dataset.reason}, 'Skipped. Not sent.') } })
+    var no = document.getElementById('fuNo'); if (no) no.onclick = function () { rejecting = false; drawPane() }
+    var s = document.getElementById('fuS'), t = document.getElementById('fuT')
+    if (s) s.oninput = function () { words[r.id].s = s.value }; if (t) t.oninput = function () { words[r.id].t = t.value }
+    if (write && !talk[r.id]) {
+      talk[r.id] = []
+      fetch('/follow-ups/ai/' + r.ai_id + '/talk', {credentials: 'same-origin'}).then(function (q) { return q.json() }).then(function (j) {
+        talk[r.id] = j.talk || []; var c = document.getElementById('fuTalk')
+        if (sel === r.id && c && talk[r.id].length) { c.querySelector('.x-chat').innerHTML = bubbles(r.id); c.hidden = false }
+      }).catch(function () {})
     }
-    h += '<div class="fp-links">';
-    (r.links || []).forEach((l) => { h += '<a href="' + esc(l.url) + '">' + esc(l.t) + '</a>'; });
-    h += '</div></div>';
-    P.innerHTML = h;
-    P.querySelectorAll('[data-act]').forEach((el) => el.onclick = () => act(r, r.actions[+el.dataset.act], el));
-    P.querySelectorAll('[data-reason]').forEach((el) => el.onclick = () => decide(r, 'reject', {reason: el.dataset.reason}, 'Rejected. Not sent.'));
-    const nr = document.getElementById('fpNoRej'); if (nr) nr.onclick = () => { rejecting = false; drawPane(); };
   }
   async function decide(r, action, body, msg) {
-    if (busy) return; busy = true;
-    try { await post('/follow-ups/ai/' + r.ai_id + '/' + action, body); gone([r.id]); toast(msg, action === 'approve' || action === 'reject' ? [r.ai_id] : null); }
-    catch (e) { alert(e.message); }
-    busy = false;
+    if (busy) return; busy = true
+    try { await post('/follow-ups/ai/' + r.ai_id + '/' + action, body); gone([r.id]); toast(msg, [r.ai_id]) } catch (e) { alert(e.message) }
+    busy = false
   }
   async function act(r, a, el) {
-    if (a.do === 'wa') { if (window.SendOne) SendOne.open({leadId: a.lead}); return; }
+    if (a.do === 'wa') { if (window.SendOne) SendOne.open({leadId: a.lead}); return }
+    if (a.do === 'reject') { rejecting = true; drawPane(); return }
     if (a.do === 'post') {
-      if (a.off || (a.confirm && !confirm(a.confirm))) return;
-      if (busy) return; busy = true; el.disabled = true;
-      try { await post(a.url); gone([r.id]); toast(a.done || 'Done.'); } catch (e) { alert(e.message); el.disabled = false; }
-      busy = false; return;
+      if (busy || (a.confirm && !confirm(a.confirm))) return; busy = true; el.disabled = true
+      try { await post(a.url); gone([r.id]); toast(a.done || 'Done.') } catch (e) { alert(e.message); el.disabled = false }
+      busy = false; return
     }
-    if (a.do === 'edit') { editing = !editing; rejecting = false; drawPane(); return; }
-    if (a.do === 'reject') { rejecting = true; editing = false; drawPane(); return; }
     if (a.do === 'rewrite') {
-      if (busy) return; busy = true; el.disabled = true; el.textContent = 'Writing…';
-      try { const j = await post('/follow-ups/ai/' + r.ai_id + '/rewrite'); r.block.subject = j.subject; r.block.text = j.body; editing = false; }
-      catch (e) { alert(e.message); }
-      busy = false; drawPane(); return;
+      if (busy) return; busy = true; el.disabled = true; el.textContent = 'Writing…'
+      try { var j = await post('/follow-ups/ai/' + r.ai_id + '/rewrite'); r.block.subject = j.subject; r.block.text = j.body; words[r.id] = {s: j.subject || '', t: j.body} } catch (e) { alert(e.message) }
+      busy = false; drawPane(); return
     }
     if (a.do === 'approve') {
-      const body = {};
-      if (editing) { const s = document.getElementById('fpSub'), t = document.getElementById('fpBody'); if (s) body.subject = s.value; if (t) body.body = t.value; }
-      const when = (r.fields.find((f) => f[0] === 'Sends') || [])[1] || '';
-      decide(r, 'approve', body, 'Approved. ' + when + '.');
+      var w = words[r.id], body = {}
+      if (w && r.block.type === 'email' && w.s !== r.block.subject) body.subject = w.s
+      if (w && w.t !== r.block.text) body.body = w.t
+      var when = ((r.fields || []).find(function (f) { return f[0] === 'Sends' }) || [])[1] || ''
+      decide(r, 'approve', body, 'Approved. ' + when + '.')
     }
   }
-  function draw() { drawList(); drawPane(); drawBulk(); }
-  document.querySelectorAll('.fj-s[data-stage]').forEach((b) => {
-    if (b.disabled) return;
-    b.onclick = () => {
-      stage = stage === b.dataset.stage ? '' : b.dataset.stage;
-      document.querySelectorAll('.fj-s').forEach((x) => x.setAttribute('aria-pressed', x.dataset.stage === stage ? 'true' : 'false'));
-      const s = shown(); sel = s.length ? s[0].id : null; editing = rejecting = false; draw();
-    };
-  });
-  sel = rows.length ? rows[0].id : null;
-  draw();
-})();
+  function draw() { drawList(); drawPane(); bulk() }
+  document.querySelectorAll('.fu-st:not(:disabled)').forEach(function (b) { b.onclick = function () {
+    stage = stage === b.dataset.stage ? '' : b.dataset.stage
+    document.querySelectorAll('.fu-st').forEach(function (y) { y.setAttribute('aria-pressed', y.dataset.stage === stage && stage ? 'true' : 'false') })
+    var s = shown(); sel = s.length ? s[0].id : null; rejecting = false; draw()
+  } })
+  sel = rows.length ? rows[0].id : null; draw()
+})()
 </script>
-
-
-{% if team_rows %}
-<div class="fq-card" style="margin-top:14px">
-  <div style="overflow-x:auto">
-    <table class="fq-team m-cards">
-      <thead><tr><th>Person</th><th class="n">Overdue</th><th class="n">Due today</th><th class="n">Next 7 days</th><th>On time this week</th><th class="n">Open leads with no date</th></tr></thead>
-      <tbody>
-        {% for t in team_rows %}
-        <tr class="m-row"><td data-mrole="main"><a href="{{ url_for('portal.follow_ups_page', who=t.key) }}">{{ t.display }}</a></td>
-          <td class="n" data-m="Overdue">{% if t.overdue %}<span class="fq-pill red">{{ '{:,}'.format(t.overdue) }}</span>{% else %}0{% endif %}</td>
-          <td class="n" data-m="Due today">{{ '{:,}'.format(t.today) }}</td><td class="n" data-m="Next 7 days">{{ '{:,}'.format(t.week) }}</td>
-          <td data-m="On time this week">{% if t.pct is not none %}<div class="fq-bar"><div class="fq-meter"><i class="{{ 'low' if t.pct < 70 }}" style="width:{{ t.pct }}%"></i></div>{{ t.pct }}%</div>{% else %}<span style="color:var(--muted)">Nothing due yet</span>{% endif %}</td>
-          <td class="n" data-m="Open leads with no date">{{ '{:,}'.format(t.no_date) }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
+{% if tab == 'now' and team_rows %}
+<section class="x-card">{{ x.head('By person', 'How many follow-ups each person has.') }}<div class="x-scr"><table class="x-t" style="min-width:640px">
+{{ x.th([('Person', 28, 'Who the follow-ups belong to.'), ('Overdue', 14, 'Past their date.'), ('Due today', 14, 'To do today.'), ('Next 7 days', 16, 'Coming up.'), ('On time this week', 28, 'Done by their date.')]) }}
+<tbody>{% for t in team_rows %}<tr><td><a class="x-lk" href="{{ url_for('portal.follow_ups_page', tab='now', who=t.key) }}" data-tip="Show only this person’s."><b>{{ t.display }}</b></a></td><td>{{ '{:,}'.format(t.overdue) }}</td><td>{{ '{:,}'.format(t.today) }}</td><td>{{ '{:,}'.format(t.week) }}</td><td>{{ t.on_time ~ ' of ' ~ t.due_week if t.due_week else 'Nothing due yet' }}</td></tr>{% endfor %}</tbody></table></div></section>
 {% endif %}
-
-
+{% endif %}
+</div>
+{{ x.js() }}
 {% include "portal/_followup_ui.html" %}
 {% if staff_can('inbox.send_new') %}{% include 'portal/_send_one_wa.html' %}{% endif %}
 {% endblock %}

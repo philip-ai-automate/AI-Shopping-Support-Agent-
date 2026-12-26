@@ -117,30 +117,22 @@ def settings() -> dict:
 
 # ── working days ─────────────────────────────────────────────────────────────
 
-def _work(tenant_id):
-    import quote_requests as QR
-    from team_performance import tz_for
-    s = QR.settings(tenant_id)
-    return QR._hm(s.get("work_start") or "09:00"), QR._hm(s.get("work_end") or "17:00"), tz_for(tenant_id)
-
-
 def working_day_start(tenant_id, since: datetime, n: int) -> datetime:
-    """The start of the n-th working day (Mon–Fri) after the day of `since`, business time."""
-    ws, _we, tz = _work(tenant_id)
-    d = since.astimezone(tz)
-    count = 0
-    while count < n:
-        d = d + timedelta(days=1)
-        if d.weekday() < 5:
-            count += 1
-    return d.replace(hour=ws.hour, minute=ws.minute, second=0, microsecond=0)
+    """The start of the n-th working day after the day of `since`, in the business's own
+    working hours (Set up your AI Agent)."""
+    import quote_time as QT
+    r = QT.rules(tenant_id)
+    d = since.astimezone(r["tz"])
+    for _ in range(max(n, 0)):
+        d = QT.open_from(QT._at(d + timedelta(days=1), "00:00"), r["week"])
+    return QT._at(d, r["week"][d.weekday()]["from"])
 
 
 def in_hours(tenant_id, when: datetime = None) -> datetime:
     """`when` if inside working hours, else the next working-day start."""
-    import quote_requests as QR
-    ws, we, tz = _work(tenant_id)
-    return QR._next_working_start((when or datetime.now(timezone.utc)).astimezone(tz), ws, we)
+    import quote_time as QT
+    r = QT.rules(tenant_id)
+    return QT.open_from((when or datetime.now(timezone.utc)).astimezone(r["tz"]), r["week"])
 
 
 # ── state changes (called from photo_intake) ─────────────────────────────────

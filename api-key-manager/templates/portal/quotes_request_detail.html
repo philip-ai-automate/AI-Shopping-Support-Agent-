@@ -1,215 +1,28 @@
 {% extends "portal/base.html" %}
+{# One request, one page per stage (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB, screens request-*). #}
+{% import "portal/_rx.html" as x %}
+{% import "portal/_rfq_bits.html" as b with context %}
 {% from "portal/_sage_invoice_box.html" import sage_invoice_box with context %}
 {% from "portal/_qbo_invoice_box.html" import qbo_invoice_box with context %}
 {% from "portal/_woo_order_box.html" import woo_order_box with context %}
-{% block title %}R-{{ r.ref_no }} · {{ r.buyer_company or r.buyer_name }} — PhiXtra Portal{% endblock %}
+{% block title %}R-{{ r.ref_no }} · {{ buyer }} — PhiXtra Portal{% endblock %}
 {% block wrap_class %}page-wide{% endblock %}
-{% block head %}{% include "portal/_quotes_css.html" %}{% endblock %}
+{% block head %}{% include "portal/_quotes_css.html" %}{% include "portal/_rx_css.html" %}{% endblock %}
 {% block content %}
-{% set buyer = r.buyer_company or r.buyer_name or 'the buyer' %}
-<div class="qt">
-  <div class="qt-top">
-    <div>
-      <div class="qt-sub">{% if r.status != 'to_quote' and r.lead_id %}<a href="{{ url_for('portal.opportunity_detail', lead_id=r.lead_id) }}">← Deal in Sales Pipeline</a>{% else %}<a href="{{ url_for('portal.quotes_requests') }}">← Requests to quote</a>{% endif %}</div>
-      <h1>R-{{ r.ref_no }} · {{ buyer }}</h1>
-      <div class="qt-sub">{{ qr.CHANNEL_WORDS.get(r.channel, r.channel) }} · {{ dt(r.created_at) }}
-        · Salesperson: <b>{{ r.assigned_to|who(r.assigned_key) if r.assigned_to else 'nobody yet' }}</b></div>
-    </div>
-    <div class="qt-btns">
-      {% if r.status == 'to_quote' %}
-        {% if clock.text and not quote_hold(r.id) %}<span class="qt-pill {{ 'p-bad' if clock.tone == 'late' else ('p-warn' if clock.tone == 'soon' else 'p-ok') }}" style="align-self:center">{{ ('Quote due ' + clock.text if clock.text.startswith('by') else 'Quote due in ' + clock.text) if clock.tone != 'late' else clock.text }}</span>{% endif %}
-      {% elif r.status == 'quote_sent' %}<span class="qt-pill p-info" style="align-self:center">Quote sent · with the buyer</span>
-      {% elif r.status == 'won' %}<span class="qt-pill p-ok" style="align-self:center">Won</span>
-      {% else %}<span class="qt-pill p-bad" style="align-self:center">{{ r.close_reason or 'Lost' }}</span>{% endif %}
-      <a class="qt-btn sm" href="{{ url_for('portal.quotes_request_edit', request_id=r.id) }}">Edit</a>
-    </div>
-  </div>
-
-  {% set _h = quote_hold(r.id) if r.status == 'to_quote' else None %}
-  {% if _h %}<div class="qt-ai" style="border-color:var(--warm);background:var(--warm-bg)"><span><b style="color:var(--warm)">On hold</b> {{ _h.text }} PhiXtra sees it by itself and the quotation carries on.{% if _h.url %} <a href="{{ _h.url }}" target="_blank" rel="noopener" title="Open this customer in {{ _h.app }}.">Open in {{ _h.app }}</a>{% endif %}</span></div>{% endif %}
-  {% set ai = r.ai_answer or {} %}
-  {% if ai and not ai.undone and ((ai.answer == 'accept' and r.status == 'won') or (ai.answer == 'decline' and r.status == 'lost') or (ai.answer == 'change' and r.status == 'to_quote')) %}
-  <div class="qt-ai" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
-    <span>{% if ai.via == 'online' %}<b>Answered online</b> The buyer {{ qr.ANSWER_WORDS[ai.answer] }} on the quotation's online page{% if ai.detail %}: "{{ ai.detail }}"{% endif %}{% if ai.po %} · order number {{ ai.po }}{% endif %}.
-      {% else %}<b>Read by the AI</b> The buyer {{ qr.ANSWER_WORDS[ai.answer] }} by {{ ai.via }}{% if ai.detail %}: "{{ ai.detail }}"{% endif %}{% if ai.po %} · order number {{ ai.po }}{% endif %}.{% endif %}
-      {% if ai.answer == 'accept' %}Marked Won.{% elif ai.answer == 'decline' %}Marked Lost.{% else %}Back to To quote.{% endif %}</span>
-    <form method="post" action="{{ url_for('portal.quotes_request_undo_ai', request_id=r.id) }}" style="margin:0"
-          onsubmit="return confirm('Undo? The request goes back to Quote sent, and the deal back to where it was.')">
-      <button class="qt-btn sm">Undo</button></form>
-  </div>
-  {% endif %}
-
-  {% if online %}
-  <!-- Online quotation link (Step 5, 2026-11-10) -->
-  <div class="qt-card" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
-    <span style="display:grid;gap:2px;min-width:0">
-      <span><b>Online quotation</b>
-        {% if online.open_count %}<span class="qt-pill p-ok">Opened {{ online.open_count }}×</span>
-          <span class="qt-small">first {{ dt(online.first_opened_at) }} · last {{ dt(online.last_opened_at) }}</span>
-        {% elif online.live %}<span class="qt-pill p-warn">Not opened yet</span>{% endif %}
-        {% if not online.live %}<span class="qt-pill">Link no longer works</span>{% endif %}</span>
-      {% if online.live %}<span class="qt-small" style="word-break:break-all">{{ online.url }}</span>{% endif %}
-    </span>
-    {% if online.live %}<button type="button" class="qt-btn sm" id="copyOnline" data-url="{{ online.url }}">Copy link</button>{% endif %}
-  </div>
-  <script>
-  (function () { var b = document.getElementById('copyOnline'); if (!b) return;
-    b.addEventListener('click', function () {
-      var u = b.dataset.url, done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy link'; }, 1500); };
-      if (navigator.clipboard) { navigator.clipboard.writeText(u).then(done, function () { prompt('Copy the link:', u); }); }
-      else { prompt('Copy the link:', u); }
-    }); })();
-  </script>
-  {% endif %}
-
-  {% if team_lines and r.status == 'to_quote' %}
-  {# Image to Quotation phase 5: the fit check for items your AI Agent couldn't confirm #}
-  <div class="qt-card qt-fit" title="Your AI Agent couldn't tell which product fits these items from the customer's photos. Pick the right one before sending the quotation.">
-    <div class="qt-row"><span class="qt-lbl">Check which product fits</span></div>
-    {% for ln in r.lines %}{% if ln.fit == 'team' %}{% set li = loop.index0 %}
-    <div class="fit-item">
-      <div class="fit-what"><b>{% if ln.list_line %}Item {{ ln.n }}, line {{ ln.line_no }} of the customer's list: {{ ln.list_line }}{% else %}Item {{ ln.n }} in the photos: {{ ln.what }}{% endif %}</b>{% if ln.qty is not none %} · {{ '%g'|format(ln.qty) }} wanted{% endif %}</div>
-      <div class="fit-body">
-        <div class="fit-photos">{% for ph in r.photos if ln.n in ph['items'] and ph.enquiry_id == ln.enquiry_id %}<a href="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=ph.token) }}" target="_blank" rel="noopener" title="Photo {{ ph.num }}: open full size"><img src="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=ph.token) }}" alt="Customer photo {{ ph.num }}"></a>{% endfor %}</div>
-        <div class="fit-opts">
-          {% for o in ln.options %}
-          <form method="post" action="{{ url_for('portal.quotes_request_photo_fit', request_id=r.id) }}" class="fit-opt">
-            <input type="hidden" name="line" value="{{ li }}"><input type="hidden" name="n" value="{{ ln.n }}"><input type="hidden" name="enquiry" value="{{ ln.enquiry_id }}"><input type="hidden" name="choice" value="{{ o.id }}">
-            <div><b>{{ o.name }}</b>{% if o.price %} · {{ o.price }}{% endif %}
-              {% if o.details %}<span class="s">{% for k, v in o.details.items() if k|lower != 'part number' %}{{ k }} {{ v }}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endif %}</div>
-            <button class="qt-btn sm" title="This product fits the customer's item. It goes on the request with 'Based on: checked by you from the photo', and your AI Agent writes the customer a short message for you to approve.">This one fits</button>
-          </form>
-          {% endfor %}
-          <form method="post" action="{{ url_for('portal.quotes_request_photo_fit', request_id=r.id) }}" class="fit-none">
-            <input type="hidden" name="line" value="{{ li }}"><input type="hidden" name="n" value="{{ ln.n }}"><input type="hidden" name="enquiry" value="{{ ln.enquiry_id }}"><input type="hidden" name="choice" value="none">
-            <button class="qt-btn sm" title="None of these products fits. The line stays on the request as not on your list, for you to decide what to quote.">None of these</button>
-          </form>
-        </div>
-      </div>
-    </div>
-    {% endif %}{% endfor %}
-  </div>
-  <style>
-    .qt-fit{margin-bottom:14px;border-color:#F5C26B}
-    .fit-item{border-top:1px solid #EEF2F6;padding:10px 0}
-    .fit-item:first-of-type{border-top:0}
-    .fit-body{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px}
-    .fit-photos{display:flex;gap:6px;flex-wrap:wrap}
-    .fit-photos img,.qt-photos img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid #E4E7EC}
-    .fit-opts{display:flex;flex-direction:column;gap:6px;flex:1;min-width:260px}
-    .fit-opt{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #E4E7EC;border-radius:10px;padding:8px 10px}
-    .fit-opt .s{display:block;font-size:12px;color:#667085}
-  </style>
-  {% endif %}
-
-  <div class="qt-grid">
-    <div class="qt-card">
-      <div class="qt-row"><span class="qt-lbl">What the buyer asked</span>
-        <span class="qt-btns">
-          <button type="button" class="qt-btn sm" id="copyLines">Copy lines</button>
-          <a class="qt-btn sm" href="{{ url_for('portal.quotes_request_xlsx', request_id=r.id) }}">Download Excel</a>
-        </span></div>
-      {% if r.photos %}<div class="qt-photos" title="The photos the customer sent. The number on each is the item it shows.">
-        <span class="qt-small"><b>Photos from the customer</b></span>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px">{% for ph in r.photos %}<a href="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=ph.token) }}" target="_blank" rel="noopener" title="Photo {{ ph.num }}{% if ph.list %}: the customer's list, items {{ ph['items']|join(', ') }}{% elif ph['items'] %}: item {{ ph['items']|join(', ') }}{% endif %}. Open full size" style="position:relative;display:inline-block"><img src="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=ph.token) }}" alt="Customer photo {{ ph.num }}">{% if ph['items'] %}<span style="position:absolute;left:4px;top:4px;background:#0B1D40;color:#fff;font-size:11px;font-weight:700;border-radius:6px;padding:0 6px">{% if ph.list %}List · {% if ph['items']|length > 1 %}items {{ ph['items'][0] }} to {{ ph['items'][-1] }}{% else %}item {{ ph['items'][0] }}{% endif %}{% else %}Item {{ ph['items']|join(', ') }}{% endif %}</span>{% endif %}</a>{% endfor %}</div>
-        <style>.qt-photos img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid #E4E7EC}</style></div>{% endif %}
-      <div class="qt-scroll"><table>
-        <thead><tr><th>Product</th><th class="r">Qty</th><th class="r">List price</th><th class="r">Line</th><th>Stock</th><th title="What to check on each line. For items from the customer's photos: how the product was matched.">Check</th></tr></thead>
-        <tbody>
-        {% for ln in r.lines %}
-          {% set short = ln.stock is not none and ln.qty is not none and ln.qty > ln.stock %}
-          <tr class="{{ 'flag' if short or not ln.on_list }}">
-            <td><b>{{ ln.name }}</b>{% if ln.note %}<span class="s">{{ ln.note }}</span>{% endif %}</td>
-            <td class="r">{{ '%g'|format(ln.qty) if ln.qty is not none else '—' }}{% if ln.unit %} {{ ln.unit }}{% endif %}</td>
-            <td class="r" style="white-space:pre-line">{{ qr.unit_money(ln.price, r.currency) if ln.price is not none else (ln.price_words|join('\n') if ln.price_words else '—') }}</td>
-            <td class="r">{{ qr.money(ln.price * ln.qty, r.currency) if ln.price is not none and ln.qty is not none else (qr.money(ln.amount, r.currency) if ln.amount is not none and ln.amount is defined else '—') }}</td>
-            <td>{{ ln.stock if ln.stock is not none else '—' }}</td>
-            <td>{% if ln.fit and fit_words.get(ln.fit) %}{% set fw = fit_words[ln.fit] %}<span class="qt-pill {{ fw[1] }}" title="{% if ln.list_line and ln.fit == 'confirmed' %}Read from line {{ ln.line_no }} of the customer's list.{% if ln.based_on and not ln.based_on.startswith('line ') %} The customer confirmed the detail in the chat.{% endif %}{% else %}{{ fw[2] }}{% endif %}">{{ fw[0] }}{% if ln.fit == 'option' and ln.option %} {{ ln.option }}{% endif %}</span>{% if ln.fit == 'confirmed' and short %} <span class="qt-pill p-warn">{{ '%g'|format(ln.qty - ln.stock) }} short</span>{% endif %}
-                {% elif not ln.on_list %}<span class="qt-pill p-warn">Not on your list</span>
-                {% elif short %}<span class="qt-pill p-warn">{{ '%g'|format(ln.qty - ln.stock) }} short</span>
-                {% elif ln.option_needed %}<span class="qt-pill p-grey">Option not chosen yet</span>
-                {% elif ln.price is none and not ln.price_words %}<span class="qt-pill p-grey">Price on request</span>
-                {% else %}<span class="qt-pill p-ok">OK</span>{% endif %}</td>
-          </tr>
-        {% endfor %}
-        </tbody></table></div>
-      <div class="qt-small">
-        {% if r.deliver_to %}Deliver to <b>{{ r.deliver_to }}</b>{% endif %}{% if r.needed_by %}{{ ' · ' if r.deliver_to }}needed by <b>{{ r.needed_by.strftime('%d %b %Y') }}</b>{% endif %}
-        {% if r.estimate is not none %}{{ ' · ' if r.deliver_to or r.needed_by }}estimate at list prices <b>{{ qr.money(r.estimate, r.currency) }}</b>, before delivery and tax{% endif %}
-      </div>
-      {% if r.notes %}<div class="qt-ai"><b>Notes</b><span style="white-space:pre-line">{{ r.notes }}</span></div>{% endif %}
-      {% if r.buyer_words %}<details><summary class="qt-small" style="cursor:pointer">The buyer's own words</summary>
-        <div style="white-space:pre-line;font-size:13px;padding-top:6px">{{ r.buyer_words }}</div></details>{% endif %}
-      {% if r.files %}<div class="qt-small" style="margin-top:8px"><b>Attachments from the email</b>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">{% for f in r.files %}<a href="{{ url_for('email_channel.request_file', request_id=r.id, token=f.token) }}" target="_blank" rel="noopener" style="font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:#E8EEF8;color:#0B1D40;text-decoration:none">📎 {{ f.name }} · {{ f.size }}</a>{% endfor %}</div></div>{% endif %}
-      <div id="copyMsg" class="qt-small" role="status" aria-live="polite"></div>
-    </div>
-
-    {% if shopify_trade %}<div class="stc-q"><style>.stc-q .stc{margin:0 0 14px}</style>{% include "portal/_shopify_trade_card.html" %}</div>{% endif %}
-    <div class="qt-card">
-      <span class="qt-lbl">The buyer</span>
-      <div style="font-size:13px;line-height:1.7">{% if r.buyer_company %}<b>{{ r.buyer_company }}</b>{% endif %}{% if r.buyer_country %}{{ ' · ' if r.buyer_company }}{{ country_name.get(r.buyer_country, r.buyer_country) }}{% endif %}{% if r.buyer_company or r.buyer_country %}<br>{% endif %}
-        {% if r.buyer_name %}{{ r.buyer_name }}<br>{% endif %}
-        {% if r.buyer_email %}{{ r.buyer_email }}<br>{% endif %}
-        {% if r.buyer_phone %}{{ r.buyer_phone }}{% endif %}</div>
-      {% if lead %}<a class="qt-small" href="{{ url_for('portal.opportunity_detail', lead_id=lead.id) if lead.is_opportunity else url_for('portal.lead_detail', lead_id=lead.id) }}">Open the {{ 'deal' if lead.is_opportunity else 'lead' }} →</a>{% endif %}
-
-      {% set draft_q = (quotations|selectattr('status', 'equalto', 'draft')|list)[0] if quotations|selectattr('status', 'equalto', 'draft')|list else None %}
-      {% if r.status == 'to_quote' and maker == 'phixtra' %}
-        <span class="qt-lbl" style="margin-top:6px">Next</span>
-        {% if draft_q %}
-        <a class="qt-btn dark" href="{{ url_for('portal.quotes_quotation', qid=draft_q.id) }}">Continue quotation {{ draft_q.number }}{{ ' v%d'|format(draft_q.version) if draft_q.version > 1 }}</a>
-        {% else %}
-        {% set ai_on = not quotations and qr.settings(r.tenant_id).get('ai_draft', True) %}
-        <form method="post" action="{{ url_for('portal.quotes_quotation_start', request_id=r.id) }}" style="margin:0"
-              {% if ai_on %}onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='AI Agent is preparing your draft\u2026'"{% endif %}>
-          <button class="qt-btn dark" style="width:100%">{{ 'Make new version' if quotations else 'Make quotation' }}</button></form>
-        <div class="qt-small">{% if ai_on %}The AI Agent prepares the draft from this request and the conversation. You check it; PhiXtra makes the PDF and sends it.{% else %}Fills itself from this request and your product list. You set the prices, PhiXtra checks it, makes the PDF and sends it.{% endif %}</div>
-        {% endif %}
-        <button type="button" class="qt-btn sm" data-open="mSent">Sent it another way: record Quote sent</button>
-        <button type="button" class="qt-btn sm bad" data-open="mNotQuoted">Not quoting</button>
-      {% elif r.status == 'to_quote' %}
-        <span class="qt-lbl" style="margin-top:6px">Next</span>
-        <ol class="qt-steps">
-          <li>Make the quotation in your own software (Copy lines or Download Excel saves retyping).</li>
-          <li>Send it to the buyer, the way you always do.</li>
-          <li>Come back and click <b>Quote sent</b>.</li>
-        </ol>
-        <button type="button" class="qt-btn dark" data-open="mSent">Quote sent</button>
-        <button type="button" class="qt-btn sm bad" data-open="mNotQuoted">Not quoting</button>
-      {% elif r.status == 'quote_sent' %}
-        <span class="qt-lbl" style="margin-top:6px">The quotation</span>
-        <div style="font-size:13px;line-height:1.7"><b style="font-size:16px;color:var(--navy)">{{ qr.money(r.quote_value, r.quote_currency) }}</b>
-          {% if r.quote_number %}· {{ r.quote_number }}{% endif %}<br>
-          Sent {{ dt(r.quote_sent_at) }}{% if r.quote_sent_via %} · {{ qr.SENT_BY_WORDS.get(r.quote_sent_via) }}{% endif %}<br>
-          {% if r.quote_valid_until %}Valid until {{ r.quote_valid_until.strftime('%d %b %Y') }}{% if r.quote_valid_until < today %} <span class="qt-pill p-warn">Expired</span>{% endif %}{% endif %}</div>
-        {% if r.has_pdf %}<a class="qt-small" href="{{ url_for('portal.quotes_request_pdf', request_id=r.id) }}" target="_blank" rel="noopener">📄 {{ r.quote_pdf_name or 'quotation.pdf' }}</a>{% endif %}
-        <div class="qt-small">What did the buyer say?</div>
-        <div class="qt-btns">
-          <button type="button" class="qt-btn ok" data-open="mWon">Won: they accepted</button>
-          <button type="button" class="qt-btn bad" data-open="mLost">Lost</button>
-        </div>
-        {% set in_phixtra = maker == 'phixtra' and sent_q %}
-        {% if in_phixtra and draft_q %}
-        <a class="qt-btn sm" href="{{ url_for('portal.quotes_quotation', qid=draft_q.id) }}">Continue new version {{ draft_q.number }} v{{ draft_q.version }}</a>
-        {% elif in_phixtra %}
-        <form method="post" action="{{ url_for('portal.quotes_quotation_start', request_id=r.id) }}" style="margin:0">
-          <button class="qt-btn sm" style="width:100%">They asked for a change: make a new version</button></form>
-        {% else %}
-        <button type="button" class="qt-btn sm" data-open="mSent">They asked for a change: record a new quote</button>
-        {% endif %}
-        <form method="post" action="{{ url_for('portal.quotes_request_extend', request_id=r.id) }}" class="qt-btns" style="margin:0;align-items:center">
-          <label class="qt-small" for="extDate" style="margin:0">Extend to</label>
-          <input type="date" id="extDate" name="valid_until" min="{{ today.isoformat() }}" required style="width:auto;min-height:32px;padding:4px 8px;font-size:12.5px">
-          <button class="qt-btn sm">Extend</button>
-        </form>
-        {% if in_phixtra %}<div class="qt-small">Extending makes a new version with the new date, so the buyer has a document that says it.</div>{% endif %}
-        <div class="qt-small">The AI reads the buyer's answer by email, WhatsApp or chat and marks it for you, with Undo.</div>
-      {% elif r.status == 'won' %}
-        <div style="font-size:13px;line-height:1.7"><b style="font-size:16px;color:var(--ok)">Won · {{ qr.money(r.quote_value, r.quote_currency) }}</b><br>
-          {{ dt(r.closed_at) }}{% if r.close_reason %} · {{ r.close_reason }}{% endif %}</div>
-        {% if sent_q and shopify_order.on %}
-          {# Shopify Part 6: the order is made in the business's Shopify. #}
+{% set ai = r.ai_answer or {} %}
+{% set can_undo = ai and not ai.undone and ((ai.answer == 'accept' and r.status == 'won') or (ai.answer == 'decline' and r.status == 'lost')) %}
+{% set draft_q = (quotations|selectattr('status', 'equalto', 'draft')|list)|first %}
+{% macro post(ep, label, tip, cls='', attrs='') %}<form method="post" action="{{ url_for(ep, request_id=r.id) }}"><button class="x-btn {{ cls }}" data-tip="{{ tip }}" {{ attrs|safe }}>{{ label }}</button></form>{% endmacro %}
+{% macro history() %}{% call x.sec('History', 'Everything that happened on this request, newest first.') %}<ul class="x-hist">{% for e in events %}<li><time>{{ e.at }}</time><span>{{ e.what }}</span></li>{% endfor %}</ul>{% endcall %}{% endmacro %}
+{% macro asked_table() %}<section class="x-card">{{ x.head('What the buyer asked for', 'What the quotation is made from.') }}<div class="x-scr"><table class="x-t">{{ x.th([('Product', 46, 'What they asked for.'), ('Quantity', 16, 'How many.'), ('Your price', 18, 'From your products.'), ('Stock', 20, 'What you have now, when it is counted.')]) }}<tbody>
+  {% for ln in r.lines %}<tr><td>{{ b.item(ln.name, ln.note or ('' if ln.on_list else 'Not in your products'), pics.get(ln.product_id|string)) }}</td><td>{{ '{:,.10g}'.format(ln.qty) if ln.qty is not none else '–' }}{{ ' ' ~ ln.unit if ln.unit }}</td><td style="white-space:pre-line">{{ qr.unit_money(ln.price, r.currency) if ln.price is not none else (ln.price_words|join('\n') if ln.price_words else 'No price') }}</td><td>{% if ln.stock is not none %}{{ ln.stock }}{% if ln.qty is not none and ln.qty > ln.stock %}<br><span class="x-sub">{{ '%g'|format(ln.qty - ln.stock) }} short</span>{% endif %}{% else %}–{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  <div class="x-p x-col">{% if r.notes %}<p style="white-space:pre-line">{{ r.notes }}</p>{% endif %}<div class="x-row"><button type="button" class="x-btn" id="copyLines" data-tip="Copies the lines, to paste into another program.">Copy lines</button><a class="x-btn" href="{{ url_for('portal.quotes_request_xlsx', request_id=r.id) }}" data-tip="Downloads the lines as an Excel file.">Download Excel</a><span id="copyMsg" class="x-sub" role="status" aria-live="polite"></span></div></div></section>{% endmacro %}
+{% macro order_box() %}
+  {% set has_order = (sent_q and shopify_order.on) or (sent_q and woo and woo.state != 'none') or (sent_q and orders_on and staff_can_open('portal.quotes_request_order')) %}
+  {% if hs_won or has_order or (qb and qb.state != 'none') or (sg and sg.state != 'none') %}
+  {% call x.sec('Order', 'The next step after the buyer accepts.') %}
+    {% if hs_won %}<p>The deal in HubSpot is marked won.</p>{% endif %}
+    {% if sent_q and shopify_order.on %}
           {% set so = shopify_order %}
           {% if so.draft %}
           <div style="font-size:13px;line-height:1.7"><b>Shopify draft order {{ so.draft.name }}</b>
@@ -219,11 +32,11 @@
             {% if so.draft.buyer and so.draft.buyer.kind == 'company' %}For {{ so.draft.buyer.company }}{% if so.draft.buyer.site %} ({{ so.draft.buyer.site }}){% endif %}
             {% elif so.draft.buyer %}For {{ so.draft.buyer.email or so.draft.buyer.phone }}{% endif %}</div>
           <div class="qt-btns">
-            {% if so.draft.order_url %}<a class="qt-btn dark" href="{{ so.draft.order_url }}" target="_blank" rel="noopener">Open the order in Shopify</a>
-            {% else %}<a class="qt-btn" href="{{ so.draft.admin_url }}" target="_blank" rel="noopener">Open in Shopify</a>{% endif %}
+            {% if so.draft.order_url %}<a class="x-btn x-pri" href="{{ so.draft.order_url }}" target="_blank" rel="noopener">Open the order in Shopify</a>
+            {% else %}<a class="x-btn" href="{{ so.draft.admin_url }}" target="_blank" rel="noopener">Open in Shopify</a>{% endif %}
             {% if so.draft.status == 'open' and staff_can_open('portal.quotes_request_shopify_invoice') %}
             <form method="post" action="{{ url_for('portal.quotes_request_shopify_invoice', request_id=r.id) }}" style="margin:0">
-              <button class="qt-btn dark">Send Shopify invoice</button></form>
+              <button class="x-btn x-pri">Send Shopify invoice</button></form>
             {% endif %}
           </div>
           {% if so.draft.status == 'open' %}<div class="qt-small">Check the draft in Shopify first if you like. The invoice email has a secure link where the buyer pays{% if so.draft.buyer and so.draft.buyer.kind == 'company' %} or accepts the payment terms{% endif %}.</div>
@@ -246,55 +59,157 @@
           <form method="post" action="{{ url_for('portal.quotes_request_shopify_order', request_id=r.id) }}" style="margin:0;display:grid;gap:6px">
             <label class="qt-small" for="poNumber" style="margin:0">Buyer's PO number (optional)</label>
             <input id="poNumber" name="po_number" maxlength="100" placeholder="e.g. PO-4471">
-            <button class="qt-btn dark" style="width:100%">Create Shopify draft order</button></form>
+            <button class="x-btn x-pri" style="width:100%">Create Shopify draft order</button></form>
           <div class="qt-small">Every line of {{ sent_q.number }}{{ ' v%d'|format(sent_q.version) if sent_q.version > 1 }} at the quoted prices. Nothing goes to the buyer until you press Send Shopify invoice.</div>
           {% endif %}
           {% endif %}
-        {% elif sent_q and woo and woo.state != 'none' %}
-          {# WooCommerce businesses (2026-11-10): the order is made in their own shop. #}
-          {{ woo_order_box(woo, r.id, 'request', true) }}
-        {% elif sent_q and orders_on and staff_can_open('portal.quotes_request_order') %}
-          {% if sent_q.order_id %}
-          <a class="qt-btn dark" href="{{ url_for('portal.order_detail', order_id=sent_q.order_id) }}">Open the order</a>
-          {% else %}
-          <form method="post" action="{{ url_for('portal.quotes_request_order', request_id=r.id) }}" style="margin:0">
-            <button class="qt-btn dark" style="width:100%">Create the order in Products &amp; Orders</button></form>
-          <div class="qt-small">Every line of {{ sent_q.number }}{{ ' v%d'|format(sent_q.version) if sent_q.version > 1 }}, at the quoted prices. It waits for payment.</div>
-          {% endif %}
-        {% else %}
-        <div class="qt-small">Raise the order in your own software as usual.</div>
-        {% endif %}
-        {% if qb and qb.state != 'none' %}{{ qbo_invoice_box(qb, r.id, 'request', true) }}{% endif %}
-        {% if sg and sg.state != 'none' %}{{ sage_invoice_box(sg, r.id, 'request', true) }}{% endif %}
-        {% if not (ai and not ai.undone and ai.answer == 'accept') %}<div class="qt-small">To undo, use the deal on the Sales Pipeline.</div>{% endif %}
-      {% else %}
-        <div style="font-size:13px;line-height:1.7"><b style="color:var(--hot)">{{ r.close_reason }}</b><br>{{ dt(r.closed_at) }}</div>
-        <form method="post" action="{{ url_for('portal.quotes_request_reopen', request_id=r.id) }}">
-          <button class="qt-btn sm">Reopen</button></form>
-      {% endif %}
+
+    {% elif sent_q and woo and woo.state != 'none' %}{{ woo_order_box(woo, r.id, 'request', true) }}
+    {% elif sent_q and orders_on and staff_can_open('portal.quotes_request_order') and not hs_won %}
+      {% if sent_q.order_id %}<div class="x-row"><a class="x-btn" href="{{ url_for('portal.order_detail', order_id=sent_q.order_id) }}" data-tip="Opens the order made from this quotation.">Open the order</a></div>
+      {% else %}<div class="x-row">{{ post('portal.quotes_request_order', 'Create the order in Products & Orders', 'Makes the order here with these lines.') }}</div>{% endif %}
+    {% endif %}
+    {% if qb and qb.state != 'none' %}{{ qbo_invoice_box(qb, r.id, 'request', true) }}{% endif %}
+    {% if sg and sg.state != 'none' %}{{ sage_invoice_box(sg, r.id, 'request', true) }}{% endif %}
+  {% endcall %}{% endif %}
+{% endmacro %}
+
+<div class="rx">
+  <div class="x-ph">
+    <div class="x-bk"><a class="x-lk" href="{{ url_for('portal.quotes_requests') }}" data-tip="Back to all requests.">← Requests</a></div>
+    <div class="x-pt"><h1>R-{{ r.ref_no }} · {{ buyer }}</h1><p class="x-sub">{{ sub }}</p></div>
+    <div class="x-row">
+      {% if stage == 'collect' or stage == 'answer' %}<a class="x-btn" href="{{ url_for('portal.quotes_request_close', request_id=r.id) }}" data-tip="Closes this request. You pick a reason.">Not quoting</a>
+      {% elif stage == 'answered' %}<a class="x-btn x-pri" href="{{ url_for('portal.quotes_requests') }}" data-tip="Shows all requests.">Back to Requests</a>
+      {% elif stage == 'won' and (can_undo) %}{{ post('portal.quotes_request_undo_ai', 'Undo', 'Puts it back to Sent, if the answer was wrong.') }}
+      {% elif stage == 'lost' and can_undo %}{{ post('portal.quotes_request_undo_ai', 'Undo', 'Puts it back to Sent, if the answer was wrong.') }}
+      {% elif stage == 'lost' %}{{ post('portal.quotes_request_reopen', 'Reopen', 'Puts it back in Requests. Use it if the buyer comes back.') }}{% endif %}
     </div>
   </div>
-
-  {% if quotations %}
-  <div class="qt-card">
-    <span class="qt-lbl">Quotations made in PhiXtra</span>
-    <div class="qt-scroll"><table>
-      <thead><tr><th>Quotation</th><th>Status</th><th class="r">Total</th><th>Valid until</th><th></th></tr></thead>
-      <tbody>{% for v in quotations %}
-        <tr><td><a class="rowlink" href="{{ url_for('portal.quotes_quotation', qid=v.id) }}">{{ v.number }}{{ ' v%d'|format(v.version) if v.version > 1 }}</a></td>
-          <td><span class="qt-pill {{ 'p-grey' if v.status == 'draft' else ('p-info' if v.status == 'sent' else 'p-grey') }}">{{ {'draft': 'Draft', 'sending': 'Sending…', 'sent': 'Sent', 'superseded': 'Replaced by a newer version'}[v.status] }}</span>
-            {% if v.sent_at %}<span class="s">{{ dt(v.sent_at) }} · {{ 'email' if v.sent_via == 'email' else 'WhatsApp' }}</span>{% endif %}</td>
-          <td class="r">{{ qr.money(v.total, v.currency) if v.total is not none else '—' }}</td>
-          <td>{{ v.valid_until.strftime('%d %b %Y') if v.valid_until else '' }}</td>
-          <td><a class="qt-small" href="{{ url_for('portal.quotes_quotation_pdf', qid=v.id, v=(v.updated_at.strftime('%Y%m%d%H%M%S%f') if v.updated_at else '')) }}" target="_blank" rel="noopener">PDF</a></td></tr>
-      {% endfor %}</tbody></table></div>
+  {% set _h = quote_hold(r.id) if r.status == 'to_quote' else None %}
+  {% if _h %}<div class="x-warn"><b>On hold.</b> {{ _h.text }} PhiXtra sees it by itself and the quotation carries on.{% if _h.url %} <a class="x-u" href="{{ _h.url }}" target="_blank" rel="noopener" data-tip="Opens this customer in {{ _h.app }}.">Open in {{ _h.app }}</a>{% endif %}</div>{% endif %}
+  {% if team_lines and r.status == 'to_quote' %}
+  {# Image to Quotation phase 5: the fit check for items your AI Agent couldn't confirm #}
+  <div class="x-card x-p qt-fit"><h2>Check which product fits{{ x.tip("Your AI Agent couldn't tell which product fits these items from the customer's photos. Pick the right one before sending the quotation.") }}</h2>
+    {% for ln in r.lines %}{% if ln.fit == 'team' %}{% set li = loop.index0 %}
+    <div class="fit-item">
+      <div class="fit-what"><b>{% if ln.list_line %}Item {{ ln.n }}, line {{ ln.line_no }} of the customer's list: {{ ln.list_line }}{% else %}Item {{ ln.n }} in the photos: {{ ln.what }}{% endif %}</b>{% if ln.qty is not none %} · {{ '%g'|format(ln.qty) }} wanted{% endif %}</div>
+      <div class="fit-body">
+        <div class="fit-photos">{% for ph in r.photos if ln.n in ph['items'] and ph.enquiry_id == ln.enquiry_id %}<a href="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=ph.token) }}" target="_blank" rel="noopener" title="Photo {{ ph.num }}: open full size"><img src="{{ url_for('portal.quotes_request_photo', request_id=r.id, token=ph.token) }}" alt="Customer photo {{ ph.num }}"></a>{% endfor %}</div>
+        <div class="fit-opts">
+          {% for o in ln.options %}
+          <form method="post" action="{{ url_for('portal.quotes_request_photo_fit', request_id=r.id) }}" class="fit-opt">
+            <input type="hidden" name="line" value="{{ li }}"><input type="hidden" name="n" value="{{ ln.n }}"><input type="hidden" name="enquiry" value="{{ ln.enquiry_id }}"><input type="hidden" name="choice" value="{{ o.id }}">
+            <div><b>{{ o.name }}</b>{% if o.price %} · {{ o.price }}{% endif %}
+              {% if o.details %}<span class="s">{% for k, v in o.details.items() if k|lower != 'part number' %}{{ k }} {{ v }}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endif %}</div>
+            <button class="x-btn" data-tip="This product fits the customer's item. It goes on the request with 'Based on: checked by you from the photo', and your AI Agent writes the customer a short message for you to approve.">This one fits</button>
+          </form>
+          {% endfor %}
+          <form method="post" action="{{ url_for('portal.quotes_request_photo_fit', request_id=r.id) }}" class="fit-none">
+            <input type="hidden" name="line" value="{{ li }}"><input type="hidden" name="n" value="{{ ln.n }}"><input type="hidden" name="enquiry" value="{{ ln.enquiry_id }}"><input type="hidden" name="choice" value="none">
+            <button class="x-btn" data-tip="None of these products fits. The line stays on the request as not on your list, for you to decide what to quote.">None of these</button>
+          </form>
+        </div>
+      </div>
+    </div>
+    {% endif %}{% endfor %}
   </div>
+  <style>
+    .qt-fit{margin-bottom:14px;border-color:#F5C26B}
+    .fit-item{border-top:1px solid #EEF2F6;padding:10px 0}
+    .fit-item:first-of-type{border-top:0}
+    .fit-body{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px}
+    .fit-photos{display:flex;gap:6px;flex-wrap:wrap}
+    .fit-photos img,.qt-photos img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid #E4E7EC}
+    .fit-opts{display:flex;flex-direction:column;gap:6px;flex:1;min-width:260px}
+    .fit-opt{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #E4E7EC;border-radius:10px;padding:8px 10px}
+    .fit-opt .s{display:block;font-size:12px;color:#667085}
+  </style>
   {% endif %}
 
-  <div class="qt-card">
-    <span class="qt-lbl">History</span>
-    <div class="qt-tl">
-      {% for e in events %}<div><span class="d">{{ dt(e.created_at) }}</span><span>{{ e.what }}{% if e.by_label %} · <span class="qt-small">{{ e.by_label|who }}</span>{% endif %}</span></div>{% endfor %}
+
+  {# ── the left column of each stage ── #}
+  <div class="x-two">
+    <div class="x-col" style="flex:{{ '1 1 380px' if stage in ('answer',) else '2 1 480px' }}">
+    {% if stage == 'collect' %}
+      <section class="x-card">{{ x.head('What the buyer needs', 'Your AI Agent fills this in as the buyer answers.') }}
+        <table class="x-t">{{ x.th([('Detail', 40, 'What must be known before a quotation.'), ('Answer', 60, 'What the buyer said.')]) }}<tbody>
+        {% for a, v in needs %}<tr><td>{{ a }}</td><td>{% if v is none %}<span class="x-sub">Asked, no answer yet</span>{% else %}{{ v }}{% endif %}</td></tr>{% endfor %}
+        {% for n in waiting_no %}<tr><td>{{ n }}</td><td>You don’t offer it. <span class="x-sub">Asked if they want a quotation without it, no answer yet</span></td></tr>{% endfor %}</tbody></table></section>
+    {% elif stage == 'answer' %}
+      {% call x.sec('Question from your AI Agent', 'Your AI Agent never makes up a price. It asks you.', 'Also sent to you in the app and by email.') %}
+      <form method="post" action="{{ url_for('portal.quotes_request_answer', request_id=r.id) }}" id="npForm">
+        <p class="x-note"><b>{{ first }} wants {{ asks|map(attribute='name')|join(', ') }}.</b> There is no price for {{ 'it' if asks|length == 1 else 'them' }} in {{ src }}. Do you offer {{ 'it' if asks|length == 1 else 'them' }}?</p>
+        {% for q in asks %}
+        <div class="x-col" style="gap:4px" role="radiogroup" aria-label="{{ q.name }}">{% if asks|length > 1 %}<h3>{{ q.name }}</h3>{% endif %}
+          {{ x.rad('q_%d' % q.id, 'yes', 'Yes. I’ve added it with a price in ' ~ src, 'Add the price first. Your AI Agent then drafts the quotation.', True, 'data-np="'|safe ~ q.name ~ '"'|safe) }}
+          {{ x.rad('q_%d' % q.id, 'no', 'No, we don’t offer it', 'Your AI Agent tells the buyer' ~ (' and offers a quotation without it.' if others or asks|length > 1 else '.'), False, 'data-np="'|safe ~ q.name ~ '"'|safe) }}</div>{% endfor %}
+        {% if products_url %}<div class="x-row"><a class="x-u" href="{{ products_url }}" target="_blank" rel="noopener" data-tip="Opens your products in a new tab, so you can add it with a price.">Open Products</a></div>{% endif %}
+        {{ x.area('Anything your AI Agent should tell the buyer (optional)', 'note', '', 'For example: stamping adds 3 days.', 2, '', 'maxlength="500"') }}
+        <div class="x-row"><button class="x-btn x-pri" data-tip="Your AI Agent writes to the buyer straight away.">Send answer</button>{% if talk.inbox %}<a class="x-btn" href="{{ talk.inbox }}" data-tip="Opens the conversation in the Inbox.">Open the chat</a>{% endif %}</div>
+      </form>{% endcall %}
+    {% elif stage == 'answered' %}
+      {% set told = answered[0].told %}
+      {% call x.sec('Sent to the buyer' if told else 'Not sent to the buyer', 'The message your answer sent.' if told else 'Your AI Agent couldn’t reach the buyer.', told_when) %}
+        {% if told %}{{ b.chat([{'in': False, 'text': told}]) }}{% else %}<p class="x-warn">{{ answered[0].reach or 'This request was added by your team, so there is no chat to write in.' }}</p>{% endif %}{% endcall %}
+      <p class="x-note">{% if any_no and r_stage == 'collect' %}The quotation waits until the buyer says if they want it without {{ no_names }}.{% elif r_stage == 'answer' %}One item still has no price.{% elif draft_q %}The quotation is drafted and waits for your approval. <a class="x-u" href="{{ url_for('portal.quotes_quotation', qid=draft_q.id) }}" data-tip="Opens the quotation to check and approve.">Check and approve</a>{% else %}Your AI Agent carries on from here.{% endif %}</p>
+    {% elif stage == 'approve' %}
+      {% if draft_q %}
+      {% call x.sec('Quotation ' ~ draft_q.number ~ (' v%d' % draft_q.version if draft_q.version > 1 else ''), 'Drafted by your AI Agent. Nothing has gone to the buyer yet.') %}<p>It waits for your approval{{ ' by ' ~ by if by }}.</p><div class="x-row"><a class="x-btn x-pri" href="{{ url_for('portal.quotes_quotation', qid=draft_q.id) }}" data-tip="Opens the quotation to check and approve.">Check and approve</a></div>{% endcall %}
+      {% else %}
+      {% call x.sec('No quotation yet', 'Your AI Agent drafts it from this request and the conversation.') %}<p>There is no draft for this request.</p><div class="x-row">
+        <form method="post" action="{{ url_for('portal.quotes_quotation_start', request_id=r.id) }}" onsubmit="var k=this.querySelector('button');k.disabled=true;k.textContent='Your AI Agent is drafting it…'"><button class="x-btn x-pri" data-tip="Your AI Agent drafts it, and you approve it.">Draft the quotation</button></form></div>{% endcall %}
+      {% endif %}
+      {{ asked_table() }}
+    {% else %}
+      {% if stage == 'won' %}<p class="x-note"><b>Done.</b> Reminders stopped and the salesperson was told. Your own process takes it from here.</p>{% endif %}
+      {% if stage == 'sent' and online %}
+      {% call x.sec('Online quotation', 'The private page where the buyer can view and answer.') %}<div class="x-row">
+        <span class="x-pill">{{ 'Opened by the buyer ' ~ opened if online.open_count else ('Not opened yet' if online.live else 'The link no longer works') }}</span>
+        {% if online.live %}<button type="button" class="x-btn" id="copyOnline" data-url="{{ online.url }}" data-tip="Copies the private link.">Copy link</button><a class="x-btn" href="{{ online.url }}" target="_blank" rel="noopener" data-tip="Opens it as the buyer sees it.">See the page</a>{% endif %}</div>{% endcall %}
+      {% endif %}
+      {% if sent_t %}<section class="x-card">{{ x.head('What the buyer asked for', 'What was quoted.') }}{{ b.lines(sent_t) }}</section>{% else %}{{ asked_table() }}{% endif %}
+      {% if quotations or r.has_pdf %}<section class="x-card">{{ x.head('Quotations', 'Every version, kept exactly as sent.') }}<div class="x-scr"><table class="x-t">{{ x.th([('Quotation', 26, 'A changed quotation keeps its number, with v2, v3.'), ('Status', 30, 'Where this version is.'), ('Total', 20, 'With tax.'), ('Document', 24, 'Open the PDF.')]) }}<tbody>
+        {% for v in quotations %}<tr><td><b><a class="x-lk" href="{{ url_for('portal.quotes_quotation', qid=v.id) }}" data-tip="Opens this version.">{{ v.number }}{{ ' v%d'|format(v.version) if v.version > 1 }}</a></b></td>
+          <td>{{ {'draft': 'Draft, waiting for approval', 'sending': 'Sending…', 'superseded': 'Replaced by a newer version'}.get(v.status) or ('Accepted' if stage == 'won' else ((r.close_reason or 'Lost') if stage == 'lost' else 'Sent' ~ (', valid until ' ~ v.valid_until.strftime('%-d %b') if v.valid_until))) }}{% if v.status == 'sent' and stage == 'sent' and v.valid_until and v.valid_until < today %}<br><span class="x-sub">Now past</span>{% endif %}</td>
+          <td>{{ qr.money(v.total, v.currency) if v.total is not none else '–' }}</td><td><a class="x-btn" href="{{ url_for('portal.quotes_quotation_pdf', qid=v.id) }}" target="_blank" rel="noopener" data-tip="Opens the document.">Open PDF</a></td></tr>{% endfor %}
+        {% if not quotations %}<tr><td><b>{{ r.quote_number or 'Quotation' }}</b></td><td>Sent another way</td><td>{{ qr.money(r.quote_value, r.quote_currency) if r.quote_value else '–' }}</td><td><a class="x-btn" href="{{ url_for('portal.quotes_request_pdf', request_id=r.id) }}" target="_blank" rel="noopener" data-tip="Opens the document.">Open PDF</a></td></tr>{% endif %}</tbody></table></div></section>{% endif %}
+    {% endif %}
+    {% if stage in ('collect', 'answered', 'approve') and (talk.rows or r.photos) %}
+      {% call x.sec('The chat', 'The buyer’s conversation with your AI Agent.', ch) %}{{ b.photos(r) }}{{ b.chat(talk.rows) }}{{ b.files(r) }}{% if talk.inbox %}<div class="x-row"><a class="x-btn" href="{{ talk.inbox }}" data-tip="Opens it in the Inbox, where you can write yourself.">Open the chat</a></div>{% endif %}{% endcall %}
+    {% endif %}
+    {% if stage != 'answer' %}{{ history() }}{% endif %}
+    </div>
+
+    {# ── the right column ── #}
+    <div class="x-col" style="flex:1 1 {{ '340px' if stage == 'answer' else '300px' }}">
+    {% if stage == 'answer' %}
+      {% call x.sec('What the buyer sees', 'The conversation, and the message your answer sends.', ch) %}{{ b.photos(r) }}{% if talk.rows %}{{ b.chat(talk.rows) }}{% endif %}<h3>After your answer</h3>
+        {% if can_reach %}<div class="x-chat"><div class="x-out" id="npOut" aria-live="polite"></div></div>{% else %}<p class="x-warn">{{ asks[0].reach or 'This request was added by your team, so there is no chat to write in. Please tell the buyer yourself.' }}</p>{% endif %}{% endcall %}
+    {% endif %}
+    {{ b.who(r, ch, received, r.assigned_to|who(r.assigned_key) if r.assigned_to else '', country_name.get(r.buyer_country, r.buyer_country) if r.buyer_country else '', (url_for('portal.opportunity_detail', lead_id=lead.id) if lead.is_opportunity else url_for('portal.lead_detail', lead_id=lead.id)) if lead else '') }}
+    {% if shopify_trade %}<div class="stc-q"><style>.stc-q .stc{margin:0}</style>{% include "portal/_shopify_trade_card.html" %}</div>{% endif %}
+    {% if stage == 'collect' %}
+      {% call x.sec('What happens next', 'Your AI Agent’s next step.') %}
+        {% if fu.status == 'waiting' %}<p>{{ first }} has been quiet. Your AI Agent wrote a follow-up, and it waits for your approval.</p><div class="x-row"><a class="x-btn" href="/follow-ups" data-tip="Opens Follow-ups, To approve.">See the follow-up</a></div>
+        {% else %}<p>When {{ first }} answers, your AI Agent drafts the quotation and you approve it.</p>{% endif %}{% endcall %}
+    {% elif stage == 'sent' %}
+      {% call x.sec('What did the buyer say?', 'Your AI Agent fills this in from the buyer’s reply. Use it only when they told you another way.') %}
+        {{ post('portal.quotes_request_won', 'They accepted', 'Marks it accepted and stops the reminders.', 'x-pri') }}
+        {% if draft_q %}<a class="x-btn" style="justify-content:center" href="{{ url_for('portal.quotes_quotation', qid=draft_q.id) }}" data-tip="Opens the new version, which is not sent yet.">Open the new version</a>
+        {% elif sent_q %}{{ post('portal.quotes_quotation_start', 'They asked for a change', 'Makes a new version you can edit.') }}
+        {% else %}<button type="button" class="x-btn" data-open="mSent" data-tip="Records the new quotation you sent.">They asked for a change</button>{% endif %}
+        <a class="x-btn" style="justify-content:center" href="{{ url_for('portal.quotes_request_close', request_id=r.id) }}" data-tip="You pick a reason.">Lost</a>{% endcall %}
+      {% if not draft_q %}
+      {% call x.sec('Give more time', 'Makes a new version with the new date.' if sent_q else 'Changes the last day to accept.') %}<form method="post" action="{{ url_for('portal.quotes_request_extend', request_id=r.id) }}" onsubmit="var k=this.querySelector('button.x-btn');k.disabled=true">
+        {{ x.fld('Valid until', 'valid_until', more_time, 'The new last day to accept.', 'date', attrs='required min="' ~ today.isoformat() ~ '"') }}<div class="x-row"><button class="x-btn" data-tip="{{ 'Sends the buyer the new date.' if sent_q else 'Changes the date here.' }}">Extend</button></div></form>{% endcall %}{% endif %}
+    {% elif stage == 'won' %}{{ order_box() }}
+    {% elif stage == 'approve' %}
+      {% call x.sec('Other', 'For when you don’t want your AI Agent’s quotation.') %}
+        <a class="x-btn" style="justify-content:center" href="{{ url_for('portal.quotes_request_edit', request_id=r.id) }}" data-tip="Change what the buyer asked for or their details.">Edit the request</a>
+        <button type="button" class="x-btn" data-open="mSent" data-tip="Records a quotation you sent yourself.">I sent it another way</button>
+        <a class="x-btn" style="justify-content:center" href="{{ url_for('portal.quotes_request_close', request_id=r.id) }}" data-tip="Closes this request. You pick a reason.">Not quoting</a>{% endcall %}
+    {% endif %}
     </div>
   </div>
 </div>
@@ -319,59 +234,36 @@
     <div class="qt-small">The deal moves to Proposal sent on the Sales Pipeline with this value. Your automatic follow-ups for that stage start, if you have them.</div>
     {% if in_hs %}<div class="qt-small">PhiXtra finds this quote in your HubSpot. When its deal is Closed won in HubSpot, this becomes Won by itself.</div>{% endif %}
     {% if in_xero %}<div class="qt-small">PhiXtra finds this quote in your Xero and checks it's for this buyer. When it's marked Accepted or Declined in Xero, the deal becomes Won or Lost by itself.</div>{% endif %}
-    <div class="qt-btns"><button class="qt-btn ok" {% if in_xero %}onclick="var b=this;setTimeout(function(){if(b.form.checkValidity()){b.disabled=true;b.textContent='Checking Xero…';}},0)"{% endif %}>Save</button><button type="button" class="qt-btn" data-close>Cancel</button></div>
+    <div class="qt-btns"><button class="x-btn x-pri" {% if in_xero %}onclick="var b=this;setTimeout(function(){if(b.form.checkValidity()){b.disabled=true;b.textContent='Checking Xero…';}},0)"{% endif %}>Save</button><button type="button" class="x-btn" data-close>Cancel</button></div>
   </form>
 </div>
 
-{# ── Won ── #}
-<div class="qt-modal" id="mWon" role="dialog" aria-modal="true" aria-labelledby="mWonT">
-  <form class="qt-card" method="post" action="{{ url_for('portal.quotes_request_won', request_id=r.id) }}">
-    <h2 id="mWonT">Won · R-{{ r.ref_no }} · {{ buyer }}</h2>
-    <div class="qt-f">
-      <label class="wide">Order value ({{ cur_sign(cur) }}) <input name="value" inputmode="decimal" value="{{ '%.2f'|format(r.quote_value) if r.quote_value else '' }}"></label>
-      <label class="wide">Their order number or a note <input name="note" maxlength="300" placeholder="Optional"></label>
-    </div>
-    <div class="qt-btns"><button class="qt-btn ok">Mark Won</button><button type="button" class="qt-btn" data-close>Cancel</button></div>
-  </form>
-</div>
 
-{# ── Lost / Not quoting ── #}
-{% for mid, title, reasons, btn in [('mLost', 'Lost', lost_reasons, 'Mark Lost'), ('mNotQuoted', 'Not quoting', not_quoted_reasons, 'Close request')] %}
-<div class="qt-modal" id="{{ mid }}" role="dialog" aria-modal="true" aria-labelledby="{{ mid }}T">
-  <form class="qt-card" method="post" action="{{ url_for('portal.quotes_request_close', request_id=r.id) }}">
-    <h2 id="{{ mid }}T">{{ title }} · R-{{ r.ref_no }} · {{ buyer }}</h2>
-    <label class="qt-fl">Why?
-      <select name="reason" required onchange="this.form.querySelector('.oth').style.display = this.value === 'Other' ? '' : 'none'">
-        <option value="">Choose a reason</option>
-        {% for x in reasons %}<option>{{ x }}</option>{% endfor %}<option>Other</option></select></label>
-    <label class="qt-fl oth" style="display:none">Other reason <input name="reason_other" maxlength="200"></label>
-    {% if mid == 'mLost' %}<div class="qt-small">The deal is marked Lost on the Sales Pipeline and its follow-ups stop.</div>
-    {% else %}<div class="qt-small">Only this request is closed. The lead stays as it is.</div>{% endif %}
-    <div class="qt-btns"><button class="qt-btn bad">{{ btn }}</button><button type="button" class="qt-btn" data-close>Cancel</button></div>
-  </form>
-</div>
-{% endfor %}
-
+{{ x.js() }}
 <script>
 (function(){
-  document.querySelectorAll('[data-open]').forEach(function(b){
-    b.addEventListener('click', function(){ var m = document.getElementById(b.dataset.open); m.classList.add('open'); var f = m.querySelector('input,select'); if (f) f.focus(); });
-  });
-  document.querySelectorAll('.qt-modal').forEach(function(m){
-    m.addEventListener('click', function(e){ if (e.target === m || e.target.hasAttribute('data-close')) m.classList.remove('open'); });
-  });
+  document.querySelectorAll('[data-open]').forEach(function(k){ k.addEventListener('click', function(){ var m = document.getElementById(k.dataset.open); m.classList.add('open'); var f = m.querySelector('input,select'); if (f) f.focus(); }); });
+  document.querySelectorAll('.qt-modal').forEach(function(m){ m.addEventListener('click', function(e){ if (e.target === m || e.target.hasAttribute('data-close')) m.classList.remove('open'); }); });
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape') document.querySelectorAll('.qt-modal.open').forEach(function(m){ m.classList.remove('open'); }); });
-  var txt = {{ lines_text|tojson }};
-  document.getElementById('copyLines').addEventListener('click', function(){
-    var msg = document.getElementById('copyMsg');
-    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function(){
-      msg.textContent = 'Copied. Paste into a spreadsheet, an email or your quoting software.';
-    }, function(){
-      var t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select();
-      try { document.execCommand('copy'); msg.textContent = 'Copied.'; } catch (e) { msg.textContent = 'Copy didn\'t work in this browser: use Download Excel.'; }
-      t.remove();
-    });
-  });
+  function copy(k, txt, ok) { (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(ok, function(){ prompt('Copy this:', txt); }); }
+  var o = document.getElementById('copyOnline'); if (o) o.addEventListener('click', function(){ copy(o, o.dataset.url, function(){ o.textContent = 'Copied'; setTimeout(function(){ o.textContent = 'Copy link'; }, 1500); }); });
+  var c = document.getElementById('copyLines'); if (c) c.addEventListener('click', function(){ copy(c, {{ lines_text|tojson }}, function(){ document.getElementById('copyMsg').textContent = 'Copied.'; }); });
+  var f = document.getElementById('npForm'), out = document.getElementById('npOut');
+  if (f) {
+    var W = {{ (answer_words or {})|tojson }};
+    var and = function (a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] };
+    var draw = function () { if (!out) return; var yes = [], no = [];
+      f.querySelectorAll('input[type=radio]:checked').forEach(function (i) { (i.value === 'yes' ? yes : no).push(i.dataset.np) });
+      var hi = W.first ? ', ' + W.first : '', note = f.note.value.trim().replace(/\s+/g, ' '), s = [];
+      if (yes.length) s.push('Good news' + hi + ': we can offer ' + and(yes) + '.');
+      if (no.length) s.push((yes.length ? '' : 'Thanks for waiting' + hi + '. ') + 'We don’t offer ' + and(no) + '.');
+      if (note) s.push(/[.!?]$/.test(note) ? note : note + '.');
+      if (no.length && (W.others || yes.length)) s.push('Would you like a quotation for the rest without ' + (no.length === 1 ? 'it' : 'them') + '?');
+      else if (yes.length) s.push('We’re preparing your quotation.' + (W.when ? ' You’ll have it ' + W.when + '.' : ''));
+      out.textContent = s.join(' ') };
+    f.addEventListener('input', draw); f.addEventListener('change', draw); draw();
+    f.addEventListener('submit', function(){ var k = f.querySelector('button.x-pri'); setTimeout(function(){ k.disabled = true; k.textContent = 'Sending…'; }, 0); });
+  }
 })();
 </script>
 {% endblock %}

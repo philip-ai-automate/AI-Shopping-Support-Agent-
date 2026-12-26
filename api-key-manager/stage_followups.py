@@ -39,13 +39,14 @@ from db import get_db_connection
 # Enquiry to order (9 Dec 2026): Lead → Quote requested → Quote sent → Due again.
 # new_lead / contacted / negotiating were merged into the new steps.
 STAGES = ["lead", "qualified", "proposal_sent", "due_again"]
-REMIND_ONLY = {"new_lead"}
+REMIND_ONLY = {"new_lead", "due_again"}   # no message to the customer: the team is reminded
+ORDER_AGAIN_DAYS = 90                     # starting point: days after the last order
 STOP_WORDS = ("won", "lost", "dropped", "not_a_fit")
 STAGE_WHEN = {    # what the customer did before going quiet (the "Follow-up starts when…" column)
     "lead": "Asked about a product or service",
     "qualified": "Asked for a quote",
     "proposal_sent": "A quote or proposal was sent",
-    "due_again": "A past customer is due to order again (their usual time between orders has passed)",
+    "due_again": "The number of days since their last order has passed",
 }
 APPROVERS = [("assigned", "The person the opportunity is assigned to"), ("owner", "The owner"), ("either", "Either of them")]
 AFTER_LAST = [("keep", "Keep the opportunity open and tell the person it is assigned to"), ("lost", "Move the opportunity to Lost")]
@@ -67,8 +68,8 @@ SIG_MODES = [("each", "Each person's own"), ("one", "One signature for the whole
 # PhiXtra-written goals. One starting setup for every business: which stages
 # follow up and when. Your AI Agent works out each follow-up itself from the
 # conversation, the stage and the business's own information.
-_DEFAULT_STAGES = {"lead": {"on": True, "days": [1, 3, 7]}, "qualified": {"on": True, "days": [2, 4, 7]},
-                   "proposal_sent": {"on": True, "days": [2, 4, 7]}, "due_again": {"on": True, "days": [1, 3, 7]}}
+_DEFAULT_STAGES = {"lead": {"on": True, "days": [1, 3, 7]}, "qualified": {"on": True, "days": [1, 3, 7]},
+                   "proposal_sent": {"on": True, "days": [2, 5, 8]}, "due_again": {"on": True, "days": [ORDER_AGAIN_DAYS]}}
 DEFAULT_PRESET = "default"
 MAX_NOTE = 1000
 
@@ -113,6 +114,10 @@ def ensure_tables():
                        VALUES (%s,'Every business','',0,%s,'{}'::jsonb,'[]'::jsonb,'Seeded by PhiXtra')
                        ON CONFLICT (key) DO NOTHING""",
                     (DEFAULT_PRESET, json.dumps(_DEFAULT_STAGES)))
+        # RFQ Agent merge (26 Dec 2026): the starting days changed, once, for
+        # businesses that haven't chosen their own.
+        cur.execute("""UPDATE sfu_presets SET stages=%s, updated_at=NOW() WHERE key=%s AND stages->'due_again'->'days' = '[1, 3, 7]'""",
+                    (json.dumps(_DEFAULT_STAGES), DEFAULT_PRESET))
         # The old ready-made business types (B2B supplier, Shop, Services) are retired.
         cur.execute("UPDATE sfu_presets SET active=FALSE WHERE key <> %s AND active", (DEFAULT_PRESET,))
         conn.commit()
@@ -144,14 +149,14 @@ def preset(key: str = None) -> dict:
         or (ps[0] if ps else {"key": DEFAULT_PRESET, "label": "", "stages": {}, "guides": {}, "samples": []})
 
 
-def _days(raw, n_max=MAX_STEPS) -> list:
+def _days(raw, n_max=MAX_STEPS, top=60) -> list:
     out = []
     for d in (raw or [])[:n_max]:
         try:
             d = int(d)
         except (TypeError, ValueError):
             continue
-        if 1 <= d <= 60:
+        if 1 <= d <= top:
             out.append(d)
     out = sorted(set(out))
     return out
@@ -164,7 +169,12 @@ def clean_stage(raw: dict, base: dict, stage: str) -> dict:
     base = base or _DEFAULT_STAGES.get(stage) or {"on": False, "days": [1, 3, 7]}
     on = bool(raw.get("on", base.get("on")))
     days = _days(raw.get("days")) or _days(base.get("days")) or ([1] if stage in REMIND_ONLY else [1, 3, 7])
-    if stage in REMIND_ONLY:
+    if stage == "due_again":
+        # One number: days after the last order. A list of days is the old kind of
+        # setting (days of quiet at this stage), so it starts again from 90.
+        own = raw.get("days") if isinstance(raw.get("days"), list) and len(raw.get("days")) == 1 else base.get("days")
+        days = (_days(own, 1, 730) if isinstance(own, list) and len(own) == 1 else []) or [ORDER_AGAIN_DAYS]
+    elif stage in REMIND_ONLY:
         days = days[:1]
     return {"on": on, "days": days}
 

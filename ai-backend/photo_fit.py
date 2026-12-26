@@ -445,7 +445,7 @@ def give_up(fit: dict) -> tuple:
     lines = ["[System note: You asked the customer about the items in their photos and checked in once, with no "
              "answer. Write ONE short message that goes ahead:"]
     lines += _choice_lines(fit, ev)
-    lines.append("End by saying you'll get their quotation ready, and the team will check it and send it over. "
+    lines.append("End by saying you are preparing their quotation, with the time given under FOR EVERY QUOTATION REQUEST. "
                  "This is the normal process for photo enquiries, NOT a hand-over: keep needs_handoff false.")
     return fit, " ".join(lines) + "]"
 
@@ -665,8 +665,8 @@ def _note(fit: dict, ev: dict, other_question: bool, touched: bool) -> str:
         lines.append("- They also asked or said something else: answer it.")
     if settled(fit) and not any(i["state"] == "held" for i in fit["items"]):
         # 22 Dec 2026: not while an item is still on hold (the customer still owes a detail)
-        lines.append("Every item is now settled. End by saying that's everything you need: you'll get their "
-                     "quotation ready, and the team will check it and send it over.")
+        lines.append("Every item is now settled. End by saying that's everything you need: "
+                     "you are preparing their quotation, with the time given under FOR EVERY QUOTATION REQUEST.")
     if settled(fit) or any(e in ("choice", "unknown_left", "retype_team") for e in ev.values()):
         lines.append("This is the normal process for photo enquiries, NOT a hand-over: keep needs_handoff false.")
     return " ".join(lines) + "]"

@@ -301,13 +301,16 @@ def go_live():
     customer, tenant_id, err = _guard()
     if err:
         return err
+    # Set up quotations, step 2, sends this form too and gets the person back there.
+    here = url_for("portal.rfq_setup")
+    after, again = [v if (v := request.form.get(k) or "").startswith(here + "?step=") else "" for k in ("next", "back")]
     link = H.active_link(tenant_id)
     if not link:
         return redirect(url_for("hubspot.page"))
     fmap, problem = HM.clean_map(tenant_id, request.form, HM.M.fields(tenant_id, HM.OBJ))
     if problem:
         flash(problem, "warning")
-        return redirect(url_for("hubspot.page", fields=1) + "#fields")
+        return redirect(again + "&src=hubspot" if again else url_for("hubspot.page", fields=1) + "#fields")
     was = (link.get("settings") or {}).get("products_from") == "hubspot"
     try:
         got = HM.go_live(tenant_id, fmap, _current_actor(customer)["label"])
@@ -315,13 +318,13 @@ def go_live():
         print(f"⚠️ hubspot go live {tenant_id}:", e)
         why = str(e).replace(" PhiXtra is trying again.", "") if isinstance(e, H.HubSpotError) else "Something went wrong."
         flash(f"{why} Nothing was changed. Please press the button again.", "danger")
-        return redirect(url_for("hubspot.page", fields=1) + "#fields")
+        return redirect(again + "&src=hubspot" if again else url_for("hubspot.page", fields=1) + "#fields")
     if got.get("waiting"):
         flash("Saved. PhiXtra is still reading your products. They go live when it has finished.", "success")
     else:
         flash("Saved. Your products now use these fields." if was else
               "Your HubSpot products are live. PhiXtra follows every change you make in HubSpot by itself.", "success")
-    return redirect(url_for("hubspot.page") + "#products")
+    return redirect(after or url_for("hubspot.page") + "#products")
 
 
 @hubspot_bp.route("/integrations/hubspot/connect", methods=["GET"])

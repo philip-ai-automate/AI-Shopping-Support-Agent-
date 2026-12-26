@@ -982,19 +982,6 @@ def _chat(req: ChatRequest):
     except Exception as _rfq_err:
         print("⚠️ rfq addon:", _rfq_err)
 
-    # RFQ Agent › Settings (18 Dec 2026): the AI Agent sends made-to-order quotations
-    # itself when the business chose it and every check is met (rfq_send_ai.py).
-    _rsa_turn = None
-    if _gr_rfq:
-        try:
-            import rfq_send_ai as _rsa
-            _rsa_turn = None if _on_hold else _rsa.for_turn(int(tenant_id), str(session_id), req.message or "")
-            if _rsa_turn:
-                _gr_rfq += _rsa_turn["text"]          # added to the instruction after block 15 (below)
-                system_prompt = _rsa.swap(system_prompt)   # "the team checks the quotation" → the AI Agent sends it
-        except Exception as _rsa_err:
-            print("⚠️ rfq AI send:", _rsa_err)
-
     # Discounts in Chat (11 Nov 2026): Shopify Retail businesses that switched
     # it on — the AI Agent may give one single-use code inside their rules.
     # Website chat only for now (not WhatsApp / Chatwoot).
@@ -1083,8 +1070,6 @@ def _chat(req: ChatRequest):
     import guardrail as _gr
     _gr_mode = _gr.mode()
     _gr_on = _gr_mode == "on" and not str(session_id).startswith("cw-")
-    if _rsa_turn and not _gr_on:
-        system_prompt += _rsa_turn["text"]
     _gr_held = False
     _gr_facts, _gr_statuses = None, []
     if _gr_on:
@@ -1302,11 +1287,14 @@ def _chat(req: ChatRequest):
         system_prompt += _gr.status_block(_gr_statuses)
         if _gr_rfq:
             # Autonomous RFQ Agent (17 Dec 2026): the narrow exception to the rules just added
-            system_prompt += (_rsa.swap(_rfqn.AFTER_RULES) if _rsa_turn else _rfqn.AFTER_RULES)
-            if _rsa_turn:
-                system_prompt += "\n" + _rsa_turn["text"].strip("\n")   # AI sends made-to-order quotations
+            system_prompt += _rfqn.AFTER_RULES
+        if _qpart["text"] and not _on_hold:
+            system_prompt += _qp.NO_PRICE
+            _gr_facts.verify_ok = True      # "I need to verify it with the team first": the owner's wording, not a hand-over
         print(f"   🛡️ guardrail statuses: {[(x['name'], x['status']) for x in _gr_statuses]}")
     elif _engines is not None:
+        if _qpart["text"] and not _on_hold:
+            system_prompt += _qp.NO_PRICE
         # Website information goes straight to the AI. Only products go
         # through the relevance check, so wrong product cards stay out.
         _kept_products = _engines["product_chunks"]
@@ -1901,8 +1889,6 @@ def _chat(req: ChatRequest):
         except Exception as _gr_sh_err:
             print("⚠️ guardrail shadow:", _gr_sh_err)
 
-    if _rsa_turn and _rsa_turn.get("confirmed") and not _gr_held:
-        _rsa.fire(int(tenant_id), str(session_id))      # the quotation follows in a separate message
         response["rfq_sending"] = True                   # the test chat then waits for that message
 
     return response

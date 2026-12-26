@@ -1,0 +1,38 @@
+{% extends "portal/base.html" %}
+{% import "portal/_rx.html" as x %}
+{% block title %}Reminder wording — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-wide{% endblock %}
+{% block head %}{% include "portal/_rx_css.html" %}{% endblock %}
+{% block content %}
+{# RFQ Agent merge, 26 Dec 2026 (mock-up VZKJdNtoNSPKM3gGzSdVKB, Reminder wording). #}
+<div class="rx"><form method="post" id="fw">
+<div class="x-ph"><a class="x-lk x-bk" href="{{ url_for('portal.follow_up_settings') }}" data-tip="Back without saving.">‹ Follow-up settings</a>
+<div class="x-pt"><h1>Reminder wording</h1><p class="x-sub">Sent after a quotation, when the buyer hasn’t answered. Your approval of the quotation covers these.</p></div>
+<div class="x-row x-act">{% if can_edit %}<button class="x-btn x-pri" data-tip="Used from the next reminder.">Save wording</button>{% endif %}</div></div>
+<fieldset {{ 'disabled' if not can_edit }}><div class="x-two"><div class="x-col" style="flex:1 1 400px">
+{% call x.sec('Your three reminders', 'The words in brackets are filled in for each buyer.') %}
+{% for i in range(3) %}{{ x.area('Day ' ~ days[i] if i < days|length else 'Reminder ' ~ (i + 1) ~ ' (no day set)', 'text_' ~ i, s.texts[i], ['The first reminder.', 'The second reminder.', 'The third reminder.'][i], 3, '', 'maxlength="700"') }}{% endfor %}
+{% endcall %}</div>
+<div class="x-col" style="flex:1 1 340px">{% call x.sec('What the buyer sees', 'With Daniel’s details filled in.') %}<div class="x-chat" id="fwp" aria-live="polite"></div>{% endcall %}</div></div></fieldset></form></div>
+<script>
+(function () {
+  var v = {{ sample|tojson }}, box = document.getElementById('fwp')
+  function show() {
+    box.textContent = ''
+    for (var i = 0; i < 3; i++) {
+      var t = document.getElementById('x-text_' + i).value.trim(); if (!t) continue
+      var d = document.createElement('div'); d.className = 'x-out'
+      t.split(/(\{\{.*?\}\})/).forEach(function (p) {
+        var m = p.match(/^\{\{\s*(.*?)\s*\}\}$/), n
+        if (m && m[1] === 'Quote Link') { n = document.createElement('span'); n.className = 'x-u'; n.textContent = v[m[1]] }
+        else n = document.createTextNode(m && v[m[1]] !== undefined ? v[m[1]] : p)
+        d.appendChild(n)
+      })
+      box.appendChild(d)
+    }
+  }
+  document.getElementById('fw').addEventListener('input', show); show()
+})()
+</script>
+{{ x.js() }}
+{% endblock %}

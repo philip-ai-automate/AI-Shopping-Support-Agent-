@@ -31,6 +31,7 @@ from datetime import date, datetime, timedelta, time as dtime
 import psycopg2.extras
 
 from db import get_db_connection
+import quote_time
 
 STATUSES = [("to_quote", "To quote"), ("quote_sent", "Quote sent"), ("won", "Won"), ("lost", "Lost")]
 STATUS_WORDS = dict(STATUSES)
@@ -48,22 +49,31 @@ TARGETS = [("30m", "30 minutes"), ("1h", "1 hour"), ("2h", "2 hours"), ("4h", "4
            ("same_day", "The same working day"), ("next_day", "By the end of the next working day")]
 TARGET_HOURS = {"30m": 0.5, "1h": 1, "2h": 2, "4h": 4}
 # Not quoting a request (it never reached the buyer as a quotation).
-NOT_QUOTED_REASONS = ["Out of stock", "Not a product we sell", "Order too small", "Can't deliver there",
-                      "Buyer stopped answering", "Duplicate request"]
-LOST_REASONS = ["Price too high", "Bought elsewhere", "Delivery time too long", "Delivery cost too high",
-                "No longer needed", "No answer"]
-MAX_LINES = 200
+NOT_QUOTED_REASONS = [("Out of stock", "You can\u2019t get it in time."), ("We don\u2019t offer it", "It isn\u2019t one of your products or services."),
+                      ("Order too small", "Below what you quote for."), ("Can\u2019t deliver there", "Outside where you deliver."),
+                      ("Buyer stopped answering", "They didn\u2019t give the details."), ("Duplicate request", "You already have it."),
+                      ("Something else", "Write it below.")]
+# After a quotation (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB, screen request-close).
+LOST_REASONS = [("Price too high", "The buyer found it too expensive."), ("Bought elsewhere", "They chose another supplier."),
+                ("No longer needed", "The job changed or stopped."), ("We can\u2019t supply it", "You don\u2019t offer it or can\u2019t deliver in time."),
+                ("Something else", "Write it below.")]
+MAX_LINES = 1000
 STAGE_AFTER_PROPOSAL = ("proposal_sent", "negotiating")
 ACTIVE = ("to_quote", "quote_sent")
 MAX_PDF = 10 * 1024 * 1024
 
 DEFAULTS = {
-    "target": "1h",
+    "target": "1h",             # saved before 26 Dec 2026; used until an approval time is saved
+    # RFQ Agent merge (26 Dec 2026): how long the team needs to approve, in minutes of working
+    # time (None = not set yet), and who is asked first and second (person keys).
+    "approve_mins": None, "approve_first": "", "approve_backup": "",
+    "setup_done": False, "setup_step": 1,      # Set up quotations (quote_setup.py)
+    # The buyer can't say which one they need (one choice for every product, 26 Dec 2026):
+    # "wait" | "both"; "" = not chosen here yet, the choice saved per category still counts.
+    "if_unknown": "",
     "work_start": "08:00", "work_end": "18:00",
     "software": "",
     "alert_new": True,          # tell the salesperson when a request is handed to them
-    "alert_due": True,          # ask the salesperson "did you send it?" when the time is up
-    "alert_manager": True,      # tell the account owner one hour after that
     # How the business makes quotations (Part A, 31 Oct 2026): "own" software
     # (Copy lines / Download Excel + Quote sent) or "phixtra" (PhiXtra quotations).
     # Core flow (user design 22 Dec 2026, mock-up H14dz3wnaAN2PN7JL73Qc9): your AI Agent
@@ -83,10 +93,6 @@ DEFAULTS = {
     # AI Agent quotation draft (2026-11-10): starting value only, each business
     # switches it in Quotation settings › General.
     "ai_draft": True,
-    # Approvals (2026-11-10): every rule off until the business ticks it.
-    "appr_amount_on": False, "appr_amount": None,
-    "appr_disc_on": False, "appr_disc": None,
-    "appr_new_buyer": False,
 }
 WEBSITE_PRICES = [("list_estimate", "List prices and an estimate"), ("estimate", "An estimate only"),
                   ("none", "No prices (\"Price on your quotation\")")]
@@ -230,6 +236,14 @@ def _clean_settings(raw: dict) -> dict:
     raw = raw or {}
     if raw.get("target") in dict(TARGETS):
         s["target"] = raw["target"]
+    try:
+        m = int(float(raw.get("approve_mins") or 0))
+    except (TypeError, ValueError):
+        m = 0
+    s["approve_mins"] = m if quote_time.MIN_MINS <= m <= quote_time.MAX_MINS else None
+    s["setup_step"] = raw["setup_step"] if raw.get("setup_step") in (1, 2, 3, 4) else 1
+    for k in ("approve_first", "approve_backup"):
+        s[k] = str(raw.get(k) or "") if re.match(r"^(team|owner):\d+$", str(raw.get(k) or "")) else ""
     for k in ("work_start", "work_end"):
         if isinstance(raw.get(k), str) and _HHMM.match(raw[k].strip()):
             s[k] = raw[k].strip()
@@ -240,18 +254,12 @@ def _clean_settings(raw: dict) -> dict:
     # maker stays "phixtra" whatever was saved before 22 Dec 2026 (see DEFAULTS).
     if raw.get("draft_in") in ("phixtra", "hubspot", "xero"):
         s["draft_in"] = raw["draft_in"]
+    if raw.get("if_unknown") in ("wait", "both"):
+        s["if_unknown"] = raw["if_unknown"]
     if raw.get("website_prices") in dict(WEBSITE_PRICES):
         s["website_prices"] = raw["website_prices"]
-    for k, hi in (("appr_amount", 1e12), ("appr_disc", 100)):
-        if k in raw:
-            try:
-                v = raw[k]
-                n = None if v in (None, "") else float(str(v).replace(",", "").replace("%", "").strip())
-                s[k] = n if n is None or 0 <= n <= hi else s[k]
-            except (TypeError, ValueError):
-                pass
-    for k in ("alert_new", "alert_due", "alert_manager", "website_on", "online_link", "online_accept", "online_open_alert",
-              "ai_draft", "appr_amount_on", "appr_disc_on", "appr_new_buyer"):
+    for k in ("alert_new", "website_on", "online_link", "online_accept", "online_open_alert",
+              "ai_draft", "setup_done"):
         if k in raw:
             v = raw[k]
             s[k] = v is True or v in ("1", "true", "on")
@@ -267,7 +275,9 @@ def settings(tenant_id) -> dict:
         r = cur.fetchone()
     finally:
         cur.close(); conn.close()
-    return _clean_settings((r or {}).get("settings") or {})
+    s = _clean_settings((r or {}).get("settings") or {})
+    s["_tenant"] = int(tenant_id)          # for due_at (the working hours come from Set up your AI Agent)
+    return s
 
 
 def save_settings(tenant_id, raw: dict, by_label: str = "") -> dict:
@@ -312,35 +322,11 @@ def _hm(v: str) -> dtime:
     return dtime(int(h), int(m))
 
 
-def _next_working_start(t: datetime, ws: dtime, we: dtime) -> datetime:
-    """t itself if inside working hours, else the next working-day start."""
-    while True:
-        if t.weekday() < 5:
-            if t.time() < ws:
-                return t.replace(hour=ws.hour, minute=ws.minute, second=0, microsecond=0)
-            if t.time() < we:
-                return t
-        t = (t + timedelta(days=1)).replace(hour=ws.hour, minute=ws.minute, second=0, microsecond=0)
-
-
-def due_at(created: datetime, s: dict, tz) -> datetime:
-    """When the quotation should be sent, counting working hours only
-    (Mon–Fri, the business's own hours and time zone)."""
-    ws, we = _hm(s["work_start"]), _hm(s["work_end"])
-    t = _next_working_start(created.astimezone(tz), ws, we)
-    if s["target"] in TARGET_HOURS:
-        left = timedelta(hours=TARGET_HOURS[s["target"]])
-        while True:
-            end = t.replace(hour=we.hour, minute=we.minute, second=0, microsecond=0)
-            if t + left <= end:
-                return t + left
-            left -= end - t
-            t = _next_working_start(end + timedelta(minutes=1), ws, we)
-    end_today = t.replace(hour=we.hour, minute=we.minute, second=0, microsecond=0)
-    if s["target"] == "same_day":
-        return end_today
-    nxt = _next_working_start(end_today + timedelta(minutes=1), ws, we)
-    return nxt.replace(hour=we.hour, minute=we.minute, second=0, microsecond=0)
+def due_at(created: datetime, s: dict, tz=None) -> datetime:
+    """When the quotation should be with the buyer: the approval time, counted in the
+    working hours from Set up your AI Agent (quote_time.py, 26 Dec 2026)."""
+    r = quote_time.rules(s["_tenant"]) if s.get("_tenant") else quote_time.from_settings(s)
+    return quote_time.due(r, created)
 
 
 def time_left(r: dict, now: datetime) -> dict:
@@ -509,6 +495,9 @@ def products_for(tenant_id: int, ids=None) -> dict:
                 import price_tiers
                 r["tiers"] = price_tiers.of({"attributes": attrs})
             sku = ""
+            if not ref:                             # added by hand: its own SKU and order-size prices (26 Dec 2026)
+                import price_tiers, product_hand
+                r["tiers"], sku = price_tiers.of({"attributes": attrs}), product_hand.sku({"attributes": attrs})
             if ref.startswith("hubspot:"):
                 try:
                     sku = json.loads(attrs or "{}").get("hubspot_sku") or ""
@@ -1735,7 +1724,7 @@ def _qty_to_quote(tenant_id: int, request_id: int, keys: list) -> dict:
         res = _qq.change_quantities(tenant_id, request_id, keys, AUTO_ACTOR)
         if res.get("changed"):
             import quote_ai_send as _qas
-            _qas.after_draft(tenant_id, res["qid"], get(tenant_id, request_id), force_rfq=True)
+            _qas.after_draft(tenant_id, res["qid"], get(tenant_id, request_id))
         return res
     except Exception as e:
         print(f"⚠️ new quantity → quotation request={request_id}:", e)
@@ -1773,7 +1762,7 @@ def _option_to_quote(tenant_id: int, request_id: int, lines: list):
         qid = _qq.choose_options(tenant_id, request_id, lines, AUTO_ACTOR)
         if qid:
             import quote_ai_send as _qas
-            _qas.after_draft(tenant_id, qid, get(tenant_id, request_id), force_rfq=True)
+            _qas.after_draft(tenant_id, qid, get(tenant_id, request_id))
     except Exception as e:
         print(f"⚠️ option → quotation request={request_id}:", e)
 
@@ -1791,7 +1780,7 @@ def _photo_lines_to_quote(tenant_id: int, request_id: int, lines: list, sent: bo
             q = _qq.get(tenant_id, res["qid"])
             st = ((q.get("data") or {}).get("approval") or {}).get("status")
             if res.get("new_version") or st not in ("asked",):
-                _qas.after_draft(tenant_id, res["qid"], get(tenant_id, request_id), force_rfq=True)
+                _qas.after_draft(tenant_id, res["qid"], get(tenant_id, request_id))
             elif settings(tenant_id).get("draft_in") == "hubspot":
                 import hubspot_link as _H        # already waiting for approval: only the HubSpot draft follows
                 if _H.active_link(tenant_id):
@@ -1804,17 +1793,8 @@ def _photo_lines_to_quote(tenant_id: int, request_id: int, lines: list, sent: bo
         print(f"⚠️ photo lines → quotation request={request_id}:", e)
 
 
-def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, source_key: str,
-                previous_keys: list = None):
-    """Image to Quotation phase 4 (13 Dec 2026): the items settled from the
-    customer's photos become lines of the customer's quote request, each
-    with its "Based on" in the note. lines_in: [{product, qty, note, free}];
-    previous_keys: the keys of the lines this photo set put in before
-    (replaced, not doubled). Returns {"id", "ref", "action", "keys"} or None."""
-    if not allowed(tenant_id) or not lines_in:
-        return None
-    ensure_tables()
-    products = products_for(tenant_id)
+def photo_rows(lines_in: list, products: dict) -> list:
+    """Request lines from what was settled in a photo set (photo_fit.quote_lines)."""
     lines = []
     for ln in lines_in[:MAX_LINES]:
         p = None if ln.get("free") else match_product(ln.get("product"), products)
@@ -1840,6 +1820,20 @@ def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, sour
                                    "details": {str(k)[:60]: str(v)[:80] for k, v in (o.get("details") or {}).items()}}
                                   for o in ln["options"][:6] if isinstance(o, dict)]
         lines.append(row)
+    return lines
+
+
+def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, source_key: str,
+                previous_keys: list = None):
+    """Image to Quotation phase 4 (13 Dec 2026): the items settled from the
+    customer's photos become lines of the customer's quote request, each
+    with its "Based on" in the note. lines_in: [{product, qty, note, free}];
+    previous_keys: the keys of the lines this photo set put in before
+    (replaced, not doubled). Returns {"id", "ref", "action", "keys"} or None."""
+    if not allowed(tenant_id) or not lines_in:
+        return None
+    ensure_tables()
+    lines = photo_rows(lines_in, products_for(tenant_id))
     key = lambda ln: ln.get("product_id") or (ln.get("name") or "").strip().lower()   # noqa: E731
     gone = set(previous_keys or [])
     keys = [key(ln) for ln in lines]
@@ -2034,7 +2028,9 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
         r = dict(r, items=[it for it in r["items"] if not is_unavailable(it.get("product"), products, off)])
     # A product that became unavailable, or that the customer already swapped or left out, stays as settled.
     import quote_unavailable
-    items, kept = quote_unavailable.keep(tenant_id, lead_id, r["items"], products, bool(r.get("new_requirement")), source_key)
+    import quote_questions
+    items, kept = quote_unavailable.keep(tenant_id, lead_id, quote_questions.keep_out(tenant_id, lead_id, r["items"]), products,
+                                         bool(r.get("new_requirement")), source_key)
     lines = lines_from_items(items, products)
     have = {ln.get("product_id") for ln in lines}
     kept = [dict(ln) for ln in kept if ln["product_id"] not in have]
@@ -2505,7 +2501,9 @@ def undo_ai(tenant_id: int, request_id: int, actor: dict) -> tuple:
                     cur.execute("""INSERT INTO merchant_pipeline_stage_history (lead_id, from_stage, to_stage, changed_by, notes)
                                    VALUES (%s,'won',%s,%s,%s)""", (lead["id"], a.get("lead_stage") or "proposal_sent",
                                                                   actor["label"][:200], note))
-        if a.get("via") == "online":
+        if a.get("via") == "team":
+            _event(cur, request_id, "Undo: it was marked accepted by your team. Back to Sent.", actor["label"])
+        elif a.get("via") == "online":
             _event(cur, request_id, f"Undo: the buyer's online answer ({ANSWER_WORDS[a['answer']]}) was undone. "
                                     "Back to Quote sent.", actor["label"])
         else:
@@ -2555,7 +2553,10 @@ def _expiry_once():
     it twice. On the day after: ask them to extend it or close it as Lost
     (PhiXtra never extends a price by itself)."""
     import auto_followups as _af
+    import quote_reminders as _QM      # 26 Dec 2026: Follow-up settings hold the switch and the days
+    import stage_followups as _SF
     from team_performance import tz_for
+    _QM.ensure_tables()
     conn, cur = _db()
     try:
         # Only quotes due a message today: expired in the last week, or about
@@ -2564,6 +2565,7 @@ def _expiry_once():
         cur.execute(f"""SELECT {_LIST_COLS} FROM quote_requests q WHERE q.status='quote_sent' AND q.quote_valid_until IS NOT NULL
                           AND (q.quote_valid_until BETWEEN CURRENT_DATE - 8 AND CURRENT_DATE
                                OR abs((q.quote_valid_until - CURRENT_DATE) - COALESCE(
+                                    (SELECT (m.data->>'warn_days')::int FROM quote_reminders m WHERE m.tenant_id=q.tenant_id),
                                     (SELECT r.days FROM followup_rules r WHERE r.tenant_id=q.tenant_id
                                         AND r.trigger='quote_expiring' ORDER BY r.enabled DESC, r.position, r.id LIMIT 1),
                                     3)) <= 1)
@@ -2572,15 +2574,15 @@ def _expiry_once():
     finally:
         cur.close(); conn.close()
     before = {}   # tenant_id → (days, rule switched on AND able to act)
-
     def _before(tid):
         if tid not in before:
             r = _af.quote_rule(tid, "quote_expiring")
-            works = bool(r and r.get("enabled"))
+            # The rules only run for a business without follow-up settings of its own (run_rules).
+            works = bool(r and r.get("enabled")) and not _SF.settings(tid)["saved"]
             if works and r.get("do_what") != "remind":
                 works = bool(r.get("sequence_id")) and _seq_exists(tid, r["sequence_id"])
-            before[tid] = (int(r["days"]) if r and r.get("days") is not None
-                           else _af.QUOTE_RULE_DEFAULT_DAYS["quote_expiring"], works)
+            s = _QM.settings(tid)
+            before[tid] = (s["warn_days"] if s["warn_on"] else -1, works)
         return before[tid]
 
     def _rule_covers(q):
@@ -2637,7 +2639,7 @@ def _expiry_once():
 def _alert(tenant_id: int, r: dict, kind: str) -> bool:
     import auto_followups as _af
     who_buyer = r.get("buyer_company") or r.get("buyer_name") or "A buyer"
-    link = f"{_af.PORTAL}/quotations/requests/{r['id']}"
+    link = f"{_af.PORTAL}/rfq-agent/requests/{r['id']}"
     n = len(r.get("lines") or [])
     if kind == "new":
         ref_key, who = f"quote_new:{r['id']}", (r.get("assigned_key") or "owner")
@@ -2650,24 +2652,12 @@ def _alert(tenant_id: int, r: dict, kind: str) -> bool:
     elif kind == "rfq_ready":
         ref_key, who = f"quote_new:{r['id']}", (r.get("assigned_key") or "owner")
         _priced = bool(r.get("lines")) and all(ln.get("price_by") == "rules" for ln in r.get("lines") or [] if ln.get("mto"))
-        subject = (f"RFQ R-{r['ref_no']} priced from your price rules, ready for approval: {who_buyer}" if _priced
+        subject = (f"RFQ R-{r['ref_no']} priced from your order sizes and extras, ready for approval: {who_buyer}" if _priced
                    else f"RFQ R-{r['ref_no']} ready for your price: {who_buyer}")
         lines = [f"Your AI Agent collected every detail {who_buyer} must give"
                  + (f" for {r['rfq_summary']}" if r.get("rfq_summary") else "") + ".",
-                 ("The draft quotation is priced from your price rules. A manager approves it before it is sent."
+                 ("The draft quotation is priced from your order sizes and extras. A manager approves it before it is sent."
                   if _priced else "Open the draft quotation, type the price, and a manager approves it before it is sent.")]
-        link = f"{_af.PORTAL}/rfq-agent/requests?group=team"
-    elif kind == "due":
-        ref_key, who = f"quote_due:{r['id']}:{int(r['due_at'].timestamp())}", (r.get("assigned_key") or "owner")
-        subject = f"Did you send the quotation for R-{r['ref_no']}?"
-        lines = [f"The quotation for {who_buyer} (R-{r['ref_no']}) was due now.",
-                 "If you've sent it, open the request and click Quote sent so the follow-ups start.",
-                 "If not, the buyer is waiting: every hour lowers the chance of the order."]
-    else:
-        ref_key, who = f"quote_late:{r['id']}:{int(r['due_at'].timestamp())}", "account_owner"
-        subject = f"Quote request R-{r['ref_no']} is overdue"
-        lines = [f"{who_buyer} is still waiting for a quotation (R-{r['ref_no']}), handed to "
-                 f"{r.get('assigned_to') or 'nobody'}.", "It was due over an hour ago."]
     conn, cur = _db()
     try:
         _af.notify(cur, tenant_id, who, ref_key, subject, lines, lead_id=r.get("lead_id"), link=link)
@@ -2678,32 +2668,6 @@ def _alert(tenant_id: int, r: dict, kind: str) -> bool:
         return False
     finally:
         cur.close(); conn.close()
-
-
-def _due_loop_once():
-    import customer_sync as CS
-    CS.ensure()                                  # no "did you send it?" and "overdue" while a quotation is on hold
-    conn, cur = _db()
-    try:
-        cur.execute(f"""SELECT {_LIST_COLS} FROM quote_requests
-                         WHERE status='to_quote' AND due_at <= NOW() AND due_at > NOW() - INTERVAL '7 days'
-                           AND {CS.NOT_HELD.format(r="quote_requests.id")}
-                         ORDER BY due_at LIMIT 200""")
-        rows = cur.fetchall()
-    finally:
-        cur.close(); conn.close()
-    cache = {}
-    for r in rows:
-        try:
-            if not allowed(r["tenant_id"]):
-                continue
-            s = cache.setdefault(r["tenant_id"], settings(r["tenant_id"]))
-            if s.get("alert_due"):
-                _alert(r["tenant_id"], r, "due")
-            if s.get("alert_manager") and r["due_at"] <= datetime.now(r["due_at"].tzinfo) - timedelta(hours=1):
-                _alert(r["tenant_id"], r, "late")
-        except Exception as e:
-            print(f"⚠️ quote_requests due {r['id']}:", e)
 
 
 def _loop():
@@ -2718,7 +2682,6 @@ def _loop():
             lc.execute("SELECT pg_try_advisory_lock(80301032)")
             if lc.fetchone()[0]:
                 try:
-                    _due_loop_once()
                     _expiry_once()
                 finally:
                     lc.execute("SELECT pg_advisory_unlock(80301032)")

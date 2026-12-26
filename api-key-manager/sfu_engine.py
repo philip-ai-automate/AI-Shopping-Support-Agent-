@@ -738,7 +738,11 @@ def _check_lead(cur, tenant_id: int, lead: dict, s: dict, names: dict, guides: d
     closed = bool(lead.get("dropped_at") or lead.get("outcome") or lead.get("stage") == "won")
     stage = stage_key(lead)
     conf = s["stages"].get(stage) or {}
-    if closed or not conf.get("on"):
+    # A quotation out with them: its own reminders, covered by its approval
+    # (26 Dec 2026, quote_reminders.py). "Marked lost" works with these off too.
+    import quote_reminders as QM
+    quote_out = QM.current(cur, tenant_id, lead["id"]) if stage == "proposal_sent" and not closed else None
+    if closed or (not conf.get("on") and not quote_out):
         _stop_old(cur, tenant_id, lead, stage, None, True if closed else False)
         if not closed:
             cur.execute("""UPDATE sfu_items SET status='stopped', stop_reason='Follow-ups are off for this stage',
@@ -754,6 +758,8 @@ def _check_lead(cur, tenant_id: int, lead: dict, s: dict, names: dict, guides: d
         return "quote requested: no follow-ups"
     sit = situation(cur, tenant_id, lead)
     _note_replies(cur, tenant_id, lead["id"], sit["convo"])
+    if stage == "due_again":
+        return _order_again(cur, tenant_id, lead, sit, conf)
     remind = stage in SF.REMIND_ONLY
     if remind:
         # "No one has contacted them yet": counted from when it reached the
@@ -781,6 +787,8 @@ def _check_lead(cur, tenant_id: int, lead: dict, s: dict, names: dict, guides: d
             # Imported / typed-in leads who never wrote to you: that would be
             # cold outreach, not a follow-up.
             return "no conversation yet"
+    if quote_out:
+        return QM.check(cur, tenant_id, lead, sit, conf, quote_out, cache)
     cur.execute("""SELECT id, step, status, COALESCE(decided_at, created_at) AS at, sent_at FROM sfu_items
                     WHERE tenant_id=%s AND lead_id=%s AND stage=%s AND anchor=%s AND kind <> 'hand' AND step >= 0 ORDER BY step""",
                 (tenant_id, lead["id"], stage, sit["anchor"]))
@@ -1036,6 +1044,21 @@ def email_waits(tenant_id: int) -> dict:
         return out
     finally:
         cur.close(); conn.close()
+
+
+def _order_again(cur, tenant_id: int, lead: dict, sit: dict, conf: dict) -> str:
+    """Time to order again (26 Dec 2026): no message to the customer. Whoever they
+    belong to is reminded once, in Follow-ups › Needs your team."""
+    if sit["staff_last"] and sit["staff_last"] >= sit["entered"]:
+        return "your team already contacted them"
+    phone = lead.get("phone") or sit["phone"]
+    n = (conf.get("days") or [SF.ORDER_AGAIN_DAYS])[0]
+    cur.execute("""INSERT INTO sfu_items (tenant_id, lead_id, stage, step, anchor, channel, kind, status, why, to_addr, assigned_key)
+                   VALUES (%s,%s,'due_again',0,%s,%s,'remind','todo',%s,%s,%s)
+                   ON CONFLICT (tenant_id, lead_id, stage, anchor, step) DO NOTHING RETURNING id""",
+                (tenant_id, lead["id"], sit["entered"], "phone" if phone else "email",
+                 f"Ordered {n} days ago. Ask if they need more.", (phone or lead.get("email") or None), lead.get("assigned_key")))
+    return "added" if cur.fetchone() else "already reminded"
 
 
 NO_REPLY_REASON = "Other: No reply after follow-up"

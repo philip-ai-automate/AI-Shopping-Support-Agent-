@@ -1,64 +1,49 @@
 {% extends "portal/base.html" %}
+{% import "portal/_rx.html" as x %}
 {% from "portal/_phone_box.html" import phone_box with context %}
-{% block title %}{{ 'Edit R-%s'|format(editing.ref_no) if editing else 'New quote request' }} — PhiXtra Portal{% endblock %}
+{% block title %}{{ 'Edit R-%s'|format(editing.ref_no) if editing else 'New request' }} — PhiXtra Portal{% endblock %}
 {% block wrap_class %}page-wide{% endblock %}
-{% block head %}{% include "portal/_quotes_css.html" %}
+{% block head %}{% include "portal/_rx_css.html" %}
 <style>
+.rx .rq-p{font-size:13px;margin-top:4px}.rx .rq-p:empty{display:none}
 /* More than in stock (23 Nov 2026): flagged, never blocked (restock may come before shipping) */
-.qt td .s.short{color:#B42318;font-weight:700}
-.qt-lines input.over{border-color:#B42318;box-shadow:inset 0 0 0 1px #B42318}
-#stockWarn{border:2px solid #B42318;background:#FEF3F2;border-radius:12px;padding:10px 14px;display:grid;gap:3px;font-size:13px;color:#7A271A}
-#stockWarn b{color:#B42318;font-size:14px}
-#stockWarn[hidden]{display:none}   /* the display:grid above would otherwise beat "hidden" */
+.rx .rq-p .short{color:#B42318;font-weight:700}.rx .x-f.over{border-color:#B42318}
+.rx .x-fl .ph-box{margin-top:5px}.rx .rq-m summary{cursor:pointer;font-weight:650;color:var(--blue)}.rx .rq-m[open] summary{margin-bottom:12px}
 </style>{% endblock %}
 {% block content %}
-<div class="qt">
-  <div class="qt-top">
-    <div>
-      <h1>{% if editing %}Edit request R-{{ editing.ref_no }}{% else %}New quote request{% endif %}</h1>
-      <div class="qt-sub">What the buyer asked for, so the salesperson can make the quotation without asking again.</div>
-    </div>
-    <a class="qt-btn" href="{{ url_for('portal.quotes_request_detail', request_id=editing.id) if editing else url_for('portal.quotes_requests') }}">Cancel</a>
-  </div>
-
-  <form method="post" id="qtForm" class="qt-grid" autocomplete="off">
-    {% if form.lead_id %}<input type="hidden" name="lead_id" value="{{ form.lead_id }}">{% endif %}
-    <input type="hidden" name="lines_json" id="linesJson">
-    <div class="qt-card">
-      <h2>What the buyer asked for</h2>
-      <div id="stockWarn" role="alert" hidden><b>⚠ Not enough stock</b><span id="stockWarnList"></span>
-        <span>You can still save it: restock may arrive before shipping.</span></div>
-      <div class="qt-scroll"><table class="qt-lines">
-        <thead><tr><th style="min-width:260px">Product</th><th style="width:110px">Quantity</th><th style="width:120px">Unit</th>
-          <th class="r" style="width:110px">List price</th><th style="min-width:160px">Note</th><th></th></tr></thead>
-        <tbody id="lineRows"></tbody>
-      </table></div>
-      <div class="qt-btns"><button type="button" class="qt-btn sm" id="addLine">+ Add a line</button></div>
-      <datalist id="prodList">{% for p in products_json %}<option value="{{ p.name }}">{% endfor %}</datalist>
-      <div class="qt-small">Start typing to pick from your product list; the list price fills in. Something you don't list? Type it anyway: it's kept as the buyer wrote it, with no price.
-        {% if not products_json %}<b>You have no products yet</b>, so every line is typed in. Add them in Products &amp; Orders to see prices and stock here.{% endif %}</div>
-      <div class="qt-row"><span class="qt-small">Estimate at list prices</span><b id="estimate" style="font-variant-numeric:tabular-nums">—</b></div>
-      <label class="qt-fl">Notes for the salesperson (delivery in parts, packaging, anything the buyer asked)
-        <textarea name="notes" rows="3" maxlength="4000">{{ form.notes or '' }}</textarea></label>
-      {% if not editing %}
-      <label class="qt-fl">The buyer's own words (optional: paste their email or message)
-        <textarea name="buyer_words" rows="3" maxlength="8000">{{ form.buyer_words or '' }}</textarea></label>
-      {% endif %}
-    </div>
-
-    <div class="qt-card">
-      <h2>The buyer</h2>
-      <div class="qt-f">
-        <label class="wide">Company <input name="buyer_company" maxlength="300" value="{{ form.buyer_company or '' }}"></label>
-        <label class="wide">Contact name <input name="buyer_name" maxlength="200" value="{{ form.buyer_name or '' }}"></label>
-        <label class="wide">Email <input type="email" name="buyer_email" maxlength="255" value="{{ form.buyer_email or '' }}"></label>
-        <div class="wide"><label for="buyerPhone" style="display:block">Phone or WhatsApp</label>
-          {{ phone_box('buyer_phone', value=form.buyer_phone or '', cls='', id='buyerPhone') }}</div>
-        <label class="wide">Country
-          <select name="buyer_country" id="buyerCountry"><option value="">—</option>
-            {% for iso, name in countries %}<option value="{{ iso }}" {% if form.buyer_country == iso %}selected{% endif %}>{{ name }}</option>{% endfor %}
-          </select></label>
-        {# 25 Nov 2026: the phone's country and Country fill each other, so it's chosen once.
+{# RFQ Agent merge, 26 Dec 2026 (mock-up VZKJdNtoNSPKM3gGzSdVKB, New request). Words and files are read in quote_by_hand.py #}
+{% set _back = url_for('portal.quotes_request_detail', request_id=editing.id) if editing else url_for('portal.quotes_requests') %}
+<div class="rx"><form method="post" id="qtForm" autocomplete="off" {% if not editing %}enctype="multipart/form-data"{% endif %}>
+{% if form.lead_id %}<input type="hidden" name="lead_id" value="{{ form.lead_id }}">{% endif %}
+<input type="hidden" name="lines_json" id="linesJson">
+<div class="x-ph"><a class="x-lk x-bk" href="{{ _back }}" data-tip="Goes back without saving.">‹ {{ 'Request R-%s'|format(editing.ref_no) if editing else 'Requests' }}</a>
+<div class="x-pt"><h1>{{ 'Edit request R-%s'|format(editing.ref_no) if editing else 'New request' }}</h1><p class="x-sub">{{ 'Change what the buyer asked for, or their details.' if editing else 'For a request that came by phone or in person. Your AI Agent drafts the quotation from it.' }}</p></div>
+<div class="x-row x-act"><a class="x-btn" href="{{ _back }}" data-tip="Goes back without saving.">Cancel</a></div></div>
+<div class="x-two"><div class="x-col" style="flex:2 1 520px">
+<section class="x-card">{{ x.head('What the buyer asked for', 'One line for each product.') }}
+<div class="x-p" id="stockWarn" role="alert" style="padding-top:0" hidden><div class="x-warn"><b>Not enough stock:</b> <span id="stockWarnList"></span>. You can still save it.</div></div>
+<table class="x-t">{{ x.th([('Product', 50, 'Start typing to pick from your products.'), ('Quantity', 17, 'How many.'), ('Note', 23, 'Anything special about this line.'), ('', 10, '')]) }}<tbody id="lineRows"></tbody></table>
+<datalist id="prodList">{% for p in products_json %}<option value="{{ p.name }}">{% endfor %}</datalist>
+<div class="x-p x-row x-btw"><button type="button" class="x-btn" id="addLine" data-tip="Adds another product.">+ Add a line</button><b id="estimate"></b></div></section>
+{% if not editing %}
+{% call x.sec('The buyer’s own words', 'Optional. Paste their email or message and your AI Agent works from it.') %}
+{{ x.area('Email or message', 'buyer_words', form.buyer_words, 'Paste it as it is.', attrs='maxlength="8000"') }}
+<div class="x-row"><input type="file" name="files" id="rqFiles" multiple accept="{{ accept }}" hidden aria-label="Photos or files"><button type="button" class="x-btn" id="rqAdd" data-tip="A photo, a list or a drawing. Up to 10 files, 10 MB each.">Add a photo or file</button><span class="x-sub" id="rqNames" aria-live="polite"></span></div>{% endcall %}
+{% endif %}</div>
+<div class="x-col" style="flex:1 1 320px">
+{% call x.sec('The buyer', 'Where the quotation is sent.') %}
+{{ x.fld('Company', 'buyer_company', form.buyer_company, 'Optional.', ph='Company name', attrs='maxlength="300"') }}
+{{ x.fld('Contact name', 'buyer_name', form.buyer_name, 'Who asked.', ph='Name', attrs='maxlength="200"') }}
+{{ x.fld('Email', 'buyer_email', form.buyer_email, 'Needed if there is no phone number.', ty='email', ph='name@company.com', attrs='maxlength="255"') }}
+<div class="x-fl"><label for="buyerPhone">Phone or WhatsApp</label>{{ x.tip('Needed if there is no email.') }}{{ phone_box('buyer_phone', value=form.buyer_phone or '', cls='x-f', id='buyerPhone') }}</div>
+{{ x.fld('Deliver to', 'deliver_to', form.deliver_to, 'City, country or address.', ph='City or address', attrs='maxlength="300"') }}
+<div class="x-fl"><label for="x-assigned_key">Salesperson</label>{{ x.tip('Who looks after this buyer.' if see_all else 'Requests you add are handed to you.') }}<select id="x-assigned_key" name="assigned_key" class="x-f" {{ 'disabled' if not see_all }}><option value="">Nobody yet</option>{% for p in people %}<option value="{{ p.key }}" {{ 'selected' if form.assigned_key == p.key }}>{{ p.display }}</option>{% endfor %}</select></div>
+<details class="rq-m" {{ 'open' if editing or form.needed_by or form.notes }}><summary data-tip="Country, date needed and notes. All optional.">More details</summary><div class="x-col">
+<div class="x-fl"><label for="buyerCountry">Country</label>{{ x.tip('Filled in from the phone number. You can change it.') }}<select name="buyer_country" id="buyerCountry" class="x-f"><option value="">Not set</option>{% for iso, name in countries %}<option value="{{ iso }}" {{ 'selected' if form.buyer_country == iso }}>{{ name }}</option>{% endfor %}</select></div>
+{{ x.fld('Needed by', 'needed_by', form.needed_by, 'The date the buyer needs it.', ty='date') }}
+{% if not editing %}{{ x.sel('Came in by', 'channel', [('manual', 'Typed in'), ('email', 'Email'), ('whatsapp', 'WhatsApp'), ('phone', 'Phone call')], form.channel or 'manual', 'How the buyer asked.') }}{% endif %}
+{{ x.area('Notes for the salesperson', 'notes', form.notes, 'Your team only. Never sent to the buyer.', attrs='maxlength="4000"') }}</div></details>
+{# 25 Nov 2026: the phone's country and Country fill each other, so it's chosen once.
            A Country chosen by hand is never changed; one filled in here (data-auto) follows the phone. #}
         <script>(function(){var c=document.getElementById('buyerCountry'),n=document.getElementById('buyerPhone'),
           p=document.querySelector('select[name=buyer_phone_country]');if(!c||!n||!p)return;
@@ -71,26 +56,9 @@
           c.addEventListener('change',function(){c.dataset.auto='';
             if(c.value&&!p.value&&!p.disabled&&has(p,c.value)){p.value=c.value;p.dispatchEvent(new Event('change',{bubbles:true}));}});
           if(p.value)fillCountry(p.value);else fromNumber();})();</script>
-        <label class="wide">Deliver to <input name="deliver_to" maxlength="300" value="{{ form.deliver_to or '' }}" placeholder="City, country or address"></label>
-        <label class="wide">Needed by <input type="date" name="needed_by" value="{{ form.needed_by or '' }}"></label>
-        {% if not editing %}
-        <label class="wide">Came in by
-          <select name="channel">{% for k, w in [('manual','Typed in'),('email','Email'),('whatsapp','WhatsApp'),('phone','Phone call')] %}
-            <option value="{{ k }}" {% if form.channel == k %}selected{% endif %}>{{ w }}</option>{% endfor %}</select></label>
-        {% endif %}
-        <label class="wide">Salesperson who makes the quotation
-          <select name="assigned_key" {% if not see_all %}disabled{% endif %}>
-            <option value="">Nobody yet</option>
-            {% for p in people %}<option value="{{ p.key }}" {% if form.assigned_key == p.key %}selected{% endif %}>{{ p.display }}</option>{% endfor %}
-          </select></label>
-      </div>
-      {% if not see_all %}<div class="qt-small">Requests you add are handed to you.</div>{% endif %}
-      <button type="submit" class="qt-btn dark">{{ 'Save changes' if editing else 'Save and hand over' }}</button>
-      <div class="qt-small">The buyer gets nothing from PhiXtra when you save. The salesperson is told by email{% if not editing %} and the clock starts{% endif %}.</div>
-    </div>
-  </form>
-</div>
-
+<button type="submit" class="x-btn x-pri" data-tip="{{ 'Saves this request.' if editing else 'Your AI Agent drafts it and it waits in To approve.' }}">{{ 'Save changes' if editing else 'Save, and draft the quotation' }}</button>
+{% endcall %}</div></div></form></div>
+{{ x.js() }}
 <script>
 (function(){
   var PRODUCTS = {{ products_json|tojson }};
@@ -104,12 +72,11 @@
   function addRow(ln){
     ln = ln || {};
     var tr = document.createElement('tr');
-    var name = el('input', {list:'prodList', maxlength:'300', 'aria-label':'Product'}); name.value = ln.name || '';
-    var qty = el('input', {type:'number', min:'0', step:'any', 'aria-label':'Quantity'}); qty.value = (ln.qty === null || ln.qty === undefined) ? '' : ln.qty;
-    var unit = el('input', {maxlength:'40', placeholder:'cases, packs…', 'aria-label':'Unit'}); unit.value = ln.unit || '';
-    var price = el('span', {}); var note = el('input', {maxlength:'300', 'aria-label':'Note'}); note.value = ln.note || '';
-    var del = el('button', {type:'button', 'class':'qt-btn sm bad', 'aria-label':'Remove line'}); del.textContent = '✕';
-    var tds = [name, qty, unit, price, note, del].map(function(x, i){ var td = document.createElement('td'); if (i === 3) td.className = 'r'; td.appendChild(x); return td; });
+    var name = el('input', {'class':'x-f', list:'prodList', maxlength:'300', 'aria-label':'Product', 'data-tip':'Start typing to pick from your products.'}); name.value = ln.name || '';
+    var qty = el('input', {'class':'x-f', type:'number', min:'0', step:'any', 'aria-label':'Quantity', 'data-tip':'How many.'}); qty.value = (ln.qty === null || ln.qty === undefined) ? '' : ln.qty;
+    var price = el('div', {'class':'x-sub rq-p'}); var note = el('input', {'class':'x-f', maxlength:'300', 'aria-label':'Note', 'data-tip':'Optional.'}); note.value = ln.note || '';
+    var del = el('button', {type:'button', 'class':'x-lk', 'data-tip':'Takes this line off.', 'aria-label':'Remove line'}); del.textContent = 'Remove';
+    var tds = [[name, price], [qty], [note], [del]].map(function(x){ var td = document.createElement('td'); x.forEach(function(e){ td.appendChild(e); }); return td; });
     tds.forEach(function(td){ tr.appendChild(td); });
     function sync(){
       var p = byName[name.value.trim().toLowerCase()];
@@ -120,7 +87,7 @@
       else if (name.value.trim()) { var s = el('span', {'class':'s'}); s.textContent = 'Not on your list'; price.appendChild(s); }
       tr._stock = (p && p.stock !== null && p.stock !== undefined) ? p.stock : null;
       tr._stockEl = null;
-      if (tr._stock !== null) { var st = el('span', {'class':'s'}); price.appendChild(st); tr._stockEl = st; }
+      if (tr._stock !== null) { if (price.textContent) price.appendChild(document.createTextNode(' · ')); var st = el('span', {'class':'s'}); price.appendChild(st); tr._stockEl = st; }
       tr._price = p ? p.price : null; total();
     }
     // Quantity above stock: flag the line and the banner (23 Nov 2026).
@@ -136,8 +103,8 @@
     };
     name.addEventListener('input', sync); qty.addEventListener('input', total);
     del.addEventListener('click', function(){ tr.remove(); if (!rows.children.length) addRow(); total(); });
-    tr._get = function(){ return {product_id: tr._pid, name: name.value, qty: qty.value, unit: unit.value, note: note.value}; };
-    tr._qty = qty; rows.appendChild(tr); sync(); return tr;
+    tr._get = function(){ return {product_id: tr._pid, name: name.value, qty: qty.value, unit: ln.unit || '', note: note.value}; };
+    tr._qty = qty; rows.appendChild(tr); sync(); if (window.rxCells) rxCells(); return tr;
   }
   function total(){
     var t = 0, any = false;
@@ -145,7 +112,7 @@
       var q = parseFloat(tr._qty.value);
       if (tr._price !== null && tr._price !== undefined && !isNaN(q)) { t += tr._price * q; any = true; }
     });
-    document.getElementById('estimate').textContent = any ? fmt(t) : '—';
+    document.getElementById('estimate').textContent = any ? 'At list prices: ' + fmt(t) : '';
     var short = [];
     Array.prototype.forEach.call(rows.children, function(tr){ var f = tr._flag && tr._flag(); if (f) short.push(f); });
     document.getElementById('stockWarnList').textContent = short.join('; ');
@@ -162,11 +129,14 @@
     if (this.dataset.sent) { e.preventDefault(); return; }
     this.dataset.sent = '1';
     var btn = this.querySelector('button[type=submit]');
-    if (btn) { btn.dataset.word = btn.dataset.word || btn.textContent; btn.disabled = true; btn.textContent = 'Saving…'; }
+    if (btn) { btn.dataset.word = btn.dataset.word || btn.textContent; btn.disabled = true; btn.textContent = document.getElementById('rqFiles') && (document.getElementById('rqFiles').files.length || (this.buyer_words && this.buyer_words.value.trim())) ? 'Reading what you added…' : 'Saving…'; }
     var out = [];
     Array.prototype.forEach.call(rows.children, function(tr){ var l = tr._get(); if (l.name.trim()) out.push(l); });
     document.getElementById('linesJson').value = JSON.stringify(out);
   });
+  var fi = document.getElementById('rqFiles');
+  if (fi) { document.getElementById('rqAdd').addEventListener('click', function(){ fi.click(); });
+    fi.addEventListener('change', function(){ document.getElementById('rqNames').textContent = Array.prototype.map.call(fi.files, function(f){ return f.name; }).join(', '); }); }
 })();
 </script>
 {% endblock %}

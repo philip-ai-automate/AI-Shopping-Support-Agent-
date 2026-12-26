@@ -42,7 +42,6 @@
 <div class="ps-tabs" role="tablist" aria-label="Pipeline Settings">
   <button type="button" class="ps-tab" role="tab" id="pst-stages" aria-controls="psp-stages" title="Rename your Leads and Pipeline stages." data-tab="stages">Stage names</button>
   {% if aiq_allowed %}<button type="button" class="ps-tab" role="tab" id="pst-ai-qualification" aria-controls="psp-ai-qualification" title="The buying questions your AI Agent asks, and how leads are scored." data-tab="ai-qualification">AI Lead Qualification</button>{% endif %}
-  <button type="button" class="ps-tab" role="tab" id="pst-followups" aria-controls="psp-followups" title="When and how your AI Agent follows up at each stage." data-tab="followups">Automatic follow-ups</button>
   <button type="button" class="ps-tab" role="tab" id="pst-score-labels" aria-controls="psp-score-labels" title="Rename Hot, Warm and Cold." data-tab="score-labels">Lead score labels</button>
 </div>
 
@@ -92,9 +91,7 @@
 </section>
 {% endif %}
 
-<section class="ps-panel" role="tabpanel" id="psp-followups" aria-labelledby="pst-followups" data-tab="followups" hidden>
-{% include "portal/_stage_followups_card.html" %}
-</section>
+<script>if (location.hash === '#followups') location.replace('{{ url_for('portal.follow_up_settings') }}')</script>
 
 <section class="ps-panel" role="tabpanel" id="psp-score-labels" aria-labelledby="pst-score-labels" data-tab="score-labels" hidden>
 <div class="settings-card" id="score-labels">

@@ -1,0 +1,46 @@
+{% extends "portal/base.html" %}
+{% import "portal/_rx.html" as x %}
+{% block title %}Follow-up settings — PhiXtra Portal{% endblock %}
+{% block wrap_class %}page-wide{% endblock %}
+{% block head %}{% include "portal/_rx_css.html" %}{% endblock %}
+{% block content %}
+{# RFQ Agent merge, 26 Dec 2026 (mock-up VZKJdNtoNSPKM3gGzSdVKB, Follow-up settings). #}
+{% macro hour(h) %}{{ '12am' if h in (0, 24) else (h ~ 'am') if h < 12 else '12pm' if h == 12 else (h - 12) ~ 'pm' }}{% endmacro %}
+{% set own = {'lead': 'Your AI Agent, from the conversation', 'qualified': 'Your AI Agent, from the conversation', 'due_again': 'No message. Reminds your team'} %}
+{% set lbl = {'due_again': 'Time to order again'} %}
+<div class="rx"><form method="post">
+<div class="x-ph"><div class="x-pt"><h1>Follow-up settings</h1><p class="x-sub">Everything about follow-ups in one place.</p></div>
+<div class="x-row x-act">{% if can_edit %}<button class="x-btn x-pri" data-tip="Used from the next follow-up.">Save changes</button>{% else %}<span class="x-sub">You can view these settings. Your role doesn’t allow changing them.</span>{% endif %}</div></div>
+{% if not sfu.saved %}<p class="x-note">Follow-ups start when you press Save changes.</p>{% endif %}
+<fieldset {{ 'disabled' if not can_edit }}>
+<section class="x-card">{{ x.head('When to follow up', 'A reply always stops the follow-ups.', 'Days after the customer goes quiet.') }}
+<div class="x-scr"><table class="x-t" style="min-width:820px">
+{{ x.th([('Step', 20, 'Where the customer is in your pipeline.'), ('On', 7, 'Switch it on or off.'), ('Days', 24, 'When each message goes, counted from the last contact.'), ('Who writes it', 25, 'Your AI Agent, or your own wording.'), ('Approval', 24, 'Whether it waits for you.')]) }}
+<tbody>{% for st in sfu_stage_keys %}{% set c = sfu.stages[st] %}{% set n = lbl.get(st) or sfu_names[st] %}
+<tr><td><b>{{ n }}</b></td>
+<td><input type="checkbox" name="on_{{ st }}" value="1" {{ 'checked' if c.on }} aria-label="{{ n }} on" data-tip="Switch follow-ups on or off for this step."></td>
+<td><div class="x-dy">{% for i in range(1 if st == 'due_again' else 3) %}<input class="x-f" type="number" min="1" max="{{ 730 if st == 'due_again' else 60 }}" name="days_{{ st }}" value="{{ c.days[i] if i < c.days|length }}" aria-label="{{ n }}, {{ 'days after the last order' if st == 'due_again' else 'follow-up ' ~ (i + 1) ~ ', days' }}" data-tip="{{ 'Days after their last order.' if st == 'due_again' else 'Days after the customer goes quiet.' }}">{% endfor %}</div></td>
+<td>{% if st == 'proposal_sent' %}{% if quotes %}Your own wording<div class="x-row"><a class="x-btn" href="{{ url_for('portal.follow_up_wording') }}" data-tip="Change the reminder text.">Edit wording</a></div>{% else %}Your AI Agent, from the conversation{% endif %}{% else %}{{ own[st] }}{% endif %}</td>
+<td>{{ 'Not needed' if st == 'due_again' else 'Covered when you approve the quotation' if st == 'proposal_sent' and quotes else 'You approve each one' }}</td></tr>{% endfor %}</tbody></table></div>
+{% if quotes %}<div class="x-p x-col">
+<div class="x-row"><input type="checkbox" id="wn" name="warn_on" value="1" {{ 'checked' if qrm.warn_on }} data-tip="Switch this reminder on or off."><label for="wn">Remind the salesperson</label><input class="x-f" type="number" min="0" max="90" name="warn_days" value="{{ qrm.warn_days }}" style="width:70px" aria-label="Days before it runs out" data-tip="Days before the last day to accept."><span>days before a quotation runs out</span>{{ x.tip('Only if the buyer hasn’t answered.') }}</div>
+<div class="x-row"><label for="lo">Mark a quotation lost after</label><input id="lo" class="x-f" type="number" min="0" max="365" name="lost_days" value="{{ qrm.lost_days or '' }}" style="width:70px" data-tip="Days with no reply after it was sent. Empty means never."><span>days with no reply</span>{{ x.tip('The reason is set to no reply. You can reopen it.') }}</div></div>{% else %}<input type="hidden" name="lost_days" value="{{ qrm.lost_days }}"><input type="hidden" name="warn_on" value="{{ 1 if qrm.warn_on else 0 }}">{% endif %}
+</section>
+<div class="x-grid">
+{% call x.sec('Approval and sending', 'Who approves follow-ups, and when they may go out.') %}
+{{ x.sel('Approved by', 'approver', [('assigned', 'The person it belongs to'), ('owner', 'The account owner'), ('either', 'Either of them')], sfu.approver, 'Whose To approve list each follow-up goes to.') }}
+<div class="x-row"><div class="x-fl"><label for="hf">Send from</label>{{ x.tip('In the customer’s own time zone.') }}<select id="hf" name="hours_from" class="x-f">{% for h in range(0, 24) %}<option value="{{ h }}" {{ 'selected' if fu_settings.hours_from == h }}>{{ hour(h) }}</option>{% endfor %}</select></div>
+<div class="x-fl"><label for="ht">Send until</label>{{ x.tip('In the customer’s own time zone.') }}<select id="ht" name="hours_to" class="x-f">{% for h in range(1, 25) %}<option value="{{ h }}" {{ 'selected' if fu_settings.hours_to == h }}>{{ hour(h) }}</option>{% endfor %}</select></div></div>
+<div><b>Days</b>{{ x.tip('Follow-ups only go out on these days.') }}<div class="x-row" style="margin-top:8px">{% for d, l in fu_days %}<div class="x-ck"><input type="checkbox" id="fd{{ d }}" name="days" value="{{ d }}" data-tip="Send follow-ups on {{ l }}." {{ 'checked' if d in fu_settings.days }}><label for="fd{{ d }}">{{ l }}</label></div>{% endfor %}</div></div>
+<div class="x-row x-btw"><span><b>Email signature</b>{{ x.tip('Added under every follow-up email. Each person on your team can have their own.') }}<br><span class="x-sub">{{ sfu_sig_words }}</span></span><a class="x-btn" href="{{ url_for('sfu.signature_page') }}" data-tip="Set or change the email signature.">Change</a></div>
+{% endcall %}
+<div class="x-col">
+{% call x.sec('Notes for your AI Agent', 'Optional. Leave it empty and your AI Agent works it out.') %}
+{{ x.area('Anything it should know when writing follow-ups', 'note', fu_note, 'In your own words.', 4, '', 'maxlength="' ~ note_max ~ '"') }}{% endcall %}
+{% call x.sec('No reply, or someone leaves', 'What happens to the opportunity.') %}
+{{ x.sel('After the last follow-up with no reply', 'after_last', [('keep', 'Keep it open and tell the person it belongs to'), ('lost', 'Move it to ' ~ sfu_out_names.lost)], sfu.after_last, 'For opportunities without a quotation from here. A ' ~ sfu_temp_names.cold ~ ' customer who never replied moves to ' ~ sfu_out_names.dropped ~ '.') }}
+<div class="x-fl"><label for="ra">When someone leaves, their open opportunities go to</label>{{ x.tip('Their open leads and opportunities, and the follow-ups waiting on them, move to this person.') }}<select id="ra" name="reassign_to" class="x-f"><option value="owner" {{ 'selected' if fu_settings.reassign_to == 'owner' }}>{{ fu_owner_name }} (account owner)</option>{% for m in fu_team %}<option value="team:{{ m.id }}" {{ 'selected' if fu_settings.reassign_to == 'team:' ~ m.id }}>{{ m.name }}</option>{% endfor %}</select></div>{% endcall %}
+</div></div>
+</fieldset></form></div>
+{{ x.js() }}
+{% endblock %}

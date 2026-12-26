@@ -35,7 +35,7 @@ import psycopg2.extras
 
 from db import get_db_connection
 
-CHANNELS = ("whatsapp", "messenger", "email", "webchat")
+CHANNELS = ("whatsapp", "messenger", "email", "webchat", "manual")      # manual = added on New request (quote_by_hand.py)
 DEFAULTS = {"max_photos": 10,
             "logo_tiny_px": 150, "logo_small_px": 400,
             "nudge_minutes": 10, "carry_on_minutes": 20,
@@ -1027,15 +1027,10 @@ def _lead_for(cur, enq):
 
 
 def _next_working_start(tenant_id):
-    """The start of the business's next working day (Quotation settings hours)."""
-    from datetime import datetime, timedelta
-    import quote_requests as QR
-    from team_performance import tz_for
-    s, tz = QR.settings(tenant_id), tz_for(tenant_id)
-    ws, we = QR._hm(s.get("work_start") or "09:00"), QR._hm(s.get("work_end") or "17:00")
-    now = datetime.now(tz)
-    nxt = (now + timedelta(days=1)).replace(hour=ws.hour, minute=ws.minute, second=0, microsecond=0)
-    return QR._next_working_start(nxt, ws, we)
+    """The start of the business's next working day (Set up your AI Agent hours)."""
+    from datetime import datetime, timezone
+    import photo_hold
+    return photo_hold.working_day_start(tenant_id, datetime.now(timezone.utc), 1)
 
 
 def settle(enquiry_id, res: dict = None) -> dict:

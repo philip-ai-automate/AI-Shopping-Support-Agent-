@@ -164,12 +164,20 @@ def config_for(tenant_id: int) -> dict:
     except Exception:
         code, prefix = "", ""
     return {"enabled": True, "prices": s["website_prices"], "currency": code, "prefix": prefix,
-            "when": WHEN.get(s["target"], WHEN["1h"]), "target": s["target"], "business": name}
+            "when": _by("en", int(tenant_id)), "tenant_id": int(tenant_id), "business": name}
 
 
-WHEN = {"30m": "within about 30 minutes in working hours", "1h": "within about an hour in working hours",
-        "2h": "within about 2 hours in working hours", "4h": "within about 4 hours in working hours",
-        "same_day": "by the end of the working day", "next_day": "by the end of the next working day"}
+def _by(lang: str, tenant_id: int) -> str:
+    """When the buyer gets the quotation, in their language: the true time from the
+    business's approval time and working hours (quote_time.py, 26 Dec 2026)."""
+    import quote_time as QT
+    from datetime import datetime, timezone
+    r = QT.rules(tenant_id)
+    if lang == "en" or lang not in _BY_T:
+        return QT.told(r)
+    d = QT._up(QT.due(r, datetime.now(timezone.utc)))
+    return _BY_T[lang].format(d=d.strftime("%d/%m"), t=d.strftime("%H:%M"))
+
 
 
 @quote_public_bp.route("/public/quote/config", methods=["GET", "POST", "OPTIONS"])
@@ -180,7 +188,7 @@ def quote_config():
     (row, err), _data, browser = _who()
     if err:
         return _err(err[0], err[1], browser)
-    resp = _cors(jsonify(config_for(int(row["tenant_id"]))), browser)
+    resp = _cors(jsonify({k: v for k, v in config_for(int(row["tenant_id"])).items() if k != "tenant_id"}), browser)
     if browser:
         resp.headers["Cache-Control"] = "public, max-age=300"   # every page view of the website asks
     return resp
@@ -452,22 +460,9 @@ _T = {
            "got": "لقد استلمنا طلب عرض السعر {ref}:", "reply": "لإضافة أي شيء، ما عليك سوى الرد على هذه الرسالة."},
 }
 # The promised time in each language.
-_WHEN_T = {
-    "fr": {"30m": "dans environ 30 minutes (heures ouvrables)", "1h": "dans environ une heure (heures ouvrables)",
-           "2h": "dans environ 2 heures (heures ouvrables)", "4h": "dans environ 4 heures (heures ouvrables)",
-           "same_day": "avant la fin de la journée de travail", "next_day": "avant la fin du prochain jour ouvrable"},
-    "es": {"30m": "en unos 30 minutos (horario laboral)", "1h": "en aproximadamente una hora (horario laboral)",
-           "2h": "en unas 2 horas (horario laboral)", "4h": "en unas 4 horas (horario laboral)",
-           "same_day": "antes del final de la jornada laboral", "next_day": "antes del final del siguiente día laborable"},
-    "pt": {"30m": "em cerca de 30 minutos (horário de trabalho)", "1h": "em cerca de uma hora (horário de trabalho)",
-           "2h": "em cerca de 2 horas (horário de trabalho)", "4h": "em cerca de 4 horas (horário de trabalho)",
-           "same_day": "até ao fim do dia útil", "next_day": "até ao fim do próximo dia útil"},
-    "de": {"30m": "in etwa 30 Minuten (Geschäftszeiten)", "1h": "in etwa einer Stunde (Geschäftszeiten)",
-           "2h": "in etwa 2 Stunden (Geschäftszeiten)", "4h": "in etwa 4 Stunden (Geschäftszeiten)",
-           "same_day": "bis zum Ende des Arbeitstages", "next_day": "bis zum Ende des nächsten Arbeitstages"},
-    "ar": {"30m": "خلال 30 دقيقة تقريبًا (في ساعات العمل)", "1h": "خلال ساعة تقريبًا (في ساعات العمل)",
-           "2h": "خلال ساعتين تقريبًا (في ساعات العمل)", "4h": "خلال 4 ساعات تقريبًا (في ساعات العمل)",
-           "same_day": "قبل نهاية يوم العمل", "next_day": "قبل نهاية يوم العمل التالي"},
+_BY_T = {
+    "fr": "avant le {d} à {t}", "es": "antes del {d} a las {t}", "pt": "até {d} às {t}",
+    "de": "bis zum {d} um {t} Uhr", "ar": "قبل {d} الساعة {t}",
 }
 
 
@@ -477,8 +472,7 @@ def _lang(v) -> str:
 
 
 def _when(lang: str, cfg: dict) -> str:
-    target = cfg.get("target") if cfg.get("target") in WHEN else "1h"
-    return _WHEN_T.get(lang, {}).get(target) or WHEN[target]
+    return _by(lang, cfg["tenant_id"])
 
 
 def _thanks(lang, ref, cfg, by_email=True) -> str:

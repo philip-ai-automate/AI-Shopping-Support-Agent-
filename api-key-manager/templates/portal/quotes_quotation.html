@@ -1,8 +1,12 @@
 {% extends "portal/base.html" %}
+{# Edit a draft (?edit=1): quotes_check.html is the page it goes back to (26 Dec 2026, mock-up VZKJdNtoNSPKM3gGzSdVKB, screen quotation-edit). #}
+{% import "portal/_rx.html" as x %}
 {% block title %}{{ qq.full_number(q) }} · {{ req.buyer_company or req.buyer_name }} — PhiXtra Portal{% endblock %}
 {% block wrap_class %}page-wide{% endblock %}
-{% block head %}{% include "portal/_quotes_css.html" %}
+{% block head %}{% include "portal/_quotes_css.html" %}{% include "portal/_rx_css.html" %}
 <style>
+#qeWrap .x-tip{border:1px solid #8E9BB2;background:#fff;color:#566176;width:18px;height:18px;border-radius:50%;padding:0;font:700 11px/1 Georgia,serif;margin-left:6px;cursor:help;vertical-align:1px}
+#qeWrap .x-tip:hover,#qeWrap .x-tip:focus{background:#1F4FD1;border-color:#1F4FD1;color:#fff}
 .qe td input{min-height:32px;padding:5px 7px;font-size:13px}
 .qe td{vertical-align:middle}
 .qe td.nm{min-width:200px}
@@ -127,22 +131,12 @@
 {% set draft = q.status == 'draft' %}
 {% set has_ai = draft and (ai_marks or (q.data.qa or [])|selectattr('ai')|list or (q.data.lines|selectattr('ai_suggest')|list)) %}
 <div class="qt" id="qeWrap">
-  <div class="qt-top">
-    <div style="display:grid;gap:4px">
-      <div class="qt-sub">{% if draft %}<a href="{{ url_for('portal.quotes_requests') }}">← Requests to quote</a>{% else %}<a href="{{ url_for('portal.quotes_request_detail', request_id=req.id) }}">← Request R-{{ req.ref_no }}</a>{% endif %}</div>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <h1>Quotation {{ qq.full_number(q) }}</h1>
-        <span class="qe-chip"{% if draft and q.data.auto_ai %} title="Your AI Agent drafted this quotation from the customer's request"{% endif %}>{{ ('Drafted by your AI Agent' if q.data.auto_ai else 'Draft') if draft else ('Sent by your AI Agent' if q.data.ai_sent else 'Sent') }}</span>
-      </div>
-      <div class="qt-sub" style="font-size:13.5px">For <b style="color:#101828">{{ req.buyer_company or req.buyer_name }}</b>{% if req.buyer_name and req.buyer_company %} · {{ req.buyer_name }}{% endif %}{% if req.needed_by %} · needs it by {{ req.needed_by.strftime('%d %b %Y') }}{% endif %}
-        {% if not draft %}<br>Sent {{ q.sent_at.strftime('%d %b %Y, %H:%M') }} by {{ {'email': 'email', 'chat': 'website chat'}.get(q.sent_via, 'WhatsApp') }} to {{ q.sent_to }} · can't be changed{% endif %}</div>
-    </div>
-    <div class="qt-btns">
-      <a class="qt-btn" href="{{ url_for('portal.quotes_quotation_pdf', qid=q.id, v=(q.updated_at.strftime('%Y%m%d%H%M%S%f') if q.updated_at else '')) }}" target="_blank" rel="noopener">{{ 'Preview PDF' if draft else 'Open PDF' }}</a>
-      {% if versions|length > 1 %}{% for v in versions %}{% if v.id != q.id %}<a class="qt-btn sm" href="{{ url_for('portal.quotes_quotation', qid=v.id) }}">{{ v.number }}{{ ' v%d'|format(v.version) if v.version > 1 }} · {{ {'draft': 'draft', 'sending': 'sending', 'sent': 'sent', 'superseded': 'replaced'}.get(v.status, v.status) }}</a>{% endif %}{% endfor %}{% endif %}
-    </div>
-  </div>
-
+  {% set _back = url_for('portal.quotes_quotation', qid=q.id) %}
+  <div class="rx"><div class="x-ph">
+    <div class="x-bk"><a class="x-lk" href="{{ _back }}" data-tip="Back without saving.">← Quotation {{ qq.full_number(q) }}</a></div>
+    <div class="x-pt"><h1>Edit quotation {{ q.number }}{{ ' v%d' % q.version if q.version > 1 }}</h1><p class="x-sub">For {{ [req.buyer_name, req.buyer_company]|select|join(', ') or 'the buyer' }}. Nothing is sent until you approve.</p></div>
+    <div class="x-row"><a class="x-btn" href="{{ _back }}" id="qeCancel" data-tip="Goes back without saving.">Cancel</a><button type="submit" form="qeForm" class="x-btn x-pri" data-act="save" data-tip="Saves the draft and takes you back to approve it.">Save changes</button></div>
+  </div></div>
   {# The price changed in HubSpot while this quotation waits (25 Dec 2026) #}
   {% if gone_msgs %}
   <div class="qe-pc" id="qeGone" role="status">
@@ -162,39 +156,6 @@
   </div>
   {% endif %}
 
-  {# Approve on the phone (26 Nov 2026, Android app plan board 13): the
-     approver's box at the top of the quotation, lines as cards, Approve /
-     Send back. On a phone the two buttons stay at the bottom of the screen. #}
-  {% set _top_ast = (appr or {}).get('status') %}
-  {% set _top_approver = can_approve and _top_ast == 'asked' and (me_key in (appr.approvers or [])|map(attribute='key')|list or me_key.startswith('owner:')) %}
-  {% if _top_approver %}
-  <form method="post" class="qa-top" id="qaTop">
-    <input type="hidden" name="action" id="qaAction" value="appr_approve">
-    <div class="qa-head">
-      <span class="qa-k">Waiting for your approval · asked by {{ appr.asked_by or 'a salesperson' }}{% if appr.asked_at %}, {{ (appr.asked_at or '')[11:16] }}{% endif %}</span>
-      <b>{{ req.buyer_company or req.buyer_name }}</b>
-      <span class="qa-k">Valid until {{ doc.valid_until.strftime('%d %b %Y') }}{% if (q.data or {}).get('payment_terms') %} · {{ q.data.payment_terms }}{% endif %}</span>
-    </div>
-    <div class="qa-why"><b>Why it needs approval</b>{{ (appr.reasons or [])|join(' · ')|capitalize }}</div>
-    <div class="qa-lines">
-      {% for ln in doc.lines %}
-      <div class="qa-l"><b>{{ ln.name }}</b><span class="qa-amt">{{ qr.money(ln.amount, doc.currency) }}</span>
-        <span>{{ '%g'|format(ln.qty|float) }}{{ ' ' ~ ln.unit if ln.unit }} × {{ qr.unit_money(ln.price, doc.currency) }}{% if ln.disc %} · {{ '%g'|format(ln.disc|float) }}% off{% endif %}</span></div>
-      {% endfor %}
-      {% for c in doc.charges %}
-      <div class="qa-l"><b>{{ c.name }}</b><span class="qa-amt">{{ qr.money(c.amount, doc.currency) }}</span><span>Charge</span></div>
-      {% endfor %}
-    </div>
-    <div class="qa-tot"><span>Total{{ ' incl. ' ~ doc.tax.label.split(' ')[0] if doc.tax_amount }}</span><span>{{ qr.money(doc.total, doc.currency) }}</span></div>
-    <a class="qa-full" href="#secProducts">See the full quotation</a>
-    {% if ai_dest and ai_dest.via %}<span class="qa-k">Goes to {{ ai_dest.label }}, with the PDF{{ ' and an online link to accept' if qr.settings(q.tenant_id).get('online_link') }}.</span>{% endif %}
-    <div class="qa-bar">
-      {# Core flow (22 Dec 2026): one click; it submits the quotation form below, so a line the approver changed is approved with it. #}
-      <button type="submit" form="qeForm" class="qt-btn ok" id="qaApprove" data-act="approve_send" title="Approve: your AI Agent sends it to the buyer straight away">Approve · AI Agent sends it now</button>
-    </div>
-  </form>
-  {% endif %}
-
   {% if has_ai %}
   <div class="qe-legend" id="qeLegend">
     <span><span class="qe-key ai-v">{{ cur_sign(cur) }}36.50</span>Filled in by AI Agent — check it</span>
@@ -203,9 +164,6 @@
     <label class="qe-hl"><input type="checkbox" id="aiHl" checked> Highlight AI Agent</label>
   </div>
   {% endif %}
-  {% if open_preview %}<div class="qt-ai" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-    <span><b>Saved.</b> See exactly what the buyer will get.</span>
-    <a class="qt-btn dark sm" href="{{ url_for('portal.quotes_quotation_pdf', qid=q.id, v=(q.updated_at.strftime('%Y%m%d%H%M%S%f') if q.updated_at else '')) }}" target="_blank" rel="noopener">Open the PDF</a></div>{% endif %}
   {% if changes and draft %}<div class="qt-ai"><b>New version of {{ q.number }}</b>Copied from {{ changes.label }}, which the buyer has. Lines you change are marked in orange with what {{ changes.label }} said.</div>{% endif %}
   <form method="post" id="qeForm" class="qt" style="gap:14px">
     <input type="hidden" name="data_json" id="qeData">
@@ -224,7 +182,7 @@
     <div class="qe-cols">
       <div class="qe-main">
         <section class="qt-card qe-sec" id="secProducts">
-          <h2>1. Products</h2>
+          <h2>Products{{ x.tip("Change anything. The totals follow.") }}</h2>
           <div class="qt-scroll"><table class="qe{{ ' qe-mg' if costs is not none }}">
             <thead><tr><th>Product</th><th class="r">Qty</th><th>Unit</th><th class="r">Your price ({{ cur_sign(cur) }})</th><th class="r">Disc. %</th><th class="r">Amount</th>{% if costs is not none %}<th class="r" title="The amount less the cost in HubSpot. Only your staff see this. It is never sent to the buyer.">Margin</th>{% endif %}<th></th></tr></thead>
             <tbody id="qeLines"></tbody>
@@ -233,7 +191,7 @@
           {# Autonomous RFQ Agent, Part 2 (17 Dec 2026): priced from the price rules; the team may
              change it, with a note when the customer was already given the price in the chat #}
           <div class="qe-rules" id="qeRules" hidden>
-            <div>Worked out from your <a href="{{ url_for('rfq.price_rules') }}">price rules</a>. You can change any line before you approve.</div>
+            <div>Worked out from your prices for this product. You can change any line before you approve.</div>
             <div class="qe-rules-warn" id="qeRulesWarn" hidden></div>
           </div>
           {% if draft %}<div class="qt-btns"><button type="button" class="qt-btn sm" id="addLine">+ Add a product</button><button type="button" class="qt-btn sm" id="addCharge">+ Delivery or other charge</button></div>{% endif %}
@@ -241,7 +199,7 @@
         </section>
 
         <section class="qt-card qe-sec" id="secDelivery">
-          <h2>2. Delivery</h2>
+          <h2>Delivery{{ x.tip("Printed on the quotation.") }}</h2>
           <div class="qt-f">
             <label>Deliver to <input id="dPlace" value="{{ q.data.deliver_place or '' }}" maxlength="200"></label>
             <label>Delivery terms <input id="dTerms" value="{{ q.data.deliver_terms or '' }}" maxlength="200" placeholder="e.g. DAP, delivered to your door"></label>
@@ -255,14 +213,14 @@
         </section>
 
         <section class="qt-card qe-sec" id="secNote">
-          <h2>3. Note to the buyer</h2>
+          <h2>Note to the buyer{{ x.tip("Optional. Printed on the quotation.") }}</h2>
           <div class="qt-small">Answers to what they asked, and anything else. Shown on the quotation.</div>
           <div id="qeQa" class="qe-qa"></div>
           <label class="qe-lab" style="display:grid;gap:5px">{{ 'Other notes' if q.data.qa else 'Note' }} <textarea id="note" rows="3" maxlength="1500" placeholder="Answer their question, explain delivery in parts…">{{ q.data.note or '' }}</textarea></label>
         </section>
 
         <section class="qt-card qe-sec" id="secTerms">
-          <h2>4. Terms</h2>
+          <h2>Terms{{ x.tip("Printed on the quotation.") }}</h2>
           <div class="qt-f">
             <label>Valid until <input type="date" id="vu" value="{{ q.data.valid_until }}"></label>
             <label>Tax <span style="display:flex;gap:6px"><input id="taxName" value="{{ q.data.tax.name or 'VAT' }}" maxlength="20" style="width:70px" aria-label="Tax name"><input id="taxRate" type="number" min="0" max="100" step="any" value="{{ '%g'|format(q.data.tax.rate or 0) }}" style="width:70px" aria-label="Tax rate %"><span class="qt-small" style="align-self:center">%</span></span></label>
@@ -277,64 +235,21 @@
 
       <aside class="qe-side">
         <div class="qt-card">
-          <div class="qe-tot" id="qeTot"></div>
+          <h2>Total{{ x.tip("Follows your changes straight away.") }}</h2><div class="qe-tot" id="qeTot"></div>
+          <h2>Checks{{ x.tip("Your AI Agent checks these before you approve.") }}</h2>
           {% set bad = checks|selectattr(0, 'equalto', 'bad')|list %}
           {% set warn = checks|selectattr(0, 'equalto', 'warn')|rejectattr(1, 'in', [qq.stock_warning(checks)])|list %}
           {% if draft %}
           {% include "portal/_quote_stock_warning.html" %}
           {% if bad %}
-          <b class="qe-todo-h">{{ bad|length }} thing{{ 's' if bad|length != 1 }} to finish before sending</b>
+          <b class="qe-todo-h">{{ bad|length }} thing{{ 's' if bad|length != 1 }} to finish before it can go</b>
           {% for level, text in bad %}<a href="#{{ 'secProducts' if ('product' in text or 'price' in text or 'quantity' in text.lower() or 'asked for' in text) else ('secDelivery' if 'Delivery plan' in text else ('secNote' if 'question' in text else 'secTerms')) }}" class="qe-todo"><span>{{ text }}</span><span class="go">Go →</span></a>{% endfor %}
-          {% else %}<b class="qe-ok-h">✓ Ready to send</b>{% endif %}
+          {% else %}<b class="qe-ok-h">✓ Everything the buyer asked for is on it</b>{% endif %}
           {% if warn %}<details {% if not bad %}open{% endif %}><summary class="qt-small" style="cursor:pointer">{{ warn|length }} thing{{ 's' if warn|length != 1 }} worth a look</summary>
-            <div class="chk" style="margin-top:6px">{% for level, text in warn %}<div><span class="warn">!</span><span>{{ text }}{% if text.startswith('Fix the quantities') %}<br><button class="qt-btn sm dark" data-act="save" style="margin-top:6px">Fix quantities</button>{% endif %}</span></div>{% endfor %}</div></details>{% endif %}
+            <div class="chk" style="margin-top:6px">{% for level, text in warn %}<div><span class="warn">!</span><span>{{ text }}{% if text.startswith('Fix the quantities') %}<br><button class="qt-btn sm dark" data-act="save_stay" style="margin-top:6px">Fix quantities</button>{% endif %}</span></div>{% endfor %}</div></details>{% endif %}
           <div class="qt-small">Checks update when you save.</div>
-          {% set _ast = appr.get('status') %}
-          {% set _needs = appr_why and not can_approve and _ast != 'approved' %}
-          {% if may_approve_send %}
-            {# Core flow (user design 22 Dec 2026): your AI Agent drafted it; the approver's one click sends it. #}
-            {% if _ast == 'asked' %}
-            <div class="qe-appr" style="border:1.5px solid var(--navy);border-radius:10px;padding:12px;font-size:13.5px"><b style="color:var(--navy)">{{ appr.asked_by }} asks for your approval</b>
-              <span class="qt-small" style="display:block">{{ (appr.reasons or [])|join('; ')|capitalize }}. You can change any line first.</span></div>
-            {% elif _ast == 'approved' %}
-            <div style="background:#ECFDF3;border:1px solid #ABEFC6;color:#054F31;border-radius:10px;padding:12px;font-size:13.5px"><b>✓ Approved by {{ appr.by_label }}</b>
-              <span class="qt-small" style="display:block;color:#054F31">Not sent yet. Press the button to have your AI Agent send it.</span></div>
-            {% endif %}
-            <div style="display:grid;gap:8px">
-              {% if ai_dest and ai_dest.via %}
-              <span class="qt-small" style="font-size:13px">Goes to <b>{{ ai_dest.label }}</b>, with the PDF{{ ' and an online link to accept' if qr.settings(q.tenant_id).get('online_link') }}.</span>
-              {% elif ai_dest %}
-              <div style="background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E;border-radius:10px;padding:10px 12px;font-size:13px"><b>Your AI Agent can't send it yet.</b> {{ ai_dest.why }}</div>
-              {% endif %}
-              <button class="qt-btn dark" data-act="approve_send" id="sendNext" title="Approve: your AI Agent sends it to the buyer straight away">Approve · AI Agent sends it now</button>
-              <div class="qt-btns" style="justify-content:space-between"><button class="qt-btn sm" data-act="save">Save draft</button><button class="qt-btn sm" data-act="preview">Save and preview PDF</button></div>
-              <span class="qt-small" id="qeState"></span>
-            </div>
-          {% elif _ast == 'asked' %}
-            <div class="qe-appr" style="background:#F2F4F7;border-radius:10px;padding:12px;font-size:13.5px"><b>Waiting for approval from {{ (appr.approvers or [])|map(attribute='label')|join(', ') }}</b>
-              <span class="qt-small" style="display:block">Asked {{ (appr.asked_at or '')[11:16] }} · {{ appr.reasons|join('; ') }}. Once approved, your AI Agent sends it.</span></div>
-            {% if appr.asked_key != 'ai' %}<button class="qt-btn" data-act="appr_withdraw" style="justify-self:start">Withdraw request</button>{% endif %}
-            <span id="qeState" hidden></span>
-          {% else %}
-            {% if _ast == 'sent_back' and _needs %}
-            <div style="background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E;border-radius:10px;padding:12px;font-size:13.5px"><b>Sent back by {{ appr.by_label }}</b>
-              <span style="display:block;margin-top:4px">“{{ appr.note }}”</span><span class="qt-small" style="display:block">Make the change, then ask again.</span></div>
-            {% elif _ast == 'changed' and _needs %}
-            <div style="background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E;border-radius:10px;padding:12px;font-size:13.5px"><b>Changed after approval</b>
-              <span class="qt-small" style="display:block">{{ appr.by_label }}'s approval no longer counts. Ask again.</span></div>
-            {% endif %}
-            {% if _needs %}
-            <div style="background:#F5F8FF;border:1px solid #C7D7FE;border-radius:10px;padding:10px 12px;font-size:13px"><b>Needs approval:</b> {{ appr_why|join('; ') }}</div>
-            {% endif %}
-            <div style="display:grid;gap:8px">
-              <button class="qt-btn dark" data-act="appr_ask" id="sendNext">Ask for approval</button>
-              <span class="qt-small">Goes to {{ appr_to|join(', ') or 'the account owner' }}. Once approved, your AI Agent sends it.</span>
-              <div class="qt-btns" style="justify-content:space-between"><button class="qt-btn sm" data-act="save">Save draft</button><button class="qt-btn sm" data-act="preview">Save and preview PDF</button></div>
-              <span class="qt-small" id="qeState"></span>
-            </div>
-          {% endif %}
-          {% else %}
-          <div class="chk">{% for level, text in checks %}<div><span class="{{ level }}">{{ '✓' if level == 'ok' else ('✗' if level == 'bad' else '!') }}</span><span>{{ text }}</span></div>{% endfor %}</div>
+          <span class="qt-small" id="qeState"></span>
+          <button data-act="save_stay" hidden></button>
           {% endif %}
         </div>
 
@@ -593,13 +508,13 @@
       tr._ti = null; followTier(); settleFixed(); fxTip();
       describe(); total();
       // A store product with options: save now so the page comes back with them.
-      if (DRAFT && p && p.opts && !SH) { var so = document.querySelector('[data-act="save"]'); if (so) { so.click(); return; } }
+      if (DRAFT && p && p.opts && !SH) { var so = document.querySelector('[data-act="save_stay"]'); if (so) { so.click(); return; } }
       // A Shopify product for a Shopify trade customer: save now so the page
       // comes back with its variants and the buyer's own prices.
       var ss = D.shopify_site || {};
       if (DRAFT && p && !SH && ss.location_id && !ss.needs_site && /^product-\d+$/.test(String(p.id))) {
         meta.textContent = 'Getting ' + (ss.company || 'their') + ' prices from Shopify…';
-        var sb = document.querySelector('[data-act="save"]'); if (sb) { sb.click(); }
+        var sb = document.querySelector('[data-act="save_stay"]'); if (sb) { sb.click(); }
       }
     });
     qty.addEventListener('input', function () {
@@ -677,7 +592,7 @@
     if (DRAFT) { var rm = el('button', { type: 'button', 'class': 'rm' }); rm.textContent = 'Remove'; rm.addEventListener('click', function () { tr.remove(); total(); dirty = true; }); c7.appendChild(rm); }
     [c1, c2, el('td'), c4, el('td'), amt, COSTS && el('td'), c7].forEach(function (c) { if (c) { tr.appendChild(c); } });
     tr._rules = c.rules === true;
-    if (tr._rules) { m.textContent = 'Charge \u00b7 from your price rules'; }
+    if (tr._rules) { m.textContent = 'Charge \u00b7 from your order sizes and extras'; }
     tr._get = function () { return { name: name.value, qty: qty.value, price: price.value, ai: tr._ai, rules: tr._rules }; };
     tr._amount = function () { var p = parseFloat(price.value), q = parseFloat(qty.value) || 1; return isNaN(p) ? 0 : Math.round(p * q * 100) / 100; };
     tr._amt = amt;
@@ -714,7 +629,7 @@
     var w = document.getElementById('qeRulesWarn'), told = (D.rules_total === undefined || D.rules_total === null) ? null : +D.rules_total;
     var show = any && told !== null && Math.abs(sub - told) > 0.004 && {{ 'true' if rfq_told_in_chat else 'false' }};
     w.hidden = !show;
-    if (show) { w.textContent = 'Your AI Agent gave the customer ' + money(told) + ' (excl. VAT) in the chat, worked out from your price rules. This quotation is now ' + money(sub) + '. You can still send it: tell the customer why the price changed.'; }
+    if (show) { w.textContent = 'Your AI Agent gave the customer ' + money(told) + ' (excl. VAT) in the chat, worked out from the product’s order sizes and extras. This quotation is now ' + money(sub) + '. You can still send it: tell the customer why the price changed.'; }
   }
   function total() {
     var prod = 0, ch = 0;
@@ -776,6 +691,7 @@
   var form = document.getElementById('qeForm');
   form.addEventListener('input', function () { dirty = true; document.getElementById('qeState').textContent = 'Not saved yet.'; });
   document.querySelectorAll('[data-act]').forEach(function (b) { b.addEventListener('click', function () { document.getElementById('qeAction').value = b.getAttribute('data-act'); }); });
+  document.getElementById('qeCancel').addEventListener('click', function () { dirty = false; });
   var del = document.getElementById('delBtn');      // Delete draft moved to Requests to quote (22 Dec 2026)
   if (del) { del.addEventListener('click', function () {
     if (confirm('Delete this draft? Its number is not used again.')) { document.getElementById('qeAction').value = 'delete'; dirty = false; form.submit(); }
@@ -812,21 +728,7 @@
   if (rs) { rs.addEventListener('click', function () {
     if (confirm('Start again without the AI Agent? Everything it filled in is removed; your own changes since are lost too.')) { document.getElementById('qeAction').value = 'ai_reset'; dirty = false; form.submit(); }
   }); }
-  var sn = document.getElementById('sendNext');
-  if (sn && document.querySelector('.qe-todo')) {
-    sn.classList.add('wait'); sn.title = 'Finish the things listed above first';
-    form.addEventListener('input', function () { sn.classList.remove('wait'); sn.title = ''; }, { once: true });
-  }
 })();
 </script>
-<script>
-// Approval buttons work even while the draft is locked (2026-11-10).
-(function () {
-  document.querySelectorAll('[data-act^="appr_"]').forEach(function (b) {
-    b.addEventListener('click', function () { document.getElementById('qeAction').value = b.getAttribute('data-act'); });
-  });
-  var n = document.querySelector('.qe-appr textarea[name=note]'); if (n) { n.disabled = false; }
-  var act = document.getElementById('qeAction'); if (act) { act.disabled = false; }   // the lock disables every field
-})();
-</script>
+{{ x.js() }}
 {% endblock %}
