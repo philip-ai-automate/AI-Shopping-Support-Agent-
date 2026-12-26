@@ -169,6 +169,7 @@
   {% endif %}
 
 
+  {% if asked %}{% include "portal/_buyers_asked.html" %}{% endif %}
   {# 11 Dec 2026: fixed order in 5 groups (Set up your AI Agent). #}
   {% set _groups = [('business', '1 · Your business'), ('offer', '2 · What you offer'), ('answers', '3 · How it answers'), ('handover', '4 · When a person takes over'), ('else', '5 · Anything else')] %}
   {% for gkey, glabel in _groups %}

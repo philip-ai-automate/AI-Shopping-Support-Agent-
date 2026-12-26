@@ -1,0 +1,44 @@
+{# "Your buyers asked about this" (26 Dec 2026, approved mock-up CsmPk8xGuMd4eonyYmnJrm). Shown only when there is something
+   to ask (fact_problems.card). Saved without leaving the page; the matching field below is filled too, so Save keeps it. #}
+<style>
+.ba{background:#fff;border:2px solid #0B1D40;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px}.ba h2{margin:0 0 4px;font-size:17px;color:#0B1D40}.ba p{margin:0;color:#566176;line-height:1.5;font-size:14px}
+.ba-q{border:1px solid #C3CCD9;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}.ba-q>div:first-child b{font-size:15px;color:#0B1D40}.ba-r{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}.ba [hidden]{display:none!important}
+.ba-ok{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#E9F7EF;color:#0A5A30;border-radius:10px;padding:8px 8px 8px 14px;font-weight:600;font-size:14px;overflow-wrap:anywhere}.ba-e{color:#A3271D;font-weight:600;font-size:14px}
+</style>
+<section class="ba" id="buyersAsked" aria-labelledby="baH">
+  <div><h2 id="baH" title="Questions your AI Agent could not answer because the information is missing">Your buyers asked about this</h2><p>Answer once. Your AI Agent uses it from the next reply.</p></div>
+  {% for q in asked %}
+  <div class="ba-q" data-ba="{{ q.id }}" data-kind="{{ q.kind }}">
+    <div><b>{{ q.title }}</b><p>{{ q.why }}</p></div>
+    <div data-ask class="ba-r">
+      {% if q.kind == 'word' %}
+      <button type="button" class="ab-btn line" data-v="yes" title="Your AI Agent treats the two words as the same product">Yes</button>
+      <button type="button" class="ab-btn line" data-v="no" title="They are different. You won’t be asked again.">No</button>
+      {% else %}
+      <div style="flex:1 1 260px"><label class="ab-l" for="ba{{ q.id }}" title="Write it as you would tell a buyer">Your answer</label><input class="ab-in" id="ba{{ q.id }}" maxlength="300" placeholder="{{ q.example }}" title="Write it as you would tell a buyer"></div>
+      <button type="button" class="ab-btn" data-v="" title="Save it. Your AI Agent tells buyers this from the next reply.">Save</button>
+      {% endif %}
+    </div>
+    <div class="ba-e" role="alert" hidden></div>
+    <div class="ba-ok" role="status" hidden><span></span><button type="button" class="ab-btn line sm" data-undo title="Go back to the question">{{ 'Undo' if q.kind == 'word' else 'Change' }}</button></div>
+  </div>
+  {% endfor %}
+</section>
+<script>
+(function(){var box=document.getElementById('buyersAsked');
+function faqRow(q){return [].slice.call(document.querySelectorAll('#faqList .ab-item')).filter(function(r){var i=r.querySelector('[name=faq_q]');return i&&i.value.trim().toLowerCase()===q.toLowerCase()})[0]}
+function keep(d,value){            // the same answer in the page's own field, so pressing Save below keeps it
+  if(d.field){var f=document.getElementById('f-'+d.field);if(f){f.value=value;f.dispatchEvent(new Event('input',{bubbles:true}))}}
+  if(d.faq){var r=faqRow(d.faq);if(!value){if(r)r.remove();return}
+    if(!r){var t=document.getElementById('faqTpl'),l=document.getElementById('faqList');if(!t||!l)return;l.appendChild(t.content.cloneNode(true));r=l.lastElementChild;r.querySelector('[name=faq_q]').value=d.faq}
+    r.querySelector('[name=faq_a]').value=value}}
+function send(q,body){var bs=q.querySelectorAll('button'),er=q.querySelector('.ba-e');er.hidden=true;bs.forEach(function(b){b.disabled=true});
+  return fetch('/ai-agent/about-your-business/buyers-asked/'+q.dataset.ba,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json()}).then(function(d){if(!d.ok)throw new Error(d.error||'');return d})
+   .catch(function(e){er.textContent=e.message&&!/JSON|fetch/i.test(e.message)?e.message:'That didn’t save. Try again.';er.hidden=false}).finally(function(){bs.forEach(function(b){b.disabled=false})})}
+box.addEventListener('click',function(e){var b=e.target.closest('button'),q=e.target.closest('[data-ba]');if(!b||!q)return;
+  var ask=q.querySelector('[data-ask]'),ok=q.querySelector('.ba-ok'),inp=q.querySelector('input');
+  if('undo' in b.dataset){send(q,{undo:true}).then(function(d){if(!d)return;keep(d,'');ok.hidden=true;ask.hidden=false;if(inp){inp.value=d.value||'';inp.focus()}});return}
+  send(q,{value:inp?inp.value:b.dataset.v}).then(function(d){if(!d)return;if(d.value)keep(d,d.value);ok.firstElementChild.textContent=d.message;ok.hidden=false;ask.hidden=true})});
+box.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();e.target.closest('[data-ba]').querySelector('[data-v]').click()}});
+})();
+</script>

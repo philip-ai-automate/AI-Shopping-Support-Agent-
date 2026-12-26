@@ -917,6 +917,7 @@ def _chat(req: ChatRequest):
     # 18 Dec 2026 (user): block 3 (PRICING currency override) removed from the instruction.
     # system_prompt += _sc.pricing_override(int(tenant_id))
     _gr_about = _ab_block(int(tenant_id))
+    _fixed_head = system_prompt + _gr_about     # the same in every reply of this business (26 Dec 2026)
     system_prompt += _gr_about   # AI Agent › About your business (22 Nov 2026)
 
     # Pending-order context from WA gateway — appended to whichever prompt is active
@@ -1061,6 +1062,7 @@ def _chat(req: ChatRequest):
     # Read the tenant's active handoff rules from the DB and append them to the
     # system prompt. This means toggling a rule in the portal takes effect on
     # the very next chat — no server restart or prompt editing required.
+    _handoff_block = ""
     try:
         from handoff import build_handoff_instruction
         _handoff_block = build_handoff_instruction(int(tenant_id))
@@ -1159,7 +1161,15 @@ def _chat(req: ChatRequest):
                     else os.getenv("TWO_ENGINE_SEARCH", "0") == "1")
     _engines = None
     if _two_engines:
-        _engines = search_two_engines(req.message, tenant_id, precomputed_embedding=msg_embedding)
+        # "jubilee clip" is searched as "hose clip" when this business said they are the same (26 Dec 2026)
+        import fact_rules as _fr
+        _same_words = _fr.same_words(int(tenant_id), req.message or "")
+        _engines = search_two_engines(_fr.in_own_words(int(tenant_id), req.message or "") if _same_words else req.message,
+                                      tenant_id, precomputed_embedding=msg_embedding)
+        if _same_words:
+            _sw = "\n\n[THE SAME PRODUCT] This business confirmed: " + "; ".join(f'"{a}" means "{b}"' for a, b in _same_words) + "."
+            system_prompt += _sw
+            _gr_about = (_gr_about or "") + _sw
         context_chunks = _engines["info_chunks"] + _engines["product_chunks"]
         raw_docs = _engines["info_docs"] + _engines["product_docs"]
     else:
@@ -1212,6 +1222,7 @@ def _chat(req: ChatRequest):
         _gr_facts = _gr.Facts(_gr_about, _gr_biz_instruction + (("\n\n" + _gr_lq) if _gr_lq else "")
                               + (("\n\n" + _gr_rfq) if _gr_rfq else "") + _tier_note,
                               raw_docs, tenant.get("selling_currency") or "")
+        _gr_facts.tenant_id = int(tenant_id)
         if _gr_rfq:
             # RFQ Agent: the made-to-order product this chat is about, even when search missed it
             _gr_facts.add_products(_rfqn.docs(int(tenant_id), str(session_id), req.message or ""))
@@ -1262,6 +1273,18 @@ def _chat(req: ChatRequest):
             if rec_enabled and _engines["product_docs"]:
                 _gr_kept = [c for c, d in zip(_engines["product_chunks"], _engines["product_docs"])
                             if d.get("id") in _gr_rel]
+            # Website pages only when this question needs them (26 Dec 2026).
+            import fact_code as _fc
+            if _fc.lean():
+                from search import _format_doc as _fmt
+                _pages, _unsure = _fc.pages_needed(_gr_req, _gr_rel, _gr_statuses, _engines["info_docs"], bool(classify_usage))
+                _kept = {id(d) for d in _pages}
+                _pairs = [(c, d) for c, d in zip(_engines["info_chunks"], _engines["info_docs"]) if id(d) in _kept]
+                if _unsure:
+                    _pairs = [(c if "-fix-" in str(d.get("id") or "") else
+                               _fmt({**d, "content": _fc.page_part(d, req.message or "", 1200)}, 900, int(tenant_id)), d) for c, d in _pairs]
+                print(f"   📄 website pages sent: {len(_pairs)} of {len(_engines['info_docs'])}")
+                _engines["info_chunks"], _engines["info_docs"] = [c for c, _ in _pairs], [d for _, d in _pairs]
             gen_chunks = _engines["info_chunks"] + _gr_kept
         elif rec_enabled:
             if not _gr_req:
@@ -1374,6 +1397,12 @@ def _chat(req: ChatRequest):
     _gen_docs = [_chunk_doc[_c] for _c in (gen_chunks or []) if _c in _chunk_doc]
     if _one_oi:
         system_prompt += _one_oi["always"]   # "Always followed" goes last and wins
+    import fact_code as _fc
+    if _gr_on and _fc.lean():
+        _blocks = [_PRODUCT_REC_INSTRUCTION + _SCOPE_INSTRUCTION, _PAGE_LINK_INSTRUCTION + _CORRECTION_INSTRUCTION, _PRICE_INSTRUCTION,
+                   _handoff_block, "\n" + _gr.rules_text()]
+        system_prompt = _gr.fixed_first(system_prompt, _gr.strip_clashing(_fixed_head, (_NO_PRODUCTS_INSTRUCTION,)),
+                                        [_gr.strip_clashing(b) for b in _blocks if b])
     answer, needs_handoff, usage = ask_llm(
         system_prompt, req.message, gen_chunks, history=history, structured_handoff=True,
         max_output_tokens=_max_out,
@@ -1427,7 +1456,7 @@ def _chat(req: ChatRequest):
             _gr_first = _gr_tags(answer) or "Thank you for your message."   # only the hand-over mark: nothing to check
             _gr_res = _gr.check_and_fix(reply=_gr_first, needs_handoff=bool(needs_handoff), message=req.message,
                                         facts=_gr_facts, statuses=_gr_statuses, rewrite=_gr_rewrite,
-                                        discount_made=bool(_disc), photo=_gr_photo,
+                                        discount_made=bool(_disc), photo=_gr_photo, history=history,
                                         # the customer's own earlier words, so a summary of them isn't flagged (17 Dec 2026)
                                         earlier="\n".join("- " + str(h.get("content") or "")[:400] for h in (history or [])
                                                            if isinstance(h, dict) and h.get("role") == "user")[-3000:])

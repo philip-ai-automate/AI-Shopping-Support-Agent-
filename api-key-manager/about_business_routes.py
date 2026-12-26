@@ -221,6 +221,7 @@ def page():
             starter=__import__("starter_questions").current(cur, tenant_id, p, info),
             complete=AB.complete(secs), ready=bool(info["ai_agent_ready"] or info["is_demo"]),
             ai_off=_ai_off_by_plan(info), can_edit=_can(EDIT_KEYS),
+            asked=(__import__("fact_problems").card(tenant_id) if _can(EDIT_KEYS) else []),
             faq_pending=(__import__("guardrail_inbox_routes").pending_suggestions(tenant_id) if _can(EDIT_KEYS) else []),
             **_setup_context(tenant_id, info, p),
         )

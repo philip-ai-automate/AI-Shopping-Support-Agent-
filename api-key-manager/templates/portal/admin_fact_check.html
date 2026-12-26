@@ -1,0 +1,94 @@
+{% extends "portal/admin_base.html" %}
+{% block title %}Fact check — PhiXtra Admin{% endblock %}
+{# Approved mock-up 26 Dec 2026: https://claude.ai/artifact/CsmPk8xGuMd4eonyYmnJrm. Routes: fact_check_routes.py #}
+{% macro tip(t) %}<button type="button" class="fc-i" aria-label="{{ t }}" data-tip="{{ t }}">i</button>{% endmacro %}
+{% block content %}
+<style>
+.fc{max-width:1040px;display:flex;flex-direction:column;gap:18px;line-height:1.5}.fc *{box-sizing:border-box;min-width:0}.fc h1{margin:0 0 4px;font-size:22px;font-weight:800}.fc h2{margin:0 0 4px;font-size:17px}.fc p{margin:0}
+.fc-m{color:#566176}.fc-c{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 6px 18px rgba(3,12,24,.05)}
+.fc-tabs{display:flex;flex-wrap:wrap;gap:4px 22px;border-bottom:1px solid var(--line)}.fc-tabs a{padding:10px 3px;color:#566176;font-weight:500;border-bottom:2px solid transparent;text-decoration:none}.fc-tabs a:hover{color:var(--ink)}.fc-tabs a[aria-current]{color:var(--ink);font-weight:700;border-color:var(--ink)}
+.fc-b{border:1px solid rgba(3,12,24,.18);background:#fff;color:var(--ink);border-radius:10px;padding:9px 16px;font:inherit;font-weight:650;min-height:42px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}.fc-b:hover{background:#F4F5F7;text-decoration:none}.fc-b.p{background:var(--ink);color:#fff;border-color:var(--ink)}.fc-b.p:hover{background:#17294d}
+.fc-i{width:18px;height:18px;border:1px solid #8E9BB2;border-radius:50%;background:#fff;color:#566176;font:700 11px/1 Georgia,serif;padding:0;margin-left:6px;cursor:help;position:relative;vertical-align:1px}.fc-i::before{content:"";position:absolute;inset:-9px}.fc-i:hover,.fc-i:focus{background:var(--ink);color:#fff}
+#fcTip{position:fixed;z-index:99;max-width:270px;background:#0F172A;color:#fff;font-size:13px;line-height:1.45;padding:9px 12px;border-radius:8px;pointer-events:none}
+.fc-pr{border:1px solid var(--line);border-radius:12px}.fc-pr summary{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:14px 16px;cursor:pointer;list-style:none}.fc-pr summary::-webkit-details-marker{display:none}.fc-pr summary b.t{flex:1 1 240px;font-size:15px}.fc-pr summary .o{flex:0 1 135px}.fc-pr[open] .so,.fc-pr:not([open]) .sc{display:none}
+.fc-bd{border-top:1px solid var(--line);padding:16px;display:flex;flex-wrap:wrap;gap:18px 28px}.fc-bd>div{flex:1 1 300px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}.fc-bd ul,.fc-res{list-style:none;margin:0;padding:0}.fc-bd li{padding:4px 0}
+.fc .fc-l{display:inline;font-size:13px;font-weight:700;color:var(--ink);margin:0}.fc-in{width:100%;border:1px solid rgba(3,12,24,.2);border-radius:10px;padding:10px 12px;font:inherit;background:#fff;color:inherit;min-height:42px;margin-top:6px}
+.fc-two{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}.fc-side{flex:1 1 200px;max-width:240px;padding:10px;display:flex;flex-direction:column}.fc-side a{padding:10px 12px;border-radius:9px;color:var(--ink);text-decoration:none}.fc-side a:hover{background:#F4F5F7}.fc-side a[aria-current]{background:#E1E3E5;font-weight:650}
+.fc-t{width:100%;border-collapse:collapse}.fc-t th{text-align:left;font-size:13px;color:#566176;background:#F4F5F7;padding:10px 12px}.fc-t td{padding:12px;border-top:1px solid var(--line);vertical-align:top}.fc-rm{border:0;background:none;color:#A3271D;font:inherit;font-weight:650;cursor:pointer;padding:6px 0}.fc-rm:hover{text-decoration:underline}
+.fc-note{background:#F4F5F7;border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.fc-res li{display:flex;flex-wrap:wrap;gap:8px 14px;padding:14px 0;border-top:1px solid var(--line)}.fc-res li>div{flex:1 1 240px}.fc-ok,.fc-no{flex:0 0 78px;text-align:center;border-radius:99px;padding:3px 0;font-size:13px;font-weight:700;align-self:flex-start;background:#E9F7EF;color:#0A6B36}.fc-no{background:#FDECEA;color:#A3271D}
+@media(max-width:700px){.fc-side{max-width:none}.fc-t thead{display:none}.fc-t tr{display:block;border-top:1px solid var(--line);padding:8px 0}.fc-t td{display:flex;justify-content:space-between;gap:14px;border:0;padding:5px 12px}.fc-t td[data-l]::before{content:attr(data-l);color:#566176;font-size:13px;flex:none}}
+</style>
+<div class="fc">
+  <div><h1>Fact check</h1><p class="fc-m" style="max-width:72ch">Every reply is checked before a buyer sees it. This happens by itself. Your staff only look at problems that many businesses share.</p></div>
+  <nav class="fc-tabs" aria-label="Fact check">
+    <a href="{{ url_for('fact_check.shared') }}" {% if tab == 'shared' %}aria-current="page"{% endif %} title="Problems that happen at many businesses. One fix here helps them all.">Shared problems</a>
+    <a href="{{ url_for('fact_check.rules') }}" {% if tab == 'rules' %}aria-current="page"{% endif %} title="Short lists that are the same for every business">General rules</a>
+    <a href="{{ url_for('fact_check.test') }}" {% if tab == 'test' %}aria-current="page"{% endif %} title="Paste a reply and see what the check says">Test a reply</a>
+  </nav>
+
+{% if tab == 'shared' %}
+  <section class="fc-c" style="display:flex;flex-direction:column;gap:14px">
+    <div><h2>Problems many businesses share{{ tip('A problem shows here only when it happened at ' ~ least ~ ' businesses or more in the last ' ~ days ~ ' days.') }}</h2><p class="fc-m">Each reply was already corrected or passed to the business’s team. Fix the cause here once, for every business.</p></div>
+    {% for p in list %}
+    <details class="fc-pr"{% if loop.first %} open{% endif %}>
+      <summary title="See three example sentences and what to do"><b class="t">{{ p.title }}</b><span class="o"><b>{{ p.businesses }}</b> businesses</span><span class="o"><b>{{ p.times }}</b> {{ 'time' if p.times == 1 else 'times' }}</span><span class="fc-b so">See examples</span><span class="fc-b sc">Close</span></summary>
+      <div class="fc-bd">
+        <div><span class="fc-l">Examples{{ tip('Only the sentence is shown, never the conversation. Email addresses and phone numbers are hidden.') }}</span><ul>{% for e in p.examples %}<li>“{{ e.text }}”<br><span class="fc-m" style="font-size:13px">{{ e.name }}</span></li>{% endfor %}</ul></div>
+        <div><span class="fc-l">What to do{{ tip('What usually fixes a problem of this kind') }}</span><p>{{ p.todo }}</p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px">
+          {% if me.edit %}{% for l, b in p.acts %}<a class="fc-b{% if loop.first %} p{% endif %}" href="{{ url_for('fact_check.rules', list=l, add=1, words=p.common) }}" title="Opens the list with these words filled in. Nothing changes until you save.">{{ b }}</a>{% endfor %}{% endif %}
+          {% if me.owner %}<a class="fc-b{% if not p.acts %} p{% endif %}" href="{{ url_for('portal_admin.ai_instruction') }}" title="PhiXtra’s standard AI Agent instruction, used by every business">Open AI Agent instruction</a>{% elif not p.acts %}<p class="fc-m">Only the account owner can change the AI Agent instruction.</p>{% elif not me.edit %}<p class="fc-m">You can view this page only. Ask the account owner for “Modify” to change the rules.</p>{% endif %}
+          </div></div>
+      </div>
+    </details>
+    {% else %}<p class="fc-m" style="padding:8px 0">No problem has happened at {{ least }} businesses or more in the last {{ days }} days. There is nothing to do.</p>{% endfor %}
+  </section>
+  <section class="fc-c"><h2>Handled by the businesses{{ tip('PhiXtra asks each business for its missing information in its own portal. Your staff do nothing here.') }}</h2>
+    <p>In the last {{ days }} days <b>{{ n.asked }} {{ 'business was' if n.asked == 1 else 'businesses were' }}</b> asked for missing information in their own portal. <b>{{ n.answered }} answered.</b></p></section>
+
+{% elif tab == 'rules' %}
+  <div class="fc-two">
+    <nav class="fc-c fc-side" aria-label="Lists">{% for k, l in lists.items() %}<a href="{{ url_for('fact_check.rules', list=k) }}" {% if k == kind %}aria-current="page"{% endif %} title="{{ l.tip }}">{{ l.name }}</a>{% endfor %}</nav>
+    <section class="fc-c" style="flex:1 1 420px;display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;gap:16px;justify-content:space-between;align-items:flex-start"><div><h2>{{ cat.name }}</h2><p class="fc-m">{{ cat.what }}</p></div>
+        {% if me.edit and not request.args.get('add') %}<a class="fc-b p" href="{{ url_for('fact_check.rules', list=kind, add=1) }}" title="Add to this list, for every business">Add</a>{% endif %}</div>
+      {% if gone and me.edit %}<form method="post" class="fc-note" role="status"><span>Removed “{{ gone.words }}”.</span><input type="hidden" name="list" value="{{ kind }}"><input type="hidden" name="id" value="{{ gone.id }}"><button class="fc-b" name="action" value="undo" title="Put it back on the list">Undo</button></form>{% endif %}
+      {% if me.edit and request.args.get('add') %}
+      <form method="post" style="border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end">
+        <input type="hidden" name="list" value="{{ kind }}">
+        <div style="flex:2 1 220px"><label class="fc-l" for="fw">{{ cat.c1 }}</label>{{ tip('One sentence, as the AI Agent writes it.' if kind == 'fine' else 'Put a comma between different ways of saying it.') }}<input class="fc-in" id="fw" name="words" required minlength="3" maxlength="300" value="{{ request.args.get('words', '') }}" placeholder="{{ cat.ph }}" autofocus></div>
+        {% if cat.options %}<div style="flex:1 1 180px"><label class="fc-l" for="ft">{{ cat.c2 }}</label>{{ tip('Any wording of the same promise, in any language, counts as proof.' if kind == 'promise' else 'Where the check looks for the proof.') }}<select class="fc-in" id="ft" name="target">{% for k, v in cat.options.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>{% endif %}
+        <div style="flex:1 1 130px"><label class="fc-l" for="fl">Language</label>{{ tip('The language of these words.') }}<select class="fc-in" id="fl" name="language">{% for l in langs %}<option>{{ l }}</option>{% endfor %}</select></div>
+        <div style="display:flex;gap:10px"><button class="fc-b p" name="action" value="add" title="Used for every business within a minute">Save</button><a class="fc-b" href="{{ url_for('fact_check.rules', list=kind) }}" title="Close without saving">Cancel</a></div>
+      </form>{% endif %}
+      <table class="fc-t"><thead><tr><th>{{ cat.c1 }}</th><th>{{ cat.c2 }}</th><th>Language</th><th>Added by</th>{% if me.edit %}<th><span style="position:absolute;clip-path:inset(50%)">Remove</span></th>{% endif %}</tr></thead><tbody>
+        {% for r in rows %}<tr><td><b>{{ r.words }}</b></td><td data-l="{{ cat.c2 }}">{{ cat.options[r.target] if cat.options else cat.does }}</td><td data-l="Language">{{ r.language }}</td><td data-l="Added by" class="fc-m">{{ r.added_by }} · {{ r.added_at.strftime('%-d %b') }}</td>
+          {% if me.edit %}<td><form method="post"><input type="hidden" name="list" value="{{ kind }}"><input type="hidden" name="id" value="{{ r.id }}"><button class="fc-rm" name="action" value="remove" title="Take it off the list. You can undo it.">Remove</button></form></td>{% endif %}</tr>
+        {% else %}<tr><td colspan="5" class="fc-m">This list is empty.</td></tr>{% endfor %}</tbody></table>
+      <p class="fc-m" style="font-size:13px">These rules are for every business. A business’s own facts and product words stay in its own portal.</p>
+    </section>
+  </div>
+
+{% else %}
+  <div class="fc-two">
+    <form method="post" class="fc-c" style="flex:1 1 340px;display:flex;flex-direction:column;gap:14px"><h2>Test a reply{{ tip('Shows what the code check would do with this reply. Nothing is sent to anyone.') }}</h2>
+      <div><label class="fc-l" for="tb">Business</label>{{ tip('The reply is checked against this business’s own products and information.') }}<select class="fc-in" id="tb" name="tenant_id" required><option value="">Choose a business</option>{% for x in names %}<option value="{{ x.id }}"{% if tid == x.id|string %} selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>
+      <div><label class="fc-l" for="tt">Reply to check</label>{{ tip('Paste any reply from an AI Agent here.') }}<textarea class="fc-in" id="tt" name="text" rows="6" maxlength="4000" required>{{ text }}</textarea></div>
+      <div><button class="fc-b p" title="Check it now. It uses no AI.">Check this reply</button></div></form>
+    <section class="fc-c" aria-live="polite" style="flex:1 1 380px"><h2>Result{{ tip('Each sentence is checked on its own.') }}</h2>
+      {% if res is not none %}<p class="fc-m" style="margin-bottom:14px">{% if stopped %}{{ stopped }} of {{ res|length }} {{ 'sentence' if res|length == 1 else 'sentences' }} would be stopped. The AI Agent would rewrite the reply once.{% else %}Nothing would be stopped by the code check.{% endif %}</p>
+      <ul class="fc-res">{% for x in res %}<li><span class="{{ 'fc-ok' if x.ok else 'fc-no' }}">{{ 'Fine' if x.ok else 'Stopped' }}</span><div><b>{{ x.text }}</b><br><span class="fc-m">{{ x.why }}</span></div></li>{% endfor %}</ul>
+      {% else %}<p class="fc-m">Press “Check this reply” to see the result.</p>{% endif %}</section>
+  </div>
+{% endif %}
+</div>
+<div id="fcTip" role="tooltip" hidden></div>
+<script>
+(function(){var b=document.getElementById('fcTip');
+function show(e){var t=e.target.closest&&e.target.closest('.fc-i');if(!t)return;b.textContent=t.dataset.tip;b.hidden=false;var r=t.getBoundingClientRect(),w=b.offsetWidth,h=b.offsetHeight;b.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';b.style.top=(r.top-h-9<8?r.bottom+9:r.top-h-9)+'px'}
+function hide(){b.hidden=true}
+document.addEventListener('mouseover',show);document.addEventListener('focusin',show);document.addEventListener('mouseout',hide);document.addEventListener('focusout',hide);document.addEventListener('keydown',function(e){if(e.key==='Escape')hide()});addEventListener('scroll',hide,true);
+document.addEventListener('click',function(e){if(e.target.closest('.fc-i')){e.preventDefault();show(e)}});})();
+</script>
+{% endblock %}

@@ -366,7 +366,7 @@
     {# Settings group (13 Nov 2026): General + Team, Access log, Privacy requests (owner only) #}
     {% set _st_ep = request.endpoint or '' %}
     {% set _st_general = _st_ep in ('portal_admin.admin_settings', 'portal_admin.admin_save_trial_days', 'portal_admin.admin_change_password') %}
-    {% set _st_group = _st_general or _st_ep == 'portal_admin.am_support_alerts' or _st_ep.startswith('portal_admin.admin_team') or _st_ep.startswith('portal_admin.access_log') or _st_ep.startswith('portal_admin.privacy') %}
+    {% set _st_group = _st_general or _st_ep == 'portal_admin.am_support_alerts' or _st_ep.startswith('portal_admin.admin_team') or _st_ep.startswith('portal_admin.access_log') or _st_ep.startswith('portal_admin.privacy') or _st_ep.startswith('fact_check.') %}
     <div class="asb-group-toggle {% if _st_group %}open{% endif %}" onclick="asbGroupToggle(this)">
       <span class="asb-gtitle"><span class="asb-icon">⚙️</span> Settings</span>
       <span class="asb-arrow">▾</span>
@@ -375,6 +375,7 @@
       <a href="{{ url_for('portal_admin.admin_settings') }}" class="{% if _st_general %}active{% endif %}">General</a>
       <a href="{{ url_for('portal_admin.am_support_alerts') }}" class="{% if _st_ep == 'portal_admin.am_support_alerts' %}active{% endif %}">Support alerts</a>
       {% if session.get('portal_admin_role','owner') == 'owner' %}<a href="{{ url_for('portal_admin.ai_instruction') }}" class="{% if _st_ep == 'portal_admin.ai_instruction' %}active{% endif %}" title="PhiXtra's standard AI Agent instruction and the Always followed rules">AI Agent instruction</a>{% endif %}
+      {% if session.get('portal_admin_role','owner') == 'owner' or (session.get('portal_admin_permissions') or {}).get('fact_check', {}).get('view') %}<a href="{{ url_for('fact_check.shared') }}" class="{% if _st_ep.startswith('fact_check.') %}active{% endif %}" title="Problems many businesses share, and the general rules of the fact check">Fact check</a>{% endif %}
       {% if session.get('portal_admin_role','owner') == 'owner' %}
       <a href="{{ url_for('portal_admin.admin_team') }}" class="{% if _st_ep.startswith('portal_admin.admin_team') %}active{% endif %}">Team</a>
       <a href="{{ url_for('portal_admin.access_log') }}" class="{% if _st_ep.startswith('portal_admin.access_log') %}active{% endif %}">Access log</a>

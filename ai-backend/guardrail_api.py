@@ -90,7 +90,8 @@ def guardrail_check(req: _CheckReq, authorization: str = Header(default="")):
     # Follow-ups may say a member of staff will confirm something (their own rule).
     probs = G.code_check(req.text, facts, False, False, req.customer_said or "", True)
     ai_probs, usage, err = G.ai_check(req.text, (req.customer_said or "")[-3000:], facts, [], True)
-    probs = probs + (ai_probs or [])
+    import fact_code as FC
+    probs = FC.second(probs + (ai_probs or []), req.text, facts)      # doubts looked up in code (26 Dec 2026)
     try:
         G.log(tenant_id=int(req.tenant_id), session_id="followup", channel="followup", run_mode=G.mode(),
               outcome="passed" if not probs else "problems", statuses=[], draft=req.text, problems=probs,
@@ -100,6 +101,58 @@ def guardrail_check(req: _CheckReq, authorization: str = Header(default="")):
     return {"ok": not probs, "problems": [{"quote": p.get("quote", "")[:300], "why": p.get("why", "")[:300]}
                                           for p in probs[:6]],
             "error": err or ""}
+
+
+class _TestReq(BaseModel):
+    tenant_id: int
+    text: str
+
+
+@router.post("/guardrail/test-reply")
+def guardrail_test_reply(req: _TestReq, authorization: str = Header(default="")):
+    """Admin > Fact check > Test a reply: every sentence through the code check only. No AI, nothing saved or sent."""
+    expected = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
+    if not expected or authorization.removeprefix("Bearer ").strip() != expected:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    import fact_code as FC, fact_rules as R, main as _m
+    tid, text = int(req.tenant_id), (req.text or "")[:4000]
+    ss = FC.sentences(text)[:40]
+    _, currency = _products_and_currency(tid)
+    docs = G.lookup_products(tid, ss)
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("""SELECT id, title, left(content, 20000) AS content, type, NULL AS price_min, NULL AS price_max, NULL AS currency
+                         FROM documents WHERE tenant_id=%s AND type IN ('page','post','store_info') ORDER BY (type='store_info') DESC LIMIT 200""", (tid,))
+        docs += [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+    own = ""
+    try:
+        import one_instruction as _one
+        own = (_one.compose(tid, "") or {}).get("own_rules") or ""
+    except Exception as e:
+        print("⚠️ test reply rules:", e)
+    facts = G.Facts(_m._ab_block(tid) or "", own, docs, currency)
+    facts.tenant_id = tid
+    out = []
+    for s in ss:
+        probs = FC.second(G.code_check(s, facts, False), s, facts)
+        why = [p["why"] for p in probs]
+        if not probs:
+            same = R.same_words(tid, s)
+            why = [f"This business confirmed that {a} means {b}." for a, b in same]
+            pr, am = FC.pairs(s, facts), FC._amounts(s)
+            if pr:
+                why += [f"The price is right for {p[4].get('title')}." for p in pr[:3]]
+            elif am:
+                why.append("The amount is in this business's information.")
+            elif FC.always_fine(s):
+                why.append("It is on the Always fine list.")
+            if not why:
+                why = ["Nothing in it that the rules stop."]
+        out.append({"text": s, "ok": not probs, "why": " ".join(why)})
+    return {"sentences": out}
 
 
 # ── Quote requests follow the AI Agent (11 Dec 2026) ──────────────────────

@@ -95,6 +95,8 @@ def create_app():
     flask_app.register_blueprint(contact_names_bp)
     from guardrail_inbox_routes import guardrail_inbox_bp   # Inbox › AI Agent hand-over box + saved answers (2026-12-10)
     flask_app.register_blueprint(guardrail_inbox_bp)
+    from fact_check_routes import fact_check_bp   # Admin > Fact check + "Your buyers asked about this" (2026-12-26)
+    flask_app.register_blueprint(fact_check_bp)
     # AI outreach drafts in Outlook (2026-11-04, PhiXtra pilot): CRM › AI Email Drafts.
     import outreach_drafts
     flask_app.register_blueprint(outreach_drafts.outreach_bp)

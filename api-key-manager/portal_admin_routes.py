@@ -97,6 +97,7 @@ ADMIN_MODULES = {
     "wa_templates":              {"label": "WhatsApp Templates",    "actions": ["view", "delete"]},
     "recovery_queue":            {"label": "Recovery Queue",        "actions": ["view"]},
     "comeback_sequence":          {"label": "Onboarding Drip Campaign", "actions": ["view", "modify"]},
+    "fact_check":                {"label": "Fact check",             "actions": ["view", "modify"]},
     "modules":                    {"label": "Modules",                "actions": ["view"]},
 }
 
