@@ -282,6 +282,9 @@ def _match_lines(tenant_id: int, raw: list, off_names: list = None) -> list:
                     "unit": _clean(ln.get("unit"), 40) or "",
                     "price": qr.list_price(p, qty),
                     "note": note})
+        if p and p.get("options"):
+            import store_options as SO
+            out[-1] = SO.on_request_line(out[-1], p, SO.pick(p, name, note, chosen=name.split(" \u2013 ", 1)[1] if " \u2013 " in name else None))
     return out
 
 

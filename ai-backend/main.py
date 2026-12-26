@@ -725,6 +725,17 @@ _PRICE_ON_REQUEST_INSTRUCTION = """
 Some items in the store data say "Price: on request". For those, never give or guess a price: tell the customer, with every word in their own language, that the team will confirm the price and a team member will reply soon, and set needs_handoff to true."""
 
 
+# 26 Dec 2026: store products that come in options (size, finish), each with its own price.
+_OPTIONS_INSTRUCTION = """
+
+[PRODUCTS THAT COME IN OPTIONS]
+Some products in the store data have an "Options:" list where each option has its own price. When the customer wants the price of one of these, or a quotation for it, and has not said which option:
+- Ask which one they need, in their own language, naming the real options from the list. When there are many, ask for the size, colour or finish instead of listing them all.
+- Never give the lowest price as the product's price. Until they choose, you may give the prices of the options as listed.
+- Do not say the quotation is being prepared until they have chosen, and do not set needs_handoff for this.
+Once they have chosen, use that option's own price."""
+
+
 def _no_products_instruction(tenant_id: int) -> str:
     """The rule above, only while the business has no products the AI can
     read; plus the price-on-request rule when any item has no set price."""
@@ -738,10 +749,14 @@ def _no_products_instruction(tenant_id: int) -> str:
         cur.execute("""SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' AND (id LIKE 'man-%%' OR id LIKE 'xls-%%')
                          AND content LIKE '%%Price: on request%%' LIMIT 1""", (tenant_id,))
         on_request = cur.fetchone() is not None
+        cur.execute("""SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' AND price_max > price_min
+                         AND content LIKE '%%Options:%%' LIMIT 1""", (tenant_id,))
+        options = cur.fetchone() is not None
         cur.close()
     finally:
         conn.close()
     return (("" if has else _NO_PRODUCTS_INSTRUCTION) + (_PRICE_ON_REQUEST_INSTRUCTION if on_request else "")
+            + (_OPTIONS_INSTRUCTION if options else "")
             + _shopify_b2b_price_instruction(tenant_id))
 
 

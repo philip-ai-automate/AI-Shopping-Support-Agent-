@@ -654,7 +654,7 @@ CREATE TABLE IF NOT EXISTS wa_tenants (
 
 -- ── documents (replaces Azure AI Search — pgvector store) ────────────────────
 CREATE TABLE IF NOT EXISTS documents (
-    id              VARCHAR(256)  PRIMARY KEY,
+    id              VARCHAR(256)  NOT NULL,   -- a shop's own number: only unique within one business
     tenant_id       INTEGER       NOT NULL,
     type            VARCHAR(64)   NOT NULL DEFAULT 'product',
     title           VARCHAR(512),
@@ -674,7 +674,8 @@ CREATE TABLE IF NOT EXISTS documents (
     embedding       vector(1536),
     search_vector   tsvector,
     created_at      TIMESTAMPTZ   DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ   DEFAULT NOW()
+    updated_at      TIMESTAMPTZ   DEFAULT NOW(),
+    PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX IF NOT EXISTS idx_documents_tenant        ON documents(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_documents_type          ON documents(tenant_id, type);

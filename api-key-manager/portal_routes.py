@@ -8096,7 +8096,7 @@ def store_info_website_read_products():
                     (tenant_id, f"site-{tenant_id}-%"))
         removed = cur.rowcount
         cur.execute("""DELETE FROM website_pages w WHERE w.tenant_id=%s AND w.status='read'
-                         AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = w.doc_id)""", (tenant_id,))
+                         AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = w.doc_id AND d.tenant_id = w.tenant_id)""", (tenant_id,))
     conn.commit(); cur.close(); conn.close()
     insert_audit_log(admin_username=actor["audit_username"], action="website_read_products_" + ("on" if turn_on else "off"),
                      tenant_id=tenant_id, details={"removed": removed})
@@ -32680,12 +32680,12 @@ def onboarding_store_info():
                 cur.execute("""
                     INSERT INTO documents (id, tenant_id, type, title, content, updated_at)
                     VALUES (%s, %s, 'store_info', %s, %s, NOW())
-                    ON CONFLICT (id) DO UPDATE SET
+                    ON CONFLICT (tenant_id, id) DO UPDATE SET
                         title=EXCLUDED.title, content=EXCLUDED.content,
                         embedding=NULL, updated_at=NOW()
                 """, (doc_id, tenant_id, label, text))
             else:
-                cur.execute("DELETE FROM documents WHERE id=%s", (doc_id,))
+                cur.execute("DELETE FROM documents WHERE id=%s AND tenant_id=%s", (doc_id, tenant_id))
         conn.commit(); cur.close(); conn.close()
         flash("Store information saved.", "success")
         return redirect(url_for("portal.onboarding_wa_connect"))
@@ -33769,7 +33769,7 @@ def _list_products_to_ai(tenant_id: int, source_id: int, rows: list[dict], colum
                 INSERT INTO documents (id, tenant_id, type, title, content, price_min, price_max, in_stock,
                                        categories_text, image_url, currency, updated_by, updated_at)
                 VALUES (%s, %s, 'product', %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
-                ON CONFLICT (id) DO UPDATE SET
+                ON CONFLICT (tenant_id, id) DO UPDATE SET
                     title = EXCLUDED.title, price_min = EXCLUDED.price_min, price_max = EXCLUDED.price_max,
                     in_stock = EXCLUDED.in_stock, categories_text = EXCLUDED.categories_text,
                     image_url = EXCLUDED.image_url, currency = EXCLUDED.currency, updated_by = EXCLUDED.updated_by,
@@ -34341,7 +34341,7 @@ def store_info_modify_entry(entry_id):
         cur.execute("""
             INSERT INTO documents (id, tenant_id, type, title, content, updated_by, updated_at)
             VALUES (%s, %s, 'store_info', %s, %s, %s, NOW())
-            ON CONFLICT (id) DO UPDATE SET
+            ON CONFLICT (tenant_id, id) DO UPDATE SET
                 title      = EXCLUDED.title,
                 content    = EXCLUDED.content,
                 embedding  = NULL,
@@ -47277,10 +47277,21 @@ def _quote_form(tenant_id: int, customer, f, products: dict) -> tuple:
     return d, None
 
 
+def _quote_form_products_json(products: dict) -> list:
+    """The request form's list: a store product with options is there once for each option, with its own price."""
+    out = []
+    for p, row in zip(products.values(), _quote_products_json(products)):
+        out.append(row)
+        for o in p.get("options") or []:
+            out.append(dict(row, id=f"{p['id']}#{o['id']}", name=f"{p['name']} \u2014 {o['title']}", price=o.get("price"),
+                            sku=o.get("sku") or "", stock=_qr.stock_of(p, o["id"]), opts=False))
+    return out
+
+
 def _quote_products_json(products: dict) -> list:
     return [{"id": p["id"], "name": p["name"],
              "price": (float(p["price"]) if p.get("price") is not None and not p.get("price_on_request") else None),
-             "stock": _qr.stock_of(p), "sku": p.get("sku") or "", "web": bool(p.get("from_website")),
+             "stock": _qr.stock_of(p), "sku": p.get("sku") or "", "web": bool(p.get("from_website")), "opts": bool(p.get("options")),
              # HubSpot tiers: the price follows the quantity (25 Dec 2026). fixed: one price for the whole range
              "tiers": ([[a, b, float(v)] for a, b, v in p["tiers"]["tiers"]]
                        if (p.get("tiers") or {}).get("model") in ("volume", "stairstep") else None),
@@ -47417,7 +47428,7 @@ def quotes_request_new():
                         "buyer_country": lead.get("addr_country") or "", "assigned_key": lead.get("assigned_key") or ""}
         form.setdefault("assigned_key", me["key"])
     return render_template("portal/quotes_request_form.html", form=form, editing=None,
-                           products_json=_quote_products_json(products), people=_lead_assignees(tenant_id, customer),
+                           products_json=_quote_form_products_json(products), people=_lead_assignees(tenant_id, customer),
                            see_all=_leads_see_all(), countries=_addr.ADDRESS_COUNTRIES,
                            cur=_biz_currency(tenant_id), qr=_qr)
 
@@ -47439,7 +47450,7 @@ def quotes_request_detail(request_id: int):
     products = _qr.products_for(tenant_id, [ln.get("product_id") for ln in r["lines"]])
     for ln in r["lines"]:
         p = products.get(ln.get("product_id"))
-        ln["stock"] = _qr.stock_of(p)
+        ln["stock"] = _qr.stock_of(p, ln.get("variant_id"))
         ln["on_list"] = bool(p)
         if p and p.get("tiers") and ln.get("price") is None:      # HubSpot prices by quantity (25 Dec 2026)
             import price_tiers as _pt
@@ -47630,7 +47641,7 @@ def quotes_request_edit(request_id: int):
         form["needed_by"] = r["needed_by"].isoformat() if r.get("needed_by") else ""
         form["lines"] = r["lines"]
     return render_template("portal/quotes_request_form.html", form=form, editing=r,
-                           products_json=_quote_products_json(products), people=_lead_assignees(tenant_id, customer),
+                           products_json=_quote_form_products_json(products), people=_lead_assignees(tenant_id, customer),
                            see_all=_leads_see_all(), countries=_addr.ADDRESS_COUNTRIES,
                            cur=r.get("currency") or _biz_currency(tenant_id), qr=_qr)
 

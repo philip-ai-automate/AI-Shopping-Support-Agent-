@@ -116,7 +116,7 @@
       tr._pid = p ? p.id : null;
       price.innerHTML = '';
       if (p && p.price !== null) { price.textContent = unitPrice(p.price); }
-      else if (p) { price.textContent = 'On request'; }
+      else if (p) { price.textContent = p.opts ? 'Choose the option from the list' : 'On request'; }
       else if (name.value.trim()) { var s = el('span', {'class':'s'}); s.textContent = 'Not on your list'; price.appendChild(s); }
       tr._stock = (p && p.stock !== null && p.stock !== undefined) ? p.stock : null;
       tr._stockEl = null;

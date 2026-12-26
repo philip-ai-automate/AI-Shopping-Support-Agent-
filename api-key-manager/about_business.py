@@ -499,7 +499,7 @@ def save(conn, tenant_id: int, p: dict, actor: str, first_time: bool, keep_old: 
         if text.strip():
             cur.execute("""INSERT INTO documents (id, tenant_id, type, title, content, updated_by, updated_at)
                            VALUES (%s, %s, 'store_info', %s, %s, %s, NOW())
-                           ON CONFLICT (id) DO UPDATE SET content=EXCLUDED.content, title=EXCLUDED.title,
+                           ON CONFLICT (tenant_id, id) DO UPDATE SET content=EXCLUDED.content, title=EXCLUDED.title,
                                  embedding=NULL, updated_by=EXCLUDED.updated_by, updated_at=NOW()
                            WHERE documents.content IS DISTINCT FROM EXCLUDED.content""",
                         (doc_id, tenant_id, _MIRROR_TITLES[key], text, actor))

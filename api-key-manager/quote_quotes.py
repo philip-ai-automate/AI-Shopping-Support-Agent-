@@ -231,6 +231,7 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
                     continue
                 lines += priced(dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
                               "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": None, "price": None,
+                              "variant_id": ln.get("variant_id"),
                               "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln)), p)
             cur.execute("""SELECT data->'tax' AS tax FROM quotations WHERE tenant_id=%s AND status='sent'
                             ORDER BY sent_at DESC LIMIT 1""", (tenant_id,))
@@ -292,6 +293,9 @@ def priced(ln: dict, p) -> list:
     if ln.get("fixed"):          # a line that was a fixed price before: back to what was asked for
         ln = dict(ln, qty=ln["fixed"].get("qty"), unit=ln["fixed"].get("unit") or "")
     ln = {k: v for k, v in ln.items() if k not in ("fixed", "tier")}
+    if (p or {}).get("options"):      # a store product with options (26 Dec 2026)
+        import store_options
+        return [store_options.on_quote_line(ln, p)]
     t = (p or {}).get("tiers")
     if t and t["model"] == "stairstep":
         import price_tiers
@@ -349,7 +353,7 @@ def replace_line(tenant_id: int, request_id: int, old_name: str, new: dict) -> b
                 d["lines"][i:i + 1] = priced(
                     dict({k: v for k, v in ln.items() if k not in ("ai", "ai_suggest", "ai_suggest_why")},
                          product_id=new.get("product_id"), name=new["name"], code=(p or {}).get("sku") or "",
-                         note=quotation_note(new), **photo_keys(new)), p)
+                         variant_id=new.get("variant_id"), note=quotation_note(new), **photo_keys(new)), p)
                 hit = True
                 break
         if hit:
@@ -374,6 +378,8 @@ def _new_quantity(d: dict, req_lines: list, products: dict) -> tuple:
         pid, nm = rl.get("product_id"), (rl.get("name") or "").strip().lower()
         olds = [x for x in d.get("lines") or [] if (x.get("product_id") == pid if pid else
                                                     not x.get("product_id") and (x.get("name") or "").strip().lower() == nm)]
+        if rl.get("variant_id") and any(x.get("variant_id") == rl["variant_id"] for x in olds):
+            olds = [x for x in olds if x.get("variant_id") == rl["variant_id"]]
         if not olds or (len(olds) > 1 and not any(x.get("tier") for x in olds)):
             missed.append(rl["name"])
             continue
@@ -382,7 +388,7 @@ def _new_quantity(d: dict, req_lines: list, products: dict) -> tuple:
             rp = rl.get("price") if rl.get("price_by") == "rules" else None
             news = [{**{k: v for k, v in o.items() if k not in ("price_by", "ai")}, "qty": rl["qty"], "list_price": rp, "price": rp,
                      **({"price_by": "rules"} if rp is not None else {})}]
-        elif not p or o.get("variant_id"):
+        elif not p or o.get("variant_id") or p.get("options"):
             news = [dict(o, qty=rl["qty"])]              # Shopify variants: refreshed after this
         else:
             typed = any(num(x.get("price")) != num(x.get("list_price")) for x in olds)
@@ -401,6 +407,42 @@ def _new_quantity(d: dict, req_lines: list, products: dict) -> tuple:
         d["lines"][at:at] = news
         done.append(rl["name"])
     return d, done, missed, replaced
+
+
+def choose_options(tenant_id: int, request_id: int, req_lines: list, actor: dict):
+    """The buyer said which option of a store product they want: its line on the draft gets that option's price
+    and code, and the earlier approval no longer counts. Returns the draft's id when it changed."""
+    products = qr.products_for(tenant_id, [ln["product_id"] for ln in req_lines])
+    conn, cur = _db()
+    try:
+        cur.execute("""SELECT id, request_id, number, version, data, currency, sent_at, created_at FROM quotations
+                        WHERE tenant_id=%s AND request_id=%s AND status='draft' ORDER BY id DESC LIMIT 1 FOR UPDATE""",
+                    (tenant_id, request_id))
+        q = cur.fetchone()
+        d, done = json.loads(json.dumps(q["data"])) if q else {}, []
+        for rl in req_lines:
+            mine = [i for i, x in enumerate(d.get("lines") or []) if x.get("product_id") == rl["product_id"]]
+            if len(mine) != 1 or d["lines"][mine[0]].get("variant_id") == rl["variant_id"]:
+                continue
+            o = {k: v for k, v in d["lines"][mine[0]].items() if k != "ai"}
+            if (o.get("shopify") or {}).get("store") or not o.get("shopify"):
+                new = priced(dict(o, variant_id=rl["variant_id"]), products.get(rl["product_id"]))[0]
+            else:
+                new = dict(o, variant_id=rl["variant_id"], price=None)      # the company's own Shopify prices: read again below
+            d["lines"][mine[0]] = new
+            done.append(rl["name"])
+        if done:
+            d.pop("approval", None)
+            d.pop("ai_draft", None)      # its message was written without the option
+            total = to_doc(tenant_id, {**q, "data": d}, qd.get(tenant_id), req={})["total"]
+            cur.execute("UPDATE quotations SET data=%s, total=%s, updated_at=NOW() WHERE id=%s", (psycopg2.extras.Json(d), total, q["id"]))
+            qr._event(cur, request_id, "Your AI Agent put the option the buyer chose on the draft quotation: " + ", ".join(done), actor["label"])
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    if done and (d.get("shopify_site") or {}).get("location_id"):
+        refresh_shopify(tenant_id, q["id"])
+    return q["id"] if done else None
 
 
 def change_quantities(tenant_id: int, request_id: int, keys: list, actor: dict) -> dict:
@@ -655,7 +697,7 @@ def _photo_quote_line(ln: dict, products: dict) -> list:
     p = products.get(ln.get("product_id"))
     return priced(dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
                  "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": None, "price": None,
-                 "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln)), p)
+                 "variant_id": ln.get("variant_id"), "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln)), p)
 
 
 def _apply_photo_lines(d: dict, req_lines: list, products: dict) -> dict:
@@ -890,6 +932,7 @@ def save(tenant_id: int, qid: int, raw: dict, actor: dict) -> tuple:
     if hs:
         d["hs_prices"] = hs
     keep_shopify(q["data"], d)
+    _fill_new_store_lines(tenant_id, d)
     _fill_new_shopify_lines(tenant_id, q, d)
     doc = to_doc(tenant_id, {**q, "data": d}, qd.get(tenant_id))
     conn, cur = _db()
@@ -1136,7 +1179,7 @@ def stock_short(tenant_id: int, q: dict) -> list:
     short = []
     for ln in lines:
         p = products.get(ln.get("product_id"))
-        stock = qr.stock_of(p)
+        stock = qr.stock_of(p, ln.get("variant_id"))
         if stock is not None and (ln.get("qty") or 0) > stock:
             short.append(f"{ln['name']} ({'%g' % (ln.get('qty') or 0)} on the quotation, out of stock on your website)"
                          if p.get("from_website") else
@@ -1149,6 +1192,17 @@ def stock_warning(chk: list) -> str:
     screen only. It never blocks sending: restock may come before shipping
     (user, 23 Nov 2026). Empty when stock is fine."""
     return next((t for lvl, t in chk if t.startswith(STOCK_BLOCK)), "")
+
+
+def _asked_key(ln: dict, asked: dict) -> str:
+    """The request line a quotation line answers. A store product's option is part of it, unless the buyer
+    didn't say which one (staff chose it)."""
+    k = qr._line_id(ln)
+    pid = ln.get("product_id")
+    if k in asked or not pid:
+        return k
+    same = [a for a in asked if a == pid or a.startswith(f"{pid}#")]
+    return same[0] if len(same) == 1 else pid if not ln.get("variant_id") else k
 
 
 def checks(tenant_id: int, q: dict, req: dict) -> list:
@@ -1172,10 +1226,10 @@ def checks(tenant_id: int, q: dict, req: dict) -> list:
     for ln in req.get("lines") or []:
         if ln.get("fit") in ("held", "team") or str(ln.get("product_id")) in off:
             continue        # phase 5: on hold stays off the quotation; team-to-confirm has its own check below
-        asked[(ln.get("product_id") or ln["name"].lower())] = (ln["name"], ln.get("qty"), bool(ln.get("product_id")))
+        asked[qr._line_id(ln)] = (ln["name"], ln.get("qty"), bool(ln.get("product_id")))
     have = {}
     for ln in d["lines"]:
-        k = ln.get("product_id") or ln["name"].lower()
+        k = _asked_key(ln, asked)
         if ln.get("fixed"):          # one fixed price: how many it is for, not the 1
             ln = dict(ln, qty=ln["fixed"].get("qty"))
         # Graduated price tiers: one product on several lines, so their quantities belong together.
@@ -1206,6 +1260,10 @@ def checks(tenant_id: int, q: dict, req: dict) -> list:
         out.append(("warn", "The buyer asked for " + ", ".join(typed) + ". Check the quotation covers it"))
     if not missing and not typed and not changed:
         out.append(("ok", "Every product the buyer asked for is on it, same quantities"))
+    other = [f"{n} (the quotation has {_variant(have[k])['title']})" for k, (n, _, _) in asked.items()
+             if "#" in k and k in have and _variant(have[k]) and k != qr._line_id(have[k])]
+    if other:
+        out.append(("warn", "Another option than the buyer asked for: " + "; ".join(other)))
     if changed:
         out.append(("warn", "Quantity changed from the request: " + "; ".join(changed)))
     unpriced = [ln["name"] for ln in d["lines"] if ln.get("price") in (None, "")
@@ -1755,6 +1813,19 @@ def _fix_rule_qty(ln: dict, company: str):
         ln.pop("qty_fixed", None)
 
 
+def _fill_new_store_lines(tenant_id: int, d: dict):
+    """A store product with options that staff added to the draft: its options to choose from."""
+    new = [ln for ln in d.get("lines") or [] if ln.get("product_id") and not ln.get("shopify") and not ln.get("mto")]
+    products = qr.products_for(tenant_id, [ln["product_id"] for ln in new]) if new else {}
+    for ln in new:
+        p = products.get(ln["product_id"])
+        if (p or {}).get("options"):
+            typed = ln.get("price")
+            ln.update(priced(ln, p)[0])
+            if typed is not None:
+                ln["price"] = typed
+
+
 def _fill_new_shopify_lines(tenant_id: int, q: dict, d: dict):
     """A Shopify product added to the draft after it was made has no variants
     or account prices yet: read them now (same as Refresh Shopify prices)."""
@@ -1765,7 +1836,7 @@ def _fill_new_shopify_lines(tenant_id: int, q: dict, d: dict):
         import shopify_prices as sp
     except Exception:
         return
-    if not any(sp.is_shopify_product(ln.get("product_id")) and not ln.get("shopify") for ln in d.get("lines") or []):
+    if not any(sp.is_shopify_product(ln.get("product_id")) and (ln.get("shopify") or {"store": True}).get("store") for ln in d.get("lines") or []):
         return
     req = qr.get(tenant_id, q["request_id"]) if q.get("request_id") else None
     try:
@@ -1787,6 +1858,10 @@ def keep_shopify(old: dict, new: dict):
         o = olds.get(ln.get("product_id"))
         if not o:
             ln.pop("variant_id", None)
+            continue
+        if o["shopify"].get("store"):
+            import store_options
+            store_options.keep_on_save(ln, o)
             continue
         ln["shopify"] = o["shopify"]
         ids = [v["id"] for v in o["shopify"].get("variants") or []]
@@ -1850,9 +1925,12 @@ def shopify_checks(d: dict) -> list:
     if site.get("unreachable"):
         out.append(("warn", "Shopify couldn't be reached for this buyer's own prices. Press Refresh Shopify prices"))
     novar, rules, notcat, differ, missed = [], [], [], [], []
+    noopt = [ln["name"] for ln in d.get("lines") or [] if (ln.get("shopify") or {}).get("store") and not _variant(ln)]
+    if noopt:
+        out.append(("bad", "Choose the option for: " + ", ".join(noopt)))
     for ln in d.get("lines") or []:
         sh = ln.get("shopify")
-        if not sh:
+        if not sh or sh.get("store"):
             continue
         if not sh.get("published", True):
             notcat.append(ln["name"])
@@ -1886,6 +1964,6 @@ def shopify_checks(d: dict) -> list:
                             "when they log in): " + "; ".join(differ)))
     if missed:
         out.append(("warn", "A cheaper volume price applies at this quantity for: " + ", ".join(missed)))
-    if site and not (novar or rules or notcat or differ or missed) and any(ln.get("shopify") for ln in d.get("lines") or []):
+    if site and not (novar or rules or notcat or differ or missed) and any((ln.get("shopify") or {"store": 1}).get("store") is None for ln in d.get("lines") or []):
         out.append(("ok", f"Prices and quantities match {site['company']}'s Shopify account ({site.get('name')})"))
     return out

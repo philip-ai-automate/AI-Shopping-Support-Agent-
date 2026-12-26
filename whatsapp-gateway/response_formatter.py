@@ -32,7 +32,7 @@ async def _maybe_send_fashion_image(
     categories_text = product.get("categories_text") or ""
 
     if product_id and not (image_url and categories_text):
-        doc = get_document_for_product(product_id)
+        doc = get_document_for_product(product_id, phone_number_id=phone_number_id)
         if doc:
             image_url       = image_url or doc.get("image_url") or ""
             categories_text = categories_text or doc.get("categories_text") or ""

@@ -833,7 +833,7 @@ def _save_doc(cur, did, tenant_id, p, title, text, site_url, price, currency, in
         INSERT INTO documents (id, tenant_id, type, title, content, url, site_url, updated_by, updated_at, embedding,
                                price_min, price_max, currency, in_stock)
         VALUES (%s, %s, %s, %s, %s, %s, %s, 'website_reader', NOW(), NULL, %s, %s, %s, %s)
-        ON CONFLICT (id) DO UPDATE SET
+        ON CONFLICT (tenant_id, id) DO UPDATE SET
             type = EXCLUDED.type, title = EXCLUDED.title, url = EXCLUDED.url, site_url = EXCLUDED.site_url,
             updated_by = EXCLUDED.updated_by, updated_at = NOW(),
             price_min = EXCLUDED.price_min, price_max = EXCLUDED.price_max,

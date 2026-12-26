@@ -231,6 +231,9 @@ def to_item(p: dict, shop_row: dict) -> dict:
         "categories": list(dict.fromkeys(cats)),
         "image_url": images[0]["image"]["url"] if images else "",
         "currency": cur,
+        # each option with its own price and code (26 Dec 2026)
+        "variants": [{"id": _legacy(v.get("id")), "title": v.get("title"), "sku": v.get("sku") or "", "price": v.get("price"),
+                      "in_stock": bool(v.get("availableForSale"))} for v in real_options if v.get("id")],
     }
     return {"id": f"product:{pid}", "type": "product", "wp_id": int(pid),
             "updated_at_utc": _dt.datetime.utcnow().isoformat(timespec="seconds") + "Z",

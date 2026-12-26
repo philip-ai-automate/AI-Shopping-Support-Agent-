@@ -62,7 +62,7 @@ def run():
     try:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         cur.execute(
-            "SELECT id, type, title, content, sku, brand, categories_text FROM documents WHERE embedding IS NULL LIMIT %s",
+            "SELECT id, tenant_id, type, title, content, sku, brand, categories_text FROM documents WHERE embedding IS NULL LIMIT %s",
             (BATCH_SIZE,),
         )
         rows = cur.fetchall()
@@ -111,8 +111,8 @@ def run():
                 continue
             vec_literal = "[" + ",".join(str(x) for x in vec) + "]"
             update_cur.execute(
-                "UPDATE documents SET embedding = %s::vector, updated_at = NOW() WHERE id = %s",
-                (vec_literal, row["id"]),
+                "UPDATE documents SET embedding = %s::vector, updated_at = NOW() WHERE id = %s AND tenant_id = %s",
+                (vec_literal, row["id"], row["tenant_id"]),
             )
             updated += 1
         conn.commit()

@@ -485,6 +485,7 @@
     fxTip();
     // Shopify Part 5: the trade customer's own variant prices and rules.
     var SH = ln.shopify || null, vsel = null;
+    var ST = !!(SH && SH.store), OW = ST ? 'option' : 'variant';     // a store product's own options (26 Dec 2026)
     tr._vid = ln.variant_id || null; tr._auto = (ln.auto_price === undefined) ? null : ln.auto_price;
     function vOf() { if (!SH) { return null; } for (var i = 0; i < SH.variants.length; i++) { if (SH.variants[i].id === tr._vid) { return SH.variants[i]; } } return null; }
     function vPrice(v) { var q = parseFloat(qty.value) || 0, best = v.price, from = null;
@@ -492,7 +493,7 @@
       return [best, from]; }
     // Shopify Part 5: a quantity Shopify would refuse is changed at once.
     function fixRule() {
-      var v = vOf(); if (!v || !DRAFT) { return; }
+      var v = vOf(); if (!v || !DRAFT || ST) { return; }
       var q = parseFloat(qty.value); if (isNaN(q) || q <= 0) { return; }
       var mn = v.min || 1, mx = v.max || null, st = v.step || 1, n = q, why = [];
       if (n !== Math.floor(n)) { n = Math.ceil(n); why.push('whole units'); }
@@ -508,12 +509,13 @@
     }
     if (SH && SH.variants.length > 1) {
       vsel = el('select', { 'aria-label': 'Variant', style: 'margin-top:4px;max-width:100%;font:inherit;font-size:12.5px' });
-      var o0 = el('option', { value: '' }); o0.textContent = 'Choose the variant…'; vsel.appendChild(o0);
+      var o0 = el('option', { value: '' }); o0.textContent = 'Choose the ' + OW + '…'; vsel.appendChild(o0);
       SH.variants.forEach(function (v) { var o = el('option', { value: v.id }); o.textContent = v.title + (v.price !== null ? ' · ' + unitPrice(v.price) : ''); if (v.id === tr._vid) { o.selected = true; } vsel.appendChild(o); });
       if (!DRAFT) { vsel.disabled = true; }
       vsel.addEventListener('change', function () {
         tr._vid = vsel.value || null; var v = vOf();
-        if (v) { var r = vPrice(v); if (price.value.trim() === '' || parseFloat(price.value) === tr._auto || (tr._auto === null && tr._list !== null && parseFloat(price.value) === Number(tr._list))) { price.value = r[0]; } tr._auto = r[0]; if (v.sku) { tr._code = v.sku; } }
+        if (v) { var r = vPrice(v); if (price.value.trim() === '' || parseFloat(price.value) === tr._auto || (tr._auto === null && tr._list !== null && parseFloat(price.value) === Number(tr._list))) { price.value = r[0] === null ? '' : r[0]; } tr._auto = r[0]; if (ST) { tr._list = r[0]; tr._code = v.sku || ''; } else if (v.sku) { tr._code = v.sku; } }
+        else if (ST) { if (parseFloat(price.value) === tr._auto) { price.value = ''; } tr._auto = null; tr._list = null; tr._code = ''; }
         fixd.textContent = ''; fixRule();
         describe(); total(); dirty = true;
       });
@@ -521,10 +523,10 @@
         var vbtn = el('button', { type: 'button', 'class': 'pxv', 'aria-label': 'Variant' });
         var vlab = el('span'), vcar = el('span'); vcar.textContent = '▾'; vbtn.appendChild(vlab); vbtn.appendChild(vcar);
         if (!DRAFT) { vbtn.disabled = true; }
-        var vShow = function () { var v = vOf(); vlab.textContent = v ? v.title + (v.price !== null ? ' · ' + unitPrice(v.price) : '') : 'Choose the variant…'; vbtn.classList.toggle('need', !v); };
+        var vShow = function () { var v = vOf(); vlab.textContent = v ? v.title + (v.price !== null ? ' · ' + unitPrice(v.price) : '') : 'Choose the ' + OW + '…'; vbtn.classList.toggle('need', !v); };
         var vRule = function (v) {
           var b = [];
-          if (v.price !== null) { b.push('Their price ' + unitPrice(v.price)); }
+          if (v.price !== null) { b.push((ST ? '' : 'Their price ') + unitPrice(v.price)); }
           (v.breaks || []).forEach(function (k) { b.push(money(k[1]) + ' from ' + k[0]); });
           if (v.min && v.min > 1) { b.push('min ' + v.min); } if (v.max) { b.push('max ' + v.max); } if (v.step && v.step > 1) { b.push('steps of ' + v.step); }
           if (v.sku) { b.push('SKU ' + v.sku); }
@@ -549,12 +551,12 @@
       if (SH) {
         var v = vOf();
         if (!SH.published) { bits.push('Not in their Shopify catalogue'); }
-        if (v) {
+        if (v && !ST) {
           var r = vPrice(v);
           bits.push('Their Shopify price ' + unitPrice(r[0]) + (r[1] ? ' (volume price from ' + r[1] + ')' : ''));
           var rl = []; if (v.min && v.min > 1) { rl.push('Min ' + v.min); } if (v.max) { rl.push('max ' + v.max); } if (v.step && v.step > 1) { rl.push('in steps of ' + v.step); }
           if (rl.length) { bits.push(rl.join(' · ')); }
-        } else if (SH.variants.length > 1) { bits.push('Choose the variant'); }
+        } else if (!v && SH.variants.length > 1) { bits.push('Choose the ' + OW); }
       }
       meta.textContent = bits.join(' · ');
       // More than in stock: flagged as the quantity is typed, never blocked (23 Nov 2026).
@@ -586,8 +588,12 @@
       if (tr._fit && (!p || p.id !== tr._pid)) { tr._fit = null; tr._opt = null; if (/^(Based on:|Please confirm|Alternative to Option A)/.test(tr._note)) { tr._note = ''; } }
       tr._pid = p ? p.id : null; tr._list = p ? p.price : null; tr._code = p ? (p.sku || '') : '';
       if (p && price.value.trim() === '' && p.price !== null) { price.value = p.price; }
+      var moved = SH && (!p || p.id !== ln.product_id);
+      if (moved && ST) { if (parseFloat(price.value) === tr._auto) { price.value = (p && p.price !== null) ? p.price : ''; } SH = null; ST = false; tr._vid = null; tr._auto = null; if (vsel) { vsel.style.display = 'none'; if (vsel._btn) { vsel._btn.style.display = 'none'; } } }
       tr._ti = null; followTier(); settleFixed(); fxTip();
       describe(); total();
+      // A store product with options: save now so the page comes back with them.
+      if (DRAFT && p && p.opts && !SH) { var so = document.querySelector('[data-act="save"]'); if (so) { so.click(); return; } }
       // A Shopify product for a Shopify trade customer: save now so the page
       // comes back with its variants and the buyer's own prices.
       var ss = D.shopify_site || {};

@@ -91,6 +91,19 @@ def gone(tenant_id: int, lines: list) -> list:
         if web and not ext:
             cur.execute("SELECT id, title, type FROM documents WHERE tenant_id=%s AND id = ANY(%s)", (tenant_id, web))
             docs = {x["id"]: x for x in cur.fetchall()}
+            # WooCommerce options sent as products of their own: there while an option that was asked for is
+            cur.execute("""SELECT id, option_of->>'id' AS of, option_of->>'name' AS title, type FROM documents
+                            WHERE tenant_id=%s AND option_of->>'id' = ANY(%s) AND type IN ('product','product_off')""", (tenant_id, web))
+            parts = {}
+            for x in cur.fetchall():
+                parts.setdefault(x["of"], []).append(x)
+            for of, xs in parts.items():
+                vids = {f"product-{x['variant_id']}" if x.get("variant_id") else None for x in lines if str(x.get("product_id")) == of}
+                mine = xs if None in vids else [x for x in xs if x["id"] in vids]
+                docs.pop(of, None)
+                if mine:
+                    docs[of] = {"id": of, "title": names[of] if None not in vids else xs[0]["title"],
+                                "type": "product" if any(x["type"] == "product" for x in mine) else "product_off"}
             cur.execute("""SELECT split_part(id, '-', 1) AS k FROM documents WHERE tenant_id=%s AND type='product'
                               AND id NOT LIKE 'man-%%' AND id NOT LIKE 'xls-%%' GROUP BY 1""", (tenant_id,))
             alive = {x["k"] for x in cur.fetchall()}
@@ -798,6 +811,9 @@ def _change(tenant_id: int, request_id: int, mine: list, via: str) -> tuple:
                     many = a.get("qty") or x.get("qty")
                     n = {**qr.tier_amount(p, many), "product_id": p["id"], "name": p["name"], "qty": many,
                          "unit": x.get("unit") or "", "price": qr.list_price(p, many), "note": ""}
+                    if p.get("options"):
+                        import store_options
+                        n = store_options.on_request_line(n, p)
                     if not any(str(y.get("product_id")) == str(p["id"]) for y in new):
                         new.append(n)
             rl = new

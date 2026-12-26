@@ -200,7 +200,7 @@ async def handle_list_select(
     # Try to get image from documents table (cache image_url is often empty)
     image_url = product.get("image_url") or ""
     if not image_url:
-        doc = get_document_for_product(product_id)
+        doc = get_document_for_product(product_id, phone_number_id=phone_number_id)
         if doc:
             image_url = doc.get("image_url") or ""
 

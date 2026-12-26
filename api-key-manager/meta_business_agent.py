@@ -170,8 +170,8 @@ def sync_faq(cur, conn, entity_id: str, access_token: str, tenant_id: int):
     recognised separately on Meta's side, that needs its own follow-up
     (splitting the text box into repeatable question/answer rows)."""
     cur.execute(
-        "SELECT content FROM documents WHERE id=%s",
-        (f"store_info-{tenant_id}-faqs",),
+        "SELECT content FROM documents WHERE id=%s AND tenant_id=%s",
+        (f"store_info-{tenant_id}-faqs", tenant_id),
     )
     row = cur.fetchone()
     text = (row["content"] if row else "") or ""

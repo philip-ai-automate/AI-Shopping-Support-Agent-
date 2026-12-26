@@ -269,6 +269,12 @@ def _wc_id(product_id):
     return int(m.group(1)) if m else None
 
 
+def _option_id(ln: dict):
+    """The option chosen on the quotation (size, finish): the order is for that one, not the whole product."""
+    v = str(ln.get("variant_id") or "")
+    return int(v) if v.isdigit() and (ln.get("shopify") or {}).get("store") else None
+
+
 def _payload(tenant_id: int, req: dict, q: dict) -> dict:
     d = q.get("data") or {}
     lines = []
@@ -276,7 +282,7 @@ def _payload(tenant_id: int, req: dict, q: dict) -> dict:
         if ln.get("price") is None or not ln.get("qty"):
             continue
         price = float(ln["price"]) * (1 - float(ln.get("disc") or 0) / 100)
-        lines.append({"wc_id": _wc_id(ln.get("product_id")), "name": ln.get("name") or "",
+        lines.append({"wc_id": _wc_id(ln.get("product_id")) and (_option_id(ln) or _wc_id(ln.get("product_id"))), "name": ln.get("name") or "",
                       "qty": float(ln["qty"]), "price": round(price, 4)})
     charges = []
     for c in d.get("charges") or []:

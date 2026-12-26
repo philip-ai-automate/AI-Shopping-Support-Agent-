@@ -511,6 +511,12 @@ def read(tenant_id: int, kind: str, text: str, s: dict, known: dict = None, toda
         mto_txt = rfq_agent.read_brief(tenant_id)
     except Exception as e:
         print("⚠️ lead_qualify rfq brief:", e)
+    opt_txt = ""                 # store products with options (26 Dec 2026)
+    try:
+        import store_options
+        opt_txt = store_options.for_reader(tenant_id, text)
+    except Exception as e:
+        print("⚠️ lead_qualify options:", e)
     rules = [f"A commercial quantity is at least {s['min_qty']} units or {s['min_value']} {biz['currency']} in value."]
     if s.get("deliver_to"):
         rules.append(f"The business delivers to: {s['deliver_to']}.")
@@ -564,7 +570,10 @@ Reply with JSON only:
    // product = the exact name from the business's product list when it is clearly that product, else what they asked for
    //   TRANSLATED INTO ENGLISH (e.g. "kompostierbare Strohhalme" → "compostable straws").
    // qty = the number they gave for it; unit = the unit in English ("cases", "boxes", "packs", "kg"); note = size/colour/spec they added, in English.
-   // In a chat, list everything they asked a price for in the WHOLE conversation (latest quantities win). Otherwise [].{'''
+   // In a chat, list everything they asked a price for in the WHOLE conversation (latest quantities win). Otherwise [].{(chr(10) + '''   // These products come in options. Add "option" to their entry: the option the buyer chose, copied exactly from the
+   // product's list below; null when they didn't say which, or when what they said fits more than one. Never guess, never
+   // take the cheapest. Two options of one product = two entries. In a chat, their latest choice wins.
+''' + opt_txt) if opt_txt else ''}{'''
    // Made-to-order products: also "details" as explained above.''' if mto_txt else ''}{'''
  "rfq_summary": string|null,     // made-to-order requests only, as explained above''' if mto_txt else ''}
  "quote_answer": "accept" | "change" | "decline" | "question" | null,
@@ -663,6 +672,8 @@ TEXT:
         item = {"product": re.sub(r"\s+", " ", name).strip()[:300], "qty": q,
                 "unit": str(it.get("unit")).strip()[:40] if isinstance(it.get("unit"), str) else None,
                 "note": str(it.get("note")).strip()[:300] if isinstance(it.get("note"), str) else None}
+        if opt_txt and isinstance(it.get("option"), str) and it["option"].strip().lower() not in ("", "null", "none", "unknown"):
+            item["option"] = re.sub(r"\s+", " ", it["option"]).strip()[:200]
         det = it.get("details")
         if mto_txt and isinstance(det, dict):
             # RFQ Agent: the customer's answers, as short text

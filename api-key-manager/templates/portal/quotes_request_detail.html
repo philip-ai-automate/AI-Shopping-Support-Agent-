@@ -127,6 +127,7 @@
             <td>{% if ln.fit and fit_words.get(ln.fit) %}{% set fw = fit_words[ln.fit] %}<span class="qt-pill {{ fw[1] }}" title="{% if ln.list_line and ln.fit == 'confirmed' %}Read from line {{ ln.line_no }} of the customer's list.{% if ln.based_on and not ln.based_on.startswith('line ') %} The customer confirmed the detail in the chat.{% endif %}{% else %}{{ fw[2] }}{% endif %}">{{ fw[0] }}{% if ln.fit == 'option' and ln.option %} {{ ln.option }}{% endif %}</span>{% if ln.fit == 'confirmed' and short %} <span class="qt-pill p-warn">{{ '%g'|format(ln.qty - ln.stock) }} short</span>{% endif %}
                 {% elif not ln.on_list %}<span class="qt-pill p-warn">Not on your list</span>
                 {% elif short %}<span class="qt-pill p-warn">{{ '%g'|format(ln.qty - ln.stock) }} short</span>
+                {% elif ln.option_needed %}<span class="qt-pill p-grey">Option not chosen yet</span>
                 {% elif ln.price is none and not ln.price_words %}<span class="qt-pill p-grey">Price on request</span>
                 {% else %}<span class="qt-pill p-ok">OK</span>{% endif %}</td>
           </tr>

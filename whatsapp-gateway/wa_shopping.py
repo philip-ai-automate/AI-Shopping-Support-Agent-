@@ -328,7 +328,7 @@ async def _start_payment(
     # one of two catalogs (WooCommerce-synced `documents`, or the manual
     # WA-only `products` table) — check both; whichever doesn't recognise
     # the id simply returns "not found" and is ignored.
-    doc = get_document_for_product(cart.get("product_id", ""))
+    doc = get_document_for_product(cart.get("product_id", ""), tenant_id)
     woo_out_of_stock = doc is not None and doc.get("in_stock") is False
 
     manual_in_stock = get_manual_product_in_stock(tenant_id, cart.get("product_id", ""))

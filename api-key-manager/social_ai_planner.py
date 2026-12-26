@@ -105,7 +105,7 @@ def _business_context(customer) -> dict:
     try:
         cur.execute("SELECT name FROM tenants WHERE id=%s", (tid,))
         tname = (cur.fetchone() or {}).get("name")
-        cur.execute("SELECT content FROM documents WHERE id=%s", (f"store_info-{tid}-about_us",))
+        cur.execute("SELECT content FROM documents WHERE id=%s AND tenant_id=%s", (f"store_info-{tid}-about_us", tid))
         about = _plain((cur.fetchone() or {}).get("content"), 2500)
         if not about:
             cur.execute("""SELECT content FROM documents WHERE tenant_id=%s AND type='page' AND title ILIKE 'about%%'

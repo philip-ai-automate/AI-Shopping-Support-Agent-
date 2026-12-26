@@ -353,8 +353,14 @@ def get_viewed_products(session_id: str) -> list:
         conn.close()
 
 
-def get_document_for_product(product_id: str) -> dict | None:
-    """Look up the documents table entry matching a wa_product_cache product_id."""
+def get_document_for_product(product_id: str, tenant_id: int = None, phone_number_id: str = None) -> dict | None:
+    """Look up the documents table entry matching a wa_product_cache product_id, for the business given (or the
+    one whose WhatsApp number this is): two shops can both have a product 123 (26 Dec 2026)."""
+    if tenant_id is None:
+        from tenant_router import get_tenant_by_phone_number_id
+        tenant_id = (get_tenant_by_phone_number_id(phone_number_id) or {}).get("tenant_id") if phone_number_id else None
+        if tenant_id is None:
+            return None
     conn = get_db_connection()
     if not conn:
         return None
@@ -365,9 +371,9 @@ def get_document_for_product(product_id: str) -> dict | None:
             SELECT title, image_url, content, categories_text,
                    price_min, price_max, spec_key, spec_value, in_stock
             FROM documents
-            WHERE id = %s
+            WHERE id = %s AND tenant_id = %s
             """,
-            (f"product-{product_id}",),
+            (f"product-{product_id}", int(tenant_id)),
         )
         row = cur.fetchone()
         return dict(row) if row else None

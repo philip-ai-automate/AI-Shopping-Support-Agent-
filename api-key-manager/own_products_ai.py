@@ -152,7 +152,7 @@ def sync(tenant_id: int) -> tuple[int, int]:
                 INSERT INTO documents (id, tenant_id, type, title, content, price_min, price_max, in_stock,
                                        categories_text, image_url, currency, updated_by, updated_at)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'my-products', NOW())
-                ON CONFLICT (id) DO UPDATE SET
+                ON CONFLICT (tenant_id, id) DO UPDATE SET
                     type = EXCLUDED.type, title = EXCLUDED.title, price_min = EXCLUDED.price_min, price_max = EXCLUDED.price_max,
                     in_stock = EXCLUDED.in_stock, categories_text = EXCLUDED.categories_text,
                     image_url = EXCLUDED.image_url, currency = EXCLUDED.currency, updated_by = EXCLUDED.updated_by,

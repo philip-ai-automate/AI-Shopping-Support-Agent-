@@ -1,4 +1,6 @@
 import os
+import html as _html
+from urllib.parse import unquote
 import json
 import re
 import time
@@ -230,6 +232,14 @@ def _ensure_hybrid_search_schema() -> None:
         cur = conn.cursor()
         cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS currency VARCHAR(3)")
         cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS search_vector tsvector")
+        cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS options JSONB")   # a store product's options (26 Dec 2026)
+        cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS option_of JSONB")   # the product this one is an option of
+        # Shops number their products themselves, so two businesses can both have a product 123: a product is
+        # known by its business and its number (26 Dec 2026). portal_migrations.py then retires the old key.
+        cur.execute("""SELECT 1 FROM pg_index i WHERE i.indrelid='documents'::regclass AND i.indisunique
+                         AND pg_get_indexdef(i.indexrelid) LIKE '%(tenant_id, id)'""")
+        if not cur.fetchone():
+            cur.execute("CREATE UNIQUE INDEX documents_tenant_id_id_key ON documents (tenant_id, id)")
         cur.execute(
             "CREATE INDEX IF NOT EXISTS idx_documents_search_vector ON documents USING GIN(search_vector)"
         )
@@ -344,6 +354,78 @@ def _strip_code_noise(text: str, window: int = 12, threshold: float = 0.35) -> s
     return re.sub(r'\s{2,}', ' ', result).strip()
 
 
+def _store_options(d: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """A store product's options (26 Dec 2026), each with its own price and code. WooCommerce sends
+    {id, sku, price, stock_status, attributes}; Shopify {id, sku, price, in_stock, title}."""
+    slug = lambda v: re.sub(r"[^a-z0-9]+", "-", str(v).lower()).strip("-")   # noqa: E731
+    names: Dict[str, str] = {}
+    for vals in (d.get("attributes") or {}).values() if isinstance(d.get("attributes"), dict) else []:
+        for v in vals if isinstance(vals, list) else [vals]:
+            if str(v) != slug(v):          # the name as written; otherwise the web form "200-x-150-mm" is made readable
+                names[slug(v)] = str(v)
+    out = []
+    for v in (d.get("variants") or [])[:250] if isinstance(d.get("variants"), list) else []:
+        if not isinstance(v, dict) or not v.get("id"):
+            continue
+        try:
+            price = float(v.get("price"))
+            price = price if price > 0 else None
+        except (TypeError, ValueError):
+            price = None
+        if v.get("title"):
+            title = _html.unescape(str(v["title"])).strip()
+            values = [x.strip() for x in title.split(" / ") if x.strip()]
+            if title.lower() == "default title":
+                continue
+        else:
+            attrs = v.get("attributes") if isinstance(v.get("attributes"), dict) else {}
+            shown = [(str(k), _html.unescape(names.get(slug(x), str(x).replace("-", " "))).strip() if x else "") for k, x in attrs.items()]
+            values = [x for _, x in shown if x]
+            title = ", ".join(x or f"any {k.lower()}" for k, x in shown)
+        if not title:
+            continue
+        stock = v["in_stock"] if "in_stock" in v else str(v.get("stock_status") or "") != "outofstock"
+        out.append({"id": str(v["id"]), "title": title[:200], "sku": str(v.get("sku") or "")[:100], "price": price,
+                    "in_stock": bool(stock), "values": [x[:120] for x in values]})
+    return out
+
+
+def _option_of(d: Dict[str, Any], title: str) -> Optional[Dict[str, Any]]:
+    """Newer WooCommerce plugins (2.5 and up) send every option as a product of its own, called
+    "Product - 200-x-150-mm / galvanised" (26 Dec 2026): the product it belongs to, and which option it is.
+    Quotations use this to put the options together again."""
+    label = str(d.get("attributes_text") or "").strip()
+    if d.get("product_type") != "variation" or not d.get("parent_wp_id") or not label:
+        return None
+    end = " - " + label
+    if not title.endswith(end) or not title[:-len(end)].strip():
+        return None
+    values, unclear = [], False
+    for v in label.split(" / "):
+        v = v.strip()
+        if re.fullmatch(r"[a-z0-9%]+([-_]+[a-z0-9%]+)*", v):      # the web form of the words
+            # "1-5-mm" can be 1.5 mm or 1/5 mm: your AI Agent never guesses, staff choose it
+            unclear = unclear or bool(re.search(r"\d-\d", v))
+            v = re.sub(r"(?<!\d)-|-(?!\d)", " ", unquote(v))
+        v = _html.unescape(v).strip()
+        if v:
+            values.append(v[:120])
+    if not values:
+        return None
+    return {"id": f"product-{int(d['parent_wp_id'])}", "name": _html.unescape(title[:-len(end)]).strip()[:300],
+            "title": ", ".join(values)[:200], "values": values, **({"unclear": True} if unclear else {})}
+
+
+def _options_text(options: List[Dict[str, Any]], currency: str) -> str:
+    """What your AI Agent reads: every option with its own price."""
+    if len(options) < 2 or len({o["price"] for o in options}) < 2:
+        return ""
+    lines = [f"{o['title']}: " + (f"{currency} {o['price']:,.2f}".strip() if o["price"] is not None else "no price")
+             + ("" if o["in_stock"] else " (sold out)") for o in options[:30]]
+    more = len(options) - 30
+    return "Options:\n" + "\n".join(lines) + (f"\n…and {more} more options" if more > 0 else "")
+
+
 def _make_embed_text(d: Dict[str, Any], doc_type: str, title: str) -> str:
     """Build the text to embed for a document."""
     parts = []
@@ -402,9 +484,9 @@ def _pg_upsert_docs(tenant_id: int, site_url: str, docs: List[Dict[str, Any]], t
             INSERT INTO documents
                 (id, tenant_id, type, title, content, url, sku, brand,
                  price_min, price_max, in_stock, categories_text, site_url,
-                 image_url, currency, embedding, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector, NOW())
-            ON CONFLICT (id) DO UPDATE SET
+                 image_url, currency, options, option_of, embedding, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s::vector, NOW())
+            ON CONFLICT (tenant_id, id) DO UPDATE SET
                 type = EXCLUDED.type,
                 title = EXCLUDED.title,
                 content = EXCLUDED.content,
@@ -418,6 +500,8 @@ def _pg_upsert_docs(tenant_id: int, site_url: str, docs: List[Dict[str, Any]], t
                 site_url = EXCLUDED.site_url,
                 image_url = EXCLUDED.image_url,
                 currency = EXCLUDED.currency,
+                options = EXCLUDED.options,
+                option_of = EXCLUDED.option_of,
                 embedding = EXCLUDED.embedding,
                 updated_at = NOW()
         """
@@ -426,9 +510,9 @@ def _pg_upsert_docs(tenant_id: int, site_url: str, docs: List[Dict[str, Any]], t
             INSERT INTO documents
                 (id, tenant_id, type, title, content, url, sku, brand,
                  price_min, price_max, in_stock, categories_text, site_url,
-                 image_url, currency, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
-            ON CONFLICT (id) DO UPDATE SET
+                 image_url, currency, options, option_of, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, NOW())
+            ON CONFLICT (tenant_id, id) DO UPDATE SET
                 type = EXCLUDED.type,
                 title = EXCLUDED.title,
                 content = EXCLUDED.content,
@@ -442,6 +526,8 @@ def _pg_upsert_docs(tenant_id: int, site_url: str, docs: List[Dict[str, Any]], t
                 site_url = EXCLUDED.site_url,
                 image_url = EXCLUDED.image_url,
                 currency = EXCLUDED.currency,
+                options = EXCLUDED.options,
+                option_of = EXCLUDED.option_of,
                 updated_at = NOW()
         """
 
@@ -452,6 +538,9 @@ def _pg_upsert_docs(tenant_id: int, site_url: str, docs: List[Dict[str, Any]], t
             in_stock = doc.get("in_stock")
             currency = (doc.get("currency") or "").strip().upper()[:3] or None
 
+            options = json.dumps(doc["options"]) if doc.get("options") else None
+            option_of = json.dumps(doc["option_of"]) if doc.get("option_of") else None
+
             if vec:
                 vec_literal = "[" + ",".join(str(x) for x in vec) + "]"
                 cur.execute(upsert_sql, (
@@ -460,7 +549,7 @@ def _pg_upsert_docs(tenant_id: int, site_url: str, docs: List[Dict[str, Any]], t
                     doc["sku"], doc["brand"],
                     price_min, price_max, in_stock,
                     doc["categories_text"], site_url,
-                    doc["image_url"], currency, vec_literal,
+                    doc["image_url"], currency, options, option_of, vec_literal,
                 ))
             else:
                 cur.execute(upsert_sql_no_vec, (
@@ -469,7 +558,7 @@ def _pg_upsert_docs(tenant_id: int, site_url: str, docs: List[Dict[str, Any]], t
                     doc["sku"], doc["brand"],
                     price_min, price_max, in_stock,
                     doc["categories_text"], site_url,
-                    doc["image_url"], currency,
+                    doc["image_url"], currency, options, option_of,
                 ))
 
         conn.commit()
@@ -708,6 +797,11 @@ def sync_batch(
             price_max = None
 
         in_stock = bool(d.get("in_stock")) if it.type == "product" else None
+        options = _store_options(d) if it.type == "product" else []
+        opt_text = _options_text(options, (d.get("currency") or "").strip().upper()[:3])
+        if opt_text and "Options:\n" not in content:       # Shopify's text already has them
+            content = (content + "\n\n" + opt_text).strip()
+            d = dict(d, content=content)
 
         pg_docs.append({
             "id": safe_key,
@@ -723,6 +817,8 @@ def sync_batch(
             "categories_text": categories_text,
             "image_url": (d.get("image_url") or "").strip(),
             "currency": (d.get("currency") or "").strip().upper()[:3],
+            "options": options,
+            "option_of": _option_of(d, title) if it.type == "product" else None,
             "_embed_text": _make_embed_text(d, it.type, title),
         })
 

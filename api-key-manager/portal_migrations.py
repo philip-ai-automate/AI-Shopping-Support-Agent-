@@ -2873,6 +2873,20 @@ def ensure_portal_tables():
         # every row saved before this column existed.
         if not _column_exists(cur, "documents", "updated_by"):
             cur.execute("ALTER TABLE documents ADD COLUMN updated_by TEXT")
+        # A store product's options, each with its own price and code (26 Dec 2026)
+        if not _column_exists(cur, "documents", "options"):
+            cur.execute("ALTER TABLE documents ADD COLUMN options JSONB")
+        # A WooCommerce option sent as a product of its own: the product it belongs to (26 Dec 2026)
+        if not _column_exists(cur, "documents", "option_of"):
+            cur.execute("ALTER TABLE documents ADD COLUMN option_of JSONB")
+        # A product is known by its business and its number, not the number alone: every shop numbers its own
+        # products, so two businesses can both have a product 123 (26 Dec 2026)
+        cur.execute("""SELECT 1 FROM pg_constraint WHERE conrelid='documents'::regclass AND contype='p'
+                         AND pg_get_constraintdef(oid) = 'PRIMARY KEY (id)'""")
+        if cur.fetchone():
+            cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS documents_tenant_id_id_key ON documents (tenant_id, id)")
+            cur.execute("""ALTER TABLE documents DROP CONSTRAINT documents_pkey,
+                             ADD CONSTRAINT documents_pkey PRIMARY KEY USING INDEX documents_tenant_id_id_key""")
         if not _table_exists(cur, "meta_ai_synced_items"):
             cur.execute("""
                 CREATE TABLE meta_ai_synced_items (

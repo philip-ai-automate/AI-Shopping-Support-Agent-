@@ -236,7 +236,10 @@ def prepare(tenant_id: int, qid: int, req: dict) -> dict:
             for h in ([] if (products.get(pid) or {}).get("tiers") else history):
                 if (h.get("currency") or q.get("currency")) != q.get("currency"):
                     continue
-                old = next((x for x in h["lines"] if x.get("product_id") == pid and x.get("price") is not None), None)
+                if (products.get(pid) or {}).get("options") and not ln.get("variant_id"):
+                    break                # which option isn't known yet, so no price
+                old = next((x for x in h["lines"] if x.get("product_id") == pid and x.get("price") is not None
+                            and (x.get("variant_id") or None) == (ln.get("variant_id") or None)), None)
                 if old:
                     new = _money(float(old["price"]) * (1 - float(old.get("disc") or 0) / 100))
                     why = f"Their price on {h['number']}, accepted {_dmy(h['accepted'])}"
