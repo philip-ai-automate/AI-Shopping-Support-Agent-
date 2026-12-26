@@ -249,6 +249,7 @@ FOUNDER_DISPLAY_OFFSET = 27  # pre-claimed spots shown for urgency; real sign-up
 from ai_default_instruction import DEFAULT_SYSTEM_PROMPT, default_instruction  # shared with ai-backend
 import labels_core as _lbl  # private / group / business labels
 import plan_set as _plan_set  # one plan set, add-ons, extra seats + AI messages (6 Dec 2026)
+import plan_stripe as _plan_stripe  # tell Stripe about cancelled and replaced plans (26 Dec 2026)
 import columns_core as _cols  # people's own columns on Leads + Pipeline
 
 _WIZARD_MARKER = "\n\n[Wizard customisation]\n"
@@ -8857,12 +8858,13 @@ def stripe_webhook():
             # Extra seats or an add-on bought on this subscription end with it (6 Dec 2026).
             _plan_set.seats_subscription_ended(sub_id)
             _plan_set.cancel_for_subscription(sub_id)
-            # Portal
+            # Portal — only the plan in use. An old plan that was replaced ends
+            # without touching the newer one (26 Dec 2026).
             conn = get_db_connection()
             cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
             cur.execute("""
                 SELECT tenant_id FROM plan_subscriptions
-                 WHERE provider_subscription_id=%s LIMIT 1
+                 WHERE provider_subscription_id=%s AND status='active' LIMIT 1
             """, (sub_id,))
             row = cur.fetchone()
             if row:
@@ -8948,6 +8950,9 @@ def stripe_webhook():
                         or float(meta.get("amount_gbp") or meta.get("amount_usd") or 0))
         sub_id     = sess_obj.get("subscription", "")
         cus_id     = sess_obj.get("customer", "")
+        # Stripe can send an old checkout again: never bring back a replaced plan (26 Dec 2026).
+        if tenant_id and _plan_checkout_replaced(sess_obj.get("id")):
+            return "ok", 200
         if tenant_id and plan_id and sess_obj.get("payment_status") in ("paid", "no_payment_required"):
             _activate_plan_subscription(
                 tenant_id=tenant_id,
@@ -15703,15 +15708,25 @@ def settings_cancel_plan():
     """, (tenant_id,))
     key_row = cur.fetchone()
 
-    if not key_row:
+    # A plan paid by card: tell Stripe to stop at the end of the paid period
+    # (26 Dec 2026). If Stripe can't be told, the request goes to support below.
+    card_plan, card_end = False, None
+    try:
+        card_plan = _plan_stripe.has_card_plan(tenant_id)
+        if card_plan:
+            card_end = _plan_stripe.cancel_at_period_end(tenant_id)
+    except Exception as _ce:
+        print("⚠️ settings_cancel_plan: Stripe error:", _ce)
+
+    if not key_row and not card_plan:
         cur.close(); conn.close()
         flash("No active plan found to cancel.", "warning")
         return redirect(url_for("portal.settings") + "#plan")
 
-    key_id   = int(key_row["id"])
-    key_type = key_row.get("key_type") or "paid"
+    key_id   = int(key_row["id"]) if key_row else None
+    key_type = (key_row or {}).get("key_type") or "paid"
 
-    if key_type == "trial":
+    if key_type == "trial" and not card_plan:
         # Deactivate trial immediately
         cur2 = conn.cursor()
         cur2.execute("UPDATE api_keys SET is_active=FALSE WHERE id=%s", (key_id,))
@@ -15730,20 +15745,21 @@ def settings_cancel_plan():
         # cancel_at_period_end=1 so subscription_maintenance.py handles
         # deactivation automatically at period end.  The existing admin-email
         # path and audit log are preserved in all cases.
-        active_sub_s9 = _get_active_subscription(int(customer["id"]))
-        if active_sub_s9:
-            sub_id_s9 = int(active_sub_s9["id"])
-            period_end_s9 = active_sub_s9.get("current_period_end")
+        active_sub_s9 = None if card_plan else _get_active_subscription(int(customer["id"]))
+        if card_end or active_sub_s9:
+            sub_id_s9 = int(active_sub_s9["id"]) if active_sub_s9 else None
+            period_end_s9 = card_end or active_sub_s9.get("current_period_end")
             try:
-                conn2_s9 = get_db_connection()
-                cur_s9   = conn2_s9.cursor()
-                cur_s9.execute(
-                    "UPDATE subscriptions SET cancel_at_period_end=1, "
-                    "updated_at=NOW() WHERE id=%s",
-                    (sub_id_s9,)
-                )
-                conn2_s9.commit()
-                cur_s9.close(); conn2_s9.close()
+                if active_sub_s9:
+                    conn2_s9 = get_db_connection()
+                    cur_s9   = conn2_s9.cursor()
+                    cur_s9.execute(
+                        "UPDATE subscriptions SET cancel_at_period_end=1, "
+                        "updated_at=NOW() WHERE id=%s",
+                        (sub_id_s9,)
+                    )
+                    conn2_s9.commit()
+                    cur_s9.close(); conn2_s9.close()
             except Exception as _sub_e:
                 print("⚠️ settings_cancel_plan: subscription update failed:", _sub_e)
 
@@ -38421,6 +38437,34 @@ def _stripe_get_or_create_price(plan_id: int, plan_slug: str, plan_name: str,
     return None
 
 
+def _plan_checkout_replaced(tx_ref) -> bool:
+    if not tx_ref:
+        return False
+    conn = get_db_connection()
+    cur  = conn.cursor()
+    cur.execute("SELECT 1 FROM plan_subscriptions WHERE tx_ref=%s AND status <> 'active'", (tx_ref,))
+    hit = cur.fetchone() is not None
+    cur.close(); conn.close()
+    return hit
+
+
+def _end_replaced_card_plans(tenant_id: int, keep_sub_id) -> None:
+    """The new plan replaces the old one: stop the old card payment in Stripe.
+    If Stripe can't be told, support gets an email so nobody pays twice."""
+    try:
+        failed = _plan_stripe.end_replaced(tenant_id, keep_sub_id)
+    except Exception as e:
+        print("⚠️ _end_replaced_card_plans error:", e)
+        failed = ["not known"]
+    if failed:
+        try:
+            send_email("support@phixtra.com", "Action needed: old plan still charging in Stripe",
+                       f"<p>Business {tenant_id} changed plan, but the old payment could not be stopped. "
+                       f"Please cancel it in Stripe: <b>{', '.join(failed)}</b></p>")
+        except Exception as e:
+            print("⚠️ old plan email failed:", e)
+
+
 def _activate_plan_subscription(tenant_id: int, plan_id: int, cycle: str,
                                 currency: str, provider: str,
                                 provider_subscription_id: str | None,
@@ -38467,6 +38511,7 @@ def _activate_plan_subscription(tenant_id: int, plan_id: int, cycle: str,
 
     conn.commit(); cur.close(); conn.close()
     _sync_wa_ai_to_plan([tenant_id])
+    _end_replaced_card_plans(tenant_id, provider_subscription_id)
 
 
 @portal_bp.route("/billing/start-ai-trial", methods=["POST"])
