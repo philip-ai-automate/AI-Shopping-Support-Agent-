@@ -256,7 +256,7 @@
           <td class="col-cat" data-m="Category">
             {% if p.category %}<span class="prod-cat">{{ p.category }}</span>{% else %}<span class="muted">—</span>{% endif %}
           </td>
-          <td data-m="Price">{% if p.id|string in mto_map %}<span class="muted" title="{{ 'Worked out from your price rules for each request' if mto_map[p.id|string].price_method == 'rules' else 'Your team adds the price to each quotation' }}">Priced per request</span>{% elif p.price_on_request %}<span class="muted">Price on request</span>{% else %}{{ p.price|unit_price(p.currency) }}{% endif %}</td>
+          <td data-m="Price">{% if p.id|string in mto_map %}<span class="muted" title="{{ 'Worked out from your price rules for each request' if mto_map[p.id|string].price_method == 'rules' else 'Your team adds the price to each quotation' }}">Priced per request</span>{% elif p|tier_prices %}{% set tp = p|tier_prices %}<span title="{{ tp.list|join('\n') }}&#10;{{ tp.how }}" tabindex="0" style="cursor:help;text-decoration:underline dotted;text-underline-offset:3px">From {{ tp.from }}</span>{% elif p.price_on_request %}<span class="muted">Price on request</span>{% else %}{{ p.price|unit_price(p.currency) }}{% endif %}</td>
           <td data-m="Stock" style="text-align:center">
             {% if p.id|string in mto_map %}
             <span class="stock-badge stock-in">Made to order</span>

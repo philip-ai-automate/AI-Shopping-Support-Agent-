@@ -376,7 +376,7 @@ def save_web_visitor_contact(tenant_id: int, name: str, phone: str, email: str) 
         found = None
         if num:
             cur.execute("SELECT id FROM wa_contacts WHERE tenant_id=%s AND (phone=%s OR whatsapp_number=%s) "
-                        "ORDER BY id LIMIT 1", (tenant_id, num, num))
+                        "ORDER BY (lower(email)=lower(%s)) DESC NULLS LAST, id LIMIT 1", (tenant_id, num, num, email or ""))
             found = cur.fetchone()
         if not found and email:
             cur.execute("SELECT id FROM wa_contacts WHERE tenant_id=%s AND lower(email)=lower(%s) "

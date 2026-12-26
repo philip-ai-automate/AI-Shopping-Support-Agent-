@@ -4,7 +4,7 @@ quote_ai_draft.py — the AI Agent prepares a quotation draft (10 Nov 2026).
 When a salesperson presses Make quotation (PhiXtra quotations, setting
 "AI Agent prepares the draft" on), the new draft is filled in further:
 
-  Prices      — this buyer's price on their last ACCEPTED quotation for the
+  Prices      — (not for HubSpot prices by quantity) this buyer's price on their last ACCEPTED quotation for the
                 same product, else the product discount set in My Products.
                 Worked out here in code; the AI Agent never chooses a price.
   Delivery    — the charge from this buyer's last quotation, when this one
@@ -232,7 +232,8 @@ def prepare(tenant_id: int, qid: int, req: dict) -> dict:
                 continue        # RFQ Agent: a made-to-order line is priced by the team, never from history
             was = ln.get("price")
             new, why = None, None
-            for h in history:
+            # HubSpot prices by quantity (25 Dec 2026): always the price for this quantity, never an earlier order's.
+            for h in ([] if (products.get(pid) or {}).get("tiers") else history):
                 if (h.get("currency") or q.get("currency")) != q.get("currency"):
                     continue
                 old = next((x for x in h["lines"] if x.get("product_id") == pid and x.get("price") is not None), None)

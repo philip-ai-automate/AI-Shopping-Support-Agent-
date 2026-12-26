@@ -218,6 +218,73 @@ def live_url_for_lead(cur, tenant_id: int, lead_id) -> str:
         c2.close(); conn.close()
 
 
+# ── view-only link for the HubSpot quote note (25 Dec 2026, user) ────────────
+# Opens the sent PDF without a sign-in. Its own token: no Accept or Decline, and
+# opening it never counts as the buyer opening the quotation.
+
+_view_ok = False
+
+
+def _view_table(cur):
+    global _view_ok
+    if _view_ok:
+        return
+    cur.execute("SELECT to_regclass('quote_view_links') IS NOT NULL AS ok")
+    if not cur.fetchone()["ok"]:
+        cur.execute("SET LOCAL lock_timeout = '5s'")
+        cur.execute("""CREATE TABLE IF NOT EXISTS quote_view_links (
+                           id           BIGSERIAL PRIMARY KEY,
+                           tenant_id    INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                           quotation_id BIGINT NOT NULL UNIQUE REFERENCES quotations(id) ON DELETE CASCADE,
+                           token_hash   CHAR(64) NOT NULL UNIQUE,
+                           token_enc    TEXT NOT NULL,
+                           created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+        cur.connection.commit()
+    _view_ok = True
+
+
+def view_link(tenant_id: int, quotation_id: int) -> str:
+    """The view-only link of one quotation version (made once, reused)."""
+    conn, cur = _db()
+    try:
+        _view_table(cur)
+        token = secrets.token_urlsafe(30)
+        cur.execute("""INSERT INTO quote_view_links (tenant_id, quotation_id, token_hash, token_enc)
+                       VALUES (%s,%s,%s,%s) ON CONFLICT (quotation_id) DO NOTHING""",
+                    (tenant_id, quotation_id, _hash(token), data_crypto.enc(token)))
+        cur.execute("SELECT token_enc FROM quote_view_links WHERE quotation_id=%s AND tenant_id=%s", (quotation_id, tenant_id))
+        token = data_crypto.dec(cur.fetchone()["token_enc"])
+        conn.commit()
+        return f"{PORTAL}/q/view/{token}"
+    finally:
+        cur.close(); conn.close()
+
+
+@quote_online_bp.route("/q/view/<token>", methods=["GET"])
+def view_pdf(token):
+    if _blocked():
+        return _private(Response("Too many attempts. Please try again later.", status=429))
+    r = None
+    if re.fullmatch(r"[A-Za-z0-9_-]{30,60}", token or ""):
+        conn, cur = _db()
+        try:
+            _view_table(cur)
+            cur.execute("""SELECT q.pdf, q.number, q.tenant_id FROM quote_view_links v
+                             JOIN quotations q ON q.id=v.quotation_id AND q.tenant_id=v.tenant_id
+                            WHERE v.token_hash=%s AND q.status NOT IN ('draft','sending') AND q.pdf IS NOT NULL""",
+                        (_hash(token),))
+            r = cur.fetchone()
+        finally:
+            cur.close(); conn.close()
+    if not r or not qr.allowed(r["tenant_id"]):
+        _miss()
+        return _private(Response("This quotation is not available.", status=404, mimetype="text/plain"))
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", r["number"] or "quotation") + ".pdf"
+    resp = Response(bytes(r["pdf"]), mimetype="application/pdf")
+    resp.headers["Content-Disposition"] = f'inline; filename="{name}"'
+    return _private(resp)
+
+
 # ── what a link shows ───────────────────────────────────────────────────────
 
 def _state(cur, link) -> dict:

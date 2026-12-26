@@ -397,8 +397,8 @@ def clean_lines(raw, products: dict) -> list:
             continue
         if not name:
             continue
-        price = float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None
-        out.append({"product_id": pid, "name": name, "qty": qty,
+        price = list_price(p, qty)
+        out.append({**tier_amount(p, qty), "product_id": pid, "name": name, "qty": qty,
                     "unit": re.sub(r"\s+", " ", str(ln.get("unit") or "")).strip()[:40],
                     "price": price,
                     "note": re.sub(r"\s+", " ", str(ln.get("note") or "")).strip()[:300]})
@@ -410,11 +410,16 @@ def clean_lines(raw, products: dict) -> list:
 PHOTO_KEYS = ("fit", "n", "what", "based_on", "option", "missing", "enquiry_id", "photos", "options")
 
 
+def _line_id(ln: dict) -> str:
+    return ln.get("product_id") or (ln.get("name") or "").strip().lower()
+
+
 def keep_photo_keys(old_lines: list, new_lines: list) -> list:
     """Staff edited the lines: a line still the same product (or the same
     typed words) keeps what the customer's photos said about it (phase 5).
     A line changed to another product is the team's own choice: no photo facts."""
     pool = [x for x in old_lines if x.get("fit")]
+    said = {_line_id(x): x["qty_said"] for x in old_lines if x.get("qty_said")}
     out = []
     for ln in new_lines:
         ln = dict(ln)
@@ -427,8 +432,30 @@ def keep_photo_keys(old_lines: list, new_lines: list) -> list:
         elif str(ln.get("note") or "").startswith(("Based on:", "Team to confirm", "On hold:", "Not found in the range",
                                                     "None of the options fits", "Option A:", "Option B:", "Quote both:")):
             ln["note"] = ""     # a photo note no longer true for this line (the team changed it)
+        if _line_id(ln) in said:
+            ln["qty_said"] = said[_line_id(ln)]
         out.append(ln)
     return out
+
+
+def tier_amount(p, qty) -> dict:
+    """{"amount": ..} for a quantity whose HubSpot price isn't one price each (several tiers, or a fixed price)."""
+    if not p or not p.get("tiers") or list_price(p, qty) is not None:
+        return {}
+    import price_tiers
+    ps = price_tiers.parts(p["tiers"], qty)
+    return {"amount": round(sum(round(x["price"] * (1 if x["fixed"] else x["qty"]), 2) for x in ps), 2)} if ps else {}
+
+
+def list_price(p, qty=None):
+    """The price for a unit on the business's list, or None (on request, not on the list). With
+    HubSpot price tiers it depends on the quantity (25 Dec 2026)."""
+    if not p:
+        return None
+    if p.get("tiers"):
+        import price_tiers
+        return price_tiers.unit_price(p["tiers"], qty)
+    return float(p["price"]) if p.get("price") is not None and not p.get("price_on_request") else None
 
 
 def estimate(lines: list):
@@ -438,6 +465,9 @@ def estimate(lines: list):
             continue        # photo enquiries: the alternative / items on hold aren't in the value
         if ln.get("price") is not None and ln.get("qty") is not None:
             tot += ln["price"] * ln["qty"]
+            any_price = True
+        elif ln.get("amount") is not None:
+            tot += ln["amount"]
             any_price = True
     return round(tot, 2) if any_price else None
 
@@ -469,6 +499,9 @@ def products_for(tenant_id: int, ids=None) -> dict:
         for r in cur.fetchall():
             r = dict(r)
             ref, attrs = r.pop("source_ref") or "", r.pop("attributes") or ""
+            if ref.startswith("hubspot:"):
+                import price_tiers
+                r["tiers"] = price_tiers.of({"attributes": attrs})
             sku = ""
             if ref.startswith("hubspot:"):
                 try:
@@ -476,6 +509,7 @@ def products_for(tenant_id: int, ids=None) -> dict:
                 except (TypeError, ValueError):
                     pass
                 r["stock_quantity"] = None          # HubSpot keeps no stock count: available
+                r["not_counted"] = True
                 r["in_stock"] = True
             elif ref.startswith("bc:"):             # Business Central item number (21 Dec 2026)
                 try:
@@ -516,8 +550,8 @@ def products_for(tenant_id: int, ids=None) -> dict:
 
 def stock_of(p):
     """What's free to sell: a number, 0 when a website says out of stock,
-    or None when it isn't counted (services, website products in stock)."""
-    if not p or p.get("is_service"):
+    or None when it isn't counted (services, website products in stock, HubSpot products)."""
+    if not p or p.get("is_service") or p.get("not_counted"):
         return None
     if p.get("from_website"):
         return None if p.get("in_stock") is not False else 0
@@ -915,7 +949,8 @@ def create(tenant_id: int, d: dict, actor: dict, s: dict, tz) -> dict:
     finally:
         cur.close(); conn.close()
     r = get(tenant_id, rid)
-    if s.get("alert_new") and r.get("assigned_key") != actor["key"] and not r.get("rfq_missing"):
+    import customer_sync as CS                   # archived, inactive or blocked in the business's app: on hold, with its own email
+    if not CS.look(tenant_id, r) and s.get("alert_new") and r.get("assigned_key") != actor["key"] and not r.get("rfq_missing"):
         _alert(tenant_id, r, "rfq_ready" if r.get("rfq") else "new")     # nobody assigned → the account owner
     # 22 Dec 2026: the old "team makes the quote in Xero" draft is gone; with "Quote prepared
     # in Xero" your AI Agent's draft goes to Xero from quote_ai_send.after_draft.
@@ -1454,17 +1489,239 @@ def match_product(name: str, products: dict):
     return scored[0][1]
 
 
+# ── products set to Inactive in HubSpot (25 Dec 2026) ───────────────────────
+# Your AI Agent tells the customer they aren't available and offers active ones. They never reach a
+# request or a quotation, and are never taken for a similar product ("60 mm" is not the 50 mm one).
+
+def unavailable_products(tenant_id: int, lead_id: int = None) -> list:
+    """The inactive HubSpot products while HubSpot is where the products come from. One already on this
+    buyer's open request (it was active then) is left out: that request stays as it is."""
+    import hubspot_link as _H
+    conn, cur = _db()
+    try:
+        if _H.product_prefix(cur, tenant_id) != "hubspot:":
+            conn.commit()
+            return []
+        cur.execute("""SELECT id::text AS id, name, attributes FROM products WHERE tenant_id=%s AND NOT is_active
+                          AND source_ref LIKE 'hubspot:%%' AND attributes LIKE '%%"inactive": true%%'""", (tenant_id,))
+        rows = cur.fetchall()
+        on = {str(ln.get("product_id")) for q in _open_requests(cur, tenant_id, lead_id) for ln in q["lines"]} if rows and lead_id else set()
+        conn.commit()
+        return [{"name": x["name"], "sku": json.loads(x["attributes"] or "{}").get("hubspot_sku") or ""}
+                for x in rows if x["id"] not in on]
+    finally:
+        cur.close(); conn.close()
+
+
+def _closeness(name: str, p: dict) -> float:
+    """2 = its name or SKU, else 0 to 1 by the words; every number asked for must be in the name."""
+    low = (name or "").strip().lower()
+    if low and low in (p["name"].strip().lower(), (p.get("sku") or "").strip().lower()):
+        return 2.0
+    want, have = _tokens(name), _tokens(p["name"])
+    if not want or not have:
+        return 0.0
+    nw, nh = ({t for t in x if any(ch.isdigit() for ch in t)} for x in (want, have))
+    if nw and nh and not nw <= nh:
+        return 0.0
+    return max(len(want & have) / len(want | have), 0.6 if want <= have else 0)
+
+
+def is_unavailable(name: str, products: dict, off: list) -> bool:
+    """What was asked for is an inactive product: it fits one better than every active product."""
+    best = max((_closeness(name, p) for p in off), default=0.0)
+    return best >= 0.5 and best > max((_closeness(name, p) for p in products.values()), default=0.0)
+
+
 def lines_from_items(items: list, products: dict) -> list:
     out = []
     for it in items or []:
         p = match_product(it.get("product"), products)
-        out.append({"product_id": p["id"] if p else None, "name": p["name"] if p else it.get("product"),
+        out.append({**tier_amount(p, it.get("qty")), "product_id": p["id"] if p else None, "name": p["name"] if p else it.get("product"),
                     "qty": it.get("qty"), "unit": (it.get("unit") or "")[:40],
-                    "price": (float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None),
+                    "price": list_price(p, it.get("qty")),
                     "note": (it.get("note") or "")[:300]})
         if len(out) >= MAX_LINES:
             break
     return out
+
+
+# ── the customer changes how many they want (25 Dec 2026) ───────────────────
+# Clear: the request and the quotation follow by themselves with the business's prices for the new
+# quantity (a draft is updated; a sent quotation gets a new version), then staff approve. Not clear:
+# your AI Agent asks the customer. Nothing is sent without approval.
+
+def _open_requests(cur, tenant_id: int, lead_id: int) -> list:
+    cur.execute(f"""SELECT {_LIST_COLS}, edited FROM quote_requests WHERE tenant_id=%s AND lead_id=%s
+                      AND status IN ('to_quote','quote_sent') ORDER BY id DESC LIMIT 10""", (tenant_id, lead_id))
+    return cur.fetchall()
+
+
+def items_for_lead(tenant_id: int, lead_id: int) -> list:
+    """["600 × Flat washer M12"] this buyer has asked prices for, for the AI's reading."""
+    if not lead_id or not allowed(tenant_id):
+        return []
+    ensure_tables()
+    import customer_apps
+    import hubspot_link
+    conn, cur = _db()
+    try:
+        if not customer_apps.all_apps() and hubspot_link.product_prefix(cur, tenant_id) != "hubspot:":
+            return []                            # released for HubSpot first (26 Dec 2026)
+        return [f"{('%g × ' % ln['qty']) if ln.get('qty') is not None else ''}{ln.get('name')}"
+                for q in _open_requests(cur, tenant_id, lead_id) for ln in q["lines"] if ln.get("fit") != "held"][:60]
+    finally:
+        cur.close(); conn.close()
+
+
+def read_qty_changes(tenant_id: int, lead_id: int, r: dict):
+    """The reading's quantity changes against what the buyer asked for: {"req", "sure": [..], "unsure": [..]}
+    or None. Each: {"i": line numbers, "name", "old", "qty", "words"}. A change already dealt with is left out."""
+    if not r.get("qty_changes") or not lead_id or not allowed(tenant_id):
+        return None
+    conn, cur = _db()
+    try:
+        reqs = _open_requests(cur, tenant_id, lead_id)
+    finally:
+        cur.close(); conn.close()
+    out = {}
+    for c in r["qty_changes"]:
+        want = c["product"].strip().lower()
+        want = re.sub(r"^[\d.,]+(e\+\d+)? × ", "", want)
+        hits = [(q, i) for q in reqs for i, ln in enumerate(q["lines"])
+                if (ln.get("name") or "").strip().lower() == want and ln.get("fit") != "held"]
+        if not hits:
+            continue
+        q, i = hits[0]
+        ln = q["lines"][i]
+        said = f"{c['qty'] or 0:g}|{c['words'].lower()}"[:200]
+        if any(x["lines"][n].get("qty_said") == said for x, n in hits) or (c["qty"] is not None and len(hits) == 1 and ln.get("qty") == c["qty"]):
+            continue
+        at = [i]
+        if ln.get("option"):       # Option A and B from a photo are one item
+            at = [n for n, x in enumerate(q["lines"]) if x.get("option") and x.get("n") == ln.get("n")]
+        o = out.setdefault(q["id"], {"req": q, "sure": [], "unsure": []})
+        o["sure" if c["sure"] and len(hits) == 1 else "unsure"].append(
+            {"i": at, "name": ln["name"], "old": ln.get("qty"), "qty": c["qty"], "words": c["words"], "said": said})
+    return next(iter(out.values()), None)
+
+
+def _qty_event(tenant_id: int, request_id: int, what: str):
+    conn, cur = _db()
+    try:
+        _event(cur, request_id, what, AI_ACTOR["label"])
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+
+
+def apply_qty_changes(tenant_id: int, lead_id: int, channel: str, r: dict, qc: dict, source_key: str = "") -> dict:
+    """→ {"changed": n, "asked": .., "done": True when nothing is left to read from this message}."""
+    req, products = qc["req"], products_for(tenant_id)
+    via = CHANNEL_WORDS.get(AI_CHANNEL.get(channel), channel).lower()
+    out = {"id": req["id"], "ref": f"R-{req['ref_no']}", "changed": 0}
+    # The same message's own list of products says the same quantities as here.
+    now = {c["name"].lower(): (c["qty"] if s else c["old"]) for s, k in ((True, "sure"), (False, "unsure")) for c in qc[k]}
+    for it in r.get("items") or []:
+        p = match_product(it.get("product"), products)
+        n = (p["name"] if p else str(it.get("product") or "")).strip().lower()
+        if n in now:
+            it["qty"] = now[n]
+    sent = req["status"] == "quote_sent"
+    lines = [dict(ln) for ln in req["lines"]]
+    for c in qc["sure"] + qc["unsure"]:
+        for i in c["i"]:
+            lines[i]["qty_said"] = c["said"]
+    for c in qc["sure"]:
+        for i in c["i"]:
+            ln = lines[i]
+            ln["qty"] = c["qty"]
+            if ln.get("mto"):
+                import rfq_agent
+                rfq_agent.apply_to_lines(tenant_id, [ln], [{"details": ln.get("details") or {}}])
+            elif products.get(ln.get("product_id")):
+                ln["price"] = list_price(products[ln["product_id"]], c["qty"])
+                ln.pop("amount", None)
+                ln.update(tier_amount(products[ln["product_id"]], c["qty"]))
+    conn, cur = _db()
+    try:
+        cur.execute("""UPDATE quote_requests SET lines=%s, estimate=%s, updated_at=NOW()
+                        WHERE id=%s AND tenant_id=%s AND lines=%s""",
+                    (psycopg2.extras.Json(lines), estimate(lines), req["id"], tenant_id, psycopg2.extras.Json(req["lines"])))
+        if not cur.rowcount:
+            conn.rollback()
+            raise RuntimeError(f"request {req['id']} changed at the same moment")
+        for c in qc["sure"]:
+            _event(cur, req["id"], f"The customer changed the quantity ({via}): {c['name']}, "
+                                   + (f"{c['old']:g} to " if c["old"] is not None else "") + f"{c['qty']:g}. "
+                                   f"Their words: {c['words']}", AI_ACTOR["label"])
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    if qc["sure"]:
+        out["changed"] = len(qc["sure"])
+        if sent:       # as any change asked after the quotation: back to To quote, and the salesperson is told
+            told = "; ".join(f"{c['name']}: {c['qty']:g}" + (f" instead of {c['old']:g}" if c["old"] is not None else "")
+                             for c in qc["sure"])
+            on_answer(tenant_id, lead_id, channel, dict(r, quote_answer="change", confidence=1.0,
+                      quote_detail=r.get("quote_detail") or told, _request_id=req["id"],
+                      _redraft=_made_here(tenant_id, req["id"])), source_key)
+            r["quote_answer"] = None
+        out["quotation"] = _qty_to_quote(tenant_id, req["id"], [_line_id(lines[i]) for c in qc["sure"] for i in c["i"]])
+    for c in qc["unsure"][:1]:
+        twin = [x for x in qc["unsure"] if x["words"] == c["words"]]      # "300 instead", of which product?
+        n = (f"{c['qty']:g}" + (f" instead of {c['old']:g}" if c["old"] is not None else "")) if c["qty"] and c["qty"] != c["old"] else ""
+        try:
+            import sfu_engine as _se
+            out["asked"] = _se.ask_customer(
+                tenant_id, lead_id,
+                (f"Just to confirm, which would you like {c['qty']:g} of: " if c["qty"] else
+                 "Just to confirm, which quantity would you like to change: ")
+                + ", ".join(x["name"] for x in twin[:-1]) + f" or {twin[-1]['name']}?" if len(twin) > 1 else
+                f"Just to confirm, {n} of the {c['name']}?" if n else
+                f"Just to confirm, how many of the {c['name']} would you like in total?",
+                f"how many {' / '.join(x['name'] for x in twin)} do they want? Their words: {c['words']}")
+        except Exception as e:
+            print(f"⚠️ quantity question {req['id']}:", e)
+            out["asked"] = "error"
+        ok = out["asked"] in ("asked", "already asking")
+        _qty_event(tenant_id, req["id"], f"The customer may want another quantity of {' or '.join(x['name'] for x in twin)} "
+                   f"({via}): {c['words'].rstrip('.')}. "
+                   + ("Your AI Agent wasn't sure, so it wrote a short question to confirm (Follow-ups › To approve)." if ok else
+                      "It isn't clear how many, and your AI Agent has no way to ask them. Please check the conversation."))
+        if not ok:
+            _answer_alert(tenant_id, req, "qty_unclear", c["words"], via, source_key)
+    # Someone edited this request: the rest of the message is only noted, as before; and only
+    # products already on it means there is nothing more to read.
+    have = {(ln.get("name") or "").strip().lower() for ln in lines}
+    names = [(match_product(it.get("product"), products) or {}).get("name") or str(it.get("product") or "") for it in r.get("items") or []]
+    out["done"] = not r.get("quote_answer") and not r.get("new_requirement") and all(n.strip().lower() in have for n in names)
+    return out
+
+
+def _made_here(tenant_id: int, request_id: int) -> bool:
+    import quote_quotes as _qq
+    return _qq.is_on(tenant_id) and bool(_qq.for_request(tenant_id, request_id))
+
+
+def _qty_to_quote(tenant_id: int, request_id: int, keys: list) -> dict:
+    """The quotation follows the request's new quantities, then goes up for approval. Never raises."""
+    try:
+        import quote_quotes as _qq
+        if not _made_here(tenant_id, request_id):
+            return {}
+        res = _qq.change_quantities(tenant_id, request_id, keys, AUTO_ACTOR)
+        if res.get("changed"):
+            import quote_ai_send as _qas
+            _qas.after_draft(tenant_id, res["qid"], get(tenant_id, request_id), force_rfq=True)
+        return res
+    except Exception as e:
+        print(f"⚠️ new quantity → quotation request={request_id}:", e)
+        try:
+            _qty_event(tenant_id, request_id, "Your AI Agent couldn't put the new quantity on the quotation. Please change it there.")
+        except Exception:
+            pass
+        return {"error": str(e)[:100]}
 
 
 def _photo_lines_to_quote(tenant_id: int, request_id: int, lines: list, sent: bool):
@@ -1508,9 +1765,9 @@ def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, sour
     for ln in lines_in[:MAX_LINES]:
         p = None if ln.get("free") else match_product(ln.get("product"), products)
         qty = _num(ln.get("qty"), 0, 1e9)
-        row = {"product_id": p["id"] if p else None, "name": (p["name"] if p else str(ln.get("product") or ""))[:300],
+        row = {**tier_amount(p, qty), "product_id": p["id"] if p else None, "name": (p["name"] if p else str(ln.get("product") or ""))[:300],
                "qty": qty, "unit": "",
-               "price": (float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None),
+               "price": list_price(p, qty),
                "note": str(ln.get("note") or "")[:300]}
         # phase 5: the photo facts each line carries (pills, fit check, the quotation's "Based on")
         if ln.get("fit") in FIT_WORDS:
@@ -1546,6 +1803,14 @@ def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, sour
                 return {"id": act_r["id"], "ref": ref, "action": "kept", "keys": None}
             new_keys = {key(ln) for ln in lines}
             kept = [ln for ln in act_r["lines"] if key(ln) not in new_keys and key(ln) not in gone]
+            # a quantity the customer changed later is not put back by the photo's own number (25 Dec 2026)
+            later = {_line_id(x): x for x in act_r["lines"] if x.get("qty_said")}
+            for ln in lines:
+                if key(ln) in later:
+                    ln.update(qty=later[key(ln)]["qty"], qty_said=later[key(ln)]["qty_said"], price=later[key(ln)].get("price"))
+                    ln.pop("amount", None)
+                    if later[key(ln)].get("amount") is not None:
+                        ln["amount"] = later[key(ln)]["amount"]
             merged = (kept + lines)[:MAX_LINES]
             if merged == act_r["lines"]:
                 conn.commit()
@@ -1637,8 +1902,7 @@ def photo_pick(tenant_id: int, request_id: int, index: int, option_id, actor: di
             p = match_product(opt["name"], products_for(tenant_id))
             based = f"checked by {first} from your photo"
             lines[index] = dict(old, product_id=p["id"] if p else None, name=(p["name"] if p else opt["name"])[:300],
-                                price=(float(p["price"]) if p and p.get("price") is not None
-                                       and not p.get("price_on_request") else None),
+                                price=list_price(p, old.get("qty")), amount=tier_amount(p, old.get("qty")).get("amount"),
                                 fit="confirmed", based_on=based, note="Based on: " + based)
             lines[index].pop("options", None)
             what = f"Fit checked for item {n} from the photos: {lines[index]['name']}"
@@ -1704,8 +1968,16 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
     products = products_for(tenant_id)
     if not products:
         return None     # no product list (e.g. PhiXtra's own plans): the AI takes no quote requests
-    lines = lines_from_items(r["items"], products)
-    if not lines:
+    off = unavailable_products(tenant_id, lead_id)
+    if off:
+        r = dict(r, items=[it for it in r["items"] if not is_unavailable(it.get("product"), products, off)])
+    # A product that became unavailable, or that the customer already swapped or left out, stays as settled.
+    import quote_unavailable
+    items, kept = quote_unavailable.keep(tenant_id, lead_id, r["items"], products, bool(r.get("new_requirement")), source_key)
+    lines = lines_from_items(items, products)
+    have = {ln.get("product_id") for ln in lines}
+    kept = [dict(ln) for ln in kept if ln["product_id"] not in have]
+    if not lines and not kept:
         return None
     # Autonomous RFQ Agent (17 Dec 2026): made-to-order lines carry the details
     # the customer gave and what is still missing; no list price.
@@ -1713,9 +1985,10 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
     try:
         import rfq_agent
         if rfq_agent.allowed(tenant_id):
-            is_rfq = rfq_agent.apply_to_lines(tenant_id, lines, r["items"])
+            is_rfq = rfq_agent.apply_to_lines(tenant_id, lines, items)
     except Exception as e:
         print("⚠️ rfq lines:", e)
+    is_rfq, lines = is_rfq or any(ln.get("mto") for ln in kept), kept + lines
     rfq_summary = (r.get("rfq_summary") or None) if is_rfq else None
     deliver_to = r.get("deliver_to") or r.get("delivery_country")
     needed_by = _parse_day(r.get("needed_by")) or _parse_day(r.get("deadline_date"))
@@ -1765,6 +2038,10 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
                                              "this request. Check the chat.", AI_ACTOR["label"])
                 conn.commit()
                 return {"id": same["id"], "ref": f"R-{same['ref_no']}", "action": "kept"}
+            said = {_line_id(x): x["qty_said"] for x in same["lines"] if x.get("qty_said")}
+            for ln in lines:
+                if _line_id(ln) in said:
+                    ln["qty_said"] = said[_line_id(ln)]
             if same["lines"] == lines and (same["deliver_to"] or None) == deliver_to and same["needed_by"] == needed_by:
                 conn.commit()
                 return {"id": same["id"], "ref": f"R-{same['ref_no']}", "action": "same"}
@@ -1781,6 +2058,11 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
             if rfq_now:
                 import rfq_agent
                 rfq_agent.after_change(tenant_id, same["id"], was_collecting)
+            else:      # the draft follows a new quantity too (25 Dec 2026)
+                was = {_line_id(x): x.get("qty") for x in same["lines"]}
+                keys = [_line_id(ln) for ln in lines if ln.get("qty") and was.get(_line_id(ln)) not in (None, ln["qty"])]
+                if keys:
+                    _qty_to_quote(tenant_id, same["id"], keys)
             return {"id": same["id"], "ref": f"R-{same['ref_no']}", "action": "updated"}
         # 2. The buyer already has a request in progress.
         cur.execute(f"""SELECT {_LIST_COLS}, edited FROM quote_requests WHERE tenant_id=%s AND lead_id=%s
@@ -1872,6 +2154,9 @@ def auto_draft(tenant_id: int, request_id: int, alert: bool = True):
         req = get(tenant_id, request_id)
         if not req or req["status"] != "to_quote":
             return None
+        import customer_sync as CS
+        if CS.look(tenant_id, req):
+            return None                          # on hold: drafted when the business restores the customer (CS.resume)
         qid = _qq.start(tenant_id, req, AUTO_ACTOR)
         conn, cur = _db()
         try:
@@ -1970,6 +2255,10 @@ def on_answer(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: s
     conn, cur = _db()
     try:
         q = _active_for_lead(cur, tenant_id, lead_id)
+        if q and r.get("_request_id") and q["id"] != r["_request_id"]:     # a quantity change names its own request
+            cur.execute(f"SELECT {_LIST_COLS} FROM quote_requests WHERE id=%s AND tenant_id=%s AND status='quote_sent'",
+                        (r["_request_id"], tenant_id))
+            q = cur.fetchone()
         if not q:
             return None
         lead = _lead(cur, tenant_id, lead_id)
@@ -2047,7 +2336,8 @@ def on_answer(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: s
         conn.commit()
     finally:
         cur.close(); conn.close()
-    _answer_alert(tenant_id, q, ans, detail, via, source_key, po=r.get("quote_po"))
+    _answer_alert(tenant_id, q, "change_drafted" if ans == "change" and r.get("_redraft") else ans, detail, via, source_key,
+                  po=r.get("quote_po"))
     return {**out, "action": ans}
 
 
@@ -2069,6 +2359,13 @@ def _answer_alert(tenant_id, q, ans, detail, via, source_key, po=None):
         "change": (f"{buyer} wants a change to {num}",
                    [f"{buyer} asked for a change to quotation {num} by {via}: {detail or 'see the conversation'}.",
                     "The request is back in To quote. Send a new quotation, then click Quote sent."]),
+        "change_drafted": (f"{buyer} wants a change to {num}",
+                           [f"{buyer} asked for a change to quotation {num} by {via}: {detail or 'see the conversation'}.",
+                            "Your AI Agent is putting the new quantity on a new version of the quotation. Check it and approve it.",
+                            "If they asked for anything else too, change it there before you approve."]),
+        "qty_unclear": (f"{buyer} may want another quantity",
+                        [f"{buyer} wrote by {via}: {detail}.",
+                         "It isn't clear how many they want, and your AI Agent has no way to ask them. Please check the conversation."]),
         "question": (f"{buyer} asked about {num}",
                      [f"{buyer} asked about quotation {num} by {via}: {detail or 'see the conversation'}.",
                       "The AI doesn't discuss prices or terms: please reply to them."]),
@@ -2301,10 +2598,13 @@ def _alert(tenant_id: int, r: dict, kind: str) -> bool:
 
 
 def _due_loop_once():
+    import customer_sync as CS
+    CS.ensure()                                  # no "did you send it?" and "overdue" while a quotation is on hold
     conn, cur = _db()
     try:
         cur.execute(f"""SELECT {_LIST_COLS} FROM quote_requests
                          WHERE status='to_quote' AND due_at <= NOW() AND due_at > NOW() - INTERVAL '7 days'
+                           AND {CS.NOT_HELD.format(r="quote_requests.id")}
                          ORDER BY due_at LIMIT 200""")
         rows = cur.fetchall()
     finally:

@@ -2,6 +2,7 @@
 {% from "portal/_phone_box.html" import phone_box, phone_flag with context %}
 {% from "portal/_address_box.html" import emails_cell, other_emails_box, address_box, location_cell with context %}
 {% from "portal/_biz_fields.html" import biz_inputs with context %}
+{% from "portal/_app_details.html" import app_ui, app_pill, app_lock_icon %}
 {% block title %}{{ contact.display_name or contact.whatsapp_number or contact.phone or contact.email }} — Contact — PhiXtra Portal{% endblock %}
 
 {% block head %}
@@ -290,6 +291,10 @@
 {% block content %}
 {# Role-aware buttons — same route labels the save routes enforce. #}
 {% set can_edit_contact = staff_can_open('portal.whatsapp_contacts_edit') %}
+{{ app_ui() }}
+{% set lk = app_v.locked %}
+{% macro none_or_add(k, id, words) %}{% if k in lk %}<span class="pc-none">None</span>{% elif can_edit_contact %}<button type="button" class="pc-add" onclick="openEdit('{{ id }}')">+ {{ words }}</button>{% else %}<span class="pc-none">—</span>{% endif %}{% endmacro %}
+{% macro lock(k) %}{% if k in lk %}{{ app_lock_icon(app_v) }}{% endif %}{% endmacro %}
 
 <!-- Breadcrumb -->
 <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-bottom:16px">
@@ -336,13 +341,16 @@
       </div>
 
       <div class="pc-sec">
-        <h3 class="pc-h">Contact details</h3>
+        <div class="ad-head"><h3 class="pc-h">Contact details</h3>{{ app_pill(app_v) }}</div>
+        {% for h in app_v.holds %}
+        <div class="ad-note"><b>{{ h.person }} asked for a quotation</b><br>{{ h.text }}<br>{% if h.url %}<a class="ad-link" href="{{ h.url }}" target="_blank" rel="noopener" data-adtip="Open this customer in {{ h.app }}.">Open in {{ h.app }}</a> · {% endif %}<a class="ad-link" href="{{ url_for('portal.quotes_request_detail', request_id=h.request_id) }}" data-adtip="Open the quotation request in PhiXtra.">Open R-{{ h.ref_no }}</a></div>
+        {% endfor %}
+        {% if app_v.note %}<div class="ad-new">{{ app_v.note }}</div>{% endif %}
         <div class="pc-row">
           <span class="pc-ic" aria-hidden="true">📞</span><span class="pc-k">Phone number</span>
           <span class="pc-v pc-num">
-            {% if contact.phone %}{{ contact.phone|phone_display }}{{ phone_flag(contact.phone) }}{% if phone_problem(contact.phone) and can_edit_contact %}<form method="POST" action="{{ url_for('portal.contact_remove_number', contact_id=contact.id) }}" style="display:inline;margin:0" onsubmit="return confirm('Remove this number? Only the number is removed — the contact is kept.')"><input type="hidden" name="field" value="phone"><button type="submit" style="margin-left:6px;background:none;border:0;padding:0;color:#b91c1c;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;text-decoration:underline">Remove number</button></form>{% endif %}
-            {% elif can_edit_contact %}<button type="button" class="pc-add" onclick="openEdit('ep-phone')">+ Add phone number</button>
-            {% else %}<span class="pc-none">—</span>{% endif %}
+            {% if contact.phone %}{{ contact.phone|phone_display }}{{ phone_flag(contact.phone) }}{{ lock("phone") }}{% if phone_problem(contact.phone) and can_edit_contact and "phone" not in lk %}<form method="POST" action="{{ url_for('portal.contact_remove_number', contact_id=contact.id) }}" style="display:inline;margin:0" onsubmit="return confirm('Remove this number? Only the number is removed — the contact is kept.')"><input type="hidden" name="field" value="phone"><button type="submit" style="margin-left:6px;background:none;border:0;padding:0;color:#b91c1c;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;text-decoration:underline">Remove number</button></form>{% endif %}
+            {% else %}{{ none_or_add('phone', 'ep-phone', 'Add phone number') }}{{ lock('phone') }}{% endif %}
           </span>
         </div>
         <div class="pc-row">
@@ -356,10 +364,9 @@
         <div class="pc-row">
           <span class="pc-ic" aria-hidden="true">✉️</span><span class="pc-k">Email</span>
           <span class="pc-v">
-            {% if contact.email %}{{ contact.email }}{% if contact.email_account_name %}
+            {% if contact.email %}{{ contact.email }}{{ lock("email") }}{% if contact.email_account_name %}
             <span title="The name on this email account. The person who signed the emails is saved as the contact; this line only explains the difference." style="display:block;margin-top:3px;font-size:11.5px;font-weight:400;color:rgba(3,12,24,0.62)">Writes from an email account named {{ contact.email_account_name }}</span>{% endif %}
-            {% elif can_edit_contact %}<button type="button" class="pc-add" onclick="openEdit('ep-email')">+ Add email</button>
-            {% else %}<span class="pc-none">—</span>{% endif %}
+            {% else %}{{ none_or_add('email', 'ep-email', 'Add email') }}{{ lock('email') }}{% endif %}
           </span>
         </div>
         {% if contact.other_emails %}
@@ -371,32 +378,34 @@
         <div class="pc-row">
           <span class="pc-ic" aria-hidden="true">📍</span><span class="pc-k">Address</span>
           <span class="pc-v">
-            {% if has_address(contact) %}{{ location_text(contact, with_street=True) }}{% if contact.addr_postcode %} · {{ contact.addr_postcode }}{% endif %}
+            {% if has_address(contact) or ('address' in lk and location_text(contact, with_street=True)) %}{{ location_text(contact, with_street=True) }}{% if contact.addr_postcode %} · {{ contact.addr_postcode }}{% endif %}{{ lock('address') }}
+            {% elif 'address' in lk %}<span class="pc-none">None</span>{{ lock('address') }}
             {% elif can_edit_contact %}{{ location_cell(contact) }} <button type="button" class="pc-add" onclick="openEdit('ep-addr-country')">+ Add address</button>
             {% else %}{{ location_cell(contact) }}{% endif %}
           </span>
         </div>
         <div class="pc-row">
           <span class="pc-ic" aria-hidden="true">👤</span><span class="pc-k">Contact person</span>
-          <span class="pc-v">{{ contact.contact_person or '' }}{% if not contact.contact_person %}<span class="pc-none">—</span>{% endif %}</span>
+          <span class="pc-v">{{ contact.contact_person or '' }}{% if not contact.contact_person %}<span class="pc-none">{{ 'None' if 'person' in lk else '—' }}</span>{% endif %}{{ lock('person') }}</span>
         </div>
         <div class="pc-row">
           <span class="pc-ic" aria-hidden="true">🏢</span><span class="pc-k">Company</span>
           <span class="pc-v">
-            {% if contact.company_name %}<a href="{{ url_for('portal.crm_company_detail', company_id=contact.company_id) }}" class="pc-link">{{ contact.company_name }}</a>
-            {% else %}<span class="pc-none">—</span>{% endif %}
+            {% if contact.company_name %}<a href="{{ url_for('portal.crm_company_detail', company_id=contact.company_id) }}" class="pc-link">{{ contact.company_name }}</a>{{ lock('company') }}
+            {% else %}<span class="pc-none">{{ 'None' if 'company' in lk else '—' }}</span>{{ lock('company') }}{% endif %}
           </span>
         </div>
         <div class="pc-row">
           <span class="pc-ic" aria-hidden="true">🏷️</span><span class="pc-k">Business category</span>
-          <span class="pc-v">{{ contact.business_category or '' }}{% if not contact.business_category %}<span class="pc-none">—</span>{% endif %}</span>
+          <span class="pc-v">{{ contact.business_category or '' }}{% if not contact.business_category %}<span class="pc-none">{{ 'None' if 'category' in lk else '—' }}</span>{% endif %}{{ lock('category') }}</span>
         </div>
         <div class="pc-row">
           <span class="pc-ic" aria-hidden="true">👥</span><span class="pc-k">Employees</span>
-          <span class="pc-v">{{ contact.employees or '' }}{% if not contact.employees %}<span class="pc-none">—</span>{% endif %}</span>
+          <span class="pc-v">{{ contact.employees or '' }}{% if not contact.employees %}<span class="pc-none">{{ 'None' if 'employees' in lk else '—' }}</span>{% endif %}{{ lock('employees') }}</span>
         </div>
       </div>
 
+      {% if lk %}<div style="padding:0 20px 14px"><p class="ad-up" style="margin:0"><span>{{ app_v.label if app_v.gone else 'Updated' }} {{ (app_v.state_at if app_v.gone else app_v.at).strftime('%d %b %Y, %H:%M') }}</span>{% if app_v.url %}<a class="ad-link" href="{{ app_v.url }}" target="_blank" rel="noopener" data-adtip="Open this {{ app_v.record }} in {{ app_v.app }} to change it.">Open in {{ app_v.app }}</a>{% endif %}</p></div>{% endif %}
       <div class="pc-sec">
         <div class="pc-h-row"><h3 class="pc-h">About</h3><span class="pc-saved" id="pcSaved" role="status" aria-live="polite"></span></div>
         <div class="pc-row">
@@ -622,6 +631,8 @@
                   {% else %}📞 {{ 'Outgoing' if item.direction == 'out' else 'Incoming' }} WhatsApp call{% if item.who %} · {{ item.who }}{% endif %}{% if item.duration_seconds %} — {{ (item.duration_seconds // 60) }}m {{ (item.duration_seconds % 60) }}s{% endif %}
                   {% endif %}
                 </div>
+              {% elif item.kind == 'app' %}
+                <div class="tl-body-text">🔗 {{ item.body }}</div>
               {% elif item.kind == 'created' %}
                 <div class="tl-body-text">✨ Contact created</div>
               {% endif %}
@@ -736,21 +747,33 @@
     <form id="editForm" method="POST"
           action="{{ url_for('portal.whatsapp_contacts_edit', contact_id=contact.id) }}">
 
+      {% if lk %}
+      <div class="ad-ro">
+        <div class="ad-head">{{ app_pill(app_v) }}{% if app_v.url %}<a class="ad-link" href="{{ app_v.url }}" target="_blank" rel="noopener" data-adtip="Open this {{ app_v.record }} in {{ app_v.app }} to change it.">Change in {{ app_v.app }}</a>{% endif %}</div>
+        {% for k, w, v in [('company', 'Company', contact.company_name), ('person', 'Contact person', contact.contact_person),
+                           ('phone', 'Phone number', contact.phone|phone_display if contact.phone else ''), ('email', 'Email', contact.email),
+                           ('address', 'Address', location_text(contact, with_street=True) ~ (' · ' ~ contact.addr_postcode if contact.addr_postcode else '')),
+                           ('category', 'Business category', contact.business_category), ('employees', 'Employees', contact.employees)] if k in lk %}
+        <div class="pc-row"><span class="pc-k">{{ w }}</span><span class="pc-v">{% if v %}{{ v }}{% else %}<span class="pc-none">None</span>{% endif %}{{ app_lock_icon(app_v) }}</span></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if not ('company' in lk and 'person' in lk and 'category' in lk) %}
       <fieldset class="ep-sec">
         <legend>Name and company</legend>
         <div class="ep-2">
-          <div class="field">
+          {% if 'company' not in lk %}<div class="field">
             <label class="field-label" for="ep-name">Display name</label>
             <input class="field-input" type="text" name="display_name" id="ep-name"
                    value="{{ contact.display_name or '' }}" placeholder="Full name or business name">
-          </div>
-          <div class="field">
+          </div>{% endif %}
+          {% if 'person' not in lk %}<div class="field">
             <label class="field-label" for="ep-person">Contact person <span class="field-hint">optional</span></label>
             <input class="field-input" type="text" name="contact_person" id="ep-person"
                    value="{{ contact.contact_person or '' }}" placeholder="Who you deal with there">
-          </div>
+          </div>{% endif %}
         </div>
-        <div class="field" style="margin-bottom:0">
+        {% if 'company' not in lk %}<div class="field" style="margin-bottom:0">
           <label class="field-label" for="ep-company-select">Company <span class="field-hint">optional</span></label>
           <select class="field-select" name="company_id" id="ep-company-select" onchange="toggleNewCompanyBox(this,'ep-new-company')">
             <option value="" {% if not contact.company_id %}selected{% endif %}>— No Company —</option>
@@ -762,37 +785,38 @@
           <input class="field-input" type="text" name="new_company_name" id="ep-new-company"
                  placeholder="New company name" style="display:none;margin-top:8px" autocomplete="off" aria-label="New company name">
           <div class="dedupe-warn" id="ep-dedupe"></div>
-        </div>
-        <div class="field" style="margin:12px 0 0">{{ biz_inputs(contact, id='ep-biz', cls='field-input', label_cls='field-label') }}</div>
+        </div>{% endif %}
+        {% if 'category' not in lk %}<div class="field" style="margin:12px 0 0">{{ biz_inputs(contact, id='ep-biz', cls='field-input', label_cls='field-label') }}</div>{% endif %}
       </fieldset>
+      {% endif %}
 
       <fieldset class="ep-sec">
-        <legend>How to reach them <span>· any one is enough</span></legend>
+        <legend>How to reach them{% if 'email' not in lk %} <span>· any one is enough</span>{% endif %}</legend>
         <div class="ep-2" style="grid-template-columns:1fr">
-          <div class="field">
+          {% if 'phone' not in lk %}<div class="field">
             <label class="field-label" for="ep-phone">📞 Phone number</label>
             {{ phone_box('phone', contact.phone, cls='field-input', id='ep-phone', hint=False) }}
             <div style="font-size:11px;color:#94a3b8;margin-top:4px">For phone calls{{ ' and SMS' if SMS_ENABLED }} · {{ PHONE_ENTRY_HINT }}</div>
-          </div>
+          </div>{% endif %}
           <div class="field">
             <label class="field-label" for="ep-whatsapp">💬 WhatsApp number</label>
             {{ phone_box('whatsapp_number', contact.whatsapp_number, cls='field-input', id='ep-whatsapp', hint=False) }}
             <div style="font-size:11px;color:#94a3b8;margin-top:4px">For WhatsApp chats and campaigns · {{ PHONE_ENTRY_HINT }}</div>
           </div>
         </div>
-        <div class="field" style="margin-bottom:0">
+        {% if 'email' not in lk %}<div class="field" style="margin-bottom:0">
           <label class="field-label" for="ep-email">✉️ Email</label>
           <input class="field-input" type="email" name="email" id="ep-email"
                  value="{{ contact.email or '' }}" placeholder="e.g. amira@business.com">
-        </div>
+        </div>{% endif %}
       </fieldset>
 
       <div class="field" style="margin:-6px 0 14px">{{ other_emails_box(contact.other_emails, id='ep-other-emails', cls='field-input', label_cls='field-label') }}</div>
 
-      <fieldset class="ep-sec">
+      {% if 'address' not in lk %}<fieldset class="ep-sec">
         <legend>Address</legend>
         {{ address_box(contact, id='ep-addr', cls='field-input', label_cls='field-label', note="Saved on the company when the contact has one — every contact and lead of that company shares it.") }}
-      </fieldset>
+      </fieldset>{% endif %}
 
       <fieldset class="ep-sec">
         <legend>Labels</legend>
@@ -842,6 +866,8 @@ document.addEventListener('keydown', function (e) {
   if (e.key === 'Escape' && document.getElementById('editDrawer').classList.contains('open')) closeEdit()
 })
 
+if (/[?&]edit=1/.test(location.search)) document.addEventListener('DOMContentLoaded', function () { if (document.querySelector('.btn-edit-profile')) openEdit() })
+
 function quickAddSegment(segId) {
   if (!segId) return
   document.getElementById('quickSegId').value = segId
@@ -860,7 +886,7 @@ function toggleNewCompanyBox(select, inputId) {
 /* Duplicate-name warning for the "+ New Company…" box on this page. */
 document.addEventListener('DOMContentLoaded', function () {
   var input = document.getElementById('ep-new-company'), warnBox = document.getElementById('ep-dedupe'), select = document.getElementById('ep-company-select')
-  crmDedupeWatch({
+  if (input) crmDedupeWatch({
     input: input,
     warnBox: warnBox,
     getCompanies: function () { return crmCompaniesFromSelect(select) },

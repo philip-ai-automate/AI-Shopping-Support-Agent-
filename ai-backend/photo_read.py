@@ -70,7 +70,7 @@ def _set(cur, tenant_id, enquiry_id):
     return dict(enq), photos
 
 
-_DOC_COLS = "id, title, content, url, sku, price_min, price_max, currency, in_stock, image_url, categories_text"
+_DOC_COLS = "id, title, content, url, sku, price_min, price_max, currency, in_stock, image_url, categories_text, type"
 
 
 def _docs(cur, tenant_id, ids):
@@ -78,7 +78,7 @@ def _docs(cur, tenant_id, ids):
     if not ids:
         return {}
     cur.execute(f"""SELECT {_DOC_COLS} FROM documents WHERE tenant_id=%s AND id = ANY(%s)
-                      AND type = 'product'""", (int(tenant_id), ids))
+                      AND type IN ('product', 'product_inactive')""", (int(tenant_id), ids))
     return {r["id"]: dict(r) for r in cur.fetchall()}
 
 
@@ -86,6 +86,8 @@ def _product_info(cur, tenant_id, doc):
     """(fit-details key, category, price on request) for a product document.
     man- / xls- documents are copies of portal products (key p:<id>)."""
     did = doc["id"]
+    if doc.get("type") == "product_inactive":        # set to Inactive in HubSpot: known, never quoted
+        return f"p:{did.split('-', 2)[-1]}", "", True
     if did.startswith(("man-", "xls-")):
         cur.execute("""SELECT id, coalesce(category, '') AS category, coalesce(price_on_request, FALSE) AS por
                          FROM products WHERE tenant_id=%s AND name=%s AND is_active ORDER BY id LIMIT 1""",
@@ -141,15 +143,41 @@ def _price(doc, tenant_id, on_request):
     return ""
 
 
+def candidate(cur, tenant_id, doc, by_photo, rules):
+    """A product as the photo reading and the customer's answers use it."""
+    key, category, por = _product_info(cur, tenant_id, doc)
+    rule = rules.get(category.lower()) or {"must": [], "if_unknown": "wait"}
+    c = {"id": doc["id"], "name": (doc["title"] or "").strip(), "category": category,
+         "price": _price(doc, tenant_id, por), "in_stock": bool(doc.get("in_stock", True)),
+         "sku": doc.get("sku") or "", "fit": _fit(cur, tenant_id, key), "must": rule["must"],
+         "if_unknown": rule["if_unknown"], "by_photo": by_photo, "doc": doc}
+    if doc.get("type") == "product_inactive":
+        c.update(inactive=True, price="")
+    elif por and key.startswith("p:"):
+        import unavailable as U
+        t = U.tiers_for(cur, tenant_id, key[2:])
+        if t:      # HubSpot price tiers: no price until the quantity is known (photo_fit._price)
+            fmt = U.money(tenant_id, doc.get("currency") or "")
+            c.update(price="", tiers=t, tier_money={str(p): fmt(p) for _a, _b, p in t["tiers"]})
+    return c
+
+
+def _active(cands):
+    return [c for c in cands if not c.get("inactive")]
+
+
 # ── shortlist ────────────────────────────────────────────────────────────────
 
-def _clip_ids(tenant_id, photos):
+def _clip_ids(tenant_id, photos, has_inactive=False):
     import image_search
     ids = []
     for p in photos:
         try:
             r = image_search.find_matching_products(int(tenant_id), p["data"], top_k=TOP_PER_PHOTO)
             ids += [m["id"] for m in r.get("matches") or []]
+            if has_inactive:
+                r = image_search.find_matching_products(int(tenant_id), p["data"], top_k=2, inactive=True)
+                ids += [m["id"] for m in r.get("matches") or []]
         except Exception as e:
             print("⚠️ photo_read CLIP:", e)
     return list(dict.fromkeys(ids))
@@ -165,6 +193,20 @@ def _text_ids(tenant_id, words, n=TEXT_PER_ITEM):
     except Exception as e:
         print("⚠️ photo_read text search:", e)
         return []
+
+
+def _has_inactive(cur, tenant_id) -> bool:
+    cur.execute("SELECT 1 FROM documents WHERE tenant_id=%s AND type='product_inactive' LIMIT 1", (int(tenant_id),))
+    return cur.fetchone() is not None
+
+
+def _all_ids(tenant_id, words, n=TEXT_PER_ITEM, has_inactive=False):
+    """_text_ids, and the business's inactive products that fit the words."""
+    ids = _text_ids(tenant_id, words, n)
+    if has_inactive and (words or "").strip():
+        import unavailable as U
+        ids += [d["id"] for d in U.find(tenant_id, words[:200])]
+    return ids
 
 
 # ── reading (one AI call, all photos) ────────────────────────────────────────
@@ -423,7 +465,13 @@ def _line_pick(cands, line, qty=None):
     return ok[0] if len(ok) == 1 else None
 
 
-def _list_rows(cur, tenant_id, nums, it, cand, left, client):
+def _gone(row, hit, cands, how=""):
+    """The customer means a product that isn't available: say so and offer the active ones."""
+    opts = [c for c in _active(cands) if c["id"] != hit["id"]][:MAX_OPTIONS]
+    row.update(status="inactive", product=_public(hit), how=how, options=[_public(c) for c in opts], missing=_missing(opts))
+
+
+def _list_rows(cur, tenant_id, nums, it, cand, left, client, has_inactive=False):
     """One list photo → one row per line, each matched like a label."""
     from concurrent.futures import ThreadPoolExecutor
     rows, k = [], 0
@@ -441,7 +489,7 @@ def _list_rows(cur, tenant_id, nums, it, cand, left, client):
     if not todo:
         return [r for r, _ in rows]
     with ThreadPoolExecutor(max_workers=6) as ex:
-        found = list(ex.map(lambda rw: _text_ids(tenant_id, rw[1], LIST_PER_LINE) if left() > 12 else [], todo))
+        found = list(ex.map(lambda rw: _all_ids(tenant_id, rw[1], LIST_PER_LINE, has_inactive) if left() > 12 else [], todo))
     docs = _docs(cur, tenant_id, [i for f in found for i in f])
     cands = [[cand(docs[i], False) for i in dict.fromkeys(f) if i in docs] for f in found]
     with ThreadPoolExecutor(max_workers=6) as ex:
@@ -450,7 +498,11 @@ def _list_rows(cur, tenant_id, nums, it, cand, left, client):
                            zip(todo, cands)))
     for (row, _w), cs in zip(todo, same):
         hit = _line_pick(cs, row["line"], row["qty"])
-        if hit:
+        if hit and hit.get("inactive"):
+            _gone(row, hit, cs)
+        elif cs and not _active(cs):
+            _gone(row, cs[0], cs)
+        elif hit:
             row.update(status="confirmed", product=_public(hit), how=f"line {row['line_no']} of your list")
         elif cs:
             opts = cs[:MAX_OPTIONS]
@@ -476,15 +528,9 @@ def read_set(tenant_id, enquiry_id, client=None) -> dict:
         rules = _rules(cur, tenant_id)
         b2b = _is_b2b(cur, tenant_id)
 
-        def cand(doc, by_photo):
-            key, category, por = _product_info(cur, tenant_id, doc)
-            rule = rules.get(category.lower()) or {"must": [], "if_unknown": "wait"}
-            return {"id": doc["id"], "name": (doc["title"] or "").strip(), "category": category,
-                    "price": _price(doc, tenant_id, por), "in_stock": bool(doc.get("in_stock", True)),
-                    "sku": doc.get("sku") or "", "fit": _fit(cur, tenant_id, key), "must": rule["must"],
-                    "if_unknown": rule["if_unknown"], "by_photo": by_photo, "doc": doc}
-
-        clip = _docs(cur, tenant_id, _clip_ids(tenant_id, photos))
+        cand = lambda doc, by_photo: candidate(cur, tenant_id, doc, by_photo, rules)   # noqa: E731
+        has_inactive = _has_inactive(cur, tenant_id)
+        clip = _docs(cur, tenant_id, _clip_ids(tenant_id, photos, has_inactive))
         short = {i: cand(d, True) for i, d in clip.items()}
         shortlist = [{"id": c["id"], "name": c["name"], "category": c["category"],
                       "fit_details": dict(c["fit"]), "must_confirm": c["must"]} for c in short.values()]
@@ -501,7 +547,7 @@ def read_set(tenant_id, enquiry_id, client=None) -> dict:
                    "label_text": str(it.get("label_text") or "")[:500]}
             kind = it.get("kind")
             if kind == "list":
-                rows = _list_rows(cur, tenant_id, nums, it, cand, left, client)
+                rows = _list_rows(cur, tenant_id, nums, it, cand, left, client, has_inactive)
                 out += rows or [dict(row, status="unclear")]
                 continue
             if kind == "not_product":
@@ -518,12 +564,17 @@ def read_set(tenant_id, enquiry_id, client=None) -> dict:
             # fix 1: plus products found by the AI's own description (only while time is left)
             text_cands = []
             if left() > 12:
-                extra = _docs(cur, tenant_id, [i for i in _text_ids(tenant_id, it.get("search_words") or row["what"])
+                extra = _docs(cur, tenant_id, [i for i in _all_ids(tenant_id, it.get("search_words") or row["what"],
+                                                                                  has_inactive=has_inactive)
                                                if i not in short])
                 text_cands = _same_kind(row["what"], row["label_text"], [cand(d, False) for d in extra.values()],
                                         client=client, timeout=max(3, min(15, left() - 5)))
             hit, how = _confirm(cands + text_cands, row["label_text"])
-            if hit:
+            if hit and hit.get("inactive"):
+                _gone(row, hit, cands + text_cands, how)
+            elif cands + text_cands and not _active(cands + text_cands):
+                _gone(row, (cands + text_cands)[0], [])       # nothing of this kind is available
+            elif hit:
                 row.update(status="confirmed", product=_public(hit), how=how)
             elif cands or text_cands:
                 opts = (cands + text_cands)[:MAX_OPTIONS]
@@ -544,7 +595,23 @@ def read_set(tenant_id, enquiry_id, client=None) -> dict:
 
 def _public(c):
     return {"id": c["id"], "name": c["name"], "price": c["price"], "in_stock": c["in_stock"],
-            "details": {n: v for n, v in c["fit"]}, "if_unknown": c["if_unknown"]}
+            "details": {n: v for n, v in c["fit"]}, "if_unknown": c["if_unknown"],
+            **{k: c[k] for k in ("inactive", "tiers", "tier_money") if c.get(k)}}
+
+
+def _state(o):
+    return " (not available at the moment)" if o.get("inactive") else "" if o["in_stock"] else " (out of stock)"
+
+
+def _gone_note(it):
+    """What to say about an item that is an inactive product."""
+    nm = f"\"{it['product']['name']}\""
+    if not it.get("options"):
+        return (f"{nm} isn't available at the moment. Say so, and offer nothing else for it: don't suggest another "
+                "product and don't ask what it's for.")
+    return (f"{nm} isn't available at the moment. Say so, then offer these close matches and ask which one they would "
+            "like: " + "; ".join(f"\"{o['name']}\"" + (f" ({o['price']})" if o["price"] and not it.get("list") else "")
+                                 + _state(o) for o in it["options"]) + ".")
 
 
 def _cards(items, cur, tenant_id):
@@ -553,8 +620,8 @@ def _cards(items, cur, tenant_id):
     for it in items:
         if it["status"] == "confirmed":
             ids.append(it["product"]["id"])
-        elif it["status"] == "ask":
-            ids += [o["id"] for o in it["options"]]
+        elif it["status"] in ("ask", "inactive"):
+            ids += [o["id"] for o in it["options"] if not o.get("inactive")]
     docs = _docs(cur, tenant_id, ids)
     out = []
     for i in dict.fromkeys(ids):
@@ -608,14 +675,17 @@ def _note(items, n_photos, b2b):
             p = it["product"]
             lines.append(f"- Item {num} {where}: confirmed by {it['how']}: \"{p['name']}\""
                          + (f", {p['price']}" if p["price"] else "") + ("" if p["in_stock"] else ", out of stock")
-                         + ". Name it" + (", give the price" if p["price"] else "") + " and ask how many they need.")
+                         + ". Name it" + (" (its price depends on how many: don't give one yet)" if p.get("tiers") else "")
+                         + (", give the price" if p["price"] else "") + " and ask how many they need.")
         elif it["status"] == "ask":
             opts = "; ".join(f"\"{o['name']}\"" + (f" ({o['price']})" if o["price"] else "")
-                             + ("" if o["in_stock"] else " (out of stock)") for o in it["options"])
+                             + _state(o) for o in it["options"])
             miss = ", ".join(it["missing"]) if it["missing"] else "which one it is"
             lines.append(f"- Item {num} {where}: looks like {json.dumps(it['what']) if it['what'] else 'one of these'}, but nothing printed on "
                          f"it confirms which. Options: {opts}. Ask which {miss} they need, naming the real options"
                          " and their prices. If it helps, say where that detail is usually printed.")
+        elif it["status"] == "inactive":
+            lines.append(f"- Item {num} {where}: " + (f"by {it['how']}, " if it.get("how") else "") + _gone_note(it))
         elif it["status"] == "unclear":
             lines.append(f"- Item {num} {where}: too unclear to tell. Ask for a closer photo of the label or part "
                          "number, or what it's for.")
@@ -644,10 +714,12 @@ def _list_note(it, num):
                 + ("" if it["product"]["in_stock"] else ", out of stock")
                 + (". Name it with that quantity." if q is not None else ". Name it and ask how many they need."))
     if it["status"] == "ask":
-        opts = "; ".join(f"\"{o['name']}\"" + ("" if o["in_stock"] else " (out of stock)") for o in it["options"])
+        opts = "; ".join(f"\"{o['name']}\"" + _state(o) for o in it["options"])
         miss = ", ".join(it["missing"]) if it["missing"] else "one"
         return (f"- Item {num} (line {k} of the list: {line}){qs}: the line doesn't say which. Options: {opts}. "
                 f"Ask which {miss} they need, naming the real options.")
+    if it["status"] == "inactive":
+        return f"- Item {num} (line {k} of the list: {line}){qs}: " + _gone_note(it)
     if it["status"] == "unreadable":
         return (f"- Item {num} (line {k} of the list): you can't read all of it; the part you can read is {line}. "
                 "Say which line it is (quote the part you can read) and ask them to type that line. Never guess "

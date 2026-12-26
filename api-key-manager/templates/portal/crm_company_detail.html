@@ -1,5 +1,6 @@
 {% extends "portal/base.html" %}
 {% from "portal/_address_box.html" import address_box, location_cell with context %}
+{% from "portal/_app_details.html" import app_ui %}
 {% block title %}{{ company.name }} — CRM — PhiXtra Portal{% endblock %}
 
 {% block head %}
@@ -68,7 +69,7 @@
     <div>
       <div class="p-name">{{ company.name }}</div>
       {% if company.website %}<div class="p-sub">{{ company.website }}</div>{% endif %}
-      <div class="p-sub">{% if has_address(company) %}📍 {{ location_text(company, with_street=True) }}{% if company.addr_postcode %} · {{ company.addr_postcode }}{% endif %}{% else %}{{ location_cell(company) }}{% endif %}</div>
+      <div class="p-sub">{% if has_address(company) or ('address' in ((app_lock_company(company.id) or {}).locked or []) and location_text(company, with_street=True)) %}📍 {{ location_text(company, with_street=True) }}{% if company.addr_postcode %} · {{ company.addr_postcode }}{% endif %}{% else %}{{ location_cell(company) }}{% endif %}</div>
     </div>
   </div>
   <div class="ph-stats">
@@ -148,4 +149,6 @@
     </form>
   </div>
 </div>
+{% set _al = app_lock_company(company.id) %}
+{% if _al %}{{ app_ui() }}<script>appLock(document.querySelector('#editModal .modal-body'), {{ _al|tojson }})</script>{% endif %}
 {% endblock %}

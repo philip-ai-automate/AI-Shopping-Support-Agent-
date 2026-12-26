@@ -111,6 +111,14 @@ def create_app():
     # Quotations › Requests (2026-10-30): "did you send it?" alerts when a request's time is up.
     import quote_requests
     quote_requests.start()
+    # A product on a waiting quotation is no longer available (25 Dec 2026): the customer is told and asked.
+    import quote_unavailable
+    quote_unavailable.start()
+    # Customer details from the connected app (26 Dec 2026): HubSpot, Xero, QuickBooks, Sage, Business Central.
+    import customer_sync
+    customer_sync.start()
+    from customer_sync_routes import customer_sync_bp
+    flask_app.register_blueprint(customer_sync_bp)
     # B2B fair use (2026-10-31): warn PhiXtra when a B2B business passes 80% of its AI replies.
     import fair_use
     fair_use.start()

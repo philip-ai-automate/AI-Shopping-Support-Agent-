@@ -15,6 +15,7 @@ import sys
 import psycopg2.extras
 
 from db import get_db_connection
+import price_tiers as _tiers
 import selling_currency as _selling_currency
 
 
@@ -33,6 +34,10 @@ def _untracked_xero(p) -> bool:
         return not json.loads(p.get("attributes") or "{}").get("tracked")
     except (TypeError, ValueError):
         return True
+
+
+def _unit_money(v, code) -> str:
+    return _selling_currency.currency_label((code or "GBP").upper())["prefix"] + _selling_currency.unit_digits(v)
 
 
 def _mto_text(m) -> str:
@@ -80,13 +85,16 @@ def sync(tenant_id: int) -> tuple[int, int]:
                         WHERE tenant_id = %s AND id LIKE %s AND type IN ('product', 'product_off')
                           AND title IS NOT NULL""", (tenant_id, f"xls-{tenant_id}-%"))
         uploaded = {r["title"] for r in cur.fetchall()}
-        cur.execute("""SELECT p.id, p.name, p.description, p.price, p.stock_quantity, p.category,
+        # Set to Inactive in HubSpot (25 Dec 2026): kept as 'product_inactive', so your AI Agent can say it
+        # isn't available. Nothing that reads type 'product' sees it, so it is never quoted.
+        cur.execute("""SELECT p.is_active, p.id, p.name, p.description, p.price, p.stock_quantity, p.category,
                               p.image_url, p.currency, p.is_service, p.price_on_request, p.source_ref, p.attributes
                          FROM products p
-                        WHERE p.tenant_id = %s AND p.is_active
+                        WHERE p.tenant_id = %s
+                          AND (p.is_active OR (p.source_ref LIKE 'hubspot:%%' AND p.attributes LIKE '%%"inactive": true%%'))
                           AND """ + _H.product_filter_sql(ext).format(a="p."), (tenant_id,))
         rows = [r for r in cur.fetchall() if r["name"] not in uploaded]
-        cur.execute("""SELECT id, title, content, price_min, in_stock, categories_text, image_url, currency
+        cur.execute("""SELECT id, type, title, content, price_min, in_stock, categories_text, image_url, currency
                          FROM documents WHERE tenant_id = %s AND id LIKE %s""", (tenant_id, prefix + "%"))
         before = {r["id"]: r for r in cur.fetchall()}
         written, now_ids = 0, set()
@@ -110,6 +118,8 @@ def sync(tenant_id: int) -> tuple[int, int]:
             # Services (2026-10-25): always available; "Price: on request"
             # tells the AI to pass price questions to the team.
             mto = str(p["id"]) in mto_ids
+            off = not p["is_active"]
+            tiers = None if (mto or off) else _tiers.of(p)      # HubSpot price tiers (25 Dec 2026)
             lines = (name, "Type: Service" if p["is_service"] else "",
                      ("Made to order: made to the customer's own details; the price is worked out from the "
                       "business's price rules once every detail is known"
@@ -118,28 +128,32 @@ def sync(tenant_id: int) -> tuple[int, int]:
                       else "Made to order: made to the customer's own details; the team prices each request") if mto else "",
                      _mto_text(mto_rows.get(str(p["id"]))) if mto else "",
                      # not for made-to-order: "on request" makes the AI Agent hand the chat over (17 Dec test)
-                     "Price: on request (the team confirms the price)" if (p["price_on_request"] and not mto) else "",
+                     "Price: on request (the team confirms the price)" if (p["price_on_request"] and not mto and not off and not tiers) else "",
+                     _tiers.facts(tiers, lambda v, c=(p["currency"] or currency): _unit_money(v, c)) if tiers else "",
                      f"Category: {cat}" if cat else "", desc)
             want = {
+                "type": "product_inactive" if off else "product",
                 "title": name[:512],
                 "content": "\n".join(x for x in lines if x),
                 "price_min": (float(p["price"]) if p["price"] and float(p["price"]) > 0
-                              and not p["price_on_request"] and not mto else None),
+                              and not p["price_on_request"] and not mto and not off else None),
                 "in_stock": mto or bool(p["is_service"]) or int(p["stock_quantity"] or 0) > 0 or _untracked_xero(p),
                 "categories_text": cat or None,
                 "image_url": p["image_url"] or None,
                 "currency": p["currency"] or currency,
             }
             old = before.get(doc_id)
+            if old and old["type"] == "product_off" and not off:
+                want["type"] = "product_off"
             if old and all((float(old[k]) if k == "price_min" and old[k] is not None else old[k]) == v
                            for k, v in want.items()):
                 continue
             cur.execute("""
                 INSERT INTO documents (id, tenant_id, type, title, content, price_min, price_max, in_stock,
                                        categories_text, image_url, currency, updated_by, updated_at)
-                VALUES (%s, %s, 'product', %s, %s, %s, %s, %s, %s, %s, %s, 'my-products', NOW())
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'my-products', NOW())
                 ON CONFLICT (id) DO UPDATE SET
-                    title = EXCLUDED.title, price_min = EXCLUDED.price_min, price_max = EXCLUDED.price_max,
+                    type = EXCLUDED.type, title = EXCLUDED.title, price_min = EXCLUDED.price_min, price_max = EXCLUDED.price_max,
                     in_stock = EXCLUDED.in_stock, categories_text = EXCLUDED.categories_text,
                     image_url = EXCLUDED.image_url, currency = EXCLUDED.currency, updated_by = EXCLUDED.updated_by,
                     updated_at = NOW(),
@@ -147,7 +161,7 @@ def sync(tenant_id: int) -> tuple[int, int]:
                     embedding = CASE WHEN documents.content IS DISTINCT FROM EXCLUDED.content
                                        OR documents.title IS DISTINCT FROM EXCLUDED.title
                                      THEN NULL ELSE documents.embedding END
-            """, (doc_id, tenant_id, want["title"], want["content"], want["price_min"], want["price_min"],
+            """, (doc_id, tenant_id, want["type"], want["title"], want["content"], want["price_min"], want["price_min"],
                   want["in_stock"], want["categories_text"], want["image_url"], want["currency"]))
             written += 1
         gone = [i for i in before if i not in now_ids]

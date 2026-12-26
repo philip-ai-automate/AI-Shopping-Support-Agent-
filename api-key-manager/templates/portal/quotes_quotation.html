@@ -9,6 +9,7 @@
 .qe td.num input{width:78px;text-align:right}
 .qe td.qty input{width:64px;text-align:right}
 .qe td.un input{width:70px}
+.qe-mg td.nm{min-width:150px} .qe-mg td.un input{width:52px} .qe-mg td.num input{width:86px} .qe-mg td.num input[aria-label^="Discount"]{width:52px} .qe-mg td.qty input{width:62px}   /* room for the Margin column */
 .qe th,.qe td{padding-left:6px;padding-right:6px}
 .qe input.need{border-color:#B42318;background:#FFF6F5}
 .qe .was{display:block;font-size:11.5px;color:#B54708;font-weight:600;margin-top:2px}
@@ -19,6 +20,7 @@
 .qe .rm,#qePlan .rm{border:0;background:none;color:#B42318;font-size:12px;text-decoration:underline;cursor:pointer;padding:0}
 .qe-rules{margin-top:8px;font-size:12.5px;color:#5B21B6;background:#F4F3FF;border-radius:9px;padding:8px 11px}.qe-rules a{color:#5B21B6;font-weight:700}
 .qe-rules-warn{margin-top:6px;color:#B54708;background:#FFFAEB;border-radius:8px;padding:7px 10px;font-weight:600}
+.qe-pc{display:grid;gap:6px;justify-items:start;background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E;border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.5}
 .qe-tot{display:grid;grid-template-columns:1fr auto;gap:4px 18px;font-size:13.5px;font-variant-numeric:tabular-nums;min-width:260px;justify-self:end}
 .qe-tot .k{color:var(--muted)} .qe-tot .v{text-align:right}
 .qe-tot .g{font-weight:700;color:var(--navy);font-size:16px;border-top:1px solid var(--line);padding-top:6px}
@@ -141,6 +143,25 @@
     </div>
   </div>
 
+  {# The price changed in HubSpot while this quotation waits (25 Dec 2026) #}
+  {% if gone_msgs %}
+  <div class="qe-pc" id="qeGone" role="status">
+    <b>No longer available</b>
+    {% for m in gone_msgs %}<span>{{ m }}</span>{% endfor %}
+    <span>The quotation can't be approved until this is settled.</span>
+  </div>
+  {% endif %}
+  {% set _pc = qq.price_changes(q) %}
+  {% if _pc %}
+  {% set _new = _pc|selectattr('kind', 'equalto', 'new')|list %}
+  <div class="qe-pc" id="qePrice" role="status">
+    <b>Price changed</b>
+    {% for e in _pc %}<span>{{ e.name }}{% if e.tiered %} ({{ '{:,.10g}'.format(e.qty or 0) }}){% endif %} was {{ e.was or 'without a price' }} and {% if e.now %}is now {{ e.now }} in HubSpot.{% else %}has no price in HubSpot now.{% endif %}
+      {% if e.kind == 'new' %}The quotation shows the new price.{% elif e.kind == 'own' %}The price on this quotation stays as it is.{% else %}Type your price on the line.{% endif %}</span>{% endfor %}
+    {% if _new and draft and ((appr or {}).get('status') != 'asked' or may_approve_send) %}<button type="submit" form="qeForm" class="qt-btn dark sm" data-act="accept_price" title="Use the new HubSpot price on this quotation. You can approve it after that.">Accept the new price{{ 's' if _new|length > 1 }}</button>{% endif %}
+  </div>
+  {% endif %}
+
   {# Approve on the phone (26 Nov 2026, Android app plan board 13): the
      approver's box at the top of the quotation, lines as cards, Approve /
      Send back. On a phone the two buttons stay at the bottom of the screen. #}
@@ -204,8 +225,8 @@
       <div class="qe-main">
         <section class="qt-card qe-sec" id="secProducts">
           <h2>1. Products</h2>
-          <div class="qt-scroll"><table class="qe">
-            <thead><tr><th>Product</th><th class="r">Qty</th><th>Unit</th><th class="r">Your price ({{ cur_sign(cur) }})</th><th class="r">Disc. %</th><th class="r">Amount</th><th></th></tr></thead>
+          <div class="qt-scroll"><table class="qe{{ ' qe-mg' if costs is not none }}">
+            <thead><tr><th>Product</th><th class="r">Qty</th><th>Unit</th><th class="r">Your price ({{ cur_sign(cur) }})</th><th class="r">Disc. %</th><th class="r">Amount</th>{% if costs is not none %}<th class="r" title="The amount less the cost in HubSpot. Only your staff see this. It is never sent to the buyer.">Margin</th>{% endif %}<th></th></tr></thead>
             <tbody id="qeLines"></tbody>
             <tbody id="qeCharges"></tbody>
           </table></div>
@@ -340,6 +361,7 @@
   var D = {{ q.data|tojson }};
   var PRODUCTS = {{ products_json|tojson }};
   var CUR = {{ cur_sign(cur)|tojson }};
+  var COSTS = {{ costs|tojson }};   // from HubSpot, for staff only; null = no Margin column
   var PREV = {{ (changes or {})|tojson }};
   var LOCKED = {{ 'true' if (appr or {}).get('status') == 'asked' and not may_approve_send else 'false' }};   // waiting for approval (the approver may still change lines)
   if (LOCKED) { DRAFT = false; }
@@ -443,6 +465,24 @@
     if (tr._ai) { aiMark(price, true); price.title = tr._ai.price.why || 'Filled in by AI Agent'; }
     price.addEventListener('input', function () { if (tr._ai) { aiDrop('price', name.value); tr._ai = null; aiMark(price, false); price.title = ''; } });
     tr._undoPrice = function () { if (!tr._ai) { return; } var w = tr._ai.price.was; price.value = (w === null || w === undefined) ? '' : w; tr._ai = null; aiMark(price, false); describe(); total(); };
+    // HubSpot tiers (25 Dec 2026): the price follows the quantity, unless someone typed their own price.
+    // A fixed price for a range is 1 × the price, with how many it covers in the name (tr._fx).
+    tr._ti = ln.tier || null; tr._fx = ln.fixed || null; tr._due = false;
+    function fxTip() { qty.title = tr._fx ? 'One fixed price for all ' + Number(tr._fx.qty).toLocaleString('en-GB') + '. To change how many, type the new number here: the price follows.' : ''; }
+    function settleFixed() {        // the number typed becomes how many the fixed price is for
+      var p = tr._pid && byId[tr._pid], q = parseFloat(qty.value); if (!tr._due || !p || !(q > 0)) { return; }
+      tr._due = false; tr._fx = { qty: q, unit: unit.value.trim() || (tr._fx && tr._fx.unit) || '' };
+      name.value = p.name + ', ' + q.toLocaleString('en-GB', { maximumFractionDigits: 6 }) + (tr._fx.unit ? ' ' + tr._fx.unit : '');
+      qty.value = 1; unit.value = ''; fxTip();
+    }
+    function followTier() {
+      var p = tr._pid && byId[tr._pid]; if (!DRAFT || !p || !p.tiers) { return; }
+      var q = parseFloat(qty.value), now = null, last = p.tiers.length - 1;
+      p.tiers.forEach(function (t, i) { if (q > 0 && (q >= t[0] || (i === 0 && t[0] === 1)) && (t[1] === null || i < last || q <= t[1])) { now = t[2]; } });
+      if (price.value.trim() === '' || (tr._list !== null && parseFloat(price.value) === Number(tr._list))) { price.value = now === null ? '' : now; }
+      tr._list = now; tr._due = !!p.fixed && now !== null;
+    }
+    fxTip();
     // Shopify Part 5: the trade customer's own variant prices and rules.
     var SH = ln.shopify || null, vsel = null;
     tr._vid = ln.variant_id || null; tr._auto = (ln.auto_price === undefined) ? null : ln.auto_price;
@@ -502,7 +542,7 @@
     function describe() {
       var p = tr._pid && byId[tr._pid];
       var bits = [];
-      if (tr._list !== null && tr._list !== undefined) { bits.push('List ' + money(tr._list)); }
+      if (tr._list !== null && tr._list !== undefined) { bits.push('List ' + unitPrice(tr._list)); }
       if (p && p.web) { bits.push(p.stock === 0 ? 'Out of stock on your website' : 'In stock on your website'); }
       else if (p && p.stock !== null) { bits.push(p.stock + ' in stock'); }
       if (!p) { bits.push('Not on your list'); }
@@ -527,7 +567,7 @@
       price.classList.toggle('need', price.value.trim() === '');
       was.textContent = '';
       if (PREV.lines) {     // a new version: what the version the buyer has said
-        var o = PREV.lines[tr._pid || name.value.trim().toLowerCase()];
+        var o = PREV.lines[(tr._pid || name.value.trim().toLowerCase()) + (tr._ti ? '#' + tr._ti : '')];
         if (!o) { was.textContent = 'New in this version'; }
         else if (parseFloat(qty.value) !== Number(o.qty) || parseFloat(price.value) !== Number(o.price) || (parseFloat(disc.value) || 0) !== Number(o.disc || 0)) {
           was.textContent = PREV.label + ': ' + Number(o.qty) + ' × ' + unitPrice(o.price || 0) + (Number(o.disc) ? ', ' + Number(o.disc) + '% off' : '');
@@ -536,9 +576,17 @@
     }
     name.addEventListener('change', function () {
       var p = byName[name.value.trim().toLowerCase()];
+      if (DRAFT && tr._fx) {
+        var fp = tr._pid && byId[tr._pid], fm = fp && name.value.trim().toLowerCase().indexOf(fp.name.toLowerCase() + ', ') === 0 &&
+          /^([\d,]+(?:\.\d+)?)(?: (.*))?$/.exec(name.value.trim().slice(fp.name.length + 2));
+        if (fm) { qty.value = parseFloat(fm[1].replace(/,/g, '')); unit.value = fm[2] || ''; tr._fx = null; p = fp; }     // the number in the name was changed
+        else if (p !== fp) { qty.value = tr._fx.qty; unit.value = tr._fx.unit || ''; tr._fx = null; }   // another product
+        if (!tr._fx && parseFloat(price.value) === Number(tr._list)) { price.value = ''; }     // it was the tier's price, not typed
+      }
       if (tr._fit && (!p || p.id !== tr._pid)) { tr._fit = null; tr._opt = null; if (/^(Based on:|Please confirm|Alternative to Option A)/.test(tr._note)) { tr._note = ''; } }
       tr._pid = p ? p.id : null; tr._list = p ? p.price : null; tr._code = p ? (p.sku || '') : '';
       if (p && price.value.trim() === '' && p.price !== null) { price.value = p.price; }
+      tr._ti = null; followTier(); settleFixed(); fxTip();
       describe(); total();
       // A Shopify product for a Shopify trade customer: save now so the page
       // comes back with its variants and the buyer's own prices.
@@ -551,8 +599,9 @@
     qty.addEventListener('input', function () {
       var v = vOf();   // a volume price can change with the quantity
       if (v) { var r = vPrice(v); if (parseFloat(price.value) === tr._auto) { price.value = r[0]; } tr._auto = r[0]; }
+      followTier();
     });
-    qty.addEventListener('change', function () { fixd.textContent = ''; fixRule(); describe(); total(); });
+    qty.addEventListener('change', function () { settleFixed(); fixd.textContent = ''; fixRule(); describe(); total(); });
     [qty, price, disc].forEach(function (i) { i.addEventListener('input', function () { describe(); total(); }); });
     var c1 = el('td', { 'class': 'nm' }); c1.appendChild(name); if (vsel) { c1.appendChild(vsel); if (vsel._btn) { c1.appendChild(vsel._btn); } } c1.appendChild(fixd); c1.appendChild(meta); c1.appendChild(short); c1.appendChild(was);
     var c2 = el('td', { 'class': 'qty' }); c2.appendChild(qty);
@@ -561,15 +610,17 @@
     var c5 = el('td', { 'class': 'num' }); c5.appendChild(disc);
     var c7 = el('td');
     if (DRAFT) { var rm = el('button', { type: 'button', 'class': 'rm' }); rm.textContent = 'Remove'; rm.addEventListener('click', function () { if (tr._sugRow) { tr._sugRow.remove(); } if (tr._ai) { aiDrop('price', name.value); } tr.remove(); total(); dirty = true; }); c7.appendChild(rm); }
-    [c1, c2, c3, c4, c5, amt, c7].forEach(function (c) { tr.appendChild(c); });
-    tr._get = function () { return { product_id: tr._pid, name: name.value, code: tr._code, qty: qty.value, unit: unit.value, list_price: tr._list, price: price.value, disc: disc.value, note: tr._note, variant_id: tr._vid, qty_fixed: fixd.textContent, ai: tr._ai, ai_suggest: tr._sug, ai_suggest_why: tr._sugWhy, fit: tr._fit, option: tr._opt, photo_n: tr._pn, mto: tr._mto, details: tr._det, price_by: tr._pb }; };
-    tr._amount = function () { var p = parseFloat(price.value), q = parseFloat(qty.value), d = parseFloat(disc.value) || 0; return (isNaN(p) || isNaN(q)) ? 0 : Math.round(p * (1 - d / 100) * q * 100) / 100; };
+    if (COSTS) { tr._mg = el('td', { 'class': 'r', style: 'white-space:pre-line' }); }
+    tr._qtyNow = function () { return qty.value; }; tr._priced = function () { return price.value.trim() !== ''; };
+    [c1, c2, c3, c4, c5, amt, tr._mg, c7].forEach(function (c) { if (c) { tr.appendChild(c); } });
+    tr._get = function () { settleFixed(); return { product_id: tr._pid, name: name.value, code: tr._code, qty: qty.value, unit: unit.value, list_price: tr._list, price: price.value, disc: disc.value, note: tr._note, variant_id: tr._vid, qty_fixed: fixd.textContent, ai: tr._ai, ai_suggest: tr._sug, ai_suggest_why: tr._sugWhy, fit: tr._fit, option: tr._opt, photo_n: tr._pn, mto: tr._mto, details: tr._det, price_by: tr._pb, tier: tr._ti, fixed: tr._fx }; };
+    tr._amount = function () { var p = parseFloat(price.value), q = tr._due ? 1 : parseFloat(qty.value), d = parseFloat(disc.value) || 0; return (isNaN(p) || isNaN(q)) ? 0 : Math.round(p * (1 - d / 100) * q * 100) / 100; };
     tr._amt = amt;
     describe();
     lines.appendChild(tr);
     // Not on the list: the AI Agent's closest products, as one clear choice.
     if (tr._sug && DRAFT) {
-      var sr = el('tr', { 'class': 'sug-row' }), sc = el('td', { colspan: '7' });
+      var sr = el('tr', { 'class': 'sug-row' }), sc = el('td', { colspan: COSTS ? '8' : '7' });
       var h = el('div', { 'class': 'sug-h' }), tg = el('span', { 'class': 'sug-tag' }); tg.textContent = 'Choose a product';
       var tx = el('span'); tx.textContent = 'The buyer asked for \u201c' + name.value + '\u201d. It isn\u2019t on your list.' + (tr._sugWhy ? ' ' + tr._sugWhy : '');
       h.appendChild(tg); h.appendChild(tx); sc.appendChild(h);
@@ -592,6 +643,13 @@
     }
     return tr;
   }
+  // Margin, seen by staff only (25 Dec 2026): the amount less the cost in HubSpot. No cost = a dash, never a guess.
+  function marginOf(tr) {
+    var c = tr._pid ? COSTS[tr._pid] : undefined, n = (tr._fx && !tr._due) ? Number(tr._fx.qty) * (parseFloat(tr._qtyNow()) || 0) : parseFloat(tr._qtyNow());
+    if (c === undefined || !(n > 0) || !tr._priced()) { return null; }
+    return Math.round((tr._amount() - Math.round(c * n * 100) / 100) * 100) / 100;
+  }
+  function marginWords(m, of) { return m === null ? '\u2014' : (m < 0 ? '\u2212' : '') + money(Math.abs(m)) + (of > 0 ? ' (' + (m < 0 ? '\u2212' : '') + Math.abs(Math.round(m / of * 100)) + '%)' : ''); }
   function chargeRow(c) {
     var tr = el('tr');
     var name = input(c.name, { maxlength: '120', placeholder: 'Delivery', 'aria-label': 'Charge' });
@@ -611,7 +669,7 @@
     var c4 = el('td', { 'class': 'num' }); c4.appendChild(price);
     var c7 = el('td');
     if (DRAFT) { var rm = el('button', { type: 'button', 'class': 'rm' }); rm.textContent = 'Remove'; rm.addEventListener('click', function () { tr.remove(); total(); dirty = true; }); c7.appendChild(rm); }
-    [c1, c2, el('td'), c4, el('td'), amt, c7].forEach(function (c) { tr.appendChild(c); });
+    [c1, c2, el('td'), c4, el('td'), amt, COSTS && el('td'), c7].forEach(function (c) { if (c) { tr.appendChild(c); } });
     tr._rules = c.rules === true;
     if (tr._rules) { m.textContent = 'Charge \u00b7 from your price rules'; }
     tr._get = function () { return { name: name.value, qty: qty.value, price: price.value, ai: tr._ai, rules: tr._rules }; };
@@ -666,6 +724,19 @@
       var v = el('span', { 'class': 'v' + (i === 3 ? ' g' : '') }); v.textContent = money(r[1]);
       t.appendChild(k); t.appendChild(v);
     });
+    if (COSTS) {
+      var mt = 0, n = 0;
+      Array.prototype.forEach.call(lines.children, function (tr) {
+        if (!tr._mg) { return; }
+        var m = marginOf(tr); tr._mg.textContent = marginWords(m, tr._amount()).replace(' (', '\n(');
+        tr._mg.title = m === null ? 'No margin: the product, its price or its cost in {{ cur }} is missing' : '';
+        if (tr._opt !== 'B') { n++; mt = (m === null || mt === null) ? null : mt + m; }
+      });
+      if (!n) { mt = null; }
+      var mk = el('span', { 'class': 'k', title: 'The products less their cost in HubSpot, without charges and tax. Shown only when every product has a cost. It is never sent to the buyer.' }); mk.textContent = 'Margin, seen by staff only';
+      var mv = el('span', { 'class': 'v' }); mv.textContent = marginWords(mt === null ? null : Math.round(mt * 100) / 100, prod);
+      t.appendChild(mk); t.appendChild(mv);
+    }
   }
   var qaBox = document.getElementById('qeQa');
   function qaRow(x) {
@@ -707,7 +778,7 @@
     dirty = false;
     var get = function (box) { return box ? Array.prototype.filter.call(box.children, function (r) { return r._get; }).map(function (r) { return r._get(); }) : []; };
     document.getElementById('qeData').value = JSON.stringify({
-      lines: get(lines), charges: get(charges), plan: get(plan), qa: get(qaBox),
+      hs_prices: D.hs_prices || null, lines: get(lines), charges: get(charges), plan: get(plan), qa: get(qaBox),
       tax: { name: document.getElementById('taxName').value, rate: document.getElementById('taxRate').value, reason: document.getElementById('taxReason').value },
       valid_until: document.getElementById('vu').value, deliver_place: document.getElementById('dPlace').value,
       deliver_terms: document.getElementById('dTerms').value, note: document.getElementById('note').value,

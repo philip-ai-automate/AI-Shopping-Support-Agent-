@@ -249,10 +249,12 @@ def _rate_ok(tenant_id) -> bool:
     return len(_rate_q(tenant_id)) < _RATE_MAX
 
 
-def _match_lines(tenant_id: int, raw: list) -> list:
+def _match_lines(tenant_id: int, raw: list, off_names: list = None) -> list:
     """The buyer's list → request lines, matched to the business's product
-    list by our product id, then exact name, then closest name."""
+    list by our product id, then exact name, then closest name. A product that is Inactive in
+    HubSpot is left off (its name goes in off_names)."""
     products = qr.products_for(tenant_id)
+    off = qr.unavailable_products(tenant_id)
     out = []
     for ln in (raw or [])[:MAX_LINES]:
         if not isinstance(ln, dict):
@@ -263,6 +265,10 @@ def _match_lines(tenant_id: int, raw: list) -> list:
             continue
         note = _clean(ln.get("note"), 300) or ""
         p = products.get(str(ln.get("product_id") or "")[:36])
+        if not p and off and qr.is_unavailable(name.split(" \u2013 ", 1)[0], products, off):
+            if off_names is not None and name not in off_names:
+                off_names.append(name)
+            continue
         if not p and " \u2013 " in name:
             # WooCommerce options ("Kraft box – Large, Brown"): match the product,
             # and the options always go in the note so the salesperson sees them.
@@ -272,9 +278,9 @@ def _match_lines(tenant_id: int, raw: list) -> list:
                 note = "; ".join(x for x in (opts, note) if x)[:300]
         if not p:
             p = qr.match_product(name, products)
-        out.append({"product_id": p["id"] if p else None, "name": p["name"] if p else name, "qty": qty,
+        out.append({**qr.tier_amount(p, qty), "product_id": p["id"] if p else None, "name": p["name"] if p else name, "qty": qty,
                     "unit": _clean(ln.get("unit"), 40) or "",
-                    "price": (float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None),
+                    "price": qr.list_price(p, qty),
                     "note": note})
     return out
 
@@ -298,12 +304,15 @@ def quote_submit():
         return _cors(jsonify({"ok": True, "ref": None, "message": _thanks(data.get("lang"), None, cfg)}), browser)
     if not _rate_ok(tenant_id):
         return _err(429, "Too many quote requests. Please try again later.", browser)
-    lines = _match_lines(tenant_id, data.get("lines") if isinstance(data.get("lines"), list) else [])
+    off = []         # asked for, but Inactive in HubSpot
+    lines = _match_lines(tenant_id, data.get("lines") if isinstance(data.get("lines"), list) else [], off)
     email = (_clean(data.get("email"), 255) or "").lower() or None
     phone = _clean(data.get("phone"), 40)
     d = {"buyer_company": _clean(data.get("company"), 300), "buyer_name": _clean(data.get("name"), 200),
          "buyer_email": email, "buyer_phone": phone, "deliver_to": _clean(data.get("deliver_to"), 300),
          "notes": (str(data.get("notes") or "").strip()[:2000] or None), "lines": lines}
+    if not lines and off:
+        return _err(400, _T[_lang(data.get("lang"))]["off"].format(names=", ".join(off)), browser)
     if not lines:
         return _err(400, "Add at least one product with a quantity.", browser)
     if not (d["buyer_company"] or d["buyer_name"]):
@@ -333,7 +342,8 @@ def quote_submit():
     if email and res.get("action") != "same":
         _confirm(tenant_id, res["request"], cfg, data.get("lang"))
     return _cors(jsonify({"ok": True, "ref": f"R-{res['request']['ref_no']}",
-                          "message": _thanks(data.get("lang"), f"R-{res['request']['ref_no']}", cfg, bool(email))}),
+                          "message": _thanks(data.get("lang"), f"R-{res['request']['ref_no']}", cfg, bool(email))
+                          + (" " + _T[_lang(data.get("lang"))]["off"].format(names=", ".join(off)) if off else "")}),
                  browser)
 
 
@@ -407,27 +417,33 @@ def _save(tenant_id: int, d: dict) -> dict:
 # ── telling the buyer ───────────────────────────────────────────────────────
 
 _T = {
-    "en": {"thanks": "Thank you! Your quote request {ref} has been sent to {biz}.",
+    "en": {"off": "{names} isn't available at the moment, so it isn't on your request.",
+           "thanks": "Thank you! Your quote request {ref} has been sent to {biz}.",
            "when": "You'll get your quotation by email {when}.", "when_phone": "We'll be in touch {when}.",
            "subject": "Your quote request {ref} — {biz}", "hi": "Hello {name},",
            "got": "We've received your quote request {ref}:", "reply": "To add anything, just reply to this email."},
-    "fr": {"thanks": "Merci ! Votre demande de devis {ref} a été envoyée à {biz}.",
+    "fr": {"off": "{names} n'est pas disponible pour le moment et ne figure donc pas dans votre demande.",
+           "thanks": "Merci ! Votre demande de devis {ref} a été envoyée à {biz}.",
            "when": "Vous recevrez votre devis par e-mail {when}.", "when_phone": "Nous vous contacterons {when}.",
            "subject": "Votre demande de devis {ref} — {biz}", "hi": "Bonjour {name},",
            "got": "Nous avons bien reçu votre demande de devis {ref} :", "reply": "Pour ajouter quelque chose, répondez simplement à cet e-mail."},
-    "es": {"thanks": "¡Gracias! Su solicitud de presupuesto {ref} se ha enviado a {biz}.",
+    "es": {"off": '{names} no está disponible en este momento, por lo que no figura en su solicitud.',
+           "thanks": "¡Gracias! Su solicitud de presupuesto {ref} se ha enviado a {biz}.",
            "when": "Recibirá su presupuesto por correo electrónico {when}.", "when_phone": "Nos pondremos en contacto {when}.",
            "subject": "Su solicitud de presupuesto {ref} — {biz}", "hi": "Hola {name}:",
            "got": "Hemos recibido su solicitud de presupuesto {ref}:", "reply": "Para añadir algo, responda a este correo."},
-    "pt": {"thanks": "Obrigado! O seu pedido de orçamento {ref} foi enviado para {biz}.",
+    "pt": {"off": '{names} não está disponível de momento, por isso não consta do seu pedido.',
+           "thanks": "Obrigado! O seu pedido de orçamento {ref} foi enviado para {biz}.",
            "when": "Receberá o seu orçamento por e-mail {when}.", "when_phone": "Entraremos em contacto {when}.",
            "subject": "O seu pedido de orçamento {ref} — {biz}", "hi": "Olá {name},",
            "got": "Recebemos o seu pedido de orçamento {ref}:", "reply": "Para acrescentar algo, basta responder a este e-mail."},
-    "de": {"thanks": "Vielen Dank! Ihre Angebotsanfrage {ref} wurde an {biz} gesendet.",
+    "de": {"off": '{names} ist derzeit nicht verfügbar und steht daher nicht in Ihrer Anfrage.',
+           "thanks": "Vielen Dank! Ihre Angebotsanfrage {ref} wurde an {biz} gesendet.",
            "when": "Sie erhalten Ihr Angebot per E-Mail {when}.", "when_phone": "Wir melden uns {when}.",
            "subject": "Ihre Angebotsanfrage {ref} — {biz}", "hi": "Guten Tag {name},",
            "got": "Wir haben Ihre Angebotsanfrage {ref} erhalten:", "reply": "Um etwas zu ergänzen, antworten Sie einfach auf diese E-Mail."},
-    "ar": {"thanks": "شكرًا لك! تم إرسال طلب عرض السعر {ref} إلى {biz}.",
+    "ar": {"off": '{names} غير متوفر حاليًا، لذلك لم يُضف إلى طلبك.',
+           "thanks": "شكرًا لك! تم إرسال طلب عرض السعر {ref} إلى {biz}.",
            "when": "ستصلك عرض السعر عبر البريد الإلكتروني {when}.", "when_phone": "سنتواصل معك {when}.",
            "subject": "طلب عرض السعر {ref} — {biz}", "hi": "مرحبًا {name}،",
            "got": "لقد استلمنا طلب عرض السعر {ref}:", "reply": "لإضافة أي شيء، ما عليك سوى الرد على هذه الرسالة."},

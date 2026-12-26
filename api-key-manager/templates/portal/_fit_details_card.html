@@ -17,6 +17,13 @@
       </tr></thead>
       <tbody>
       {% for r in fit.rows %}{% set i = loop.index0 %}
+      {% if r.locked %}
+      <tr title="Comes from HubSpot. Change it in HubSpot: PhiXtra follows by itself.">
+        <td style="font-weight:600">{{ r.name }}</td>
+        <td>{{ r.value }}<div class="pe-src">{{ r.source_words }}</div></td>
+        <td>{% if r.must %}<span class="pe-must" title="Your AI Agent confirms this before quoting">Must confirm</span>{% else %}<span class="pe-src">Standard</span>{% endif %}</td>
+      </tr>
+      {% else %}
       <tr>
         <td><input type="text" name="fit_name_{{ i }}" value="{{ r.name }}" maxlength="60" aria-label="Detail name" {% if r.must %}readonly title="Set in Quotation settings › Image to Quotation"{% endif %}></td>
         <td><input type="text" name="fit_value_{{ i }}" value="{{ r.value }}" maxlength="120" aria-label="{{ r.name }} value">
@@ -24,6 +31,7 @@
           {% if r.source_words and r.source != 'typed' %}<div class="pe-src">{{ r.source_words }}</div>{% endif %}</td>
         <td>{% if r.must %}<span class="pe-must" title="Your AI Agent confirms this before quoting">Must confirm</span>{% else %}<span class="pe-src">Standard</span>{% endif %}</td>
       </tr>
+      {% endif %}
       {% endfor %}
       </tbody>
     </table>

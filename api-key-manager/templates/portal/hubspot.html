@@ -331,7 +331,7 @@
     <tbody>
     {% for p in products %}
       <tr><td style="font-weight:600">{{ p.name }}</td><td style="color:#475467">{{ p.sku or '—' }}</td>
-        <td>{% if p.price_on_request %}<span class="muted">Price on request</span>{% else %}{{ p.price|unit_price(p.currency) }}{% endif %}</td>
+        <td>{% set tp = p|tier_prices %}{% if tp %}<span title="{{ tp.list|join('\n') }}&#10;{{ tp.how }}" tabindex="0" style="cursor:help;text-decoration:underline dotted;text-underline-offset:3px">From {{ tp.from }}</span>{% elif p.price_on_request %}<span class="muted">Price on request</span>{% else %}{{ p.price|unit_price(p.currency) }}{% endif %}</td>
         <td><span class="hs-chip">From HubSpot</span></td></tr>
     {% endfor %}
     </tbody>

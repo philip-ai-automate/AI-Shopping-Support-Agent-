@@ -1,0 +1,53 @@
+{# Customer details from the connected app (26 Dec 2026, approved mock-up "Customers from your apps").
+   app_ui(): the styles, the tooltips and appLock(), once per page. app_pill(v): the label. #}
+{% macro app_ui() -%}
+<style>
+.ad-pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#f1f5f9;color:#334155;white-space:nowrap;cursor:help}
+.ad-pill i{width:7px;height:7px;border-radius:50%;background:var(--c)}
+.ad-pill.gone{background:#fef2f2;color:#b42318}
+.ad-lock{display:inline-flex;vertical-align:-2px;margin-left:5px;color:#64748b;cursor:help}
+.ad-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.ad-head .pc-h{margin:0}
+.ad-note{background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.5;color:#7c2d12;margin:0 0 10px}
+.ad-new{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:9px 12px;font-size:12.5px;line-height:1.5;color:#475467;margin:0 0 10px}
+.ad-up{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin:8px 0 0}
+.ad-link{color:#2563eb;font-weight:600;text-decoration:none;font-size:12px}
+.ad-link:hover{text-decoration:underline}
+.ad-ro{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:16px}
+.ad-ro .pc-row{grid-template-columns:120px minmax(0,1fr)}
+.ad-locked{background:#f1f5f9!important;color:#475467!important;cursor:not-allowed}
+#adTip{position:fixed;z-index:9999;max-width:260px;background:#0f172a;color:#fff;font-size:12px;line-height:1.45;padding:8px 10px;border-radius:8px;pointer-events:none}
+</style>
+<div id="adTip" role="tooltip" hidden></div>
+<script>
+(function(){
+var T=document.getElementById('adTip');
+function show(e){var t=e.target.closest&&e.target.closest('[data-adtip]');if(!t){T.hidden=true;return}
+ T.textContent=t.getAttribute('data-adtip');T.hidden=false;var r=t.getBoundingClientRect(),h=T.offsetHeight,w=T.offsetWidth;
+ T.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';T.style.top=(r.bottom+h+12>innerHeight?r.top-h-8:r.bottom+8)+'px'}
+document.addEventListener('mouseover',show);document.addEventListener('focusin',show);
+document.addEventListener('keydown',function(e){if(e.key==='Escape')T.hidden=true});
+var F={company:['customer_name','name'],person:['contact_person'],phone:['phone','phone_country'],email:['email'],
+ address:['addr_street','addr_city','addr_state','addr_state_text','addr_country','addr_postcode'],category:['business_category'],employees:['employees']};
+/* appLock(form, lock): the details that come from the app can't be typed over in this form. */
+window.appLock=function(form,lock){
+ form.querySelectorAll('.ad-locked').forEach(function(i){i.classList.remove('ad-locked');i.readOnly=false;i.removeAttribute('data-adtip');if(i.dataset.adoff){i.disabled=false;delete i.dataset.adoff}});
+ var n=form.querySelector('.ad-formnote');if(n)n.remove();
+ if(!lock||!lock.locked.length)return;
+ lock.locked.forEach(function(k){(F[k]||[]).forEach(function(nm){form.querySelectorAll('[name="'+nm+'"]').forEach(function(i){
+  i.classList.add('ad-locked');i.setAttribute('data-adtip',lock.ro);
+  if(i.tagName==='SELECT'){if(!i.disabled){i.disabled=true;i.dataset.adoff=1}}else i.readOnly=true})})});
+ n=document.createElement('div');n.className='ad-new ad-formnote';n.textContent=(lock.gone?lock.tip:'The grey details come from '+lock.app+' and are read-only here.')+' ';
+ if(lock.url){var a=document.createElement('a');a.className='ad-link';a.href=lock.url;a.target='_blank';a.rel='noopener';a.textContent='Change in '+lock.app;a.setAttribute('data-adtip','Open this '+lock.record+' in '+lock.app+' to change it.');n.appendChild(a)}
+ form.insertBefore(n,form.firstChild)};
+})();
+</script>
+{%- endmacro %}
+
+{% macro app_pill(v) -%}
+<span class="ad-pill{{ ' gone' if v.gone }}" style="--c:{{ v.colour }}" tabindex="0" data-adtip="{{ v.tip }}">{% if v.colour %}<i></i>{% endif %}{{ v.label }}</span>
+{%- endmacro %}
+
+{% macro app_lock_icon(v) -%}
+<span class="ad-lock" tabindex="0" role="img" aria-label="{{ v.ro }}" data-adtip="{{ v.ro }}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+{%- endmacro %}

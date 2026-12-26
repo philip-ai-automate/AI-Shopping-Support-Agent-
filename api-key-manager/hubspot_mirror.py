@@ -34,10 +34,12 @@ import requests
 
 import crm_mirror as M
 import hubspot_link as H
+import price_tiers as T
 from db import get_db_connection
 
 OBJ = "products"
 OBJ_ID = "0-7"
+PEOPLE_IDS = ("0-1", "0-2")                      # contacts, companies
 V = "2026-09"
 JOURNAL = f"/webhooks-journal/journal/{V}"
 SUBS = f"/webhooks-journal/subscriptions/{V}"
@@ -100,19 +102,22 @@ def _feed_call(method, path, body=None):
 
 
 def subscribe(link) -> bool:
-    """One subscription per HubSpot account for products. True if it was made or changed now."""
+    """One subscription per HubSpot account for products, contacts and companies. True if one was made now."""
     r = _feed_call("GET", SUBS)
     if r.status_code >= 300:
         raise H.HubSpotError("temporary", f"HubSpot's change feed answered with an error ({r.status_code}).")
-    for s in r.json().get("results") or []:
-        if int(s.get("portalId") or 0) == int(link["account_id"]) and s.get("objectTypeId") == OBJ_ID \
-                and s.get("subscriptionType") == "OBJECT" and not s.get("properties"):
-            return False
-    r = _feed_call("POST", SUBS, {"objectTypeId": OBJ_ID, "subscriptionType": "OBJECT", "portalId": int(link["account_id"]),
-                                  "actions": ["CREATE", "UPDATE", "DELETE", "RESTORE", "MERGE"]})
-    if r.status_code >= 300:
-        raise H.HubSpotError("temporary", f"HubSpot's change feed didn't accept the subscription ({r.status_code}).")
-    return True
+    have = {s.get("objectTypeId") for s in r.json().get("results") or []
+            if int(s.get("portalId") or 0) == int(link["account_id"]) and s.get("subscriptionType") == "OBJECT" and not s.get("properties")}
+    made = False
+    for obj in (OBJ_ID, *PEOPLE_IDS):            # people: customer details from HubSpot (26 Dec 2026, customer_sync.py)
+        if obj in have:
+            continue
+        r = _feed_call("POST", SUBS, {"objectTypeId": obj, "subscriptionType": "OBJECT", "portalId": int(link["account_id"]),
+                                      "actions": ["CREATE", "UPDATE", "DELETE", "RESTORE", "MERGE"]})
+        if r.status_code >= 300:
+            raise H.HubSpotError("temporary", f"HubSpot's change feed didn't accept the subscription ({r.status_code}).")
+        made = True
+    return made
 
 
 def follow(link) -> bool:
@@ -312,23 +317,56 @@ def product_row(rec: dict, fmap: dict, by_name: dict, currency: str) -> dict:
         price = price if price is None or price.is_finite() else None
     except (ArithmeticError, ValueError):
         price = None
+    m = re.fullmatch(r"hs_price_([a-z]{3})", fmap["price"])
+    code = (m.group(1).upper() if m else currency) or ""
+    tiers = None
     if (data.get("hs_pricing_model") or "flat").lower() != "flat":
         price = None                    # tiered: its price depends on the quantity, so no single price is shown
+        tiers = T.read(data, code, currency)
     sku = val("sku")
     details = [(by_name[fmap[k]]["label"], val(k)) for k in DETAILS if fmap.get(k) in by_name and val(k)]
     img = val("image").split(";")[0].strip()
     lines = ([f"SKU: {sku}"] if sku else []) + [f"{a}: {b}" for a, b in details] + ([val("description")] if val("description") else [])
-    m = re.fullmatch(r"hs_price_([a-z]{3})", fmap["price"])
+    inactive = not rec["deleted"] and (data.get("hs_status") or "active").lower() == "inactive"
+    more = {**({"tiers": tiers} if tiers else {}), **({"inactive": True} if inactive else {})}
     return {
         "name": (val("name") or sku or "Product")[:255],
         "description": "\n".join(lines).strip(),
         "price": price if price is not None else 0,       # exactly as in HubSpot, every decimal
         "price_on_request": price is None,
-        "currency": (m.group(1).upper() if m else currency) or None,
-        "is_active": not rec["deleted"] and (data.get("hs_status") or "active").lower() != "inactive",
+        "currency": code or None,
+        "is_active": not rec["deleted"] and not inactive,
         "image_url": img[:1000] if img.startswith("https://") else None,
-        "attributes": json.dumps({"hubspot_sku": sku, "details": dict(details)}, sort_keys=True),
+        "attributes": json.dumps({"hubspot_sku": sku, "details": dict(details), **more}, sort_keys=True),
     }
+
+
+def costs_for(tenant_id: int, currency: str):
+    """{product id: its cost in HubSpot} for the staff's margin on the quotation page (25 Dec 2026). None = no
+    margin to show: the products don't come from HubSpot, or no Cost field is matched. HubSpot keeps one unit
+    cost, in the account's own currency, so a quotation in another currency gets {} (never a wrong margin).
+    Read straight from the copied records: the cost is not kept with the product, so your AI Agent, the
+    website and the buyer never get it."""
+    with M.db(tenant_id) as (_, cur):
+        cur.execute("SELECT settings FROM connections WHERE tenant_id=%s AND provider='hubspot' AND status='active'", (int(tenant_id),))
+        s = (cur.fetchone() or {}).get("settings") or {}
+        field = (s.get("field_map") or {}).get("cost")
+        if s.get("products_from") != "hubspot" or not field:
+            return None
+        if (s.get("company_currency") or "") != (currency or "").upper():
+            return {}
+        cur.execute("""SELECT p.id::text AS id, r.data->>%s AS cost FROM products p
+                         JOIN records r ON r.tenant_id=p.tenant_id AND r.object_type=%s AND p.source_ref='hubspot:' || r.external_id
+                        WHERE p.tenant_id=%s AND p.source_ref LIKE 'hubspot:%%' AND NOT r.deleted""", (field, OBJ, int(tenant_id)))
+        out = {}
+        for x in cur.fetchall():
+            try:
+                v = Decimal((x["cost"] or "").strip())
+                if v.is_finite() and v >= 0:
+                    out[x["id"]] = float(v)
+            except ArithmeticError:
+                pass
+        return out
 
 
 def _names(cur, tenant_id: int, todo: list) -> dict:
@@ -388,9 +426,10 @@ def _save_products(cur, tenant_id: int, s: dict, fs: list, ids=None) -> dict:
             new.append((tenant_id, want["name"], want["description"], want["price"], want["price_on_request"],
                         want["currency"], want["is_active"], want["image_url"], want["attributes"], ref))
         elif r["deleted"]:
-            if old["is_active"] or old["name"] != want["name"]:   # off the AI, kept so a quote that used it still makes sense
-                cur.execute("UPDATE products SET name=%s, is_active=FALSE, updated_at=NOW() WHERE id::text=%s",
-                            (want["name"], old["id"]))
+            # Off the AI, kept so a quote that used it still makes sense. Deleted is not "inactive": it is no longer sold.
+            if old["is_active"] or old["name"] != want["name"] or '"inactive"' in (old["attributes"] or ""):
+                cur.execute("UPDATE products SET name=%s, is_active=FALSE, attributes=%s, updated_at=NOW() WHERE id::text=%s",
+                            (want["name"], want["attributes"], old["id"]))
                 removed += bool(old["is_active"])
         elif any((Decimal(old[k] or 0) != Decimal(v)) if k == "price" else (old[k] != v) for k, v in want.items()):
             cur.execute("""UPDATE products SET name=%s, description=%s, price=%s, price_on_request=%s, currency=%s,
@@ -411,15 +450,56 @@ def _save_products(cur, tenant_id: int, s: dict, fs: list, ids=None) -> dict:
         VALUES (%s,%s,%s,%s,%s,%s,0,%s,%s,%s,%s,FALSE)""", new, page_size=200)
     added = len(new)
     if ids is None:
-        lost = [o["id"] for ref, o in have.items() if ref not in rows and o["is_active"]]
+        lost = [o["id"] for ref, o in have.items() if ref not in rows
+                and (o["is_active"] or '"inactive"' in (o["attributes"] or ""))]
         if lost:
-            cur.execute("UPDATE products SET is_active=FALSE, updated_at=NOW() WHERE id::text = ANY(%s)", (lost,))
+            cur.execute("""UPDATE products SET is_active=FALSE, attributes=(COALESCE(NULLIF(attributes, ''), '{}')::jsonb - 'inactive')::text,
+                                  updated_at=NOW() WHERE id::text = ANY(%s)""", (lost,))
             removed += len(lost)
+    _save_details(cur, tenant_id, {ref: w for ref, (r, w) in rows.items() if not r["deleted"]})
     cur.execute("SELECT COUNT(*) AS n FROM records WHERE tenant_id=%s AND object_type=%s AND NOT deleted", (tenant_id, OBJ))
     n = cur.fetchone()["n"]
     cur.execute("UPDATE connections SET settings = settings || %s WHERE tenant_id=%s",
                 (psycopg2.extras.Json({"items_synced_at": _iso(), "items_count": n}), tenant_id))
     return {"added": added, "changed": changed, "removed": removed, "total": n, "photos": new_photo}
+
+
+def _save_details(cur, tenant_id: int, wanted: dict):
+    """The SKU and the details matched in Setup go straight into the list that photo and list matching
+    reads (step 2, item 1, 25 Dec 2026): exactly as in HubSpot, nothing read or guessed by the AI.
+    wanted = {source_ref: product_row}. A value a person typed in PhiXtra is never replaced."""
+    if not wanted:
+        return
+    import photo_enquiries as PE
+    cur.execute("SELECT id::text AS id, source_ref FROM products WHERE tenant_id=%s AND source_ref = ANY(%s)",
+                (tenant_id, list(wanted)))
+    keys = {f"p:{r['id']}": r["source_ref"] for r in cur.fetchall()}
+    cur.execute("""SELECT product_key, name, value, source, updated_by FROM product_fit_details
+                    WHERE tenant_id=%s AND product_key = ANY(%s)""", (tenant_id, list(keys)))
+    have = {}
+    for r in cur.fetchall():
+        have.setdefault(r["product_key"], {})[r["name"].lower()] = r
+    put, gone = [], []
+    for key, ref in keys.items():
+        a, now = json.loads(wanted[ref]["attributes"]), have.get(key, {})
+        want = {}
+        for n, v in ([("SKU", a["hubspot_sku"])] if a["hubspot_sku"] else []) + list(a["details"].items()):
+            want.setdefault(n.lower(), (n, v))
+        for i, (low, (n, v)) in enumerate(want.items()):
+            o = now.get(low)
+            if not o or (o["source"] != "typed" and (o["value"], o["name"], o["updated_by"]) != (v, n, PE.HUBSPOT)):
+                put.append((tenant_id, key, n, v, i, PE.HUBSPOT))
+        gone += [(tenant_id, key, o["name"]) for low, o in now.items()
+                 if low not in want and o["updated_by"] == PE.HUBSPOT and o["source"] != "typed"]
+    psycopg2.extras.execute_batch(cur, """DELETE FROM product_fit_details WHERE tenant_id=%s AND product_key=%s AND name=%s
+                                             AND source <> 'typed'""", gone, page_size=500)
+    psycopg2.extras.execute_batch(cur, """
+        INSERT INTO product_fit_details (tenant_id, product_key, name, value, source, position, updated_by)
+        VALUES (%s, %s, %s, %s, 'app', %s, %s)
+        ON CONFLICT (tenant_id, product_key, lower(name)) DO UPDATE
+           SET name=EXCLUDED.name, value=EXCLUDED.value, source='app', position=EXCLUDED.position,
+               updated_by=EXCLUDED.updated_by, updated_at=NOW()
+         WHERE product_fit_details.source <> 'typed'""", put, page_size=500)
 
 
 def _to_ai(tenant_id: int, photos=()):
@@ -449,6 +529,16 @@ def _open(cur, tenant_id: int, link) -> dict:
     M._still_connected(cur, tenant_id, link, change=True)
     cur.execute("SELECT settings, sync_state FROM connections WHERE tenant_id=%s", (tenant_id,))
     return cur.fetchone()
+
+
+def _to_drafts(tenant_id: int):
+    """Quotations still waiting follow the new prices ("Price changed"). A failure is repaired when the
+    quotation is opened, saved or approved: each of them does the same check."""
+    try:
+        import quote_quotes
+        quote_quotes.follow_prices(tenant_id)
+    except Exception as e:
+        print(f"⚠️ hubspot prices to waiting quotations {tenant_id}:", e)
 
 
 def project(tenant_id: int, ids=None) -> dict:
@@ -481,8 +571,67 @@ def project(tenant_id: int, ids=None) -> dict:
         return {"skipped": True, "ended": True}
     if not problem and (ids is None or got["added"] or got["changed"] or got["removed"]):
         _to_ai(tenant_id, got.pop("photos"))
+        _to_drafts(tenant_id)
     M.done(tenant_id, "needs_project", was, link)
     return got
+
+
+# ── the last check when staff approve a quotation (25 Dec 2026) ──────────────
+
+LAST_CHECK_SECONDS = 10          # the owner's rule: no answer by then, and the approved quotation is still sent
+
+
+def ask_now(tenant_id: int, product_ids: list) -> bool:
+    """Read these products straight from HubSpot and bring any change into PhiXtra. False = HubSpot didn't
+    answer in time (or refused): PhiXtra's own copy stands."""
+    tenant_id = int(tenant_id)
+    link = H.active_link(tenant_id)
+    s = (link or {}).get("settings") or {}
+    if s.get("products_from") != "hubspot" or not s.get("field_map"):
+        return False
+    with M.db(tenant_id) as (_, cur):
+        cur.execute("""SELECT substr(source_ref, 9) AS x FROM products WHERE tenant_id=%s AND id::text = ANY(%s)
+                          AND source_ref LIKE 'hubspot:%%'""", (tenant_id, list(product_ids)))
+        ids = [r["x"] for r in cur.fetchall()]
+    if not ids:
+        return True
+    names = [f["name"] for f in M.fields(tenant_id, OBJ)]
+    read_at, until, got, box = M.clock(tenant_id), time.monotonic() + LAST_CHECK_SECONDS, {}, {}
+
+    def read():
+        try:
+            for i in range(0, len(ids), 100):
+                while True:
+                    try:
+                        d = H._call(link, "POST", f"/crm/objects/{V}/{OBJ}/batch/read",
+                                    body={"properties": names, "inputs": [{"id": x} for x in ids[i:i + 100]]})
+                        if any(e.get("category") != "OBJECT_NOT_FOUND" for e in d.get("errors") or []):
+                            raise H.HubSpotError("temporary", "HubSpot couldn't read some products.")
+                        break                     # not found = deleted in HubSpot
+                    except H.HubSpotError as e:
+                        if e.code != "temporary" or time.monotonic() + 1 >= until:
+                            raise
+                        time.sleep(1)
+                got.update({str(p["id"]): p for p in d.get("results") or [] if p.get("id") and not p.get("archived")})
+            box["ok"] = True
+        except Exception as e:
+            box["error"] = e
+
+    t = threading.Thread(target=read, daemon=True, name="hubspot-last-check")
+    t.start()
+    t.join(max(0, until - time.monotonic()))
+    if not box.get("ok"):
+        print(f"⚠️ hubspot last check {tenant_id}: {box.get('error') or 'no answer in time'}")
+        return False
+    have = M.known(tenant_id, OBJ)
+    rows = [{"id": x, "data": got[x].get("properties") or {}, "modified_at": got[x].get("updatedAt")} if x in got
+            else {"id": x, "deleted": True} for x in ids]
+    rows = [x for x in rows if x["id"] not in have or have[x["id"]] != (_when(x.get("modified_at")) if x["id"] in got
+                                                                       else have[x["id"]][0], bool(x.get("deleted")))]
+    if rows:
+        M.save_records(tenant_id, OBJ, rows, read_at, link)
+        project(tenant_id, [x["id"] for x in rows])
+    return True
 
 
 # ── one piece of work at a time for each business ───────────────────────────
@@ -579,6 +728,7 @@ def go_live(tenant_id: int, fmap: dict, who: str) -> dict:
         except Exception as e:
             print(f"⚠️ hubspot go live names {tenant_id}:", e)
     _to_ai(tenant_id, got.pop("photos"))
+    _to_drafts(tenant_id)
     M.done(tenant_id, "needs_project", was, link)
     return got
 
@@ -706,12 +856,17 @@ def read_feed() -> int:
         d = r.json()
         f = requests.get(d["url"], timeout=H.TIMEOUT)
         f.raise_for_status()
-        todo = {}
+        todo, people = {}, {}
         for e in f.json().get("journalEvents") or []:
+            if e.get("type") == "crmObject" and e.get("objectTypeId") in PEOPLE_IDS and accounts.get(int(e.get("portalId") or 0)):
+                people.setdefault(int(e["portalId"]), []).append(e)
             if e.get("type") == "crmObject" and e.get("objectTypeId") == OBJ_ID and e.get("objectId"):
                 for tid in accounts.get(int(e.get("portalId") or 0), []):
                     todo.setdefault(tid, []).append(e)
                     used += 1
+        for acc, evs in people.items():
+            import customer_sync as CS
+            CS.tell("hubspot", acc, [i for e in evs for i in CS.hubspot_ids(e)])
         concurrent.futures.wait([_feed_pool.submit(_apply, tid, ev) for tid, ev in todo.items()])
         pos = d["currentOffset"]
         _feed_state(feed_pos=pos)                 # only now: an interrupted file is read again

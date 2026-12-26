@@ -572,6 +572,22 @@ Reply with JSON only:
    // accept = clearly accepts it / places the order; change = asks for a different price, quantity, product or terms;
    // decline = says no (too expensive, bought elsewhere, no longer needed); question = asks about it without deciding;
    // null = not about the quotation (or no quotation_sent). In a chat, judge the buyer's LATEST messages.
+ "qty_changes": [ {{"product": string, "qty": number|null, "sure": true/false, "words": string}} ],
+   // ONLY when "quote_items_now" is in what the business already has: the buyer's LATEST messages change HOW MANY they
+   // want of a product on that list. product = its name copied exactly from that list; qty = the new TOTAL for it
+   // ("add 100 more" to 600 = 700); words = the buyer's EXACT words that say it (copied, not translated).
+   // sure = true only when it is clear which product, and the new total, and that they want it. false when any of these
+   // is not clear (e.g. "maybe 300", "can we do less?", a number that could be for more than one product): qty = the
+   // likely total, or null. Only asking what another quantity would cost, or a separate new order = no entry. Else [].
+ "swap_answers": [ {{"product": string, "answer": "swap"|"remove"|"unclear", "qty": number|null, "sure": true/false, "words": string}} ],
+   // ONLY when "no_longer_available" is in what the business already has and the buyer answers it in their LATEST
+   // messages, one entry for each product they answer about: product = the unavailable product's name copied exactly
+   // from that list; swap = they want the product we offered instead; remove = they want the quotation without it
+   // (also when nothing was offered and they agree). A plain "yes" to an offered product = swap; a plain "no thanks" to
+   // it = unclear, unless they also say to go on without it. unclear = anything else about it (another product, a
+   // question, not sure). qty = how many of the offered product, only when they give a number in the answer ("yes, but only
+   500"), else null. words = the buyer's EXACT words of the answer (copied, not translated). sure = true only when
+   // it is clear. A message about something else = no entry. Else [].
  "quote_po": string|null,        // their order / PO number if they gave one when accepting
  "quote_detail": string|null,    // in English, short: what change they want / why they declined / their question,
                                  // keeping their EXACT figures (e.g. "£29 a case for 150 cases instead of 100")
@@ -667,6 +683,33 @@ TEXT:
         out["needed_by"] = None
     qa = out.get("quote_answer")
     out["quote_answer"] = qa if qa in ("accept", "change", "decline", "question") and known and known.get("quotation_sent") else None
+    # A changed quantity (25 Dec 2026): only with the buyer's own words, found in the text.
+    flat = lambda v: re.sub(r"\W+", " ", str(v or "").lower()).strip()    # noqa: E731
+    chg = []
+    for c in (out.get("qty_changes") if isinstance(out.get("qty_changes"), list) and known and known.get("quote_items_now") else [])[:50]:
+        if not isinstance(c, dict) or not flat(c.get("product")) or not flat(c.get("words")) or flat(c["words"]) not in flat(text):
+            continue
+        try:
+            n = float(str(c.get("qty")).replace(",", "")) if not isinstance(c.get("qty"), bool) else None
+            n = n if n is not None and 0 < n <= 1e9 else None
+        except (TypeError, ValueError):
+            n = None
+        chg.append({"product": str(c["product"]).strip()[:300], "qty": n, "sure": c.get("sure") is True and n is not None,
+                    "words": str(c["words"]).strip()[:300]})
+    out["qty_changes"] = chg
+    # The answer about a product that is no longer available (25 Dec 2026): the same.
+    ans = []
+    for c in (out.get("swap_answers") if isinstance(out.get("swap_answers"), list) and known and known.get("no_longer_available") else [])[:20]:
+        if isinstance(c, dict) and c.get("answer") in ("swap", "remove", "unclear") and flat(c.get("product")) and flat(c.get("words")) \
+                and flat(c["words"]) in flat(text):
+            try:
+                n = float(str(c.get("qty")).replace(",", "")) if not isinstance(c.get("qty"), bool) else None
+                n = n if n is not None and 0 < n <= 1e9 else None
+            except (TypeError, ValueError):
+                n = None
+            ans.append({"product": str(c["product"]).strip()[:300], "answer": c["answer"], "qty": n, "sure": c.get("sure") is True,
+                        "words": str(c["words"]).strip()[:300]})
+    out["swap_answers"] = ans
     out["is_enquiry"] = out.get("is_enquiry") is True
     out["new_requirement"] = out.get("new_requirement") is True
     out["intent"] = out.get("intent") if out.get("intent") in INTENT_WORDS else (
@@ -1665,7 +1708,7 @@ def on_inbox_email(mb: dict, msg: dict, sender: str, received: datetime, token: 
         follow_ai_agent(tenant_id, r, text, session_id or "", received if session_id else None)
         if record_name and r.get("is_enquiry"):
             r["contact_person"] = record_name      # the same name on the contact, pipeline and Inbox
-        if r.get("quote_answer"):
+        if r.get("quote_answer") or r.get("qty_changes") or r.get("swap_answers"):
             r["is_enquiry"] = True      # "Yes, go ahead, PO 4471" is about the quote, not a new enquiry
         if not r.get("is_enquiry") or r.get("intent") in ("not_enquiry", "auto_reply"):
             _mark(tenant_id, key, "not_enquiry")    # nothing about the email is kept
@@ -1673,7 +1716,7 @@ def on_inbox_email(mb: dict, msg: dict, sender: str, received: datetime, token: 
         ctx = {"email": sender, "name": name if name and "@" not in name else None,
                "inbox_owner": (mb["owner_key"], mb.get("owner_label") or mb.get("email")), "mailbox": mb,
                "text": f"{msg.get('subject') or ''}\n{body}"}
-        if known and r.get("quote_answer"):
+        if known and (r.get("quote_answer") or r.get("qty_changes") or r.get("swap_answers")):
             ctx["lead_id"] = m["lead"]["id"]
         done = act(tenant_id, "email", r, ctx, s)
         if done.get("lead_id"):
@@ -1781,6 +1824,13 @@ def _add_quote_context(tenant_id, lead_id, known: dict):
         q = quote_requests.context_for_lead(tenant_id, lead_id)
         if q:
             known["quotation_sent"] = q
+        now = quote_requests.items_for_lead(tenant_id, lead_id)
+        if now:
+            known["quote_items_now"] = now
+        import quote_unavailable
+        off = quote_unavailable.offers(tenant_id, lead_id)
+        if off:
+            known["no_longer_available"] = off
     except Exception as e:
         print("⚠️ lead_qualify quote context:", e)
 
@@ -1824,6 +1874,18 @@ def _quote_hook_inner(tenant_id, channel, r, done, source_key, buyer_words):
         if not done.get("lead_id") or done.get("error"):
             return
         import quote_requests
+        # The customer answered about a product that is no longer available (25 Dec 2026).
+        if r.get("swap_answers"):
+            import quote_unavailable
+            done["swap"] = quote_unavailable.apply_answers(tenant_id, done["lead_id"], channel, r, source_key)
+            if done["swap"] and not r.get("qty_changes") and not r.get("items"):
+                return
+        # The customer changed how many they want (25 Dec 2026): your AI Agent updates the quotation.
+        qc = quote_requests.read_qty_changes(tenant_id, done["lead_id"], r)
+        if qc:
+            done["qty_change"] = quote_requests.apply_qty_changes(tenant_id, done["lead_id"], channel, r, qc, source_key)
+            if done["qty_change"].get("done"):
+                return
         if r.get("quote_answer"):
             ans = quote_requests.on_answer(tenant_id, done["lead_id"], channel, r, source_key)
             if ans:

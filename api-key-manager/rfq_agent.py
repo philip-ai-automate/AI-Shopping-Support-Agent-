@@ -506,8 +506,19 @@ def refresh_draft(tenant_id: int, qid: int, req: dict) -> None:
                           json.dumps(ln.get("details") or {}, sort_keys=True), float(ln.get("qty") or 0))
         kept = {key(ln): ln for ln in old}
         new_lines = []
+        import quote_quotes as _qq
+        import quote_requests as _qr
+        listed = _qr.products_for(tenant_id, [ln.get("product_id") for ln in req.get("lines") or [] if ln.get("product_id")])
         for ln in req.get("lines") or []:
             k = key(ln)
+            if (listed.get(ln.get("product_id")) or {}).get("tiers") and not ln.get("mto"):
+                # HubSpot price tiers (25 Dec 2026): one product can be on several lines, or on one fixed price
+                mine = [x for x in old if x.get("product_id") == ln["product_id"]]
+                have = sum(float((x.get("fixed") or x).get("qty") or 0) for x in mine)
+                new_lines += mine if mine and have == float(ln.get("qty") or 0) else (
+                    _qq._new_quantity({"lines": mine}, [ln], listed)[0]["lines"] if mine and ln.get("qty") else
+                    _qq._photo_quote_line(ln, listed))
+                continue
             if k in kept:
                 new_lines.append(kept[k])
                 continue

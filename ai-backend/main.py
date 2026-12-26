@@ -929,6 +929,11 @@ def _chat(req: ChatRequest):
     # blocks 4 (listed products) and 7 (made-to-order rules) were (quote_process.py).
     import quote_process as _qp
     _qpart = _qp.for_chat(int(tenant_id), str(session_id))
+    # The customer can't be used in the business's app (26 Dec 2026): their quotation is on hold, no time is given.
+    import customer_hold as _ch
+    _on_hold = bool(_qpart["text"]) and _ch.on(int(tenant_id), str(session_id))
+    if _on_hold:
+        _qpart = {k: _ch.without_time(v) for k, v in _qpart.items()}
     system_prompt += _qpart["text"]
     if not str(session_id).startswith("cw-"):
         from lead_qualify_ai import addon as _lq_addon
@@ -967,7 +972,7 @@ def _chat(req: ChatRequest):
     if _gr_rfq:
         try:
             import rfq_send_ai as _rsa
-            _rsa_turn = _rsa.for_turn(int(tenant_id), str(session_id), req.message or "")
+            _rsa_turn = None if _on_hold else _rsa.for_turn(int(tenant_id), str(session_id), req.message or "")
             if _rsa_turn:
                 _gr_rfq += _rsa_turn["text"]          # added to the instruction after block 15 (below)
                 system_prompt = _rsa.swap(system_prompt)   # "the team checks the quotation" → the AI Agent sends it
@@ -1048,6 +1053,8 @@ def _chat(req: ChatRequest):
             system_prompt = system_prompt + _handoff_block
     except Exception as _hb_err:
         print("⚠️ build_handoff_instruction error:", _hb_err)
+    if _on_hold:
+        system_prompt += _ch.TEXT
     # No product list yet (2026-10-25): the AI told a business's real
     # customers "we don't have HbA1c" only because no products were added.
     try:
@@ -1147,6 +1154,22 @@ def _chat(req: ChatRequest):
             precomputed_embedding=msg_embedding,
         )
 
+    # Products set to Inactive in HubSpot, and prices that depend on the quantity (25 Dec 2026).
+    _tier_note, _told = "", []
+    try:
+        import unavailable as _un
+        _off = _un.find(int(tenant_id), req.message, msg_embedding) if _engines is not None else []
+        if _off:
+            raw_docs = raw_docs + _off
+            if not _gr_on:
+                from search import _format_doc as _fd
+                _engines["info_chunks"] = _engines["info_chunks"] + [_fd(d, 900, int(tenant_id)) for d in _off]
+        _told = _un.told(int(tenant_id), str(session_id))
+        _tier_note = _un.price_note(int(tenant_id), req.message, history, raw_docs) + _un.told_note(_told)
+        system_prompt += _tier_note
+    except Exception as _un_err:
+        print("⚠️ inactive products / price tiers:", _un_err)
+
     # ── No-hallucination guard ───────────────────────────────────────────────
     # A single classification call, made BEFORE the customer-facing reply is
     # generated, decides two things: (1) does this message need real facts
@@ -1172,13 +1195,28 @@ def _chat(req: ChatRequest):
     if _gr_on:
         # RFQ Agent (17 Dec 2026): the business's made-to-order details (choices, sizes, logo…) are its own facts.
         _gr_facts = _gr.Facts(_gr_about, _gr_biz_instruction + (("\n\n" + _gr_lq) if _gr_lq else "")
-                              + (("\n\n" + _gr_rfq) if _gr_rfq else ""),
+                              + (("\n\n" + _gr_rfq) if _gr_rfq else "") + _tier_note,
                               raw_docs, tenant.get("selling_currency") or "")
         if _gr_rfq:
             # RFQ Agent: the made-to-order product this chat is about, even when search missed it
             _gr_facts.add_products(_rfqn.docs(int(tenant_id), str(session_id), req.message or ""))
         _gr_req, _gr_rel, _gr_items, classify_usage = _gr.understand(req.message, history, raw_docs, _gr_facts)
-        _gr_statuses = _gr.verify(_gr_items, _gr_facts, int(tenant_id), _gr_rel)
+        _gr_statuses = _gr.verify(_gr_items, _gr_facts, int(tenant_id), _gr_rel, req.message or "")
+        if _on_hold:
+            _gr_statuses = _ch.without_when(_gr_statuses)
+            _gr_facts.on_hold = True      # "the team will review it": the owner's wording, not a hand-over
+        if _photo_mode:                  # the photo note says it
+            _gr_statuses = [s for s in _gr_statuses if s["status"] != "inactive"]
+        if _told:                        # they were told already, and what they were offered
+            _gr_statuses = _un.without_told(_gr_statuses, _told)
+        for _s in _gr_statuses:
+            if _s["status"] == "inactive":
+                try:
+                    _close = _un.close_matches(int(tenant_id), _s["title"])
+                    _gr_facts.add_products([o["doc"] for o in _close])
+                    _s["options"] = [{"name": o["name"], "price": o["price"]} for o in _close]
+                except Exception as _cm_err:
+                    print("⚠️ close matches:", _cm_err); _s["options"] = []
         if _photo_mode:
             # Image to Quotation (13 Dec 2026): what the photo reading found is checked
             # against the business's own products too, and is what the reply may say.

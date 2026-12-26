@@ -2,6 +2,7 @@
 {% from "portal/_phone_box.html" import phone_box, phone_flag with context %}
 {% from "portal/_address_box.html" import emails_cell, other_emails_box, address_box, location_cell, address_filters with context %}
 {% from "portal/_biz_fields.html" import biz_inputs, biz_filters with context %}
+{% from "portal/_app_details.html" import app_ui, app_pill %}
 {% block title %}Contacts — PhiXtra Portal{% endblock %}
 
 {% block head %}
@@ -382,6 +383,7 @@
    staff_can_open() reads the same route labels the save routes enforce. #}
 {% set can_add_contact    = staff_can_open('portal.whatsapp_contacts_add') %}
 {% set can_edit_contact   = staff_can_open('portal.whatsapp_contacts_edit') %}
+{{ app_ui() }}
 {% set can_delete_contact = staff_can_open('portal.whatsapp_contacts_delete') %}
 {% set can_add_company    = staff_can_open('portal.crm_companies_add') %}
 {% set can_bulk = can_edit_contact or can_delete_contact %}
@@ -741,6 +743,7 @@
                 <label class="col-picker-item"><input type="checkbox" data-col-toggle="phone" checked>Phone Number</label>
                 <label class="col-picker-item"><input type="checkbox" data-col-toggle="whatsapp" checked>WhatsApp Number</label>
                 <label class="col-picker-item"><input type="checkbox" data-col-toggle="email" checked>Email</label>
+                {% if app_col %}<label class="col-picker-item"><input type="checkbox" data-col-toggle="details_from" checked>Details from</label>{% endif %}
                 <label class="col-picker-item"><input type="checkbox" data-col-toggle="status" checked>Status</label>
                 <label class="col-picker-item"><input type="checkbox" data-col-toggle="tags" checked>Labels</label>
                 <label class="col-picker-item"><input type="checkbox" data-col-toggle="stage" checked>Stage</label>
@@ -783,6 +786,7 @@
                 <th data-col="phone">Phone Number</th>
                 <th data-col="whatsapp">WhatsApp Number</th>
                 <th data-col="email">Email</th>
+                {% if app_col %}<th data-col="details_from"><span tabindex="0" style="cursor:help" data-adtip="Where this customer's details are kept. A customer removed in the app is labelled here with the app's own word.">Details from</span></th>{% endif %}
                 <th data-col="status">Status</th>
                 <th data-col="tags">Labels</th>
                 <th data-col="stage">Stage</th>
@@ -852,6 +856,8 @@
                   {% endif %}
                 </td>
                 <td data-col="email" style="font-size:12px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ emails_cell(c.email, c.other_emails) }}</td>
+                {% set _av = app_views[c.id] %}
+                {% if app_col %}<td data-m="Details from" data-col="details_from">{{ app_pill(_av) }}</td>{% endif %}
                 <td data-m="Status" data-col="status">
                   <span class="status-badge badge-{{ c.status or 'lead' }}">
                     <span class="status-dot"></span>{{ c.status|contact_status }}
@@ -905,10 +911,11 @@
                       <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
                     </button>
                   </form>
+                  {% if _av.locked %}<a class="icon-btn" title="Edit contact" href="{{ url_for('portal.whatsapp_contact_detail', contact_id=c.id) }}?edit=1"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></a>{% else %}
                   <button type="button" class="icon-btn" title="Edit contact"
                           onclick="openEdit({{ c.id }}, '{{ (c.display_name or '')|replace("'","\\'")|replace('"','\\"') }}', '{{ (c.notes or '')|replace("'","\\'")|replace('"','\\"')|replace('\n',' ') }}', '{{ c.status or 'lead' }}', '{{ (c.tags_list or [])|join(',') }}', '{{ (c.email or '')|replace("'","\\'") }}', '{{ (c.personalization_note or '')|replace("'","\\'")|replace('"','\\"')|replace('\n',' ') }}', {{ c.company_id or 'null' }}, '{{ (c.contact_person or '')|replace("'","\\'")|replace('"','\\"') }}', '{{ c.phone or '' }}', '{{ c.whatsapp_number or '' }}', {{ dict(addr_street=c.addr_street or '', addr_city=c.addr_city or '', addr_state=c.addr_state or '', addr_country=c.addr_country or '', addr_postcode=c.addr_postcode or '')|tojson|forceescape }}, {{ (c.other_emails or '')|tojson|forceescape }}, {{ (c.business_category or '')|tojson|forceescape }}, {{ (c.employees or '')|tojson|forceescape }})">
                     <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                  </button>
+                  </button>{% endif %}
                   {% endif %}
                   {% if can_delete_contact %}
                   <form method="POST"

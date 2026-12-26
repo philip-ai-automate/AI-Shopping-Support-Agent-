@@ -197,6 +197,7 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
             # a new version starts without its message, marks or "start again" copy.
             data.pop("ai_draft", None)
             data.pop("approval", None)   # a new version needs its own approval
+            data.pop("price_changes", None)
             for ln in data.get("lines") or []:
                 for k in ("ai", "ai_suggest", "ai_suggest_why"):
                     ln.pop(k, None)
@@ -228,11 +229,9 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
                                   "mto": True, "details": ln.get("details") or {},
                                   **({"price_by": "rules"} if rp is not None else {})})
                     continue
-                lines.append(dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
-                              "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "",
-                              "list_price": float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None,
-                              "price": float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None,
-                              "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln)))
+                lines += priced(dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
+                              "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": None, "price": None,
+                              "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln)), p)
             cur.execute("""SELECT data->'tax' AS tax FROM quotations WHERE tenant_id=%s AND status='sent'
                             ORDER BY sent_at DESC LIMIT 1""", (tenant_id,))
             last = cur.fetchone()
@@ -258,9 +257,13 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
         qid = cur.fetchone()["id"]
         qr._event(cur, req["id"], f"Quotation {number}{' v%d' % version if version > 1 else ''} started", actor["label"])
         conn.commit()
-        return qid
     finally:
         cur.close(); conn.close()
+    try:
+        follow_prices(tenant_id, qid)       # a new version starts from the prices sent before
+    except Exception as e:
+        print(f"⚠️ quotation {qid} HubSpot prices:", e)
+    return qid
 
 
 def quotation_note(ln: dict) -> str:
@@ -280,6 +283,32 @@ def quotation_note(ln: dict) -> str:
 
 PHOTO_NOTE_START = ("Based on:", "Team to confirm", "On hold:", "Not found in the range", "None of the options fits",
                     "Option A:", "Option B:", "Quote both:")
+
+
+def priced(ln: dict, p) -> list:
+    """A new quotation line with the business's price. HubSpot price tiers (25 Dec 2026): the price is
+    the one for the quantity; graduated becomes one line for each tier the quantity reaches.
+    Stairstep (one fixed price for the whole range) is one line: the quantity in its name, 1 × the price."""
+    if ln.get("fixed"):          # a line that was a fixed price before: back to what was asked for
+        ln = dict(ln, qty=ln["fixed"].get("qty"), unit=ln["fixed"].get("unit") or "")
+    ln = {k: v for k, v in ln.items() if k not in ("fixed", "tier")}
+    t = (p or {}).get("tiers")
+    if t and t["model"] == "stairstep":
+        import price_tiers
+        ps = price_tiers.parts(t, ln.get("qty"))
+        if ps:
+            q, unit = ps[0]["qty"], ln.get("unit") or ""
+            n = f"{int(q):,}" if q == int(q) else f"{q:,}"
+            return [dict(ln, name=f"{ln['name']}, {n}" + (f" {unit}" if unit else ""), qty=1, unit="",
+                         list_price=ps[0]["price"], price=ps[0]["price"], fixed={"qty": q, "unit": unit})]
+    if t and t["model"] == "graduated":
+        import price_tiers
+        ps = price_tiers.parts(t, ln.get("qty"))
+        if len(ps) > 1:
+            return [dict(ln, qty=x["qty"], list_price=x["price"], price=x["price"], **({"tier": x["i"]} if x["i"] else {}))
+                    for x in ps]
+    price = qr.list_price(p, ln.get("qty"))
+    return [dict(ln, list_price=price, price=price)]
 
 
 def photo_note(note) -> bool:
@@ -317,10 +346,10 @@ def replace_line(tenant_id: int, request_id: int, old_name: str, new: dict) -> b
             if not ln.get("product_id") and (ln.get("name") == old_name or (
                     ln.get("fit") == "team" and new.get("n") is not None and ln.get("photo_n") == new.get("n"))):
                 p = qr.products_for(tenant_id, [new.get("product_id")]).get(new.get("product_id")) if new.get("product_id") else None
-                price = float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None
-                d["lines"][i] = dict({k: v for k, v in ln.items() if k not in ("ai", "ai_suggest", "ai_suggest_why")},
-                                     product_id=new.get("product_id"), name=new["name"], code=(p or {}).get("sku") or "",
-                                     list_price=price, price=price, note=quotation_note(new), **photo_keys(new))
+                d["lines"][i:i + 1] = priced(
+                    dict({k: v for k, v in ln.items() if k not in ("ai", "ai_suggest", "ai_suggest_why")},
+                         product_id=new.get("product_id"), name=new["name"], code=(p or {}).get("sku") or "",
+                         note=quotation_note(new), **photo_keys(new)), p)
                 hit = True
                 break
         if hit:
@@ -333,16 +362,300 @@ def replace_line(tenant_id: int, request_id: int, old_name: str, new: dict) -> b
         cur.close(); conn.close()
 
 
+def _new_quantity(d: dict, req_lines: list, products: dict) -> tuple:
+    """(data, [names changed], [names that couldn't be], [names whose typed price was replaced]): the lines of
+    these request lines at their new quantity. A price a person typed stays, except where one price can't be
+    carried over (a fixed price for a range, or one price per tier): then it's the business's own price."""
+    import rfq_agent
+    d = json.loads(json.dumps(d))
+    done, missed, replaced = [], [], []
+    num = lambda v: None if v in (None, "") else round(float(v), 10)   # noqa: E731
+    for rl in req_lines:
+        pid, nm = rl.get("product_id"), (rl.get("name") or "").strip().lower()
+        olds = [x for x in d.get("lines") or [] if (x.get("product_id") == pid if pid else
+                                                    not x.get("product_id") and (x.get("name") or "").strip().lower() == nm)]
+        if not olds or (len(olds) > 1 and not any(x.get("tier") for x in olds)):
+            missed.append(rl["name"])
+            continue
+        o, p = olds[0], products.get(pid)
+        if rl.get("mto"):
+            rp = rl.get("price") if rl.get("price_by") == "rules" else None
+            news = [{**{k: v for k, v in o.items() if k not in ("price_by", "ai")}, "qty": rl["qty"], "list_price": rp, "price": rp,
+                     **({"price_by": "rules"} if rp is not None else {})}]
+        elif not p or o.get("variant_id"):
+            news = [dict(o, qty=rl["qty"])]              # Shopify variants: refreshed after this
+        else:
+            typed = any(num(x.get("price")) != num(x.get("list_price")) for x in olds)
+            base = {k: v for k, v in o.items() if k not in ("ai", "qty_fixed", "fixed", "tier")}
+            if o.get("fixed"):
+                base.update(name=p["name"], unit=o["fixed"].get("unit") or "")
+            news = priced(dict(base, qty=rl["qty"]), p)
+            if typed and len(olds) == 1 and len(news) == 1 and not o.get("fixed") and not news[0].get("fixed"):
+                news[0]["price"] = o.get("price")
+                if o.get("ai"):
+                    news[0]["ai"] = o["ai"]
+            elif typed:
+                replaced.append(rl["name"])
+        at = next(i for i, x in enumerate(d["lines"]) if x is o)
+        d["lines"] = [x for x in d["lines"] if not any(x is y for y in olds)]
+        d["lines"][at:at] = news
+        done.append(rl["name"])
+    return d, done, missed, replaced
+
+
+def change_quantities(tenant_id: int, request_id: int, keys: list, actor: dict) -> dict:
+    """The customer changed how many they want (25 Dec 2026). The draft quotation gets the request's new
+    quantity; when the quotation was already sent, a new version does. The earlier approval no longer
+    counts (the caller asks again). Returns {qid, changed, new_version}."""
+    req = qr.get(tenant_id, request_id)
+    rows = [ln for ln in req["lines"] if qr._line_id(ln) in keys and ln.get("qty")]
+    products = qr.products_for(tenant_id, [ln.get("product_id") for ln in rows if ln.get("product_id")])
+    has_draft = next((x for x in for_request(tenant_id, request_id) if x["status"] == "draft"), None)
+    if not has_draft:
+        last = for_request(tenant_id, request_id)[0]
+        if not _new_quantity(get(tenant_id, last["id"])["data"], rows, products)[1]:
+            qr._qty_event(tenant_id, request_id, "Your AI Agent couldn't find " + ", ".join(ln["name"] for ln in rows)
+                          + " on the quotation, so no new version was made. Please make it.")
+            return {"qid": None, "changed": False, "new_version": False}
+    qid = has_draft["id"] if has_draft else start(tenant_id, req, actor)
+    conn, cur = _db()
+    try:
+        cur.execute("SELECT id, request_id, number, version, data, currency, sent_at, created_at FROM quotations "
+                    "WHERE id=%s AND status='draft' FOR UPDATE", (qid,))
+        q = cur.fetchone()
+        if not q:
+            conn.commit()
+            return {"qid": None, "changed": False, "new_version": False}
+        d, done, missed, replaced = _new_quantity(q["data"], rows, products)
+        if done:
+            if any(ln.get("mto") for ln in rows):
+                import rfq_agent
+                d["charges"] = [c for c in d.get("charges") or [] if not c.get("rules")] + rfq_agent.rules_charges(req["lines"])
+                told = rfq_agent.rules_told(req["lines"])
+                d.pop("rules_total", None)
+                if told is not None:
+                    d["rules_total"] = told
+            d.pop("approval", None)
+            d.pop("ai_draft", None)      # its message may name the old total: the standard one is used
+            total = to_doc(tenant_id, {**q, "data": d}, qd.get(tenant_id), req={})["total"]
+            cur.execute("UPDATE quotations SET data=%s, total=%s, updated_at=NOW() WHERE id=%s", (psycopg2.extras.Json(d), total, qid))
+            qr._event(cur, request_id, "Your AI Agent " + ("updated the draft quotation" if has_draft else
+                      f"made version {q['version']} of the quotation") + " with the new quantity: " + ", ".join(done), actor["label"])
+        for names, words in ((missed, "couldn't find one clear line on the quotation for {}. Please change the quantity there."),
+                             (replaced, "put your own list price back on {}, because the price typed before was for the old quantity.")):
+            if names:
+                qr._event(cur, request_id, "Your AI Agent " + words.format(", ".join(names)), actor["label"])
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    if done and (d.get("shopify_site") or {}).get("location_id"):
+        refresh_shopify(tenant_id, qid)        # their own Shopify price for the new quantity
+    return {"qid": qid, "changed": bool(done), "new_version": not has_draft}
+
+
+# ── the price changes in HubSpot while a quotation is waiting (25 Dec 2026) ──
+# "Open drafts show 'price changed' for staff to accept." The draft gets the new price straight away and
+# can't be approved or sent until someone accepts it. A price staff typed (or one this buyer accepted
+# before) stays: then the page only says that HubSpot's price changed. Sent quotations are never touched.
+# data["hs_prices"]      {product id: its HubSpot price(s) when the lines were last priced}
+# data["price_changes"]  [{"pid", "name", "qty", "was", "now", "kind": new | own | none}]
+
+def _n10(v):
+    return None if v in (None, "") else round(float(v), 10)
+
+
+def _price_words(lines: list, cur) -> str:
+    if any(_n10(x.get("list_price")) is None for x in lines):
+        return ""
+    m = lambda x: qr.unit_money(x["list_price"], cur)   # noqa: E731
+    if len(lines) > 1:
+        return ", ".join(f"{float(x.get('qty') or 0):g} at {m(x)}" for x in lines)
+    return m(lines[0])
+
+
+def _new_prices(d: dict, products: dict, cur) -> bool:
+    """Bring the HubSpot lines of a draft's data to the prices in products. True = a price changed."""
+    seen, notes, moved = dict(d.get("hs_prices") or {}), list(d.get("price_changes") or []), False
+    for pid, p in products.items():
+        mine = [x for x in d.get("lines") or [] if x.get("product_id") == pid and not x.get("mto") and not x.get("variant_id")]
+        if not mine or (p.get("currency") and cur and p["currency"].upper() != cur.upper()):
+            continue
+        t = p.get("tiers")
+        now = {"p": None if p.get("price_on_request") or p.get("price") is None else str(_n10(p["price"])), "t": t}
+        old, seen[pid] = seen.get(pid), now
+        if old == now:
+            continue
+        for unit in ([mine] if any(x.get("tier") for x in mine) else [[x] for x in mine]):
+            o = unit[0]
+            if not old:            # not known what the price was then: only the lines can tell
+                if all(_n10(x.get("list_price")) is None for x in unit):
+                    continue
+                if t and t["model"] == "graduated" and all(
+                        (x.get("tier") or 0) < len(t["tiers"]) and _n10(x.get("list_price")) == _n10(t["tiers"][x.get("tier") or 0][2])
+                        for x in unit):
+                    continue
+            qty = o["fixed"].get("qty") if o.get("fixed") else sum(float(x.get("qty") or 0) for x in unit)
+            base = {k: v for k, v in o.items() if k not in ("tier", "fixed", "ai", "qty_fixed")}
+            if o.get("fixed"):
+                base.update(name=p["name"], unit=o["fixed"].get("unit") or "")
+            new = priced(dict(base, qty=qty), p)
+            shape = lambda ls: [(_n10(x.get("qty")), bool(x.get("fixed"))) for x in ls]   # noqa: E731
+            same = shape(new) == shape(unit)
+            if same and [_n10(x["list_price"]) for x in new] == [_n10(x.get("list_price")) for x in unit]:
+                continue           # this quantity's price is the same
+            was, words = _price_words(unit, cur), _price_words(new, cur)
+            typed = any(_n10(x.get("price")) != _n10(x.get("list_price")) for x in unit)
+            own = typed or (not same and len({_n10(x.get("disc")) or 0 for x in unit}) > 1)
+            if same:
+                for x, y in zip(unit, new):
+                    if not own:
+                        x["price"] = y["price"]
+                    elif isinstance((x.get("ai") or {}).get("price"), dict):
+                        x["ai"]["price"]["was"] = y["list_price"]
+                    x["list_price"] = y["list_price"]
+            elif not own:
+                at = next(i for i, x in enumerate(d["lines"]) if x is o)
+                d["lines"] = [x for x in d["lines"] if not any(x is y for y in unit)]
+                d["lines"][at:at] = new
+            moved = True
+            key = (pid, _n10(qty))
+            before = next((e for e in notes if (e["pid"], _n10(e["qty"])) == key), None)
+            notes = [e for e in notes if e is not before]
+            was = before["was"] if before else was
+            if was != words:       # back at the price it had: nothing to accept
+                notes.append({"pid": pid, "name": p["name"], "qty": _n10(qty), "was": was, "now": words, "tiered": bool(t),
+                              "kind": "own" if own else "new" if words else "none"})
+    d["hs_prices"], d["price_changes"] = {k: v for k, v in seen.items() if any(x.get("product_id") == k for x in d.get("lines") or [])}, notes
+    if not notes:
+        d.pop("price_changes")
+    return moved
+
+
+def follow_prices(tenant_id: int, qid: int = None) -> int:
+    """The waiting drafts (or this one) get HubSpot's price of now. Returns how many changed."""
+    import hubspot_link as _H
+    import price_tiers
+    conn, cur = _db()
+    n, changed = 0, []
+    try:
+        if _H.product_prefix(cur, tenant_id) != "hubspot:":
+            conn.commit()
+            return 0
+        cur.execute("SELECT id FROM quotations WHERE tenant_id=%s AND status='draft'" + (" AND id=%s" if qid else ""),
+                    (tenant_id,) + ((qid,) if qid else ()))
+        for one in [x["id"] for x in cur.fetchall()]:
+            cur.execute("""SELECT id, request_id, number, version, data, currency, sent_at, created_at FROM quotations
+                            WHERE id=%s AND status='draft' FOR UPDATE""", (one,))
+            q = cur.fetchone()
+            ids = list({x["product_id"] for x in (q or {"data": {}})["data"].get("lines") or [] if x.get("product_id")})
+            if ids:
+                cur.execute("""SELECT id::text AS id, name, price, currency, price_on_request, attributes FROM products
+                                WHERE tenant_id=%s AND id::text = ANY(%s) AND is_active AND source_ref LIKE 'hubspot:%%'""",
+                            (tenant_id, ids))
+                ps = {x["id"]: {**x, "tiers": price_tiers.of(x)} for x in cur.fetchall()}
+                d = json.loads(json.dumps(q["data"]))
+                moved = _new_prices(d, ps, q["currency"])
+                if moved:
+                    if (d.get("ai_draft") or {}).get("cover"):
+                        d["ai_draft"]["cover"] = None        # it may name the old total: the standard message is used
+                    total = to_doc(tenant_id, {**q, "data": d}, qd.get(tenant_id), req={})["total"]
+                    cur.execute("UPDATE quotations SET data=%s, total=%s, updated_at=NOW() WHERE id=%s",
+                                (psycopg2.extras.Json(d), total, one))
+                    n += 1
+                    changed.append(one)
+                elif d != q["data"]:
+                    cur.execute("UPDATE quotations SET data=%s WHERE id=%s", (psycopg2.extras.Json(d), one))
+            conn.commit()
+        return n
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cur.close(); conn.close()
+        if changed:
+            _H.draft_saved(tenant_id, changed)      # the draft quotes in HubSpot show the new price too (26 Dec 2026)
+
+
+def not_available(tenant_id: int, q: dict) -> list:
+    """[(name, "is now Inactive in HubSpot")]: products on this quotation that are no longer available, wherever
+    the business's products come from (quote_unavailable.py)."""
+    import quote_unavailable
+    return [(g["name"], g["words"]) for g in quote_unavailable.gone(tenant_id, (q.get("data") or {}).get("lines"))]
+
+
+def last_check(tenant_id: int, qid: int) -> str:
+    """Staff pressed Approve (25 Dec 2026): HubSpot is asked once more for the products on this quotation.
+    "" = it may go, also when HubSpot doesn't answer (staff already approved it); else why it wasn't sent."""
+    q = get(tenant_id, qid)
+    if not q or q["status"] != "draft":
+        return ""
+    if q.get("request_id"):                      # the customer too (26 Dec 2026): archived or blocked there since = on hold
+        import customer_sync as CS
+        if CS.look(tenant_id, qr.get(tenant_id, q["request_id"]) or {"id": q["request_id"]}):
+            return "Not sent: " + (CS.hold(tenant_id, q["request_id"]) or {}).get("text", "the quotation is on hold.")
+    ids = list({x["product_id"] for x in q["data"].get("lines") or [] if x.get("product_id")})
+    try:
+        import hubspot_mirror
+        if ids:
+            hubspot_mirror.ask_now(tenant_id, ids)
+    except Exception as e:
+        print(f"⚠️ quotation {qid} last HubSpot check:", e)
+    follow_prices(tenant_id, qid)
+    q = get(tenant_id, qid)
+    off = not_available(tenant_id, q)
+    if off:
+        return "Not sent: " + "; ".join(f"{n} {w}" for n, w in off) + "."
+    if any(e["kind"] == "new" for e in price_changes(q)):
+        return "Not sent: the price changed in HubSpot. Check the new price, accept it and approve again."
+    return ""
+
+
+def price_changes(q: dict) -> list:
+    """The price changes to show on a draft. kind "new" must be accepted; once staff type their own price
+    on the line, it is theirs ("own") and nothing is left to accept."""
+    if q.get("status") != "draft":
+        return []
+    out = []
+    for e in (q.get("data") or {}).get("price_changes") or []:
+        ls = [x for x in q["data"].get("lines") or [] if x.get("product_id") == e["pid"] and not x.get("mto")]
+        if ls:
+            listed = any(_n10(x.get("price")) == _n10(x.get("list_price")) for x in ls)
+            out.append(dict(e, kind="own" if e["kind"] in ("new", "none") and not listed else e["kind"]))
+    return out
+
+
+def accept_prices(tenant_id: int, qid: int, seen: list, actor: dict) -> tuple:
+    """Staff press "Accept the new price". seen = the changes that were on their screen."""
+    key = lambda es: sorted((e["pid"], str(e["qty"]), e["now"]) for e in es if e["kind"] == "new")   # noqa: E731
+    conn, cur = _db()
+    try:
+        cur.execute("SELECT request_id, status, data FROM quotations WHERE id=%s AND tenant_id=%s FOR UPDATE", (qid, tenant_id))
+        q = cur.fetchone()
+        mine = price_changes(q) if q else []
+        if not key(mine):
+            return False, "There is no new price to accept."
+        if key(mine) != key(seen):
+            return False, "The price changed again in HubSpot. Check it and accept it again."
+        d = dict(q["data"])
+        d.pop("price_changes", None)
+        cur.execute("UPDATE quotations SET data=%s, updated_at=NOW() WHERE id=%s", (psycopg2.extras.Json(d), qid))
+        qr._event(cur, q["request_id"], "New HubSpot price accepted: " + "; ".join(
+            f"{e['name']}, {e['was'] or 'no price'} before, now {e['now']}" for e in mine if e["kind"] == "new"), actor["label"])
+        conn.commit()
+        return True, "New price accepted."
+    finally:
+        conn.rollback(); cur.close(); conn.close()
+
+
 HELD_WORDS = "we'll add this once you confirm the"
 
 
-def _photo_quote_line(ln: dict, products: dict) -> dict:
-    """A quote request line from the customer's photos as a quotation line (as start() makes it)."""
+def _photo_quote_line(ln: dict, products: dict) -> list:
+    """A quote request line from the customer's photos as quotation line(s) (as start() makes them)."""
     p = products.get(ln.get("product_id"))
-    price = float(p["price"]) if p and p.get("price") is not None and not p.get("price_on_request") else None
-    return dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
-                 "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": price, "price": price,
-                 "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln))
+    return priced(dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
+                 "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": None, "price": None,
+                 "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln)), p)
 
 
 def _apply_photo_lines(d: dict, req_lines: list, products: dict) -> dict:
@@ -362,7 +675,8 @@ def _apply_photo_lines(d: dict, req_lines: list, products: dict) -> dict:
             continue
         if not ln.get("fit") or ln.get("mto"):
             continue                          # not from the photos: the draft already has it as made
-        new = _photo_quote_line(ln, products)
+        news = _photo_quote_line(ln, products)
+        new = news[0]
         if n is not None and new.get("option"):   # Option A / B: both lines stand for one item
             same = lambda x: x.get("photo_n") == n and x.get("option") in (new["option"], None)   # noqa: E731
         elif n is not None:                   # one photo item = its own line(s), even if two items are one product
@@ -371,7 +685,8 @@ def _apply_photo_lines(d: dict, req_lines: list, products: dict) -> dict:
             same = lambda x: ((x.get("product_id") and x.get("product_id") == new.get("product_id"))   # noqa: E731
                               or (not x.get("product_id") and (x.get("name") or "").strip().lower() == new["name"].strip().lower()))
         old = [x for x in lines if same(x)]
-        if (len(old) == 1 and old[0].get("product_id") == new.get("product_id")
+        if ((len(old) == 1 or any(x.get("tier") for x in old))          # tier: one product on its price tiers' lines
+                and all(x.get("product_id") == new.get("product_id") for x in old)
                 and (old[0].get("option") or "") == (new.get("option") or "")):
             continue                          # already there: keep the approver's own changes (qty, price, discount)
         if not new.get("option") and n is not None:
@@ -380,7 +695,8 @@ def _apply_photo_lines(d: dict, req_lines: list, products: dict) -> dict:
             same = lambda x: same_n(x) or (x.get("photo_n") == n and x.get("option"))   # noqa: E731
         first = lines.index(old[0]) if old else len(lines)
         lines = [x for x in lines if not same(x)]
-        lines.insert(min(first, len(lines)), new)
+        at = min(first, len(lines))
+        lines[at:at] = news
     d["lines"] = lines
     note = [x for x in str(d.get("note") or "").split("\n")
             if not (HELD_WORDS in x and re.match(r"Item (\d+) \(", x) and int(re.match(r"Item (\d+) \(", x).group(1)) not in held)]
@@ -494,6 +810,11 @@ def clean_form(raw: dict) -> dict:
                              "qty_fixed": re.sub(r"\s+", " ", str(ln.get("qty_fixed") or "")).strip()[:200]})
         _keep_ai_line(ln, out["lines"][-1])
         out["lines"][-1].update(photo_keys(ln))
+        if out["lines"][-1]["product_id"] and str(ln.get("tier") or "").isdigit():
+            out["lines"][-1]["tier"] = int(ln["tier"])      # which of its price tiers this line is
+        if out["lines"][-1]["product_id"] and isinstance(ln.get("fixed"), dict) and _num(ln["fixed"].get("qty"), 0, 1e9):
+            out["lines"][-1]["fixed"] = {"qty": _num(ln["fixed"]["qty"], 0, 1e9),     # one fixed price for this many
+                                         "unit": re.sub(r"\s+", " ", str(ln["fixed"].get("unit") or "")).strip()[:40]}
         if ln.get("mto") is True:
             # RFQ Agent (17 Dec 2026): the customer's details stay on the line (and in its longer note)
             det = ln.get("details") if isinstance(ln.get("details"), dict) else {}
@@ -562,6 +883,12 @@ def save(tenant_id: int, qid: int, raw: dict, actor: dict) -> tuple:
         d["approval"] = q["data"]["approval"]
     if q["data"].get("rules_total") is not None:
         d["rules_total"] = q["data"]["rules_total"]   # what the price rules gave (the chat price)
+    if q["data"].get("price_changes"):
+        d["price_changes"] = q["data"]["price_changes"]
+    # The HubSpot prices this page was opened with: when they changed since, follow_prices sees it.
+    hs = raw.get("hs_prices") if isinstance(raw.get("hs_prices"), dict) else q["data"].get("hs_prices")
+    if hs:
+        d["hs_prices"] = hs
     keep_shopify(q["data"], d)
     _fill_new_shopify_lines(tenant_id, q, d)
     doc = to_doc(tenant_id, {**q, "data": d}, qd.get(tenant_id))
@@ -573,6 +900,7 @@ def save(tenant_id: int, qid: int, raw: dict, actor: dict) -> tuple:
         conn.commit()
     finally:
         cur.close(); conn.close()
+    follow_prices(tenant_id, qid)
     return True, "Saved."
 
 
@@ -604,7 +932,7 @@ def latest_sent(tenant_id: int, request_id: int):
 
 
 def _line_key(ln) -> str:
-    return ln.get("product_id") or (ln.get("name") or "").strip().lower()
+    return (ln.get("product_id") or (ln.get("name") or "").strip().lower()) + (f"#{ln['tier']}" if ln.get("tier") else "")
 
 
 def changes_from_last(tenant_id: int, q: dict) -> dict:
@@ -828,12 +1156,30 @@ def checks(tenant_id: int, q: dict, req: dict) -> list:
     not the AI's guesses: nothing here ever changes a price."""
     d = q["data"]
     out = []
+    if req.get("id") and q.get("status") == "draft":
+        import customer_sync as CS
+        h = CS.hold(tenant_id, req["id"])
+        if h:
+            out.append(("bad", h["text"]))
+    # No longer available (25 Dec 2026): on the quotation it blocks; only on the request it isn't asked for any more.
+    import quote_unavailable as _un
+    gone = _un.gone(tenant_id, (d.get("lines") or []) + (req.get("lines") or []))
+    on = {str(ln.get("product_id")) for ln in d.get("lines") or []}
+    off = {g["pid"] for g in gone if g["pid"] not in on}
+    if len(gone) > len(off):
+        out.append(("bad", "No longer available: " + ", ".join(g["name"] for g in gone if g["pid"] in on)))
     asked = {}
     for ln in req.get("lines") or []:
-        if ln.get("fit") in ("held", "team"):
+        if ln.get("fit") in ("held", "team") or str(ln.get("product_id")) in off:
             continue        # phase 5: on hold stays off the quotation; team-to-confirm has its own check below
         asked[(ln.get("product_id") or ln["name"].lower())] = (ln["name"], ln.get("qty"), bool(ln.get("product_id")))
-    have = {(ln.get("product_id") or ln["name"].lower()): ln for ln in d["lines"]}
+    have = {}
+    for ln in d["lines"]:
+        k = ln.get("product_id") or ln["name"].lower()
+        if ln.get("fixed"):          # one fixed price: how many it is for, not the 1
+            ln = dict(ln, qty=ln["fixed"].get("qty"))
+        # Graduated price tiers: one product on several lines, so their quantities belong together.
+        have[k] = dict(ln, qty=(have[k].get("qty") or 0) + (ln.get("qty") or 0)) if k in have and ln.get("tier") else ln
     # A requested product (picked from the list) that's missing blocks sending.
     # A typed line in the buyer's own words ("snowboards") only warns: the
     # quotation may cover it with the real products (5 Nov 2026).
@@ -865,6 +1211,9 @@ def checks(tenant_id: int, q: dict, req: dict) -> list:
     unpriced = [ln["name"] for ln in d["lines"] if ln.get("price") in (None, "")
                 and not (ln.get("ai_suggest") and not ln.get("product_id"))]   # "Choose a product" covers those
     out.append(("bad", "No price yet: " + ", ".join(unpriced)) if unpriced else ("ok", "Every line has a price"))
+    new = [e["name"] for e in price_changes({"status": "draft", **q}) if e["kind"] == "new"]
+    if new:
+        out.append(("bad", "Accept the new HubSpot price: " + ", ".join(dict.fromkeys(new))))
     zero = [ln["name"] for ln in d["lines"] if ln.get("price") == 0]
     if zero:
         out.append(("warn", "Price is 0: " + ", ".join(zero)))
@@ -1072,8 +1421,13 @@ def wa_ready(tenant_id: int, phone: str) -> tuple:
         cur.close(); conn.close()
 
 
-def send(tenant_id: int, qid: int, via: str, to: str, subject: str, message: str, actor: dict) -> tuple:
-    """Make the PDF, send it, mark the quotation sent and the request Quote sent."""
+def send(tenant_id: int, qid: int, via: str, to: str, subject: str, message: str, actor: dict, checked: bool = False) -> tuple:
+    """Make the PDF, send it, mark the quotation sent and the request Quote sent.
+    checked = the last HubSpot check was just done."""
+    if not checked:
+        why = last_check(tenant_id, qid)
+        if why:
+            return False, why
     q = get(tenant_id, qid)
     if not q or q["status"] != "draft":
         return False, "Only a draft quotation can be sent."

@@ -8,6 +8,7 @@
 {% set _fx_lead = {'leadId': lead.id, 'name': lead.customer_name, 'open': lead_open, 'canClose': lead_open, 'hasEmail': (lead.email and true) or false, 'opp': (lead.is_opportunity and true) or false} %}
 {# 27 Nov 2026: an opportunity's tag says how it ended once it's closed (Won opportunity / Lost opportunity). #}
 {% set _opp_word = {'won': 'Won opportunity', 'lost': 'Lost opportunity', 'dropped': 'Closed opportunity'}.get(lead.outcome, 'Opportunity') %}
+{% from "portal/_app_details.html" import app_ui %}
 {% block title %}{{ lead.customer_name }} — {{ _opp_word if lead.is_opportunity else 'Lead' }} — PhiXtra Portal{% endblock %}
 
 {% block head %}
@@ -756,7 +757,7 @@
            {% if c.can_fill %}tabindex="0" role="button" aria-label="Edit {{ c.name }}" onclick="ColumnUI.editCell(this)" onkeydown="if(event.key==='Enter')ColumnUI.editCell(this)"{% endif %}><span class="cc-val">{{ cc_value(c, v) }}</span></div></div>
     {% endfor %}
     <div><div class="lc-field-label">Address{% if company %} <span style="font-weight:400;text-transform:none;letter-spacing:0">(company's)</span>{% endif %}</div>
-      <div class="lc-field-value">{% if has_address(lead) %}{{ location_text(lead, with_street=True) }}{% if lead.addr_postcode %} · {{ lead.addr_postcode }}{% endif %}{% else %}{{ location_cell(lead) }}{% endif %}</div>
+      <div class="lc-field-value">{% if has_address(lead) or ('address' in ((app_lock(lead.wa_contact_id) or {}).locked or []) and location_text(lead, with_street=True)) %}{{ location_text(lead, with_street=True) }}{% if lead.addr_postcode %} · {{ lead.addr_postcode }}{% endif %}{% else %}{{ location_cell(lead) }}{% endif %}</div>
     </div>
     {% if not lead.is_opportunity %}<div><div class="lc-field-label">Created</div><div class="lc-field-value">{{ lead.created_at.strftime('%d %b %Y') if lead.created_at else '—' }}</div></div>{% endif %}
 
@@ -1087,6 +1088,9 @@ function oppMoveSubmit(e) {
 }
 </script>
 {% endif %}
+
+{% set _al = app_lock(lead.wa_contact_id) %}
+{% if _al %}{{ app_ui() }}<script>appLock(document.querySelector('#editLeadModal form'), {{ _al|tojson }})</script>{% endif %}
 
 <!-- Qualify modal — Lead → Opportunity redesign, 2026-09-21 -->
 <div class="modal-over" id="qualifyModal" onclick="if(event.target===this)this.classList.remove('open')">

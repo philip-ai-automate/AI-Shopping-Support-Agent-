@@ -70,7 +70,7 @@ def embed_image_bytes(image_bytes: bytes, timeout: float = 15.0) -> Tuple[Option
     return resp.json().get("embedding"), None
 
 
-def find_matching_products(tenant_id: int, image_bytes: bytes, top_k: int = 3) -> Dict[str, Any]:
+def find_matching_products(tenant_id: int, image_bytes: bytes, top_k: int = 3, inactive: bool = False) -> Dict[str, Any]:
     """
     Returns:
       {
@@ -108,8 +108,9 @@ def find_matching_products(tenant_id: int, image_bytes: bytes, top_k: int = 3) -
                   UNION ALL
                     SELECT d.id, ph.image_embedding <=> %s::vector
                     FROM product_photos ph
-                    JOIN products p ON ph.product_key = 'p:' || p.id::text AND p.tenant_id = ph.tenant_id AND p.is_active
+                    JOIN products p ON ph.product_key = 'p:' || p.id::text AND p.tenant_id = ph.tenant_id
                     JOIN documents d ON d.tenant_id = p.tenant_id AND d.title = p.name AND (d.id LIKE 'xls-%%' OR d.id LIKE 'man-%%')
+                                    AND (p.is_active OR d.type = 'product_inactive')
                     WHERE ph.tenant_id = %s AND ph.image_embedding IS NOT NULL
                 ), best AS (
                     SELECT doc_id, min(dist) AS dist FROM cand GROUP BY doc_id
@@ -118,10 +119,11 @@ def find_matching_products(tenant_id: int, image_bytes: bytes, top_k: int = 3) -
                        1 - b.dist AS score
                 FROM best b JOIN documents d ON d.id = b.doc_id AND d.tenant_id = %s
                                            AND d.type <> 'product_off'
+                                           AND (d.type = 'product_inactive') = %s
                 ORDER BY b.dist
                 LIMIT %s
                 """,
-                (vec_literal, tenant_id, vec_literal, tenant_id, vec_literal, tenant_id, tenant_id, top_k),
+                (vec_literal, tenant_id, vec_literal, tenant_id, vec_literal, tenant_id, tenant_id, inactive, top_k),
             )
             rows = cur.fetchall() or []
             cur.close()

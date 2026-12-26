@@ -80,6 +80,10 @@ def after_draft(tenant_id: int, qid: int, req: dict, alert: bool = True, force_r
     import quote_approval as qa
     try:
         req = qr.get(tenant_id, req["id"]) or req
+        import customer_sync as CS
+        if CS.hold(tenant_id, req["id"]):
+            return                               # on hold: carries on when the business restores the customer
+        CS.add_at_draft(tenant_id, req)          # a customer who isn't in the app yet is added now, with the draft
         if req.get("rfq") and not force_rfq:
             try:
                 import rfq_ai_send
@@ -118,6 +122,9 @@ def approve_and_send(tenant_id: int, qid: int, approver: dict) -> tuple:
     Records the approval, then your AI Agent sends it. (ok, message for the approver)."""
     import quote_quotes as qq
     import quote_approval as qa
+    why = qq.last_check(tenant_id, qid)
+    if why:
+        return False, why
     q = qq.get(tenant_id, qid)
     if not q or q["status"] != "draft":
         return False, "Only a draft quotation can be approved and sent."
@@ -146,15 +153,15 @@ def _send(tenant_id: int, q: dict, req: dict, ch: dict, approver: dict) -> tuple
     biz = qd.profile(tenant_id)["name"]
     if ch["via"] == "whatsapp":
         msg = ras.chat_text(q, doc, biz, link, None, True) if link else qq.cover(lang, q, req, tenant_id)[1]
-        ok, why = qq.send(tenant_id, q["id"], "whatsapp", ch["to"], "", msg[:1000], ACTOR)
+        ok, why = qq.send(tenant_id, q["id"], "whatsapp", ch["to"], "", msg[:1000], ACTOR, checked=True)
     elif ch["via"] == "email":
         c = qq.ai_cover(q, tenant_id, link)
         subj, body = (c["subject"], c["body"]) if c else qq.cover(lang, q, req, tenant_id, link)
-        ok, why = qq.send(tenant_id, q["id"], "email", ch["to"], subj, body, ACTOR)
+        ok, why = qq.send(tenant_id, q["id"], "email", ch["to"], subj, body, ACTOR, checked=True)
     else:
         ok, why = qq.send(tenant_id, q["id"], "chat", ch["to"], "",
                           ras.chat_text(q, doc, biz, link, None, False) if link else qq.cover(lang, q, req, tenant_id)[1],
-                          ACTOR)
+                          ACTOR, checked=True)
     if not ok:
         _event(req["id"], f"Your AI Agent couldn't send quotation {qq.full_number(q)}: {why}")
         return False, f"Approved, but your AI Agent couldn't send it: {why}"

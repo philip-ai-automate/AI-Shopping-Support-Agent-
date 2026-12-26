@@ -2,6 +2,7 @@
 {% from "portal/_phone_box.html" import phone_box, phone_flag with context %}
 {% from "portal/_address_box.html" import emails_cell, other_emails_box, address_box, location_cell, address_filters with context %}
 {% from "portal/_biz_fields.html" import biz_inputs, biz_filters with context %}
+{% from "portal/_app_details.html" import app_ui %}
 {% block title %}Pipeline — PhiXtra Portal{% endblock %}
 {% block head %}{% include "portal/_filter_ui_css.html" %}{% endblock %}
 {% block content %}
@@ -919,7 +920,7 @@
                 </button>
                 {% endif %}
 {% if can_edit_deal %}                <button type="button" class="row-action-item" {% if loop.first %}data-sptour="edit-btn"{% endif %}
-                        onclick='closeAllRowMenus(); openEditModal({{ l.id }}, {{ (l.customer_name or "")|tojson }}, {{ (l.contact_person or "")|tojson }}, {{ (l.phone or "")|tojson }}, {{ (l.email or "")|tojson }}, {{ (l.deal_value if l.deal_value is not none else "")|tojson }}, {{ (l.notes or "")|tojson }}, {{ (l.whatsapp_number or "")|tojson }}, {{ (l.product_interest or "")|tojson }}, {{ l.budget_confirmed|tojson }}, {{ l.decision_maker_engaged|tojson }}, {{ (l.deadline_date.strftime('%Y-%m-%d') if l.deadline_date else "")|tojson }}, {{ dict(addr_street=l.addr_street or '', addr_city=l.addr_city or '', addr_state=l.addr_state or '', addr_country=l.addr_country or '', addr_postcode=l.addr_postcode or '')|tojson }}, {{ (l.other_emails or '')|tojson }}, {{ (l.business_category or '')|tojson }}, {{ (l.employees or '')|tojson }})'>
+                        onclick='closeAllRowMenus(); openEditModal({{ l.id }}, {{ (l.customer_name or "")|tojson }}, {{ (l.contact_person or "")|tojson }}, {{ (l.phone or "")|tojson }}, {{ (l.email or "")|tojson }}, {{ (l.deal_value if l.deal_value is not none else "")|tojson }}, {{ (l.notes or "")|tojson }}, {{ (l.whatsapp_number or "")|tojson }}, {{ (l.product_interest or "")|tojson }}, {{ l.budget_confirmed|tojson }}, {{ l.decision_maker_engaged|tojson }}, {{ (l.deadline_date.strftime('%Y-%m-%d') if l.deadline_date else "")|tojson }}, {{ dict(addr_street=l.addr_street or '', addr_city=l.addr_city or '', addr_state=l.addr_state or '', addr_country=l.addr_country or '', addr_postcode=l.addr_postcode or '')|tojson }}, {{ (l.other_emails or '')|tojson }}, {{ (l.business_category or '')|tojson }}, {{ (l.employees or '')|tojson }}, {{ app_lock(l.wa_contact_id)|tojson }})'>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                   Edit Opportunity
                 </button>{% endif %}
@@ -1102,7 +1103,7 @@
               </button>
               {% endif %}
 {% if can_edit_deal %}              <button type="button" class="row-action-item"
-                      onclick='closeAllRowMenus(); openEditModal({{ l.id }}, {{ (l.customer_name or "")|tojson }}, {{ (l.contact_person or "")|tojson }}, {{ (l.phone or "")|tojson }}, {{ (l.email or "")|tojson }}, {{ (l.deal_value if l.deal_value is not none else "")|tojson }}, {{ (l.notes or "")|tojson }}, {{ (l.whatsapp_number or "")|tojson }}, {{ (l.product_interest or "")|tojson }}, {{ l.budget_confirmed|tojson }}, {{ l.decision_maker_engaged|tojson }}, {{ (l.deadline_date.strftime('%Y-%m-%d') if l.deadline_date else "")|tojson }}, {{ dict(addr_street=l.addr_street or '', addr_city=l.addr_city or '', addr_state=l.addr_state or '', addr_country=l.addr_country or '', addr_postcode=l.addr_postcode or '')|tojson }}, {{ (l.other_emails or '')|tojson }}, {{ (l.business_category or '')|tojson }}, {{ (l.employees or '')|tojson }})'>
+                      onclick='closeAllRowMenus(); openEditModal({{ l.id }}, {{ (l.customer_name or "")|tojson }}, {{ (l.contact_person or "")|tojson }}, {{ (l.phone or "")|tojson }}, {{ (l.email or "")|tojson }}, {{ (l.deal_value if l.deal_value is not none else "")|tojson }}, {{ (l.notes or "")|tojson }}, {{ (l.whatsapp_number or "")|tojson }}, {{ (l.product_interest or "")|tojson }}, {{ l.budget_confirmed|tojson }}, {{ l.decision_maker_engaged|tojson }}, {{ (l.deadline_date.strftime('%Y-%m-%d') if l.deadline_date else "")|tojson }}, {{ dict(addr_street=l.addr_street or '', addr_city=l.addr_city or '', addr_state=l.addr_state or '', addr_country=l.addr_country or '', addr_postcode=l.addr_postcode or '')|tojson }}, {{ (l.other_emails or '')|tojson }}, {{ (l.business_category or '')|tojson }}, {{ (l.employees or '')|tojson }}, {{ app_lock(l.wa_contact_id)|tojson }})'>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                 Edit Opportunity
               </button>{% endif %}
@@ -1321,6 +1322,7 @@
   </div>
 </div>
 
+{{ app_ui() }}
 <!-- ── Edit modal ── -->
 <div class="modal-over" id="editModal" onclick="if(event.target===this)closeEditModal()">
   <div class="modal-card">
@@ -1718,7 +1720,8 @@ function createLabelAndBulkAdd() {
     .catch(function(){ alert('Could not create label — check your connection'); });
 }
 
-function openEditModal(id, customerName, contactPerson, phone, email, dealValue, notes, whatsappNumber, productInterest, budgetConfirmed, decisionMakerEngaged, deadlineDate, address, otherEmails, bizCategory, employees) {
+function openEditModal(id, customerName, contactPerson, phone, email, dealValue, notes, whatsappNumber, productInterest, budgetConfirmed, decisionMakerEngaged, deadlineDate, address, otherEmails, bizCategory, employees, lock) {
+  appLock(document.getElementById('editForm'), null);
   if (window.addrSet) addrSet('editAddr', address || {});
   document.getElementById('editBiz-cat').value = bizCategory || '';
   document.getElementById('editBiz-emp').value = employees || '';
@@ -1736,6 +1739,7 @@ function openEditModal(id, customerName, contactPerson, phone, email, dealValue,
   document.getElementById('editBudgetConfirmed').checked       = !!budgetConfirmed;
   document.getElementById('editDecisionMakerEngaged').checked  = !!decisionMakerEngaged;
   document.getElementById('editDeadlineDate').value            = deadlineDate || '';
+  appLock(document.getElementById('editForm'), lock);
   document.getElementById('editModal').classList.add('open');
 }
 

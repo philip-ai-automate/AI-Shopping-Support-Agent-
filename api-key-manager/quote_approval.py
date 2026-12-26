@@ -493,10 +493,13 @@ def remind_tick() -> int:
     1 hour of asking. Marked in the approval so it's only ever sent once."""
     import quote_quotes as qq
     import auto_followups as _af
+    import customer_sync as CS
+    CS.ensure()                                  # no reminder while the quotation is on hold
     conn, cur = _db()
     try:
         cur.execute("""SELECT q.id, q.tenant_id FROM quotations q
                         WHERE q.status='draft' AND q.data->'approval'->>'status' = 'asked'
+                          AND """ + CS.NOT_HELD.format(r="q.request_id") + """
                           AND q.data->'approval'->>'reminded_at' IS NULL
                           AND (q.data->'approval'->>'asked_at')::timestamptz < NOW() - make_interval(mins => %s)
                           AND (q.data->'approval'->>'asked_at')::timestamptz > NOW() - INTERVAL '3 days'

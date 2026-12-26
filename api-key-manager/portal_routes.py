@@ -19377,6 +19377,23 @@ def _unit_price_filter(val, code=None):
     return _selling_currency.format_price(val or 0, (code or _biz_currency() or "NGN").upper())
 
 
+@portal_bp.app_template_filter("tier_prices")
+def _tier_prices_filter(product):
+    """HubSpot prices by quantity (25 Dec 2026): {"from": "£0.3625", "list": ["1 to 99: £0.48 each", ..],
+    "how": ..} for a product row, or None when it has one normal price."""
+    import price_tiers
+    t = price_tiers.of(product)
+    if not t:
+        return None
+    code = product.get("currency")
+    each = "" if t["model"] == "stairstep" else " each"
+    return {"from": _unit_price_filter(min((v for _a, _b, v in t["tiers"]), key=float), code),
+            "list": [f"{price_tiers.span(a, b)}: {_unit_price_filter(v, code)}{each}" for a, b, v in t["tiers"]],
+            "how": {"volume": "The whole order is charged at the price for its quantity.",
+                    "graduated": "Each part of the quantity is charged at its own price.",
+                    "stairstep": "One fixed price for the whole range, not a price for each."}[t["model"]]}
+
+
 def _has_other_currency_records(tenant_id=None) -> bool:
     """True when the business has deals or orders saved in a currency other
     than its current one (it changed currency). Their totals are then
@@ -20179,8 +20196,9 @@ def _find_existing_contact(cur, tenant_id: int, phone=None, whatsapp_number=None
         cur.execute(
             "SELECT id FROM wa_contacts "
             "WHERE tenant_id=%s AND (whatsapp_number = %s OR phone = %s)" + not_self +
-            " ORDER BY (whatsapp_number = %s) DESC, id LIMIT 1",
-            [tenant_id, val, val] + extra + [val],
+            # two people can share a phone number in the connected app: then the email says who it is
+            " ORDER BY (whatsapp_number = %s) DESC NULLS LAST, (lower(trim(email)) = lower(trim(%s))) DESC NULLS LAST, id LIMIT 1",
+            [tenant_id, val, val] + extra + [val, email or ""],
         )
         row = cur.fetchone()
         if row:
@@ -20730,7 +20748,7 @@ def whatsapp_contacts():
         # them do, on real data) — the plain LEFT JOIN this used to be fanned
         # out into one row per deal, so the same contact appeared 2-3 times
         # on the Contacts page (reported as "duplicates"; verified none are
-        # real — wa_contacts already has a UNIQUE(tenant_id, phone) and no
+        # real: wa_contacts had a UNIQUE(tenant_id, phone) and no
         # exact-name dupes were found either). Switched to a LATERAL join
         # that picks exactly one deal per contact (their most recently
         # updated open one), plus a real count so the UI can show "+N more".
@@ -20765,6 +20783,9 @@ def whatsapp_contacts():
         """
         _ls_exec(cur, query, where_params + limit_params)
         contacts = cur.fetchall()
+        import customer_sync as _cs              # "Details from" column (26 Dec 2026)
+        app_views = _cs.views(tenant_id, [c["id"] for c in contacts])
+        app_col = _cs.any_app(tenant_id)         # no app connected: no such column
 
         # Pending CRM merge-review count, for the "N contacts need a quick
         # check" banner (see crm_match_review()).
@@ -20891,9 +20912,10 @@ def whatsapp_contacts():
         selected_segments, selected_statuses = [], []
         dedupe_contacts = []
         label_options = []
+        app_views, app_col = {}, False
 
     return render_template(
-        "portal/whatsapp_contacts.html",
+        "portal/whatsapp_contacts.html", app_views=app_views, app_col=app_col,
         addr_state=addr_state, addr_fargs=addr_fargs, addr_opts=addr_opts, biz_state=biz_state,
         contacts=contacts,
         total=total,
@@ -21067,7 +21089,15 @@ def whatsapp_contacts_edit(contact_id: int):
     try:
         conn = get_db_connection()
         cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        company_id = _resolve_company_from_form(cur, tenant_id)
+        # Details from the connected app aren't in the form (26 Dec 2026, customer_sync.py):
+        # they stay as they are; the database keeps them whatever is sent.
+        import customer_sync as _cs
+        _app = _cs.lock_rows(tenant_id).get(contact_id) or {}
+        _app_email = None
+        if "email" in (_app.get("locked") or []):
+            cur.execute("SELECT email FROM wa_contacts WHERE id=%s AND tenant_id=%s", (contact_id, tenant_id))
+            _app_email = (cur.fetchone() or {}).get("email")
+        company_id = None if "company" in (_app.get("locked") or []) else _resolve_company_from_form(cur, tenant_id)
         # Phone number + WhatsApp number boxes (2026-09-28). Only touched when
         # the form actually carries them, so an older form can't wipe them.
         if "phone" in request.form or "whatsapp_number" in request.form:
@@ -21079,7 +21109,7 @@ def whatsapp_contacts_edit(contact_id: int):
                 phone = current.get("phone")
             if "whatsapp_number" not in request.form:
                 whatsapp_number = current.get("whatsapp_number")
-            if not num_err and not (phone or whatsapp_number or email):
+            if not num_err and not (phone or whatsapp_number or email or _app_email):
                 num_err = "A contact needs at least a phone number, a WhatsApp number or an email address."
             if not num_err:
                 for val, col in ((phone, "phone"), (whatsapp_number, "whatsapp_number")):
@@ -21103,9 +21133,10 @@ def whatsapp_contacts_edit(contact_id: int):
         _save_biz_fields(cur, tenant_id, request.form, contact_id=contact_id)
         # Keep a linked deal's company in step with the contact's — same rule
         # the standalone set-company action used to apply.
-        cur.execute("UPDATE merchant_pipeline_leads SET company_id=%s WHERE wa_contact_id=%s",
-                    (company_id, contact_id))
-        if address:
+        if "company" not in (_app.get("locked") or []):
+            cur.execute("UPDATE merchant_pipeline_leads SET company_id=%s WHERE wa_contact_id=%s",
+                        (company_id, contact_id))
+        if address and "address" not in (_app.get("locked") or []):
             _addr.save_address_family(cur, tenant_id, address, contact_id=contact_id, company_id=company_id)
         if _oe_sent:
             _addr.save_other_emails(cur, tenant_id, other_emails, contact_id=contact_id)
@@ -21678,6 +21709,11 @@ def whatsapp_contact_detail(contact_id: int):
                               "direction": c["direction"], "status": c["status"],
                               "duration_seconds": c["duration"],
                               "who": c["answered_by_name"] or c["started_by_name"]})
+        # Changes in the connected app, and quotations on hold (26 Dec 2026).
+        import customer_sync as _cs
+        app_v = _cs.page(tenant_id, contact_id)
+        for ev in app_v["events"]:
+            timeline.append({"kind": "app", "created_at": ev["created_at"], "body": ev["what"]})
         timeline.append({"kind": "created", "created_at": contact["created_at"]})
         timeline.sort(key=lambda t: t["created_at"], reverse=True)
 
@@ -21718,7 +21754,7 @@ def whatsapp_contact_detail(contact_id: int):
 
     return render_template(
         "portal/whatsapp_contact_detail.html",
-        contact=contact,
+        contact=contact, app_v=app_v,
         notes=notes,
         recent_messages=recent_messages,
         contact_segments=contact_segments,
@@ -31612,7 +31648,7 @@ def _get_products(tenant_id, q="", category="", page=1, per_page=40, only_ids=No
         cur.execute(f"""
             SELECT id, name, description, price, stock_quantity,
                    reserved_quantity, category, image_url, is_active, created_at, currency,
-                   is_service, price_on_request
+                   is_service, price_on_request, attributes
             FROM products {where}
             ORDER BY created_at DESC
             LIMIT %s OFFSET %s
@@ -31626,8 +31662,14 @@ def _get_products(tenant_id, q="", category="", page=1, per_page=40, only_ids=No
 
 
 def _product_source_info(product):
-    """{"name", "code"} when the product comes from a connected app (Xero), else None."""
+    """{"name", "code"} when the product comes from a connected app (Xero, HubSpot), else None."""
     ref = str((product or {}).get("source_ref") or "")
+    if ref.startswith("hubspot:"):       # HubSpot is the master: read-only here (25 Dec 2026)
+        try:
+            code = str(_json.loads(product.get("attributes") or "{}").get("hubspot_sku") or "").strip()
+        except (TypeError, ValueError, AttributeError):
+            code = ""
+        return {"name": "HubSpot", "code": code}
     if not ref.startswith("xero:"):
         return None
     try:
@@ -40219,7 +40261,7 @@ def _fu_quote_drafts(tenant_id: int, assigned) -> list:
         for ln in (qq["data"] or {}).get("lines") or []:
             p = ln.get("price")
             lines.append(f"{_qqm.line_name(ln)} × {'%g' % float(ln.get('qty') or 0)} {ln.get('unit') or ''}".strip()
-                         + (f" — {cur_code} {float(p):,.2f}" if p not in (None, "") else " — no price yet"))
+                         + (f" — {cur_code} {_selling_currency.unit_digits(p)}" if p not in (None, "") else " — no price yet"))
         to = req.get("buyer_email") or req.get("buyer_phone") or ""
         why_not = ("Needs approval first (Quotation settings)." if blocked else
                    ("Fill these in first: " + "; ".join(bad)) if bad else "" if to else "No email or WhatsApp number to send it to.")
@@ -47193,7 +47235,11 @@ def _quote_form(tenant_id: int, customer, f, products: dict) -> tuple:
 def _quote_products_json(products: dict) -> list:
     return [{"id": p["id"], "name": p["name"],
              "price": (float(p["price"]) if p.get("price") is not None and not p.get("price_on_request") else None),
-             "stock": _qr.stock_of(p), "sku": p.get("sku") or "", "web": bool(p.get("from_website"))}
+             "stock": _qr.stock_of(p), "sku": p.get("sku") or "", "web": bool(p.get("from_website")),
+             # HubSpot tiers: the price follows the quantity (25 Dec 2026). fixed: one price for the whole range
+             "tiers": ([[a, b, float(v)] for a, b, v in p["tiers"]["tiers"]]
+                       if (p.get("tiers") or {}).get("model") in ("volume", "stairstep") else None),
+             "fixed": (p.get("tiers") or {}).get("model") == "stairstep"}
             for p in products.values()]
 
 
@@ -47350,6 +47396,12 @@ def quotes_request_detail(request_id: int):
         p = products.get(ln.get("product_id"))
         ln["stock"] = _qr.stock_of(p)
         ln["on_list"] = bool(p)
+        if p and p.get("tiers") and ln.get("price") is None:      # HubSpot prices by quantity (25 Dec 2026)
+            import price_tiers as _pt
+            _m = lambda v: _qr.unit_money(v, r.get("currency"))   # noqa: E731
+            ln["price_words"] = [(f"{x['qty']:g} at " if not x["fixed"] else "") + _m(x["price"])
+                                 + (f" fixed price, {_pt.span(x['from'], x['to'])}" if x["fixed"] else "")
+                                 for x in _pt.parts(p["tiers"], ln.get("qty"))]
     try:   # the email's attachments, when the request came by email (Channels › Email, 6 Dec 2026)
         import email_channel as _ech
         r["files"] = _ech.request_files(tenant_id, r["id"])
@@ -48063,6 +48115,22 @@ def _qa_is_approver(tenant_id, actor, approval) -> bool:
     return (not actor.get("is_team")) or _qa.is_approver_key(tenant_id, actor["key"], approval)
 
 
+def _app_draft_saved(tenant_id, qid):
+    """Staff changed a draft: the draft quote in HubSpot or Xero, whichever the business chose, follows (26 Dec 2026)."""
+    try:
+        import hubspot_link as _H
+        _H.draft_saved(tenant_id, qid)
+    except Exception as e:
+        print(f"⚠️ HubSpot draft after save {qid}:", e)
+    try:
+        import customer_apps as _CA
+        import xero_link as _X
+        if _CA.all_apps():                       # released for HubSpot first (26 Dec 2026)
+            _X.draft_saved(tenant_id, qid)
+    except Exception as e:
+        print(f"⚠️ Xero draft after save {qid}:", e)
+
+
 def _qq_load(customer, tenant_id, qid):
     """(quotation, request) the person may open, else (None, None)."""
     q = _qq.get(tenant_id, qid)
@@ -48160,6 +48228,10 @@ def quotes_quotation(qid: int):
             # 22 Dec 2026: the quotation changed after this page opened (your AI Agent added
             # an item the customer just confirmed): nothing saved or sent, check it again.
             _loaded = (request.form.get("loaded_at") or "").strip()
+            if _loaded and q.get("updated_at") and q["updated_at"].isoformat() != _loaded and any(
+                    e["kind"] == "new" for e in _qq.price_changes(q)):
+                flash("The price changed in HubSpot while you had this quotation open. Check it and approve again.", "warning")
+                return redirect(url_for("portal.quotes_quotation", qid=qid))
             if _loaded and q.get("updated_at") and q["updated_at"].isoformat() != _loaded:
                 flash("This quotation changed while you had it open: your AI Agent added what the customer just "
                       "confirmed. Check it and approve again.", "warning")
@@ -48177,6 +48249,8 @@ def quotes_quotation(qid: int):
                 flash("Fix the quantities for the buyer's Shopify rules first: press Fix quantities.", "warning")
                 return redirect(url_for("portal.quotes_quotation", qid=qid))
             ok, msg = _qas.approve_and_send(tenant_id, qid, actor)
+            if not ok:
+                _app_draft_saved(tenant_id, qid)       # not sent, but their change is saved
             flash(msg, "success" if ok else "warning")
             return redirect(url_for("portal.quotes_quotation", qid=qid))
         if action in ("appr_ask", "appr_withdraw", "appr_approve", "appr_back"):
@@ -48193,6 +48267,7 @@ def quotes_quotation(qid: int):
                     if not _ok:
                         flash(_m, "warning")
                         return redirect(url_for("portal.quotes_quotation", qid=qid))
+                    _app_draft_saved(tenant_id, qid)
                     q = _qq.get(tenant_id, qid)
                 ok, msg = _qa.ask(tenant_id, q, req, actor, member_id=actor.get("team_member_id"),
                                   portal_url=__import__("auto_followups").PORTAL)
@@ -48216,15 +48291,26 @@ def quotes_quotation(qid: int):
         if action == "ai_reset":
             import quote_ai_draft as _qad
             if _qad.start_again(tenant_id, qid):
+                _app_draft_saved(tenant_id, qid)
                 flash("Started again without the AI Agent.", "success")
             return redirect(url_for("portal.quotes_quotation", qid=qid))
         try:
             raw = _json.loads(request.form.get("data_json") or "{}")
         except (TypeError, ValueError):
             raw = {}
+        if action == "accept_price":       # the new HubSpot price (25 Dec 2026)
+            _shown = _qq.price_changes(q)
+            if (request.form.get("loaded_at") or "") != (q["updated_at"].isoformat() if q.get("updated_at") else ""):
+                flash("This quotation changed while you had it open. Check the price and accept it again.", "warning")
+                return redirect(url_for("portal.quotes_quotation", qid=qid))
         ok, msg = _qq.save(tenant_id, qid, raw, _current_actor(customer))
         if not ok:
             flash(msg, "warning")
+            return redirect(url_for("portal.quotes_quotation", qid=qid))
+        _app_draft_saved(tenant_id, qid)
+        if action == "accept_price":
+            ok, msg = _qq.accept_prices(tenant_id, qid, _shown, _current_actor(customer))
+            flash(msg, "success" if ok else "warning")
             return redirect(url_for("portal.quotes_quotation", qid=qid))
         if action in ("send", "preview") and _qq.rule_blocked((_qq.get(tenant_id, qid) or {}).get("data") or {}):
             flash("Fix the quantities for the buyer's Shopify rules first: press Fix quantities.", "warning")
@@ -48238,10 +48324,17 @@ def quotes_quotation(qid: int):
         if action == "shopify_refresh":
             # Shopify Part 5: re-read the trade customer's own prices.
             ok, msg = _qq.refresh_shopify(tenant_id, qid)
+            _app_draft_saved(tenant_id, qid)
             flash(msg, "success" if ok else "warning")
             return redirect(url_for("portal.quotes_quotation", qid=qid))
         flash("Draft saved.", "success")
         return redirect(url_for("portal.quotes_quotation", qid=qid) + ("?preview=1" if action == "preview" else ""))
+    if q["status"] == "draft":
+        try:
+            _qq.follow_prices(tenant_id, qid)
+            q = _qq.get(tenant_id, qid) or q
+        except Exception as e:
+            print(f"⚠️ quotation page HubSpot prices {qid}:", e)
     products = _qr.products_for(tenant_id)
     s = _qd.get(tenant_id)
     doc = _qq.to_doc(tenant_id, q, s, req)
@@ -48264,7 +48357,14 @@ def quotes_quotation(qid: int):
         except Exception as e:
             print(f"⚠️ quotation page destination {qid}:", e)
     _ap = _qa.state(q)
-    return render_template("portal/quotes_quotation.html", q=q, req=req, doc=doc, s=s, qq=_qq, qr=_qr,
+    _money = q["currency"] or _biz_currency(tenant_id)
+    try:
+        import hubspot_mirror as _HM
+        _costs = _HM.costs_for(tenant_id, _money)      # the margin, for staff only (25 Dec 2026)
+    except Exception as e:
+        print(f"⚠️ quotation page costs {qid}:", e)
+        _costs = None
+    return render_template("portal/quotes_quotation.html", costs=_costs, gone_msgs=__import__("quote_unavailable").messages(tenant_id, q), q=q, req=req, doc=doc, s=s, qq=_qq, qr=_qr,
                            rfq_told_in_chat=_told, ai_dest=ai_dest,
                            may_approve_send=(_can_appr or not appr_why) and not (
                                _ap.get("status") == "asked" and not _qa_is_approver(tenant_id, _me, _ap)),

@@ -73,7 +73,7 @@
         <span style="font-size:11.5px;font-weight:700;color:#C2410C;background:#FFF1E8;border-radius:999px;padding:3px 9px">From {{ src.name }}</span>
       </div>
       <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:13px">
-        <div><div class="muted" style="font-size:12px">Price</div><b>{% if product.price_on_request or not product.price %}On request{% else %}{{ product.price|unit_price(product.currency) }}{% endif %}</b></div>
+        <div><div class="muted" style="font-size:12px">Price</div><b>{% set tp = product|tier_prices %}{% if tp %}{% for x in tp.list %}{{ x }}<br>{% endfor %}{% elif product.price_on_request or not product.price %}On request{% else %}{{ product.price|unit_price(product.currency) }}{% endif %}</b></div>
         <div><div class="muted" style="font-size:12px">Category</div><b>{{ product.category or '—' }}</b></div>
         <div><div class="muted" style="font-size:12px">Product code</div><b>{{ src.code or '—' }}</b></div>
       </div>
@@ -120,11 +120,18 @@
     <section class="pf-card" id="priceCard" aria-labelledby="pfPriceH" {% if _kind == 'mto' %}hidden{% endif %}>
       <div class="pf-h" id="pfPriceH"><span id="priceTitle">{{ 'Price' if _kind == 'service' else 'Price and stock' }}</span></div>
       <div class="pf-grid">
+        {% set tp = (product|tier_prices) if product else None %}
+        {% if tp %}
+        <div><span class="pf-l">Price by quantity{{ tip(tp.how ~ " These prices come from HubSpot. Change them there.") }}</span>
+          <div style="line-height:1.8">{% for x in tp.list %}{{ x }}<br>{% endfor %}</div>
+          <input type="hidden" id="price" name="price" value=""><input type="hidden" id="price_on_request" name="price_on_request" value="1"></div>
+        {% else %}
         <div><label for="price" class="pf-l">Price ({{ cur_sign(product.currency if product else None) }}){{ tip("The price your AI Agent gives customers.") }}</label>
           <input type="text" id="price" name="price" inputmode="decimal"
                  value="{{ '{:f}'.format(product.price.normalize()) if product and product.price and not product.price_on_request else '' }}" placeholder="e.g. 120">
           <label class="pf-check"><input type="checkbox" id="price_on_request" name="price_on_request" value="1" {% if product and product.price_on_request %}checked{% endif %}>
             Price on request: your team confirms the price{{ tip("For prices that depend on the job. Your AI Agent tells the customer your team will confirm the price, and passes the chat to them.") }}</label></div>
+        {% endif %}
         <div id="stockGroup" {% if _kind == 'service' %}hidden{% endif %}>
           <label for="stock_quantity" class="pf-l">Stock quantity{{ tip("At 0, your AI Agent tells customers it is out of stock.") }}</label>
           <input type="number" id="stock_quantity" name="stock_quantity" min="0" max="99999" value="{{ product.stock_quantity if product else '0' }}" placeholder="e.g. 25">

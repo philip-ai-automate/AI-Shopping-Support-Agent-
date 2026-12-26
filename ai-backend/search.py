@@ -133,7 +133,7 @@ def _fmt_currency_val(val: float, currency: str, tenant_id: Optional[int] = None
 # Information the AI should read in full and answer from in its own words
 # (website pages, blog posts, Store Information) — as opposed to products,
 # which the customer is shown as cards (2026-10-01).
-INFO_DOC_TYPES = ("page", "post", "store_info", "product_off")
+INFO_DOC_TYPES = ("page", "post", "store_info", "product_off", "product_inactive")
 
 
 # Shopify stores (2026-11-02, Part 3): "?add-to-cart=" is WooCommerce's; on a
@@ -333,6 +333,13 @@ def _format_doc(doc: Dict[str, Any], max_chars: int, tenant_id: Optional[int] = 
                 "Rule: Never suggest this product and never give its price, stock or details. "
                 "If the customer asks for it by name, tell them our team will help them with it, "
                 "and set needs_handoff to true.").strip()
+    if (doc.get("type") or "") == "product_inactive":
+        # Set to Inactive in HubSpot (25 Dec 2026).
+        return (f"Type: Product that is not available at the moment\n"
+                f"Title: {title}\n"
+                "Rule: Never give its price and never quote it. Only if the customer asks for this exact product, say "
+                "it isn't available and offer products of the same kind from the store data; if there are none, offer "
+                "nothing else.").strip()
     is_product = _is_product_doc(doc)
     if not is_product:
         max_chars = max(max_chars, int(os.getenv("RAG_INFO_MAX_CHARS", "6000")))

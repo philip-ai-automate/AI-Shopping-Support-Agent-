@@ -157,6 +157,9 @@ def precheck(tenant_id: int, session_id: str, total_ex_vat: float, team_lines: b
         return False, "a line is left for the team to price"
     if not qq.is_on(tenant_id):
         return False, "quotations are not made in PhiXtra"
+    import customer_sync as CS
+    if CS.chat_held(tenant_id, session_id):
+        return False, "the customer is archived, inactive or blocked in the connected app"
     if not qd.ready(tenant_id):
         return False, "Quotation design not finished"
     s = qr.settings(tenant_id)

@@ -30,6 +30,7 @@ IF_UNKNOWN = [("wait", "Wait"), ("both", "Quote both options")]
 IF_UNKNOWN_KEYS = {k for k, _ in IF_UNKNOWN}
 SOURCES = {"website": "From your website", "typed": "Typed in", "excel": "From Excel", "app": "From a connected app",
            "description": "From your description"}
+HUBSPOT = "HubSpot"       # updated_by of a detail copied from HubSpot at each sync (25 Dec 2026)
 MAX_DETAILS = 30          # per product
 MAX_MUST = 8              # must-confirm details per category
 MAX_LEN = 120
@@ -227,6 +228,9 @@ def fit_details(tenant_id, product_key):
         cur.close(); conn.close()
     for r in rows:
         r["source_words"] = SOURCES.get(r["source"], "")
+        r["locked"] = r["source"] == "app" and r["updated_by"] == HUBSPOT      # changed in HubSpot, not here
+        if r["locked"]:
+            r["source_words"] = "From HubSpot"
     return rows
 
 
@@ -248,7 +252,9 @@ def fit_view(tenant_id, product_key, category):
 
 def save_fit_details_from_form(tenant_id, product_key, form, actor_label):
     """Form fields fit_name_<i>, fit_value_<i>, fit_source_<i>. A row whose value
-    was changed by a person becomes 'typed'; untouched rows keep their source."""
+    was changed by a person becomes 'typed'; untouched rows keep their source.
+    Details that come from HubSpot stay exactly as they are, whatever the form says."""
+    locked = [r for r in fit_details(tenant_id, product_key) if r["locked"]]
     rows = []
     for key in form.keys():
         m = re.fullmatch(r"fit_name_(\d+)", key)
@@ -263,7 +269,8 @@ def save_fit_details_from_form(tenant_id, product_key, form, actor_label):
                     src = "typed"
                 rows.append((i, name, value, src if src in SOURCES else "typed"))
     rows.sort()
-    seen, clean = set(), []
+    seen = {r["name"].lower() for r in locked}
+    clean = [(r["name"], r["value"], r["source"], HUBSPOT) for r in locked]
     for _, name, value, src in rows:
         if name.lower() not in seen:
             seen.add(name.lower()); clean.append((name, value, src))
@@ -271,15 +278,15 @@ def save_fit_details_from_form(tenant_id, product_key, form, actor_label):
 
 
 def replace_fit_details(tenant_id, product_key, rows, actor_label):
-    """rows = [(name, value, source)] — the product's whole list."""
+    """rows = [(name, value, source)] — the product's whole list. A 4th value = who it is from, when not actor_label."""
     conn = get_db_connection(); cur = conn.cursor()
     try:
         cur.execute("DELETE FROM product_fit_details WHERE tenant_id = %s AND product_key = %s",
                     (int(tenant_id), product_key))
-        for pos, (name, value, src) in enumerate(rows):
+        for pos, (name, value, src, *by) in enumerate(rows):
             cur.execute("""INSERT INTO product_fit_details (tenant_id, product_key, name, value, source, position, updated_by)
                            VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-                        (int(tenant_id), product_key, name, value, src, pos, actor_label))
+                        (int(tenant_id), product_key, name, value, src, pos, by[0] if by else actor_label))
         conn.commit()
         return True
     except Exception as e:
@@ -352,7 +359,7 @@ def upsert_from_source(tenant_id, product_key, found, source, actor_label="Your 
         if not cur_row:
             if not _near_repeat(n, v, have.values()):
                 add.append((n, v))
-        elif cur_row["source"] != "typed" and cur_row["value"] != v:
+        elif cur_row["source"] != "typed" and cur_row["updated_by"] != HUBSPOT and cur_row["value"] != v:
             upd.append((cur_row["name"], v))
     if not add and not upd:
         return 0, 0
@@ -558,3 +565,63 @@ def excel_details(raw_row, column_map):
         if v and v.lower() not in ("nan", "none", "-"):
             out[c] = v
     return out
+
+
+# ── connected Excel / Google Sheets (24 Dec 2026): the same, kept in step with the sheet ──
+# Price and cost columns never become product details (user, 24 Dec 2026).
+_MONEY_COLUMN = re.compile(r"\b(?:prices?|costs?|margins?|mark-?up|profit)\b|^(?:trade|wholesale)$", re.I)
+
+
+def sheet_details(rec, column_map):
+    """One sheet row's other columns (code, size, ...) as {name: value}."""
+    row = {k: v for k, v in (rec or {}).items() if k != "__row"}
+    return {c: v for c, v in excel_details(row, column_map).items() if not _MONEY_COLUMN.search(c)}
+
+
+def save_sheet_details(cur, tenant_id, found):
+    """found = {products.id: {name: value}} for every row of the sheet. In the caller's
+    transaction, so products and details always match. Details a person typed are never
+    changed; one whose column or cell is gone from the sheet goes too."""
+    if not found:
+        return
+    tid, keys = int(tenant_id), [f"p:{i}" for i in found]
+    cur.execute("""SELECT id, product_key, name, value, source, position FROM product_fit_details
+                    WHERE tenant_id=%s AND product_key = ANY(%s)""", (tid, keys))
+    have = {}
+    for r in cur.fetchall():
+        have.setdefault(r["product_key"], []).append(dict(r))
+    drop, upd, add = [], [], []
+    for pid, details in found.items():
+        key, rows = f"p:{pid}", have.get(f"p:{pid}", [])
+        want = {}
+        for n, v in details.items():
+            want.setdefault(n.lower(), (n, v))
+        gone = [r for r in rows if r["source"] == "excel" and r["name"].lower() not in want]
+        drop += [r["id"] for r in gone]
+        rows = [r for r in rows if r not in gone]
+        by_name = {r["name"].lower(): r for r in rows}
+        pos = max([r["position"] for r in rows], default=-1) + 1
+        for low, (n, v) in want.items():
+            old = by_name.get(low)
+            if old:
+                if old["source"] != "typed" and old["value"] != v:
+                    upd.append((old["id"], v))
+            elif len(rows) < MAX_DETAILS:
+                add.append((tid, key, n, v, "excel", pos, "Connected sheet"))
+                rows.append({"name": n, "value": v}); pos += 1
+    from psycopg2.extras import execute_values
+    if drop:
+        cur.execute("DELETE FROM product_fit_details WHERE tenant_id=%s AND id = ANY(%s)", (tid, drop))
+    if upd:
+        execute_values(cur, """UPDATE product_fit_details f SET value=v.value, source='excel', updated_by='Connected sheet',
+                                      updated_at=NOW() FROM (VALUES %s) AS v(id, value) WHERE f.id=v.id""", upd, page_size=1000)
+    if add:
+        execute_values(cur, """INSERT INTO product_fit_details (tenant_id, product_key, name, value, source, position, updated_by)
+                               VALUES %s ON CONFLICT DO NOTHING""", add, page_size=1000)
+
+
+def drop_sheet_details(cur, tenant_id, ref_prefix):
+    """Before a connected sheet's products are removed: their sheet details go too."""
+    cur.execute("""DELETE FROM product_fit_details f USING products p
+                    WHERE p.tenant_id=%s AND p.source_ref LIKE %s AND f.tenant_id=p.tenant_id
+                      AND f.product_key='p:' || p.id::text AND f.source='excel'""", (int(tenant_id), ref_prefix + "%"))

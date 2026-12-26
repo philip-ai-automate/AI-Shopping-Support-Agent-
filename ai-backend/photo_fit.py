@@ -59,6 +59,8 @@ def start(reading: dict) -> dict:
                            based_on=f"line {it.get('line_no')} of your list (\"{(it.get('line') or '')[:120]}\")")
             elif st == "ask":
                 row.update(state="open", options=it.get("options") or [], missing=it.get("missing") or [])
+            elif st == "inactive":
+                _unavailable(row, it.get("product") or {}, it.get("options") or [], it.get("missing") or [])
             elif st == "unreadable":
                 row.update(state="open", retype=True)
             else:
@@ -70,12 +72,22 @@ def start(reading: dict) -> dict:
                        based_on=_how(it.get("how")))
         elif st == "ask":
             row.update(state="open", options=it.get("options") or [], missing=it.get("missing") or [])
+        elif st == "inactive":
+            _unavailable(row, it.get("product") or {}, it.get("options") or [], it.get("missing") or [])
         elif st == "unclear":
             row.update(state="open", photo_needed=True)
         else:
             row.update(state="unmatched")
         items.append(row)
     return {"items": items, "followed": False}
+
+
+def _unavailable(it, product, options, missing):
+    """The item is a product set to Inactive in HubSpot (25 Dec 2026): never quoted. The active close
+    matches are offered; with none, nothing else is."""
+    opts = [o for o in options if not o.get("inactive") and o.get("id") != product.get("id")]
+    it.update(unavailable=product.get("name") or "", options=opts, missing=missing, photo_needed=False,
+              state="open" if opts else "not_offered", proposed=opts[0]["id"] if len(opts) == 1 else None)
 
 
 def _how(how):
@@ -147,6 +159,9 @@ def _ai_items(fit: dict) -> str:
             line["options"] = [{"id": o["id"], "name": o["name"], "details": o.get("details") or {}}
                                for o in i["options"]]
             line["detail asked"] = i.get("missing") or []
+            if i.get("unavailable"):
+                line["note"] = (f"they asked for \"{i['unavailable']}\", which isn't available; the options were "
+                                "offered instead")
             if i.get("proposed"):
                 line["Just to check asked about"] = _opt(i, i["proposed"]).get("name", "")
             if i.get("photo_needed") and not i["options"]:
@@ -227,9 +242,14 @@ def _confirm_by_words(item, opt, words, text):
 
 
 def _confirm(it, opt, based_on):
+    """Returns what happened: "confirmed", or "unavailable" for a product that isn't available."""
+    if opt.get("inactive"):
+        _unavailable(it, opt, it.get("options") or [], it.get("missing") or [])
+        return "unavailable"
     it.update(state="confirmed", product=opt, proposed=None, based_on=based_on, photo_needed=False)
     if it.get("qty") is None and not it.get("qty_asked"):
         it["ask_qty"] = True
+    return "confirmed"
 
 
 def _search_again(tenant_id, item, description, client=None):
@@ -238,16 +258,9 @@ def _search_again(tenant_id, item, description, client=None):
     import photo_read as pr
     conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
-        docs = pr._docs(cur, tenant_id, pr._text_ids(tenant_id, description))
+        docs = pr._docs(cur, tenant_id, pr._all_ids(tenant_id, description, has_inactive=pr._has_inactive(cur, tenant_id)))
         rules = pr._rules(cur, tenant_id)
-        cands = []
-        for d in docs.values():
-            key, category, por = pr._product_info(cur, tenant_id, d)
-            rule = rules.get(category.lower()) or {"must": [], "if_unknown": "wait"}
-            cands.append({"id": d["id"], "name": (d["title"] or "").strip(), "category": category,
-                          "price": pr._price(d, tenant_id, por), "in_stock": bool(d.get("in_stock", True)),
-                          "sku": d.get("sku") or "", "fit": pr._fit(cur, tenant_id, key), "must": rule["must"],
-                          "if_unknown": rule["if_unknown"], "by_photo": False, "doc": d})
+        cands = [pr.candidate(cur, tenant_id, d, False, rules) for d in docs.values()]
     finally:
         cur.close(); conn.close()
     what = f"{item.get('what') or 'an item'} (the customer says it is: {description})"
@@ -263,8 +276,10 @@ def _retyped(tenant_id, it, typed, client=None):
     pick = pr._line_pick(opts, typed, it.get("qty"))
     if pick:
         it.update(options=opts, missing=missing)
-        _confirm(it, pick, f"line {it.get('line_no')} of your list, as you typed it")
-        return "confirmed"
+        return _confirm(it, pick, f"line {it.get('line_no')} of your list, as you typed it")
+    if opts and all(o.get("inactive") for o in opts):
+        _unavailable(it, opts[0], [], [])
+        return "unavailable"
     if opts:
         it.update(state="open", options=opts, missing=missing, asked=1, proposed=None)
         return "suggest_list"
@@ -316,10 +331,11 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
                     miss = [m.lower() for m in it.get("missing") or []]
                     det = ", ".join(f"{k} {v}" for k, v in (o.get("details") or {}).items()
                                     if str(k).lower() in miss and str(v).strip())
-                    _confirm(it, o, (det or o["name"]) + ", as you confirmed")
-                    ev[it["n"]] = "confirmed"
+                    ev[it["n"]] = _confirm(it, o, (det or o["name"]) + ", as you confirmed")
             elif ans == "no" and it.get("proposed"):
                 it["proposed"], ev[it["n"]] = None, "said_no"
+                if it.get("unavailable") and len(it["options"]) == 1:
+                    it["state"], ev[it["n"]] = "dropped", "dropped"      # the only close match, and they don't want it
             elif ans in ("option", "yes") and opt:
                 why = _confirm_by_words(it, opt, x.get("words") or "", text)
                 if not why and it.get("list"):
@@ -327,8 +343,7 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
                     pick = pr._line_pick(it["options"], text)
                     why = f"{opt['name']}, as you confirmed" if pick and pick["id"] == opt["id"] else ""
                 if why:
-                    _confirm(it, opt, why)
-                    ev[it["n"]] = "confirmed"
+                    ev[it["n"]] = _confirm(it, opt, why)
                 else:
                     it["proposed"], ev[it["n"]] = opt["id"], "check"
             elif ans == "dont_know":
@@ -343,7 +358,10 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
             if ans == "describes" and desc:
                 opts, missing = _search_again(tenant_id, it, desc, client=client)
                 it["described"] = desc
-                if opts:
+                if opts and all(o.get("inactive") for o in opts):
+                    _unavailable(it, opts[0], [], [])
+                    ev[it["n"]] = "unavailable"
+                elif opts:
                     it.update(state="open", options=opts, missing=missing, asked=1,
                               proposed=opts[0]["id"] if len(opts) == 1 else None)
                     ev[it["n"]] = "suggest"
@@ -374,6 +392,7 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
 def apply_choice(it: dict) -> None:
     """The category's "still unknown" choice (Quotation settings › photo enquiries).
     An unclear photo with no options at all goes to the team."""
+    it["options"] = [o for o in it.get("options") or [] if not o.get("inactive")]     # never quoted
     choice = next((o.get("if_unknown") for o in it.get("options") or [] if o.get("if_unknown")), "wait")
     it["state"] = CHOICE_STATE.get(choice, "held") if it.get("options") else "team"
     it["proposed"] = None
@@ -463,7 +482,7 @@ def quote_lines(fit: dict) -> list:
             base.update(list_line=it.get("line") or "", line_no=it.get("line_no"))
             src = f"From the list, line {it.get('line_no')}: \"{it.get('line') or ''}\""
         opts = [{"id": o["id"], "name": o["name"], "price": o.get("price"), "details": o.get("details") or {}}
-                for o in it.get("options") or []]
+                for o in it.get("options") or [] if not o.get("inactive")]
         if st == "confirmed" and it.get("product"):
             note = "Based on: " + it["based_on"]
             if src and it["based_on"].endswith("as you typed it"):
@@ -503,7 +522,7 @@ def card_items(fit: dict) -> list:
             out.append({"status": "confirmed", "product": it["product"]})
         elif it["state"] in ASKABLE + ("both",) and it.get("options"):
             opts = [_opt(it, it["proposed"])] if it.get("proposed") else it["options"]
-            out.append({"status": "ask", "options": [o for o in opts if o]})
+            out.append({"status": "ask", "options": [o for o in opts if o and not o.get("inactive")]})
     return out
 
 
@@ -521,11 +540,15 @@ def unmatched(fit: dict) -> list:
 def _price(o, it=None):
     if it and it.get("list"):
         return ""            # list items: prices go on the quotation the team approves
+    if o and o.get("tiers"):      # HubSpot price tiers: the price for the quantity they said
+        import price_tiers
+        w = price_tiers.words(o["tiers"], it.get("qty"), lambda v: o["tier_money"][str(v)]) if it else ""
+        return f" ({w})" if w else ""
     return f" ({o['price']})" if o and o.get("price") else ""
 
 
 def _opts(it):
-    return "; ".join(f"\"{o['name']}\"{_price(o, it)}" for o in it.get("options") or []) or "(none)"
+    return "; ".join(f"\"{o['name']}\"{_price(o, it)}" + (" (not available at the moment)" if o.get("inactive") else "") for o in it.get("options") or []) or "(none)"
 
 
 def _miss(it):
@@ -574,6 +597,11 @@ def _note(fit: dict, ev: dict, other_question: bool, touched: bool) -> str:
             if it.pop("ask_qty", None):
                 lines.append(f"  Ask how many of item {n} they need.")
                 it["qty_asked"] = True
+        elif e == "unavailable":
+            lines.append(f"- Item {n}: \"{it['unavailable']}\" isn't available at the moment. Say so"
+                         + (f", then offer these close matches and ask which one they would like: {_opts(it)}."
+                            if it.get("options") else
+                            ", and offer nothing else for it: don't suggest another product and don't ask what it's for."))
         elif e == "check":
             o = _opt(it, it["proposed"])
             lines.append(f"- Item {n}: they seem to mean \"{o.get('name')}\"{_price(o, it)} but didn't name it. Ask: "

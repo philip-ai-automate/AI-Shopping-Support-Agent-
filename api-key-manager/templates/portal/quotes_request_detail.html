@@ -17,7 +17,7 @@
     </div>
     <div class="qt-btns">
       {% if r.status == 'to_quote' %}
-        {% if clock.text %}<span class="qt-pill {{ 'p-bad' if clock.tone == 'late' else ('p-warn' if clock.tone == 'soon' else 'p-ok') }}" style="align-self:center">{{ ('Quote due ' + clock.text if clock.text.startswith('by') else 'Quote due in ' + clock.text) if clock.tone != 'late' else clock.text }}</span>{% endif %}
+        {% if clock.text and not quote_hold(r.id) %}<span class="qt-pill {{ 'p-bad' if clock.tone == 'late' else ('p-warn' if clock.tone == 'soon' else 'p-ok') }}" style="align-self:center">{{ ('Quote due ' + clock.text if clock.text.startswith('by') else 'Quote due in ' + clock.text) if clock.tone != 'late' else clock.text }}</span>{% endif %}
       {% elif r.status == 'quote_sent' %}<span class="qt-pill p-info" style="align-self:center">Quote sent · with the buyer</span>
       {% elif r.status == 'won' %}<span class="qt-pill p-ok" style="align-self:center">Won</span>
       {% else %}<span class="qt-pill p-bad" style="align-self:center">{{ r.close_reason or 'Lost' }}</span>{% endif %}
@@ -25,6 +25,8 @@
     </div>
   </div>
 
+  {% set _h = quote_hold(r.id) if r.status == 'to_quote' else None %}
+  {% if _h %}<div class="qt-ai" style="border-color:var(--warm);background:var(--warm-bg)"><span><b style="color:var(--warm)">On hold</b> {{ _h.text }} PhiXtra sees it by itself and the quotation carries on.{% if _h.url %} <a href="{{ _h.url }}" target="_blank" rel="noopener" title="Open this customer in {{ _h.app }}.">Open in {{ _h.app }}</a>{% endif %}</span></div>{% endif %}
   {% set ai = r.ai_answer or {} %}
   {% if ai and not ai.undone and ((ai.answer == 'accept' and r.status == 'won') or (ai.answer == 'decline' and r.status == 'lost') or (ai.answer == 'change' and r.status == 'to_quote')) %}
   <div class="qt-ai" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
@@ -119,13 +121,13 @@
           <tr class="{{ 'flag' if short or not ln.on_list }}">
             <td><b>{{ ln.name }}</b>{% if ln.note %}<span class="s">{{ ln.note }}</span>{% endif %}</td>
             <td class="r">{{ '%g'|format(ln.qty) if ln.qty is not none else '—' }}{% if ln.unit %} {{ ln.unit }}{% endif %}</td>
-            <td class="r">{{ qr.unit_money(ln.price, r.currency) if ln.price is not none else '—' }}</td>
-            <td class="r">{{ qr.money(ln.price * ln.qty, r.currency) if ln.price is not none and ln.qty is not none else '—' }}</td>
+            <td class="r" style="white-space:pre-line">{{ qr.unit_money(ln.price, r.currency) if ln.price is not none else (ln.price_words|join('\n') if ln.price_words else '—') }}</td>
+            <td class="r">{{ qr.money(ln.price * ln.qty, r.currency) if ln.price is not none and ln.qty is not none else (qr.money(ln.amount, r.currency) if ln.amount is not none and ln.amount is defined else '—') }}</td>
             <td>{{ ln.stock if ln.stock is not none else '—' }}</td>
             <td>{% if ln.fit and fit_words.get(ln.fit) %}{% set fw = fit_words[ln.fit] %}<span class="qt-pill {{ fw[1] }}" title="{% if ln.list_line and ln.fit == 'confirmed' %}Read from line {{ ln.line_no }} of the customer's list.{% if ln.based_on and not ln.based_on.startswith('line ') %} The customer confirmed the detail in the chat.{% endif %}{% else %}{{ fw[2] }}{% endif %}">{{ fw[0] }}{% if ln.fit == 'option' and ln.option %} {{ ln.option }}{% endif %}</span>{% if ln.fit == 'confirmed' and short %} <span class="qt-pill p-warn">{{ '%g'|format(ln.qty - ln.stock) }} short</span>{% endif %}
                 {% elif not ln.on_list %}<span class="qt-pill p-warn">Not on your list</span>
                 {% elif short %}<span class="qt-pill p-warn">{{ '%g'|format(ln.qty - ln.stock) }} short</span>
-                {% elif ln.price is none %}<span class="qt-pill p-grey">Price on request</span>
+                {% elif ln.price is none and not ln.price_words %}<span class="qt-pill p-grey">Price on request</span>
                 {% else %}<span class="qt-pill p-ok">OK</span>{% endif %}</td>
           </tr>
         {% endfor %}

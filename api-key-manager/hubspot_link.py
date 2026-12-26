@@ -20,6 +20,8 @@ The app is a HubSpot developer-platform project (/root/phixtra-hubspot-app on
 the live server): private distribution, OAuth. Settings in .env:
 HUBSPOT_CLIENT_ID, HUBSPOT_CLIENT_SECRET, optional HUBSPOT_REDIRECT_URI.
 """
+import contextlib
+import hashlib
 import json
 import secrets
 import os
@@ -28,6 +30,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote as _urlq, urlencode
 
+import psycopg2.errors
 import psycopg2.extras
 import requests
 
@@ -620,6 +623,17 @@ def _split_name(n: str):
 
 
 def _find_or_add_contact(link, req: dict) -> tuple:
+    """(HubSpot contact id, how). A customer PhiXtra already knows there is used as they are; a new one is added."""
+    import customer_sync as CS                   # customers from the connected app (26 Dec 2026)
+    known, _, _ = CS.known(link, req, "hubspot")
+    if known:
+        return known, "found"
+    cid, how = _find_or_add_contact_there(link, req)
+    CS.used(link, req, "hubspot", cid, how == "added")
+    return cid, how
+
+
+def _find_or_add_contact_there(link, req: dict) -> tuple:
     email = (req.get("buyer_email") or "").strip().lower()
     phone = (req.get("buyer_phone") or "").strip()
     if email:
@@ -763,7 +777,77 @@ def _quote_note_prop(link) -> str:
     return _quote_props[key]
 
 
+@contextlib.contextmanager
+def _one_at_a_time(request_id: int):
+    """One writer at a time for a request's HubSpot quote, so a draft being updated and
+    the same quotation being sent can't leave two quotes on the deal. Yields False when
+    the other one is still busy after a minute."""
+    conn = get_db_connection()
+    try:
+        conn.autocommit = True
+        cur = conn.cursor()
+        got = True
+        try:
+            cur.execute("SET lock_timeout='60s'")
+            cur.execute("SELECT pg_advisory_lock(80301065, %s)", (int(request_id),))
+        except psycopg2.errors.LockNotAvailable:
+            got = False
+        yield got
+    finally:
+        conn.close()                    # the lock goes with it
+
+
+def _draft_sig(q: dict) -> str:
+    """What the HubSpot draft shows of a quotation: the same = nothing to update there."""
+    d = q.get("data") or {}
+    return hashlib.sha1(json.dumps([
+        [[ln.get(k) for k in ("name", "code", "qty", "price", "disc", "option", "product_id")] for ln in d.get("lines") or []],
+        [[c.get(k) for k in ("name", "qty", "price")] for c in d.get("charges") or []],
+        d.get("tax"), d.get("valid_until"), q.get("currency"), str(q.get("total"))],
+        sort_keys=True, default=str).encode()).hexdigest()
+
+
+def draft_saved(tenant_id: int, qids) -> None:
+    """A draft changed (26 Dec 2026, user): staff saved it, or its HubSpot price moved. The
+    AI Agent's draft quote in HubSpot follows it, in the background so nothing waits. Only
+    with "Quote prepared in HubSpot" and only when HubSpot has this draft. Never raises."""
+    qids = list(qids) if isinstance(qids, (list, tuple, set)) else [qids]
+
+    def work():
+        try:
+            if qr.settings(tenant_id).get("draft_in") != "hubspot" or not active_link(tenant_id):
+                return
+        except Exception as e:
+            print(f"⚠️ hubspot draft follows {tenant_id}:", e)
+            return
+        import quote_quotes as qq
+        for qid in qids:                      # one after the other: a price can be on many drafts
+            try:
+                q = qq.get(tenant_id, qid)
+                # is HubSpot behind? asked in push_quotation, once it is our turn: while another save is replacing
+                # the draft there, it looks as if there is none, and this change would be missed (26 Dec 2026)
+                if q and q["status"] == "draft" and q["request_id"]:
+                    push_quotation(tenant_id, q, qr.get(tenant_id, q["request_id"]), qr.AUTO_ACTOR, draft=True, follow=True)
+            except Exception as e:
+                print(f"⚠️ hubspot draft follows {tenant_id}/{qid}:", e)
+    if qids:
+        threading.Thread(target=work, daemon=True).start()
+
+
+def _draft_behind(tenant_id: int, q: dict) -> bool:
+    """HubSpot has a draft of this quotation and it shows something else."""
+    prev = _hs_quote(tenant_id, q["request_id"])
+    if prev.get("quotation_id") != q["id"] or not (prev.get("draft") or prev.get("error")):
+        return False
+    return bool(prev.get("error")) or prev.get("sig") != _draft_sig(q)
+
+
 def drop_draft(tenant_id: int, request_id: int, qid: int, actor: dict) -> None:
+    with _one_at_a_time(request_id):
+        _drop_draft(tenant_id, request_id, qid, actor)
+
+
+def _drop_draft(tenant_id: int, request_id: int, qid: int, actor: dict) -> None:
     """The AI Agent's draft quote in HubSpot for this quotation is removed (the draft was
     deleted in PhiXtra, or the sent quotation replaces it). Never raises."""
     try:
@@ -847,7 +931,123 @@ def _set_deal_owner(link: dict, deal_id, key: str) -> bool:
         return False
 
 
-def push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool = False, publish: str = "") -> str:
+# ── never a second deal (26 Dec 2026, user) ──────────────────────────────────
+# Kept on the request's hubspot_quote while a quotation is being put in HubSpot, so a
+# try that stopped halfway is carried on, not started again:
+#   contact_id / company_id / deal_id   as soon as HubSpot has made each one
+#   company_open / deal_open            made, but not joined to the others yet
+#   deal_try      {name, at}: asked HubSpot for a deal, no answer about it yet
+#   half_quote    a quote that was made but not finished: removed before a new one
+
+def _keep(tenant_id: int, request_id: int, prev: dict, **kw) -> dict:
+    conn, cur = _db()
+    try:
+        cur.execute("""UPDATE quote_requests SET hubspot_quote = COALESCE(hubspot_quote, '{}'::jsonb) || %s
+                        WHERE id=%s AND tenant_id=%s""", (psycopg2.extras.Json(kw), request_id, tenant_id))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    return dict(prev, **kw)
+
+
+def _find_tried_deal(link: dict, tried: dict):
+    """The deal HubSpot made without PhiXtra hearing back, or None. HubSpot's search needs a
+    moment to show a new deal, so right after the try it looks a few times."""
+    at = datetime.fromisoformat(tried["at"])
+    for n in range(4):
+        d = _call(link, "POST", "/crm/v3/objects/deals/search", body={
+            "filterGroups": [{"filters": [
+                {"propertyName": "dealname", "operator": "EQ", "value": tried["name"]},
+                {"propertyName": "createdate", "operator": "GTE", "value": str(int((at.timestamp() - 120) * 1000))}]}],
+            "properties": ["dealname"], "limit": 10})
+        for x in d.get("results") or []:
+            if ((x.get("properties") or {}).get("dealname") or "").strip() == tried["name"].strip():
+                return x["id"]
+        if n == 3 or (datetime.now(timezone.utc) - at).total_seconds() > 60:
+            return None
+        time.sleep(5)
+
+
+def _deal_now(link: dict, o: dict):
+    """The id of the remembered deal as HubSpot has it now (26 Dec 2026, user): the same, or
+    the deal it was merged into; None when it was deleted. An old id of a merged deal may
+    still answer with the merged one; if not, the buyer's deals say what was merged into them."""
+    old = str(o["deal_id"])
+    try:
+        return str(_call(link, "GET", f"/crm/v3/objects/deals/{old}", params={"properties": "dealname"}).get("id") or old)
+    except HubSpotError as e:
+        if e.code != "missing":
+            raise
+    return _merged_into(link, o)
+
+
+def _merged_into(link: dict, o: dict):
+    old = str(o["deal_id"])
+    for kind, who in (("contacts", o.get("contact_id")), ("companies", o.get("company_id"))):
+        if not who:
+            continue
+        try:
+            d = _call(link, "GET", f"/crm/v4/objects/{kind}/{who}/associations/deals", params={"limit": 500})
+        except HubSpotError as e:
+            if e.code != "missing":
+                raise
+            continue
+        ids = [str(x["toObjectId"]) for x in d.get("results") or [] if x.get("toObjectId")]
+        for i in range(0, len(ids), 100):
+            got = _call(link, "POST", "/crm/v3/objects/deals/batch/read", body={
+                "properties": ["hs_merged_object_ids"], "inputs": [{"id": x} for x in ids[i:i + 100]]})
+            for x in got.get("results") or []:
+                if old in [m.strip() for m in str((x.get("properties") or {}).get("hs_merged_object_ids") or "").split(";")]:
+                    return str(x["id"])
+    return None
+
+
+def _merge_noted(tenant_id: int, request_id: int, o: dict, deal_id: str) -> dict:
+    """The deal was merged in HubSpot: PhiXtra carries on with the merged one."""
+    o = _keep(tenant_id, request_id, o, deal_id=deal_id, deal_gone=None)
+    conn, cur = _db()
+    try:
+        qr._event(cur, request_id, "The deal was merged with another one in HubSpot: PhiXtra now uses the merged deal", "HubSpot")
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    return o
+
+
+def _place_of(tenant_id: int, request_id: int, link: dict, o: dict) -> tuple:
+    """(the kept details, pipeline, stage) of the deal, or of the deal it was merged into."""
+    now = _deal_now(link, o)
+    if now and now != str(o["deal_id"]):
+        o = _merge_noted(tenant_id, request_id, o, now)
+    return (o,) + _deal_place(link, o["deal_id"])
+
+
+def _remove_quote(link: dict, quote_id) -> None:
+    """HubSpot locks a published quote until it is a draft again, so that comes first.
+    Already removed by hand in HubSpot: fine."""
+    path = f"/crm/v3/objects/quotes/{quote_id}"
+    try:
+        _call(link, "PATCH", path, body={"properties": {"hs_status": "DRAFT"}})
+        _call(link, "DELETE", path)
+    except HubSpotError as e:
+        if e.code != "missing":
+            raise
+
+
+def push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool = False, publish: str = "",
+                   follow: bool = False) -> str:
+    with _one_at_a_time(req["id"]) as mine:
+        if draft:
+            import quote_quotes as qq
+            q = qq.get(tenant_id, q["id"]) if mine else None     # as it is now, not as it was before waiting
+            if not q or q["status"] != "draft" or (follow and not _draft_behind(tenant_id, q)):
+                return ""
+        if not mine:
+            return " HubSpot wasn't updated (it was still busy with this quotation)"
+        return _push_quotation(tenant_id, q, req, actor, draft, publish)
+
+
+def _push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool = False, publish: str = "") -> str:
     """The buyer has this PhiXtra quotation: put it in HubSpot. Returns a short
     note for the salesperson ("" when HubSpot isn't connected).
     draft=True (core flow, 22 Dec 2026, "Quote prepared in HubSpot"): your AI Agent's
@@ -860,8 +1060,12 @@ def push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool 
     d = q.get("data") or {}
     prev = _hs_quote(tenant_id, req["id"])
     if prev.get("draft") and prev.get("quote_id"):
-        drop_draft(tenant_id, req["id"], prev.get("quotation_id"), actor)
+        _drop_draft(tenant_id, req["id"], prev.get("quotation_id"), actor)
         prev = _hs_quote(tenant_id, req["id"])
+        if draft and prev.get("draft"):          # HubSpot didn't remove the old one: never a second draft on the deal
+            _record(tenant_id, req["id"], dict(prev, error="the draft there couldn't be replaced"),
+                    f"The draft of quotation {q['number']} in HubSpot wasn't updated: HubSpot didn't answer", actor)
+            return ""
     num = q["number"] + (f" v{q['version']}" if (q.get("version") or 1) > 1 else "")
     try:
         doc = qq.to_doc(tenant_id, q, qq.qd.get(tenant_id), req)
@@ -875,18 +1079,46 @@ def push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool 
     tax_rate = float(tax.get("rate") or 0)
     made = []
     try:
+        import customer_sync as CS
+        known, known_company, dead = CS.known(link, req, "hubspot")
         contact_id = prev.get("contact_id")
+        if contact_id and ((known and known != str(contact_id)) or str(contact_id) in dead):
+            contact_id = None                    # merged or deleted there since: the deal goes on the one there now
+            prev = _keep(tenant_id, req["id"], prev, contact_id=None, company_open=bool(prev.get("company_id")),
+                         deal_open=bool(prev.get("deal_id")) or prev.get("deal_open"))
+        if known_company and not prev.get("company_id"):
+            prev = _keep(tenant_id, req["id"], prev, company_id=known_company, company_open=True)
         if not contact_id:
             contact_id, how = _find_or_add_contact(link, req)
+            prev = _keep(tenant_id, req["id"], prev, contact_id=contact_id)
             made.append(f"contact {how}")
         company_id = prev.get("company_id")
         if not company_id and req.get("buyer_company"):
             company_id, how = _find_or_add_company(link, req)
             if company_id:
+                prev = _keep(tenant_id, req["id"], prev, company_id=company_id, company_open=True)
                 made.append(f"company {how}")
-                _associate(link, "contacts", contact_id, "companies", company_id)
+        if prev.get("company_open"):
+            _associate(link, "contacts", contact_id, "companies", company_id)
+            prev = _keep(tenant_id, req["id"], prev, company_open=False)
         deal_id = prev.get("deal_id")
-        if not deal_id:
+        if deal_id:
+            now = _deal_now(link, prev)
+            if not now:                          # deleted in HubSpot: a new deal, from its first stage
+                prev = _keep(tenant_id, req["id"], prev, deal_id=None, deal_try=None, deal_gone=None,
+                             **{k: None for k in _KEEP})
+                made.append("new deal, because the old one was deleted in HubSpot")
+            elif now != str(deal_id):
+                prev = _merge_noted(tenant_id, req["id"], prev, now)
+            deal_id = now
+        if not deal_id and prev.get("deal_try"):
+            deal_id = _find_tried_deal(link, prev["deal_try"])
+            if deal_id:
+                prev = _keep(tenant_id, req["id"], prev, source="phixtra", hub_id=link.get("hub_id"),
+                             deal_id=deal_id, deal_open=True, deal_try=None)
+                made.append("deal from the last try used")
+        new_deal = not deal_id
+        if new_deal:
             pipe, stage = _first_open_stage(link)
             title = (req.get("buyer_company") or req.get("buyer_name") or "Buyer").strip()
             props = {"dealname": f"{title} · {req.get('ref_no') or num}"[:255], "pipeline": pipe, "dealstage": stage}
@@ -894,6 +1126,8 @@ def push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool 
                 props["amount"] = str(round(total, 2))
             if currency:
                 props["deal_currency_code"] = currency
+            prev = _keep(tenant_id, req["id"], prev, deal_try={
+                "name": props["dealname"], "at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
             try:
                 deal = _call(link, "POST", "/crm/v3/objects/deals", body={"properties": props})
             except HubSpotError as e:
@@ -902,11 +1136,16 @@ def push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool 
                 props.pop("deal_currency_code")     # the account doesn't use that currency
                 deal = _call(link, "POST", "/crm/v3/objects/deals", body={"properties": props})
             deal_id = deal["id"]
+            prev = _keep(tenant_id, req["id"], prev, source="phixtra", hub_id=link.get("hub_id"),
+                         deal_id=deal_id, deal_open=True, deal_try=None)
+            if not any("old one was deleted" in x for x in made):
+                made.append("deal added")
+        if prev.get("deal_open"):
             _associate(link, "deals", deal_id, "contacts", contact_id)
             if company_id:
                 _associate(link, "deals", deal_id, "companies", company_id)
-            made.append("deal added")
-        elif total is not None:
+            prev = _keep(tenant_id, req["id"], prev, deal_open=False)
+        if not new_deal and total is not None:
             _call(link, "PATCH", f"/crm/v3/objects/deals/{deal_id}", body={"properties": {"amount": str(round(total, 2))}})
         if _set_deal_owner(link, deal_id, req.get("assigned_key")):
             made.append("salesperson added to the deal")
@@ -918,6 +1157,7 @@ def push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool 
                     "associations": [{"to": {"id": contact_id}, "types": [
                         {"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": LEAD_TO_PRIMARY_CONTACT}]}]})
                 lead_id = lead.get("id")
+                prev = _keep(tenant_id, req["id"], prev, lead_id=lead_id, lead_tried=True)
                 made.append("lead added")
             except HubSpotError as e:
                 print(f"⚠️ hubspot lead {tenant_id}:", e)       # no Leads object: contact + deal only
@@ -937,10 +1177,19 @@ def push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool 
                                                f"Waiting for approval in PhiXtra; once approved, your AI Agent sends it to the buyer. "
                                                f"Draft (PhiXtra sign-in): {pdf_url}")}
         else:
+            pdf_note = f"PDF (PhiXtra sign-in): {pdf_url}"
+            try:       # 25 Dec 2026 (user): staff who only use HubSpot open it without a sign-in
+                import quote_online
+                pdf_note = f"PDF: {quote_online.view_link(tenant_id, q['id'])}"
+            except Exception as e:
+                print(f"⚠️ hubspot quote view link {tenant_id}/{q['id']}:", e)
             qprops = {"hs_title": f"Sent from PhiXtra · Quotation {num}"[:255], "hs_expiration_date": valid,
                       "hs_status": "DRAFT",
                       _quote_note_prop(link): (f"Sent to the buyer from PhiXtra on {date.today().strftime('%d %b %Y')} "
-                                               f"as quotation {num}. PDF (PhiXtra sign-in): {pdf_url}")}
+                                               f"as quotation {num}. {pdf_note}")}
+        if prev.get("half_quote"):               # the last try stopped after making it
+            _remove_quote(link, prev["half_quote"])
+            prev = _keep(tenant_id, req["id"], prev, half_quote=None)
         # HubSpot refused quotes without a language on 22 Dec 2026 ("hs_language" missing).
         qprops["hs_language"] = "en"
         if currency:
@@ -954,6 +1203,7 @@ def push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool 
                 qprops.pop(k, None)              # the note isn't essential: the quote is
             hq = _call(link, "POST", "/crm/v3/objects/quotes", body={"properties": qprops})
         quote_id = hq["id"]
+        prev = _keep(tenant_id, req["id"], prev, half_quote=quote_id)
         _associate(link, "quotes", quote_id, "deals", deal_id)
         _associate(link, "quotes", quote_id, "contacts", contact_id)
         lines = []
@@ -1020,7 +1270,7 @@ def push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool 
     view = {"source": "phixtra", "contact_id": contact_id, "company_id": company_id, "deal_id": deal_id,
             "lead_id": lead_id, "lead_tried": True, "quote_id": quote_id, "quotation_id": q["id"], "number": num,
             "hub_id": link.get("hub_id"), "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "draft": bool(draft), **{k: prev[k] for k in _KEEP if prev.get(k)}, **pub}
+            "draft": bool(draft), **({"sig": _draft_sig(q)} if draft or publish else {}), **{k: prev[k] for k in _KEEP if prev.get(k)}, **pub}
     _record(tenant_id, req["id"], view,
             (f"Your AI Agent made quotation {num} as a HubSpot quote on the buyer's deal and published it"
              if publish else
@@ -1112,6 +1362,24 @@ def sends_hubspot_quote(tenant_id: int) -> bool:
         return False
 
 
+def _unpublish(tenant_id: int, request_id: int, q: dict, link: dict, actor: dict) -> bool:
+    """Take an out-of-date published quote off the deal. HubSpot locks a published quote until
+    it is a draft again, so that comes first. False when HubSpot didn't do it."""
+    with _one_at_a_time(request_id) as mine:
+        prev = _hs_quote(tenant_id, request_id)
+        if not mine or not prev.get("quote_id"):
+            return False
+        try:
+            _remove_quote(link, prev["quote_id"])
+        except HubSpotError as e:
+            print(f"⚠️ hubspot old published quote {tenant_id}/{q['id']}:", e)
+            return False
+        view = {k: v for k, v in prev.items() if k not in ("published", "quote_link", "pdf_link", "quote_number", "sig")}
+        _record(tenant_id, request_id, dict(view, quote_id=None, draft=False),
+                f"The quotation changed, so the old HubSpot quote {prev.get('number') or q['number']} was removed", actor)
+        return True
+
+
 def prepare_quotation(tenant_id: int, q: dict, req: dict, actor: dict) -> tuple:
     """Before the buyer gets it: the approved quotation becomes a published HubSpot quote
     on the buyer's deal (or the one already published for this version is reused).
@@ -1120,6 +1388,12 @@ def prepare_quotation(tenant_id: int, q: dict, req: dict, actor: dict) -> tuple:
     if not link:
         return False, "HubSpot isn't connected, so the HubSpot quote can't be made. Connect HubSpot again under Integration. Nothing was sent."
     prev = _hs_quote(tenant_id, req["id"])
+    if prev.get("published") and prev.get("quotation_id") == q["id"] and prev.get("quote_id") and prev.get("sig") != _draft_sig(q):
+        # Published, not sent, then the quotation changed (26 Dec 2026): the buyer must not get the old one.
+        if not _unpublish(tenant_id, req["id"], q, link, actor):
+            return False, ("The quotation changed after HubSpot published it, and HubSpot didn't remove the old quote "
+                           "just now. Nothing was sent. Please approve again in a minute.")
+        prev = _hs_quote(tenant_id, req["id"])
     if prev.get("published") and prev.get("quotation_id") == q["id"] and prev.get("quote_id") and not prev.get("quote_link"):
         # Published, but HubSpot hadn't made its page and PDF yet: ask again, never make a second one.
         try:
@@ -1214,7 +1488,7 @@ def on_won(tenant_id: int, request_id: int, actor: dict) -> str:
     if not link:
         return ""
     try:
-        pipe, stage = _deal_place(link, o["deal_id"])
+        o, pipe, stage = _place_of(tenant_id, request_id, link, o)
         won = _won_stage(link, pipe)
         if not won:
             return " The HubSpot deal wasn't moved: its pipeline has no Closed won stage."
@@ -1261,7 +1535,7 @@ def on_lost(tenant_id: int, request_id: int, reason: str, actor: dict) -> str:
     if not link:
         return ""
     try:
-        pipe, stage = _deal_place(link, o["deal_id"])
+        o, pipe, stage = _place_of(tenant_id, request_id, link, o)
         won, lost = _won_stages(link)
         if stage in lost:
             return ""
@@ -1302,7 +1576,7 @@ def on_back(tenant_id: int, request_id: int, actor: dict) -> str:
     if not link:
         return ask if o.get("closed_stage") else ""
     try:
-        _pipe, stage = _deal_place(link, o["deal_id"])
+        o, _pipe, stage = _place_of(tenant_id, request_id, link, o)
         won, lost = _won_stages(link)
         if stage not in won | lost:
             conn, cur = _db()              # already open in HubSpot: nothing to move
@@ -1343,7 +1617,7 @@ def recent_products(tenant_id: int, n: int = 5) -> list:
         cur.close(); conn.close()
     for r in rows:
         try:
-            r["sku"] = json.loads(r.pop("attributes") or "{}").get("hubspot_sku") or ""
+            r["sku"] = json.loads(r["attributes"] or "{}").get("hubspot_sku") or ""      # attributes: its prices by quantity
         except (TypeError, ValueError):
             r["sku"] = ""
     return rows
@@ -1459,7 +1733,21 @@ def _follow_once():
             if not link:
                 continue
             o = dict(r["hubspot_quote"])
-            deal = _call(link, "GET", f"/crm/v3/objects/deals/{o['deal_id']}", params={"properties": "dealstage,closed_lost_reason"})
+            ask = lambda: _call(link, "GET", f"/crm/v3/objects/deals/{o['deal_id']}",       # noqa: E731
+                                params={"properties": "dealstage,closed_lost_reason"})
+            try:
+                deal = ask()
+                now = str(deal.get("id") or o["deal_id"])
+            except HubSpotError as e:
+                if e.code != "missing" or o.get("deal_gone"):
+                    raise
+                now = _merged_into(link, o)      # looked for once; deleted ones aren't searched every round
+                if not now:
+                    _keep(r["tenant_id"], r["id"], o, deal_gone=True)
+                    raise
+            if now != str(o["deal_id"]):
+                o = _merge_noted(r["tenant_id"], r["id"], o, now)
+                deal = ask()
             stage = (deal.get("properties") or {}).get("dealstage")
             won, lost = _won_stages(link)
             who = {"key": "hubspot", "label": "HubSpot"}
