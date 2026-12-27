@@ -81,6 +81,8 @@ def create_app():
     flask_app.register_blueprint(gsheets_bp)
     from google_login_routes import google_login_bp   # Sign up / log in with Google (2026-12-21)
     flask_app.register_blueprint(google_login_bp)
+    from two_step_routes import two_step_bp           # Two-step login (2026-12-27)
+    flask_app.register_blueprint(two_step_bp)
     from qbo_routes import qbo_bp             # Integration › QuickBooks (2026-11-10)
     flask_app.register_blueprint(qbo_bp)
     from sage_routes import sage_bp           # Integration › Sage (2026-11-10)

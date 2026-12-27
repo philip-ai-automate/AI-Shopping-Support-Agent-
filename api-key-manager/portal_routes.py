@@ -4909,6 +4909,10 @@ def _confirm_finish(row):
                 cid = r[0] if r else None
             if not cid:
                 return redirect(url_for("portal.login"))
+            import two_step_routes
+            held = two_step_routes.gate("owner", _get_customer(int(cid)))
+            if held:
+                return held
             _log_in_owner(int(cid))
             return redirect(url_for("portal.dashboard"))
         finally:
@@ -4940,6 +4944,10 @@ def _confirm_finish_once(row):
             cur.execute("UPDATE tenants SET status='active' WHERE id=%s AND status='pending'", (tid[0],))
         conn.commit(); cur.close(); conn.close()
         signup_confirm.finish(row["id"])
+        import two_step_routes
+        held = two_step_routes.gate("owner", _get_customer(int(row["customer_id"])), _safe_next(row.get("next_url")))
+        if held:
+            return held
         _log_in_owner(row["customer_id"])
         return redirect(_safe_next(row.get("next_url")) or url_for("portal.dashboard"))
 
@@ -5382,6 +5390,12 @@ def login():
             return redirect(url_for("portal.login"))
         login_guard.cleared("portal", email)
 
+        # Two-step login (27 Dec 2026): a 6-digit code before anyone is let in.
+        import two_step_routes
+        held = two_step_routes.gate("staff", tm, nxt)
+        if held:
+            return held
+
         conn = get_db_connection()
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         cur.execute("SELECT id FROM customers WHERE tenant_id=%s ORDER BY id ASC LIMIT 1", (int(tm["tenant_id"]),))
@@ -5432,6 +5446,12 @@ def login():
     _need = _confirm_needed(c)
     if _need:
         return _hold_login(c, *_need, nxt=nxt, flow="login")
+
+    # Two-step login (27 Dec 2026): a 6-digit code before anyone is let in.
+    import two_step_routes
+    held = two_step_routes.gate("owner", c, nxt)
+    if held:
+        return held
 
     # Rescue any plain key saved during the registration/verify flow
     # BEFORE session.clear() wipes it.

@@ -1,0 +1,19 @@
+{# Settings › Security › Two-step login (27 Dec 2026): the same panel for owners (settings.html) and
+   team members (settings_me.html). Look: _two_step_css.html, included by the page. #}
+{% set _ts = two_step_here() if two_step_here is defined else none %}
+{% if _ts %}
+{% import "portal/_two_step_code.html" as ts with context %}
+{% set _can = not _ts.view_only %}
+<section class="ts-sect" id="two-step"{% if _ts.on %} data-method="{{ _ts.method }}"{% endif %}>
+  <header><div><h2>Two-step login{{ ts.tip("After your password, you also type a 6-digit code. Someone who only has your password can't get in. Logging in with Google or Microsoft doesn't ask for a code.") }}</h2>
+    <p>{{ 'Your business requires it for all staff.' if _ts.on and _ts.required else 'A 6-digit code after your password.' }}</p></div>
+    {% if _ts.on %}<div class="ts-hr">{{ ts.status(true) }}{% if _can and not _ts.required %}<form method="POST" action="{{ url_for('twostep.confirm', purpose='off') }}"><input type="hidden" name="action" value="start"><button type="submit" class="btn btn-sm" title="Asks for a code first, then turns two-step login off">Turn off</button></form>{% endif %}</div>{% endif %}</header>
+  {% if not _ts.on %}
+  <div class="ts-ln">{{ ts.ib('shield') }}<div class="k">Status{{ ts.tip('Whether you enter a code after your password.') }}</div><div class="v">{{ ts.status(false) }}</div><div class="a">{% if _can %}<a class="btn btn-primary" href="{{ url_for('twostep.choose') }}" title="Start setting up two-step login">Turn on</a>{% endif %}</div></div>
+  {% else %}
+  <div class="ts-ln">{{ ts.ib('phone' if _ts.method == 'app' else 'mail') }}<div class="k">Method{{ ts.tip('Where your 6-digit codes come from.') }}</div><div class="v"><b>{{ 'Authenticator app' if _ts.method == 'app' else 'Email' }}</b><br>Set up {{ _ts.since.strftime('%-d %b %Y') }}</div><div class="a">{% if _can %}<form method="POST" action="{{ url_for('twostep.confirm', purpose='change') }}"><input type="hidden" name="action" value="start"><button type="submit" class="btn btn-sm" title="Switch between app and email, or set up a new phone">Change</button></form>{% endif %}</div></div>
+  <div class="ts-ln">{{ ts.ib('key') }}<div class="k">Recovery codes{{ ts.tip("One-time codes for when you can't get a normal code.") }}</div><div class="v"><b>{{ _ts.codes_left }} left</b></div><div class="a">{% if _can %}<form method="POST" action="{{ url_for('twostep.recovery_codes') }}"><button type="submit" class="btn btn-sm" title="Makes 10 new codes. The old ones stop working">Get new codes</button></form>{% endif %}</div></div>
+  <div class="ts-ln">{{ ts.ib('device') }}<div class="k">Trusted devices{{ ts.tip("Devices where you ticked Trust this device. They don't ask for a code for 30 days.") }}</div><div class="v"><b>{% if _ts.trusted %}{{ _ts.trusted }} device{{ 's' if _ts.trusted != 1 }}{% else %}None{% endif %}</b></div><div class="a">{% if _can and _ts.trusted %}<form method="POST" action="{{ url_for('twostep.forget_devices') }}"><button type="submit" class="btn btn-sm" title="Every device asks for a code at the next login">Remove all</button></form>{% endif %}</div></div>
+  {% endif %}
+</section>
+{% endif %}

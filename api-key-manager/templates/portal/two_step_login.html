@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+{# Two-step login while logging in: the code (step 'code') or, when the business requires it,
+   setting it up ('choose', 'app', 'email'). 27 Dec 2026, mock-up 9B45z7J1isaJVJhB83apad v2. #}
+{% import "portal/_two_step_code.html" as ts with context %}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ 'Enter your code' if step == 'code' else 'Set up two-step login' }} — PhiXtra</title>
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='portal/favicon.png') }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Inter:wght@400;500;600;700&display=swap">
+{% include "portal/_two_step_css.html" %}
+<style>
+*{box-sizing:border-box}html,body{margin:0;min-height:100%}body{font:15px/1.5 "Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1B2536;background:#0B1D40}
+.ts-gate{min-height:100vh;min-height:100dvh;background:radial-gradient(110% 90% at 15% 0%,#2A56C6 0%,#16336F 42%,#0B1D40 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:34px 16px}
+.ts-gate .logo{height:26px;background:#fff;border-radius:11px;padding:9px 16px;box-sizing:content-box}
+.ts-gc{background:#fff;border-radius:14px;box-shadow:0 22px 60px #04102d66;width:min(440px,100%);padding:30px 32px;display:flex;flex-direction:column;gap:18px}.ts-gc.w{width:min(640px,100%)}
+.ts-gc>*+*,.ts-gc>form>*+*{border-top:1px solid var(--td);padding-top:18px}.ts-gc>form>input[type=hidden]+*{border-top:0;padding-top:0}.ts-gc>form{display:flex;flex-direction:column;gap:18px;margin:0}
+.ts-gc h1{font:700 22px/1.25 "Poppins",ui-sans-serif,system-ui,sans-serif;color:#17398F;margin:0}.ts-gc .sub{color:var(--tm);margin:5px 0 0}
+.ts-gc .go{border:0;padding:0 16px;min-height:46px;width:100%;border-radius:9px;background:var(--tb);color:#fff;font-family:inherit;font-size:15px;font-weight:650;line-height:1;cursor:pointer}.ts-gc .go:hover{background:#173FAC}
+.ts-gc .ts-six{--s:min(62px,calc((100vw - 72px)/6))}.ts-gc input.ts-rcode{max-width:none}.ts-gc .ts-prg{padding:0}
+.ts-idn{display:flex;gap:11px;align-items:center;font-size:14px}.ts-idn .av{width:30px;height:30px;border-radius:50%;background:var(--tb);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:700;flex:none}.ts-idn .em{flex:1;min-width:0;overflow-wrap:anywhere}.ts-idn a{color:var(--tb);font-weight:650;text-decoration:none;white-space:nowrap}.ts-idn a:hover{text-decoration:underline}
+.ts-check{display:flex;align-items:center;font-weight:600;color:var(--tn)}.ts-check label{display:flex;align-items:center;gap:10px;cursor:pointer}.ts-check input{width:18px;height:18px;margin:0;accent-color:var(--tb);flex:none}
+.ts-gc form .ts-opts label:first-child{border-top:0}.ts-gc .ts-opts{padding-top:0;margin-bottom:-8px}.ts-gc label.ts-opt{margin:0 -12px;padding:16px 12px}
+.ts-fl{border-radius:10px;padding:10px 13px!important;border:0!important;font-size:14px;background:#EEF2FF;color:#1E3A8A}.ts-fl.danger,.ts-fl.error{background:#FDECEC;color:#8E1F0B}.ts-fl.warning{background:#FFF3D6;color:#7A4E00}.ts-fl.success{background:#E6F6EE;color:#0C5132}
+.ts-gate footer{font-size:13px;color:#CBD8F5;text-align:center}.ts-gate footer a{color:inherit}
+@media(max-width:480px){.ts-gc{padding:24px 18px}.ts-gate{padding:24px 14px;justify-content:flex-start}}
+</style>
+</head>
+<body>
+{% set n = namespace(err='', other=[]) %}
+{% for cat, m in get_flashed_messages(with_categories=true) %}
+{% if cat == 'danger' and 'code' in m and step != 'choose' %}{% set n.err = m %}{% elif not m.startswith('We emailed') %}{% set n.other = n.other + [(cat, m)] %}{% endif %}
+{% endfor %}
+<main class="ts-gate">
+  <img class="logo" src="{{ url_for('static', filename='portal/phixtra-logo-trim.png') }}" alt="PhiXtra">
+  <div class="ts-gc{{ ' w' if step == 'app' }}">
+  {% if step != 'code' %}{{ ts.progress(0 if step == 'choose' else 1) }}{% endif %}
+  {% if step == 'code' and mode == 'recovery' %}<div><h1>Use a recovery code</h1><p class="sub">One of the 10 codes you saved. Each works once.</p></div>
+  {% elif step == 'email' or (step == 'code' and mode == 'email') %}<div><h1>Check your email</h1><p class="sub">We sent a code to your login email. It works for 10 minutes.</p></div>
+  {% elif step == 'code' %}<div><h1>Enter your 6-digit code</h1><p class="sub">Open your authenticator app and type the code for PhiXtra.</p></div>
+  {% elif step == 'app' %}<div><h1>Set up your authenticator app</h1><p class="sub">You only do this once.</p></div>
+  {% else %}<div><h1>Set up two-step login</h1><p class="sub">{{ biz }} requires it for all staff. It takes about a minute.</p></div>{% endif %}
+  {% for cat, m in n.other %}<div class="ts-fl {{ cat }}" role="status">{{ m }}</div>{% endfor %}
+  <div class="ts-idn"><span class="av" aria-hidden="true">{{ (email or '?')[0]|upper }}</span><span class="em">{{ email }}</span><a href="{{ url_for('portal.login') }}" title="Start again with another email and password">Not you?</a></div>
+  {% if step == 'code' %}
+  <form method="POST" action="{{ url_for('twostep.login_code', mode=mode) }}">
+    {{ ts.code_box('ts-code', mode, n.err) }}
+    {% if mode != 'recovery' %}<div class="ts-check"><label><input type="checkbox" name="trust" value="1">Trust this device for 30 days</label>{{ ts.tip("You won't need a code on this device for 30 days. Don't tick it on a shared computer.") }}</div>{% endif %}
+    <button type="submit" class="go" title="Checks the code and opens your portal">Log in</button>
+  </form>
+  {{ ts.other_ways('twostep.login_code', mode, st, {}, 'Other ways to log in') }}
+  {% elif step == 'choose' %}
+  <form method="POST" action="{{ url_for('twostep.login_setup') }}">{{ ts.methods(email) }}
+    <button type="submit" class="go" title="Set up the method you chose">Continue</button></form>
+  {% else %}
+  {% if step == 'app' %}{{ ts.app_steps(qr, secret) }}{% endif %}
+  <form method="POST" action="{{ url_for('twostep.login_setup', method=step) }}">{{ ts.code_box('ts-code', 'app', n.err) }}
+    <button type="submit" class="go" title="Checks the code and turns two-step login on">Confirm</button></form>
+  <div class="ts-alt">{% if step == 'email' %}{{ ts.email_button(url_for('twostep.login_setup'), 'Send a new code', 'Sends another code to the same email', 'redo') }}{% endif %}
+    <a class="ts-lk" href="{{ url_for('twostep.login_setup') }}" title="Choose app or email again">{{ ts.ic('sliders') }}Choose another method</a></div>
+  {% endif %}
+  </div>
+  <footer>© {{ now_year or 2026 }} PhiXtra · support@phixtra.com · <a href="https://phixtra.com">phixtra.com</a></footer>
+</main>
+</body>
+</html>

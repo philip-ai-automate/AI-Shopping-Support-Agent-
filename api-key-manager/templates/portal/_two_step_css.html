@@ -1,0 +1,44 @@
+{# Look of the two-step login pages, Settings › Security and the Team rule (27 Dec 2026, mock-up 9B45z7J1isaJVJhB83apad v2).
+   Everything starts with ts- so no other page changes. #}
+<style>
+:root{--tb:#1F4FD1;--tn:#0B1D40;--td:#CFD8E5;--tm:#566176}
+.ts-ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.ts-tip{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid #8E9BB2;background:#fff;color:var(--tm);font:700 11px/1 Georgia,serif;cursor:help;margin-left:6px;vertical-align:1px;flex:none;box-sizing:border-box}
+.ts-sect{background:#fff;border:1px solid var(--td);border-radius:12px;margin-bottom:16px;box-sizing:border-box}.ts-sect *{box-sizing:border-box}
+.ts-sect>header,.ts-pol{background:linear-gradient(100deg,#0B1D40,#1C3F8F);border-radius:11px 11px 0 0;padding:18px 22px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.ts-sect>header h2,.ts-pol h2{font-size:17px;font-weight:700;color:#fff;margin:0;display:flex;align-items:center}.ts-sect>header p,.ts-pol p{color:#CBD8F5;font-size:14px;margin:3px 0 0}
+.ts-sect>header .ts-tip,.ts-pol .ts-tip{background:none;border-color:#B7C8F0;color:#fff}.ts-sect>header .btn{background:#ffffff1a;border-color:#ffffff66;color:#fff}.ts-sect>header .btn:hover{background:#ffffff33}
+.ts-hr{display:flex;gap:10px;align-items:center}.ts-sect form{margin:0}
+.ts-sect .btn-primary{background:var(--tb);border-color:var(--tb);color:#fff;box-shadow:none}.ts-sect .btn-primary:hover{background:#173FAC}
+.ts-ln{display:grid;grid-template-columns:40px minmax(0,190px) minmax(0,1fr) auto;gap:14px;align-items:center;padding:15px 22px;border-top:1px solid var(--td)}header+.ts-ln{border-top:0}
+.ts-ln .k{font-weight:650;color:var(--tn);font-size:15px;display:flex;align-items:center}.ts-ln .v{color:var(--tm);font-size:14px;overflow-wrap:anywhere}.ts-ln .v b{color:var(--tn);font-weight:600}
+.ts-ib{width:40px;height:40px;border-radius:10px;background:#E3ECFF;color:var(--tb);display:grid;place-items:center;flex:none}.ts-c-key{background:#FFF0D1;color:#9A5B00}.ts-c-device{background:#DDF5EF;color:#0B7461}.ts-c-mail{background:#EFE6FF;color:#6A3BC4}.ts-c-link{background:#E1F3FC;color:#0B6C97}
+.ts-st{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:650;border-radius:99px;padding:3px 11px;background:#EDF1F7;color:#46536B;white-space:nowrap}.ts-st::before{content:"";width:8px;height:8px;border-radius:50%;background:#8793A8}.ts-st.on{background:#E6F4EC;color:#065F3D}.ts-st.on::before{background:#12A364}
+.ts-pwb{border-top:1px solid var(--td);padding:20px 22px;background:#FAFBFD;border-radius:0 0 11px 11px}.ts-pwb[hidden]{display:none}
+/* set-up steps */
+.ts-foc{max-width:720px;overflow:hidden}.ts-foc.bar::before{content:"";display:block;height:6px;background:linear-gradient(90deg,#0B1D40,#1F4FD1 60%,#9DB2F2)}
+.ts-prg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;list-style:none;margin:0;padding:18px 26px 0}.ts-prg li{border-top:5px solid #DDE3ED;border-radius:3px 3px 0 0;padding-top:9px;font-size:13px;line-height:1.4;color:var(--tm);font-weight:600}.ts-prg .d{border-color:#12A364;color:#0A7A4B}.ts-prg .c{border-color:var(--tb);color:var(--tb)}
+.ts-bod{padding:22px 26px 26px;display:flex;flex-direction:column;gap:18px}.ts-bod>*{margin:0}.ts-bod h2{font-size:21px;line-height:1.3;font-weight:750;color:var(--tn);margin:0}.ts-bod .lead{color:var(--tm);margin:5px 0 0;font-size:15px;overflow-wrap:anywhere}.ts-bod>*+*{border-top:1px solid var(--td);padding-top:18px}
+.ts-ftr{border-top:1px solid var(--td);padding:14px 26px;display:flex;justify-content:space-between;gap:10px;background:#F0F5FF;flex-wrap:wrap;border-radius:0 0 11px 11px}
+label.ts-opt{display:grid;grid-template-columns:20px 40px minmax(0,1fr);gap:14px;align-items:center;padding:18px 14px;margin:0 -14px;border-top:1px solid var(--td);cursor:pointer;font-weight:400}.ts-opts{border:0!important;padding-top:0!important}.ts-bod>.ts-opts label.ts-opt+label.ts-opt{margin-top:0}
+.ts-opt input{width:18px;height:18px;accent-color:var(--tb);margin:0}.ts-opt b{display:block;color:var(--tn);font-weight:650;font-size:15px}.ts-opt small{color:var(--tm);font-size:14px;line-height:1.45;overflow-wrap:anywhere}.ts-opt:has(input:checked){background:#EDF3FF}.ts-opt:has(input:checked) b{color:var(--tb)}
+.ts-app{display:grid;grid-template-columns:190px minmax(0,1fr);gap:26px;align-items:start}.ts-qr{width:190px;height:190px;border:1px solid var(--td);border-radius:12px;padding:8px;background:#fff}.ts-qr svg{width:100%;height:100%;display:block}
+.ts-app ol{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:12px;counter-reset:n}.ts-app li{counter-increment:n;display:grid;grid-template-columns:26px 1fr;gap:10px;font-size:15px;margin:0}.ts-app li+li{border-top:1px solid var(--td);padding-top:12px}.ts-app li::before{content:counter(n);width:24px;height:24px;border-radius:50%;background:var(--tb);color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center}
+.ts-key{border-top:1px solid var(--td);padding-top:14px;margin:0;font-size:14px;color:var(--tm)}.ts-key b{display:block;margin-top:4px;font:600 14px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--tb);overflow-wrap:anywhere}
+.ts-rc{display:grid;grid-template-columns:repeat(2,1fr);background:#F0F5FF;border-radius:10px;padding:10px 0!important;border:0!important;font:600 16px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#17398F}.ts-rc span{padding:7px;text-align:center}
+.ts-warn{display:flex;gap:11px;background:#FFF4D9;border:1px solid #F0CD80!important;border-radius:10px;padding:12px 14px!important;color:#5E4300;font-size:14px}.ts-warn .ts-ic{color:#A86F00}
+/* the six code boxes: one real input, so paste, SMS/keychain fill and screen readers work */
+.ts-f label{display:inline;font-weight:600;font-size:15px;color:var(--tn)}
+.ts-six{--s:52px;width:calc(var(--s)*6);max-width:100%;overflow:hidden;overflow:clip;margin-top:8px}
+.ts-six input.ts-code{border:0;outline:0;border-radius:0;box-shadow:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='56'%3E%3Crect x='.75' y='.75' width='44' height='54' rx='9' fill='white' stroke='%23B9C4D6' stroke-width='1.5'/%3E%3C/svg%3E") 0 0/var(--s) 56px repeat-x;height:56px;width:calc(var(--s)*7);max-width:none;box-sizing:border-box;font:600 24px/56px ui-monospace,Menlo,Consolas,monospace;letter-spacing:calc(var(--s) - 1ch);padding:0 0 0 calc((var(--s) - 7px - 1ch)/2);color:#17398F;display:block;margin:0}
+.ts-six input::placeholder{color:#C3CCDA}.ts-six:focus-within{outline:3px solid #9DB8E8;outline-offset:4px;border-radius:9px}
+.ts-six.err input.ts-code{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='56'%3E%3Crect x='.75' y='.75' width='44' height='54' rx='9' fill='white' stroke='%23C4320A' stroke-width='1.5'/%3E%3C/svg%3E")}
+input.ts-rcode{display:block;width:100%;max-width:320px;height:52px;margin-top:8px;border:1px solid #B9C4D6;border-radius:10px;padding:0 14px;font:600 20px ui-monospace,Menlo,Consolas,monospace;letter-spacing:3px;color:#17398F;background:#fff;box-sizing:border-box}input.ts-rcode.err{border-color:#C4320A}
+.ts-emsg{color:#B42318;font-size:14px;font-weight:600;margin:9px 0 0;display:flex;gap:7px;align-items:center}.ts-emsg .ts-ic{width:17px;height:17px}
+.ts-alt h3{font-size:13px;color:var(--tm);font-weight:600;margin:0 0 4px}.ts-alt form{margin:0;display:block}.ts-alt form+*,.ts-alt a+*{border-top:1px solid var(--td)}
+.ts-lk{width:100%;border:0;background:none;display:flex;align-items:center;gap:12px;padding:12px 4px;font-family:inherit;font-weight:600;font-size:14px;line-height:1.4;color:var(--tn);text-align:left;text-decoration:none;cursor:pointer;box-sizing:border-box}.ts-lk .ts-ic{color:var(--tb)}.ts-lk::after{content:"›";margin-left:auto;color:#8793A8;font-size:20px;line-height:1}.ts-lk:hover{color:var(--tb);text-decoration:none}
+.ts-foc :focus-visible,.ts-gate :focus-visible,.ts-sect .btn:focus-visible{outline:3px solid #9DB8E8;outline-offset:2px}.ts-six input:focus-visible{outline:0!important}
+/* Settings tab list */
+.ts-tabs .s-tab.active,.ts-nav a.active{background:var(--tb);color:#fff;border-color:var(--tb)}.ts-tabs .ts-ic,.ts-nav .ts-ic{width:18px;height:18px}
+@media(max-width:760px){.ts-ln{grid-template-columns:40px minmax(0,1fr);padding:14px 16px;gap:10px 14px}.ts-ln>.v,.ts-ln>.a{grid-column:2;justify-self:start}.ts-ln>.a:empty{display:none}.ts-sect>header,.ts-bod,.ts-ftr,.ts-pol,.ts-pwb{padding-left:16px;padding-right:16px}.ts-prg{padding:16px 16px 0}.ts-app{grid-template-columns:minmax(0,1fr)}.ts-six{--s:min(52px,calc((100vw - 88px)/6))}}
+</style>

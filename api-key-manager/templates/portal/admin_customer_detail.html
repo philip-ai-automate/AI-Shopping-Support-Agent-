@@ -12,6 +12,8 @@
     <a href="{{ url_for('portal_admin.impersonate', customer_id=customer.id) }}"
        class="btn btn-sm" style="color:var(--warn);border-color:rgba(247,144,9,0.30)"
        onclick="return confirm('View portal as this customer?')">Impersonate</a>
+    {% if two_step_owner_on(customer.id) %}<form method="POST" action="{{ url_for('portal_admin.customer_two_step_reset', customer_id=customer.id) }}" style="margin:0"
+          onsubmit="return confirm('Reset two-step login for this owner? Only do this once you are sure it is really them.')"><button type="submit" class="btn btn-sm" title="For an owner who can't get a code. They log in with their password only, and can turn it on again">Reset two-step login</button></form>{% endif %}
   </div>
 </div>
 

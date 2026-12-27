@@ -5,6 +5,7 @@
    company or the account owner is shown here (company portal — user 2026-09-27). #}
 
 {% block head %}
+{% include "portal/_two_step_css.html" %}
 <style>
   .me-wrap{max-width:640px}
   .me-head h1{font-size:22px;font-weight:800;margin:0 0 4px}
@@ -75,13 +76,8 @@
   {% endif %}
 
   {#- Sign-in methods (21 Dec 2026): every team member, whatever their role. -#}
-  {% set _sm %}{% include "portal/_signin_methods.html" %}{% endset %}
-  {% if _sm|trim %}<div class="me-card">{{ _sm }}</div>{% endif %}
-
-  {% if staff_can('settings.password') %}
-  <div class="me-card">
-    <h2>🔒 My password</h2>
-    <p class="me-sub">Change the password you use to log in.</p>
+  {% include "portal/_two_step_card.html" %}
+  {% set pw_form %}{% if staff_can('settings.password') %}
     <form method="POST" action="{{ url_for('portal.settings_password') }}">
       <div class="form-group"><label>Current password *</label><input type="password" name="current_password" required autocomplete="current-password"/></div>
       <div class="me-row">
@@ -91,8 +87,8 @@
       <button type="submit" class="btn btn-primary">Change password</button>
     </form>
     <p class="me-note">Forgotten your current password? Ask whoever manages your team to reset it for you.</p>
-  </div>
-  {% endif %}
+  {% endif %}{% endset %}
+  {% include "portal/_signin_methods.html" %}
 
   {% include "portal/_push_card.html" %}
       {% include "portal/_faceid_card.html" %}

@@ -2174,6 +2174,21 @@ def customer_trial_adjust(customer_id: int):
     return redirect(url_for("portal_admin.customer_detail", customer_id=customer_id))
 
 
+@portal_admin_bp.route("/customers/<int:customer_id>/two-step-reset", methods=["POST"])
+def customer_two_step_reset(customer_id: int):
+    """An owner who lost their phone, their email and their recovery codes (27 Dec 2026)."""
+    r = _require_admin("customers", "modify")
+    if r: return r
+    import two_step
+    if two_step.turn_off("owner", customer_id):
+        insert_audit_log(admin_username=_admin_user(), action="customer_two_step_reset",
+                         details={"customer_id": customer_id})
+        flash("Two-step login reset. The owner can now log in with their password only.", "success")
+    else:
+        flash("Two-step login is already off for this owner.", "warning")
+    return redirect(url_for("portal_admin.customer_detail", customer_id=customer_id))
+
+
 @portal_admin_bp.route("/customers/<int:customer_id>/trial-reset", methods=["POST"])
 def customer_trial_reset(customer_id: int):
     r = _require_admin("customers", "modify")

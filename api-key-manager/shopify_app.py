@@ -1108,6 +1108,11 @@ def api_link_password():
     login_guard.cleared("shopify_link", email)
     if not int(c.get("is_active") or 0):
         return jsonify({"error": "This PhiXtra account is switched off. Contact support@phixtra.com."}), 403
+    # Two-step login (27 Dec 2026): the password alone isn't enough, so link with the emailed code.
+    import two_step
+    if two_step.enabled() and two_step.get("owner", c["id"]):
+        return jsonify({"error": "This account uses two-step login. Email yourself a code to link it.",
+                        "use_code": True}), 403
     import portal_routes as pr
     tid = int(c["tenant_id"])
     conn = get_db_connection(); cur = conn.cursor()

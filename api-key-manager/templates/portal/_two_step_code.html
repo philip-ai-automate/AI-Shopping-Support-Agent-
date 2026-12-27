@@ -1,0 +1,52 @@
+{# Icons, the code box and its other ways, shared by the log-in page, Settings and Team (two-step login, 27 Dec 2026).
+   The look is in _two_step_css.html. #}
+{% set _I = {
+ 'user':'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.500 8 6.500"/>',
+ 'image':'<rect x="3" y="4" width="18" height="16" rx="2.500"/><circle cx="9" cy="10" r="1.800"/><path d="m4 18 5.500-4.500 3.500 2.500 3-2.500 4.500 4"/>',
+ 'shield':'<path d="M12 3 4.500 6v5.500c0 4.700 3.200 8 7.500 9.500 4.300-1.500 7.500-4.800 7.500-9.500V6z"/><path d="m9 12 2.200 2.200L15.200 10"/>',
+ 'bell':'<path d="M6 10a6 6 0 0 1 12 0c0 6 2.500 7 2.500 7h-17S6 16 6 10"/><path d="M10 20.500h4"/>',
+ 'box':'<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="m4 7 8 4 8-4M12 11v10"/>',
+ 'building':'<rect x="5" y="3" width="14" height="18" rx="1.500"/><path d="M9 8h1M14 8h1M9 12h1M14 12h1M10.500 21v-4h3v4"/>',
+ 'sliders':'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+ 'phone':'<rect x="7" y="2.500" width="10" height="19" rx="2.500"/><path d="M11 18.500h2"/>',
+ 'mail':'<rect x="3" y="5" width="18" height="14" rx="2.500"/><path d="m4 7.500 8 6 8-6"/>',
+ 'key':'<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2.500 2.500"/>',
+ 'device':'<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2.500 19.500h19"/>',
+ 'lock':'<rect x="5" y="11" width="14" height="10" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+ 'warn':'<path d="M12 4 2.800 20h18.400z"/><path d="M12 10v4.500M12 17.300v.1"/>',
+ 'redo':'<path d="M20 12a8 8 0 1 1-2.500-5.800L20 8.500"/><path d="M20 4v4.500h-4.500"/>',
+ 'link':'<path d="M9 7H7a5 5 0 0 0 0 10h2M15 7h2a5 5 0 0 1 0 10h-2M8.500 12h7"/>'} %}
+{% macro ic(k) %}<svg class="ts-ic" viewBox="0 0 24 24" aria-hidden="true">{{ _I[k]|safe }}</svg>{% endmacro %}
+{% macro ib(k) %}<span class="ts-ib ts-c-{{ k }}">{{ ic(k) }}</span>{% endmacro %}
+{% macro tip(t) %}<span class="ts-tip" tabindex="0" role="note" title="{{ t }}" aria-label="{{ t }}">i</span>{% endmacro %}
+{% macro status(on) %}<span class="ts-st{{ ' on' if on }}">{{ 'On' if on else 'Off' }}</span>{% endmacro %}
+{# err: the message to show under the boxes; ' ' = red boxes only (Settings shows the message at the top). #}
+{% macro code_box(id, mode='app', err='') %}
+<div class="ts-f"><label for="{{ id }}">{{ 'Recovery code' if mode == 'recovery' else '6-digit code' }}</label>{{ tip('One of the 10 codes you saved. Each works once.' if mode == 'recovery' else 'In the app, the code changes every 30 seconds. A code by email works for 10 minutes.') }}
+{% if mode == 'recovery' %}<input class="ts-rcode{{ ' err' if err }}" type="text" id="{{ id }}" name="code" required autofocus autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABCD-1234"{% if err %} aria-invalid="true"{% endif %}>
+{% else %}<div class="ts-six{{ ' err' if err }}"><input class="ts-code" type="text" id="{{ id }}" name="code" required autofocus autocomplete="one-time-code" inputmode="numeric" pattern="\s*[0-9]{3}\s?[0-9]{3}\s*" title="The 6 digits of your code" maxlength="9" placeholder="000000" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6)"{% if err %} aria-invalid="true"{% endif %}></div>{% endif %}
+{% if err|trim %}<p class="ts-emsg" role="alert">{{ ic('warn') }}{{ err }}</p>{% endif %}</div>
+{% endmacro %}
+{% macro email_button(url, text, tiptext, icon='mail') %}
+<form method="POST" action="{{ url }}"><input type="hidden" name="action" value="email"><button type="submit" class="ts-lk" title="{{ tiptext }}">{{ ic(icon) }}{{ text }}</button></form>
+{% endmacro %}
+{% macro other_ways(ep, mode, st, args, title) %}
+<div class="ts-alt"><h3>{{ title }}</h3>
+{% if mode == 'email' %}{{ email_button(url_for(ep, mode='email', **args), 'Send a new code', 'Sends another code to the same email', 'redo') }}
+{% else %}{{ email_button(url_for(ep, mode=mode, **args), 'Email me a code', 'Sends a code to your login email') }}{% endif %}
+{% if mode != 'app' and st.method == 'app' %}<a class="ts-lk" href="{{ url_for(ep, mode='app', **args) }}" title="Use the code your app shows">{{ ic('phone') }}Use my authenticator app</a>{% endif %}
+{% if mode != 'recovery' %}<a class="ts-lk" href="{{ url_for(ep, mode='recovery', **args) }}" title="Use one of the 10 codes you saved">{{ ic('key') }}Use a recovery code</a>{% endif %}</div>
+{% endmacro %}
+{# Choose app or email: one form, the chosen radio is sent as action=app or action=email. #}
+{% macro methods(email) %}
+<div class="ts-opts" role="radiogroup" aria-label="Where your codes come from">
+<label class="ts-opt" title="An app on your phone shows a new code every 30 seconds, even without internet."><input type="radio" name="action" value="app" checked>{{ ib('phone') }}<span><b>Authenticator app</b><small>Google Authenticator, Microsoft Authenticator or similar</small></span></label>
+<label class="ts-opt" title="We send a code to your login email each time you need one."><input type="radio" name="action" value="email">{{ ib('mail') }}<span><b>Email</b><small>{{ email }}</small></span></label></div>
+{% endmacro %}
+{% macro app_steps(qr, secret) %}
+<div class="ts-app"><div class="ts-qr" role="img" aria-label="QR code to scan with your authenticator app">{{ qr|safe }}</div><div>
+<ol><li>Open your authenticator app and tap +.</li><li>Scan the QR code.</li><li>Type the 6-digit code the app shows.</li></ol>
+<p class="ts-key">Can’t scan? Use this key{{ tip("The same details as the QR code, for when you can't use the camera.") }}<b>{{ secret }}</b></p></div></div>
+{% endmacro %}
+{% macro progress(i) %}<ol class="ts-prg" aria-label="Steps">{% for n in ['Choose a method','Confirm it works','Save recovery codes'] %}<li class="{{ 'd' if loop.index0 < i else 'c' if loop.index0 == i }}"{% if loop.index0 == i %} aria-current="step"{% endif %}>{{ n }}</li>{% endfor %}</ol>{% endmacro %}
+{% macro tab_icon(k) %}{{ ic({'profile':'user','avatar':'image','security':'shield','notifications':'bell','plan':'box','business':'building','preferences':'sliders'}[k]) }}{% endmacro %}

@@ -4,6 +4,7 @@
 {% block title %}Team — PhiXtra Portal{% endblock %}
 
 {% block head %}
+{% include "portal/_two_step_css.html" %}
 <style>
 {{ ch_css() }}
 /* Channel access, board 19 design (10 Dec 2026) */
@@ -205,7 +206,16 @@
 .empty-icon{font-size:38px;margin-bottom:10px;opacity:.6}
 .empty-text{font-size:14px}
 
+/* Two-step login column and rule (27 Dec 2026) */
+.ts-pol{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:16px}.ts-pol .ts-ib{background:#ffffff22;color:#fff}.ts-pol .tm-faceid-sw:not(.on){background:#8FA3CF}
+.ts-sect:not(:has(.ts-cov)) .ts-pol{border-radius:11px}.ts-cov{padding:13px 22px;display:grid;grid-template-columns:auto minmax(80px,1fr);gap:16px;align-items:center;font-size:14px}.ts-cov b{color:var(--tn)}.ts-cov div{height:7px;border-radius:9px;background:#E8EDF5;overflow:hidden}.ts-cov i{display:block;height:100%;background:#12A364}
+.ts-dlg{margin:auto;border:0;border-top:6px solid var(--tb);border-radius:14px;padding:0;width:min(480px,calc(100vw - 28px));box-shadow:0 24px 60px #0b1d4050;overflow:hidden}.ts-dlg::backdrop{background:#0b1d4080}.ts-dlg .b{padding:24px 26px}.ts-dlg h2{font-size:18px;color:var(--tn);margin:0 0 10px}.ts-dlg p{margin:0;color:var(--tm);font-size:15px;overflow-wrap:anywhere}.ts-dlg .ts-ftr{justify-content:flex-end}.ts-dlg .btn-primary{background:var(--tb);border-color:var(--tb);box-shadow:none}
+.tm-table.ts thead th{background:#E9F0FF;color:#17398F}.tm-table.ts div.tm-avatar{background:#1F4FD1}.tm-table.ts .tm-c1 div.tm-avatar{background:#6A3BC4}.tm-table.ts .tm-c2 div.tm-avatar{background:#0B7461}.tm-table.ts .tm-c3 div.tm-avatar{background:#9A5B00}
+@media(max-width:760px){.ts-cov{grid-template-columns:1fr;gap:8px;padding:13px 16px}}
+.tm-ts-l{display:none}
+@media(min-width:761px){.tm-table.ts th,.tm-table.ts td{padding-left:10px;padding-right:10px}.tm-table.ts .tm-identity{min-width:170px}.tm-table.ts .tm-role-cell{min-width:140px}.tm-table.ts .tm-email{overflow-wrap:anywhere}}
 @media(max-width:760px){
+  .tm-ts-l{display:inline;font-size:12px;color:var(--muted);margin-right:8px}
   .tm-table thead{display:none}
   .tm-table, .tm-table tbody, .tm-table tr, .tm-table td{display:block;width:100%}
   .tm-row{border-bottom:1px solid var(--line);padding:12px 0}
@@ -340,6 +350,31 @@
   </form>
   {% endif %}
 
+  {# Two-step login (27 Dec 2026, mock-up 9B45z7J1isaJVJhB83apad): owner only, like Face ID. #}
+  {% set _ts = two_step_team(customer.tenant_id) %}
+  {% if _ts and not session.get('team_member_id') %}
+  {% import "portal/_two_step_code.html" as ts with context %}
+  {% set _need = [] %}{% set _staff = [] %}{% for m in members if m.is_active %}{% set _ = _staff.append(m.id) %}{% if ('staff', m.id) not in _ts.on %}{% set _ = _need.append(m.name or m.email) %}{% endif %}{% endfor %}
+  {% set _have = _staff|length - _need|length %}
+  <section class="ts-sect" id="two-step">
+    <form method="post" action="{{ url_for('twostep.team_required') }}" id="ts-req" class="ts-pol">
+      <input type="hidden" name="required" value="{{ '0' if _ts.required else '1' }}">
+      {{ ts.ib('shield') }}<div class="t"><h2>Require two-step login for all staff{{ ts.tip("When this is on, anyone without two-step login sets it up at their next login with a password. Staff can't turn it off.") }}</h2><p>Staff set it up at their next login.</p></div>
+      <button type="submit" class="tm-faceid-sw {{ 'on' if _ts.required }}" role="switch" aria-checked="{{ 'true' if _ts.required else 'false' }}"
+              aria-label="Require two-step login for all staff" title="Only the account owner can change this"><i></i></button>
+    </form>
+    {% if _staff %}<div class="ts-cov"><span><b>{{ _have }} of {{ _staff|length }} staff</b> {{ 'has' if _have == 1 and _staff|length == 1 else 'have' }} it on{{ ts.tip("Team members who already enter a code after their password. The account owner isn't counted.") }}</span><div><i style="width:{{ (100 * _have / _staff|length)|round|int }}%"></i></div></div>{% endif %}
+  </section>
+  {% if not _ts.required %}
+  <dialog class="ts-dlg" id="ts-dlg" aria-labelledby="ts-dlg-h"><div class="b"><h2 id="ts-dlg-h">Require two-step login for all staff?</h2>
+    <p>{% if not _staff %}Staff you add set it up at their next login.{% elif not _need %}All your staff already have it. After this, they can't turn it off.{% else %}{% if _need|length > 3 %}{{ _need[:3]|join(', ') }} and {{ _need|length - 3 }} more{% else %}{{ _need|join(' and ') if _need|length < 3 else _need[0] ~ ', ' ~ _need[1] ~ ' and ' ~ _need[2] }}{% endif %} {{ "doesn't have it yet, and sets it up" if _need|length == 1 else "don't have it yet, and set it up" }} at the next login. Nobody is logged out now.{% endif %}</p></div>
+    <div class="ts-ftr"><button type="button" class="btn" id="ts-no" title="Leave it as it is">Cancel</button><button type="submit" form="ts-req" class="btn btn-primary" id="ts-yes" title="Turns the rule on for all staff">Require it</button></div></dialog>
+  <script>(function(){var f=document.getElementById('ts-req'),d=document.getElementById('ts-dlg');if(!d.showModal)return;
+    f.querySelector('.tm-faceid-sw').addEventListener('click',function(e){e.preventDefault();d.showModal()});
+    document.getElementById('ts-no').addEventListener('click',function(){d.close()});d.addEventListener('click',function(e){if(e.target===d)d.close()})})();</script>
+  {% endif %}
+  {% endif %}
+
   {% if members %}
   <div class="tm-toolbar">
     <div class="tm-search">
@@ -352,7 +387,7 @@
   <div class="tm-app-warn">{{ app_email_only }} {{ 'person who gets chat alerts doesn\'t' if app_email_only == 1 else 'people who get chat alerts don\'t' }} have the PhiXtra app. Handovers reach {{ 'them' }} by email only, which is slower.</div>
   {% endif %}
   <div class="tm-table-wrap">
-    <table class="tm-table">
+    <table class="tm-table{{ ' ts' if _ts }}">
       <thead>
         <tr>
           <th>Member</th>
@@ -360,6 +395,7 @@
           <th>Department / Position</th>
           <th>Location</th>
           <th>Status</th>
+          {% if _ts %}<th title="Whether this person enters a code after the password">Two-step login</th>{% endif %}
           <th style="text-align:right">Actions</th>
         </tr>
       </thead>
@@ -431,12 +467,13 @@
           <td><span class="tm-meta-sub">—</span></td>
           <td><span class="tm-meta-sub">—</span></td>
           <td><span class="tm-pill active">Active</span></td>
+          {% if _ts %}<td><span class="tm-ts-l">Two-step login</span>{% if ('owner', customer.id) in _ts.on %}<span class="tm-pill active">On</span>{% else %}<span class="tm-pill inactive">Off</span>{% endif %}</td>{% endif %}
           <td style="text-align:right"><button type="button" class="btn-edit tm-access-btn" aria-expanded="false" aria-controls="tmAccessOwner"
                       onclick="tmToggleAccess('Owner')" title="Your own daily follow-up list">Daily list</button></td>
         </tr>
         {% set _okey = 'owner:' ~ customer.id %}
         <tr class="tm-manage-row" id="tmAccessOwner" hidden>
-          <td colspan="6">
+          <td colspan="{{ 7 if _ts else 6 }}">
             <form method="POST" action="{{ url_for('portal.team_owner_followup_list') }}" class="tm-access-form">
               <div class="tm-cols">{{ fl_card(_okey, (customer.first_name or 'You'), customer.email) }}<div></div></div>
               <div class="tm-foot">
@@ -451,7 +488,7 @@
         </tr>
         {% endif %}
         {% for m in members %}
-        <tr class="tm-row" data-search="{{ (m.name ~ ' ' ~ m.email ~ ' ' ~ (m.department_name or '') ~ ' ' ~ (m.position_name or ''))|lower }}">
+        <tr class="tm-row tm-c{{ loop.index % 4 }}" data-search="{{ (m.name ~ ' ' ~ m.email ~ ' ' ~ (m.department_name or '') ~ ' ' ~ (m.position_name or ''))|lower }}">
           <td>
             <div class="tm-identity">
               {% if m.avatar_data %}
@@ -511,6 +548,7 @@
               {% else %}Never logged in{% endif %}
             </div>
           </td>
+          {% if _ts %}<td><span class="tm-ts-l">Two-step login</span>{% if ('staff', m.id) in _ts.on %}<span class="tm-pill active">On</span>{% else %}<span class="tm-pill inactive">Off</span>{% endif %}</td>{% endif %}
           <td>
             {% set _ca = staff_can_open('portal.team_update_agents') %}{% set _cm = staff_can_open('portal.team_update_messenger') %}
             {% set _cw = staff_can_open('portal.team_update_webchat') %}{% set _cal = staff_can_open('portal.team_update_alerts') %}
@@ -549,6 +587,12 @@
                     <button type="submit" class="tm-menu-item" role="menuitem">Reset password</button>
                   </form>
                   {% endif %}
+                  {% if _ts and ('staff', m.id) in _ts.on and not session.get('team_member_id') %}
+                  <form method="POST" action="{{ url_for('twostep.team_reset', member_id=m.id) }}"
+                        onsubmit="return confirm('Reset two-step login for {{ m.name }}? Use this if they lost their phone.')">
+                    <button type="submit" class="tm-menu-item" role="menuitem" title="For a lost phone. Turns two-step login off for this person so they can set it up again">Reset two-step login</button>
+                  </form>
+                  {% endif %}
                   {% if _cx %}
                   {% if _cd or _cr %}<div class="tm-menu-sep" role="separator"></div>{% endif %}
                   <form method="POST" action="{{ url_for('portal.team_remove', member_id=m.id) }}"
@@ -565,7 +609,7 @@
         {% if _access %}
         {% set _first = (m.first_name or m.name.split(' ')[0]) %}
         <tr class="tm-manage-row" id="tmAccess{{ m.id }}" data-search="{{ (m.name ~ ' ' ~ m.email)|lower }}" hidden>
-          <td colspan="6">
+          <td colspan="{{ 7 if _ts else 6 }}">
             <form method="POST" action="{{ url_for('portal.team_update_access', member_id=m.id) }}" class="tm-access-form">
               <div class="tm-cols">
                 {% if _ca or _cm or _cw %}

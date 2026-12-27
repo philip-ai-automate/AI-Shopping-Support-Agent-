@@ -1,0 +1,50 @@
+{% extends "portal/base.html" %}
+{# Settings › Security › two-step login: choose, app, email, recovery, confirm. 27 Dec 2026, mock-up v2. #}
+{% import "portal/_two_step_code.html" as ts with context %}
+{% block title %}Two-step login — PhiXtra Portal{% endblock %}
+{% block head %}{% include "portal/_two_step_css.html" %}
+<style>
+.ts-lay{display:grid;grid-template-columns:220px minmax(0,1fr);gap:22px;align-items:start}.ts-lay.one{grid-template-columns:minmax(0,760px)}
+.ts-nav{display:flex;flex-direction:column;gap:3px}.ts-nav a{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:11px;font-size:13px;font-weight:550;color:var(--muted);text-decoration:none}.ts-nav a:not(.active):hover{background:rgba(3,12,24,.05);color:var(--txt)}
+@media(max-width:700px){.ts-lay{grid-template-columns:minmax(0,1fr)}.ts-nav{flex-direction:row;overflow-x:auto}.ts-nav a{flex:none}}
+</style>{% endblock %}
+{% block content %}
+{% set n = namespace(err='') %}{% for cat, m in get_flashed_messages(with_categories=true) %}{% if cat == 'danger' and 'code' in m %}{% set n.err = ' ' %}{% endif %}{% endfor %}
+<div class="page-header"><div><h1 class="section-title">{{ 'My Settings' if is_staff else 'Account Settings' }}</h1>
+<p class="muted">{{ 'Your own details, photo and password.' if is_staff else 'Manage your profile, security and preferences.' }}</p></div></div>
+<div class="ts-lay{{ ' one' if is_staff }}">
+{% if not is_staff %}<nav class="ts-nav" aria-label="Account Settings">{% for k, l, t in [('profile','Profile','Your name and contact details'),('avatar','Avatar','Your photo'),('security','Security','Password, sign-in methods and two-step login'),('notifications','Notifications','What we email you about'),('plan','My Plan','Your plan and usage'),('business','Business Info','Details about your business'),('preferences','Preferences','How the portal works for you')] %}<a href="{{ url_for('portal.settings') }}#{{ k }}" title="{{ t }}"{% if k == 'security' %} class="active"{% endif %}>{{ ts.tab_icon(k) }} {{ l }}</a>{% endfor %}</nav>{% endif %}
+<section class="ts-sect ts-foc{{ ' bar' if step == 'confirm' }}">
+{% if step == 'choose' %}{{ ts.progress(0) }}
+  <form method="POST" action="{{ url_for('twostep.choose') }}">
+  <div class="ts-bod"><h2>Where should your codes come from?{{ ts.tip('You can change this later.') }}</h2>{{ ts.methods(email) }}</div>
+  <div class="ts-ftr"><a class="btn" href="{{ back }}" title="Go back without changing anything">Cancel</a><button type="submit" class="btn btn-primary" title="Set up the method you chose">Continue</button></div></form>
+{% elif step in ('app', 'email') %}{{ ts.progress(1) }}
+  <div class="ts-bod">
+  {% if step == 'app' %}<h2>Set up your authenticator app{{ ts.tip('You only do this once.') }}</h2>{{ ts.app_steps(qr, secret) }}
+  {% else %}<div><h2>Check your email{{ ts.tip('This makes sure our emails reach you before you rely on them.') }}</h2><p class="lead">We sent a code to <b>{{ email }}</b>. It works for 10 minutes.</p></div>{% endif %}
+  <form method="POST" action="{{ url_for('twostep.set_up', method=step) }}" id="ts-form">{{ ts.code_box('ts-code', 'app', n.err) }}</form>
+  {% if step == 'email' %}<div class="ts-alt">{{ ts.email_button(url_for('twostep.set_up', method='email'), 'Send a new code', 'Sends another code to the same email', 'redo') }}</div>{% endif %}
+  </div>
+  <div class="ts-ftr"><a class="btn" href="{{ url_for('twostep.choose') }}" title="Choose app or email again">Back</a><button type="submit" form="ts-form" class="btn btn-primary" title="Checks the code and turns two-step login on">Confirm</button></div>
+{% elif step == 'recovery' %}{{ ts.progress(2) }}
+  <div class="ts-bod"><div><h2>Save your recovery codes{{ ts.tip("If you can't get a code, use one of these to log in.") }}</h2><p class="lead">Use one if you can’t get a code. Each works once.</p></div>
+  <div class="ts-rc" id="ts-rc">{% for c in codes %}<span>{{ c }}</span>{% endfor %}</div>
+  <div class="ts-warn">{{ ts.ic('warn') }}<div>We show these codes only once. Keep them somewhere safe, such as a password manager.</div></div></div>
+  <div class="ts-ftr"><button type="button" class="btn" id="ts-copy" title="Copies all 10 codes so you can paste them somewhere safe">Copy codes</button>
+  <a class="btn btn-primary" href="{{ back }}" title="Finish. The codes aren't shown again">Done</a></div>
+  <script>(function(){var b=document.getElementById('ts-copy');b.addEventListener('click',function(){
+    var t=Array.prototype.map.call(document.querySelectorAll('#ts-rc span'),function(s){return s.textContent.trim()}).join('\n');
+    function ok(){b.textContent='Copied ✓'}
+    function old(){var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();
+      var y=false;try{y=document.execCommand('copy')}catch(e){}if(y)ok();else b.textContent='Select the codes and copy them';a.remove()}
+    if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,old);else old()})})();</script>
+{% else %}
+  <div class="ts-bod"><div><h2>{{ {'off':'Turn off two-step login?','change':'Change two-step login','codes':'Get new recovery codes'}[purpose] }}{{ ts.tip('We ask for a code so that nobody else can change this on your computer.') }}</h2>
+  <p class="lead">{% if purpose == 'off' %}After this, only your password is needed to log in. {% endif %}{% if mode == 'recovery' %}Enter one of the recovery codes you saved.{% elif mode == 'email' %}Enter the code we emailed to {{ email }}.{% else %}Enter the code from your authenticator app.{% endif %}</p></div>
+  <form method="POST" action="{{ url_for('twostep.confirm', purpose=purpose, mode=mode) }}" id="ts-form">{{ ts.code_box('ts-code', mode, n.err) }}</form>
+  {{ ts.other_ways('twostep.confirm', mode, st, {'purpose': purpose}, 'Other ways to confirm') }}</div>
+  <div class="ts-ftr"><a class="btn" href="{{ back }}" title="Go back without changing anything">Cancel</a><button type="submit" form="ts-form" class="btn btn-primary" title="{{ 'Turns two-step login off for your login only' if purpose == 'off' else 'Checks the code and goes on' }}">{{ 'Turn off' if purpose == 'off' else 'Continue' }}</button></div>
+{% endif %}
+</section></div>
+{% endblock %}

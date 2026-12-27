@@ -3,6 +3,7 @@
 {% block title %}Account Settings — PhiXtra Portal{% endblock %}
 
 {% block head %}
+{% include "portal/_two_step_css.html" %}
 <style>
   .settings-layout {
     display: grid;
@@ -112,27 +113,28 @@
 <div class="settings-layout">
 
   <!-- Tab nav -->
-  <nav class="s-nav">
+  {% import "portal/_two_step_code.html" as tsi with context %}
+  <nav class="s-nav ts-tabs">
     <a class="s-tab active" href="#profile"       onclick="return switchTab('profile',this)">
-      <span class="tab-icon">👤</span> Profile
+      {{ tsi.tab_icon('profile') }} Profile
     </a>
     <a class="s-tab" href="#avatar"        onclick="return switchTab('avatar',this)">
-      <span class="tab-icon">🖼️</span> Avatar
+      {{ tsi.tab_icon('avatar') }} Avatar
     </a>
     <a class="s-tab" href="#security"      onclick="return switchTab('security',this)">
-      <span class="tab-icon">🔒</span> Security
+      {{ tsi.tab_icon('security') }} Security
     </a>
     <a class="s-tab" href="#notifications" onclick="return switchTab('notifications',this)">
-      <span class="tab-icon">🔔</span> Notifications
+      {{ tsi.tab_icon('notifications') }} Notifications
     </a>
     <a class="s-tab" href="#plan"          onclick="return switchTab('plan',this)">
-      <span class="tab-icon">📦</span> My Plan
+      {{ tsi.tab_icon('plan') }} My Plan
     </a>
     <a class="s-tab" href="#business"      onclick="return switchTab('business',this)">
-      <span class="tab-icon">🏢</span> Business Info
+      {{ tsi.tab_icon('business') }} Business Info
     </a>
     <a class="s-tab" href="#preferences"   onclick="return switchTab('preferences',this)">
-      <span class="tab-icon">⚙️</span> Preferences
+      {{ tsi.tab_icon('preferences') }} Preferences
     </a>
   </nav>
 
@@ -224,11 +226,9 @@
     </div>
 
     <!-- SECURITY -->
-    <div class="s-panel card" id="panel-security">
-      <h2 class="section-heading">Security</h2>
-      <p class="section-sub">Change your password to keep your account safe.</p>
-      {% include "portal/_signin_methods.html" %}
-      {% if has_password_here is not defined or has_password_here() %}
+    <div class="s-panel" id="panel-security">
+      {% include "portal/_two_step_card.html" %}
+      {% set pw_form %}
       <form method="POST" action="{{ url_for('portal.settings_password') }}"
             onsubmit="return validatePasswordForm()">
         <div class="form-group">
@@ -251,17 +251,18 @@
         </div>
         <button type="submit" class="btn btn-primary">Change Password</button>
       </form>
-      {% endif %}
       <div class="divider"></div>
       <div>
         <h3 style="font-size:15px;font-weight:700;margin-bottom:6px">Forgot your current password?</h3>
         <p class="muted" style="font-size:13px;margin-bottom:10px">Request a reset link via email.</p>
         <a href="{{ url_for('portal.forgot_password') }}" class="btn">📧 Send Reset Link</a>
       </div>
+      {% endset %}
+      {% include "portal/_signin_methods.html" %}
       {# Delete your account (30 Nov 2026, account_delete.py): account owner only
          (staff get a different Settings page). #}
       {% if delete_box %}
-      <div class="divider"></div>
+      <div class="card">
       <div class="danger-zone" id="deleteAccount">
         <h3>Delete your account</h3>
         {% if delete_box.kind == 'shopify' %}
@@ -313,6 +314,7 @@
             {% endif %}
           </div>
         {% endif %}
+      </div>
       </div>
       {% endif %}
     </div>

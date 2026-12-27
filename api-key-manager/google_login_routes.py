@@ -462,15 +462,26 @@ def connect_existing(provider="google"):
         login_guard.cleared("portal", p["email"])
 
     session.pop("gl_link", None); session.pop("gl_code", None)
-    person = {"sub": p["sub"], "email": p["email"]}
+    link = {"sub": p["sub"], "email": p["email"], "provider": provider}
     nxt = p.get("next") or None
-    if p["kind"] == "owner":
+    # Two-step login (27 Dec 2026): a password alone can't connect a new way to log in.
+    import two_step_routes
+    held = two_step_routes.gate(p["kind"], row, nxt, connect=link) if row.get("is_active") else None
+    return held or finish_connect(p["kind"], row, link, nxt)
+
+
+def finish_connect(kind, row, link, nxt=None):
+    """Connect the Google / Microsoft account to this PhiXtra login and log in."""
+    provider = link["provider"]
+    N = _name(provider)
+    person = {"sub": link["sub"], "email": link["email"]}
+    if kind == "owner":
         GL.connect(person, customer_id=row["id"], provider=provider)
-        _notify_connected(row["email"], row.get("first_name"), p["email"], provider)
-        resp = _log_in_owner(row, p["email"], nxt)
+        _notify_connected(row["email"], row.get("first_name"), person["email"], provider)
+        resp = _log_in_owner(row, person["email"], nxt)
     else:
         GL.connect(person, team_member_id=row["id"], provider=provider)
-        _notify_connected(row["email"], (row.get("name") or "").split(" ")[0], p["email"], provider)
+        _notify_connected(row["email"], (row.get("name") or "").split(" ")[0], person["email"], provider)
         resp = _log_in_staff(row, nxt)
     flash(f"{N} is now connected to your PhiXtra login. Next time, just press \u201cLog in with {N}\u201d.", "success")
     return resp
