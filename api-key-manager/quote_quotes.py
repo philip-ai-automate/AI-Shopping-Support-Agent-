@@ -498,9 +498,9 @@ def change_quantities(tenant_id: int, request_id: int, keys: list, actor: dict) 
 
 
 # ── the price changes in HubSpot while a quotation is waiting (25 Dec 2026) ──
-# "Open drafts show 'price changed' for staff to accept." The draft gets the new price straight away and
-# can't be approved or sent until someone accepts it. A price staff typed (or one this buyer accepted
-# before) stays: then the page only says that HubSpot's price changed. Sent quotations are never touched.
+# The draft gets the new price straight away and the page says so. Nobody has to accept it (27 Dec 2026, owner:
+# the business already decided the price in HubSpot). A price staff typed (or one this buyer accepted before)
+# stays: then the page only says that HubSpot's price changed. Sent quotations are never touched.
 # data["hs_prices"]      {product id: its HubSpot price(s) when the lines were last priced}
 # data["price_changes"]  [{"pid", "name", "qty", "was", "now", "kind": new | own | none}]
 
@@ -566,7 +566,7 @@ def _new_prices(d: dict, products: dict, cur) -> bool:
             before = next((e for e in notes if (e["pid"], _n10(e["qty"])) == key), None)
             notes = [e for e in notes if e is not before]
             was = before["was"] if before else was
-            if was != words:       # back at the price it had: nothing to accept
+            if was != words:       # back at the price it had: nothing to say
                 notes.append({"pid": pid, "name": p["name"], "qty": _n10(qty), "was": was, "now": words, "tiered": bool(t),
                               "kind": "own" if own else "new" if words else "none"})
     d["hs_prices"], d["price_changes"] = {k: v for k, v in seen.items() if any(x.get("product_id") == k for x in d.get("lines") or [])}, notes
@@ -644,19 +644,20 @@ def last_check(tenant_id: int, qid: int) -> str:
             hubspot_mirror.ask_now(tenant_id, ids)
     except Exception as e:
         print(f"⚠️ quotation {qid} last HubSpot check:", e)
+    amounts = lambda x: [(_n10(ln.get("qty")), _n10(ln.get("price")), _n10(ln.get("disc"))) for ln in x["data"].get("lines") or []]   # noqa: E731
     follow_prices(tenant_id, qid)
-    q = get(tenant_id, qid)
+    seen, q = amounts(q), get(tenant_id, qid)
     off = not_available(tenant_id, q)
     if off:
         return "Not sent: " + "; ".join(f"{n} {w}" for n, w in off) + "."
-    if any(e["kind"] == "new" for e in price_changes(q)):
-        return "Not sent: the price changed in HubSpot. Check the new price, accept it and approve again."
+    if amounts(q) != seen:                       # changed in these seconds: staff approved another total
+        return "Not sent: a price changed in HubSpot just now. The quotation has the new price. Check it and approve again."
     return ""
 
 
 def price_changes(q: dict) -> list:
-    """The price changes to show on a draft. kind "new" must be accepted; once staff type their own price
-    on the line, it is theirs ("own") and nothing is left to accept."""
+    """The price changes to show on a draft. kind "new": the quotation has the new price already; "own": staff
+    typed their own price on the line, which stays; "none": HubSpot has no price now."""
     if q.get("status") != "draft":
         return []
     out = []
@@ -666,29 +667,6 @@ def price_changes(q: dict) -> list:
             listed = any(_n10(x.get("price")) == _n10(x.get("list_price")) for x in ls)
             out.append(dict(e, kind="own" if e["kind"] in ("new", "none") and not listed else e["kind"]))
     return out
-
-
-def accept_prices(tenant_id: int, qid: int, seen: list, actor: dict) -> tuple:
-    """Staff press "Accept the new price". seen = the changes that were on their screen."""
-    key = lambda es: sorted((e["pid"], str(e["qty"]), e["now"]) for e in es if e["kind"] == "new")   # noqa: E731
-    conn, cur = _db()
-    try:
-        cur.execute("SELECT request_id, status, data FROM quotations WHERE id=%s AND tenant_id=%s FOR UPDATE", (qid, tenant_id))
-        q = cur.fetchone()
-        mine = price_changes(q) if q else []
-        if not key(mine):
-            return False, "There is no new price to accept."
-        if key(mine) != key(seen):
-            return False, "The price changed again in HubSpot. Check it and accept it again."
-        d = dict(q["data"])
-        d.pop("price_changes", None)
-        cur.execute("UPDATE quotations SET data=%s, updated_at=NOW() WHERE id=%s", (psycopg2.extras.Json(d), qid))
-        qr._event(cur, q["request_id"], "New HubSpot price accepted: " + "; ".join(
-            f"{e['name']}, {e['was'] or 'no price'} before, now {e['now']}" for e in mine if e["kind"] == "new"), actor["label"])
-        conn.commit()
-        return True, "New price accepted."
-    finally:
-        conn.rollback(); cur.close(); conn.close()
 
 
 HELD_WORDS = "we'll add this once you confirm the"
@@ -1271,9 +1249,6 @@ def checks(tenant_id: int, q: dict, req: dict) -> list:
     unpriced = [ln["name"] for ln in d["lines"] if ln.get("price") in (None, "")
                 and not (ln.get("ai_suggest") and not ln.get("product_id"))]   # "Choose a product" covers those
     out.append(("bad", "No price yet: " + ", ".join(unpriced)) if unpriced else ("ok", "Every line has a price"))
-    new = [e["name"] for e in price_changes({"status": "draft", **q}) if e["kind"] == "new"]
-    if new:
-        out.append(("bad", "Accept the new HubSpot price: " + ", ".join(dict.fromkeys(new))))
     zero = [ln["name"] for ln in d["lines"] if ln.get("price") == 0]
     if zero:
         out.append(("warn", "Price is 0: " + ", ".join(zero)))

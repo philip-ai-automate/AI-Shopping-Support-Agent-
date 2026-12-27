@@ -24,14 +24,59 @@ def _hubspot(tenant_id: int, product: dict, ext: str):
     recs = M.records(tenant_id, HM.OBJ, [ext])
     data = (recs[0]["data"] if recs else {}) or {}
     fmap = s.get("field_map") or {}
-    skip = {fmap.get(k) for k in ("name", "sku", "price", "image", "description", "cost")} | set(HM.STANDARD.values())
-    for f in M.fields(tenant_id, HM.OBJ):
-        if f["name"] in skip or not (f["is_custom"] or f["name"] in fmap.values()):
+    skip = {fmap.get(k) for k in ("name", "sku", "price", "image", "description")} | {"name", "price", "hs_status"}
+    for f in HM.shown_fields(M.fields(tenant_id, HM.OBJ), fmap):
+        if f["name"] in skip:
             continue
-        v = HM._shown(f, data.get(f["name"]))
+        v = _value(HM, f, data, fmap, s)
         if v:
-            rows.append((f["label"], v, "One of your own HubSpot fields." if f["is_custom"] else "Read from HubSpot."))
+            rows.append((f["label"], v, _tip(f, fmap)))
     return rows, link, HM._shown({}, data.get(fmap.get("description") or "description"))
+
+
+def _value(HM, f: dict, data: dict, fmap: dict, s: dict) -> str:
+    v = HM._plain(HM._shown(f, data.get(f["name"])))
+    if v and f["name"] in (fmap.get("cost"), "hs_cost_of_goods_sold") and s.get("company_currency"):
+        try:
+            return RP.unit_money(_plain(v), s["company_currency"])
+        except (ArithmeticError, TypeError, ValueError):
+            pass
+    return v
+
+
+def _tip(f: dict, fmap: dict) -> str:
+    if f["name"] in (fmap.get("cost"), "hs_cost_of_goods_sold"):
+        return "Your staff see it. Customers are never told it."
+    return "One of your own HubSpot fields." if f["is_custom"] else "Read from HubSpot."
+
+
+def hubspot_list(tenant_id: int, products: list):
+    """My Products & Services with the business's own HubSpot fields as its columns (27 Dec 2026): every field
+    that is filled in for at least one product. {"name", "price": labels, "cols": [(label, tip)], "rows": {id: [value]}}"""
+    import crm_mirror as M
+    import hubspot_mirror as HM
+    tenant_id = int(tenant_id)
+    with M.db(tenant_id) as (_, cur):
+        cur.execute("SELECT settings FROM connections WHERE tenant_id=%s AND provider='hubspot'", (tenant_id,))
+        s = (cur.fetchone() or {}).get("settings") or {}
+        fmap = s.get("field_map") or {}
+        if not fmap.get("name"):
+            return None
+        cur.execute("""SELECT DISTINCT e.key FROM records r, jsonb_each_text(r.data) e
+                        WHERE r.tenant_id=%s AND r.object_type=%s AND NOT r.deleted AND COALESCE(e.value, '') <> ''""",
+                    (tenant_id, HM.OBJ))
+        filled = {r["key"] for r in cur.fetchall()}
+    fs = M.fields(tenant_id, HM.OBJ)
+    label = {f["name"]: f["label"] for f in fs}
+    own = [f for f in HM.shown_fields(fs, fmap) if f["name"] in filled
+           and f["name"] not in {fmap.get("name"), fmap.get("price"), fmap.get("image"), "name", "price"}]
+    last = {fmap.get("sku"): 0, fmap.get("description"): 2}
+    own.sort(key=lambda f: last.get(f["name"], 1))       # the code first, the long text last
+    refs = {str(p["id"]): str(p.get("source_ref") or "")[8:] for p in products}
+    recs = {r["external_id"]: r["data"] or {} for r in M.records(tenant_id, HM.OBJ, [x for x in refs.values() if x])}
+    return {"name": label.get(fmap["name"], "Name"), "price": label.get(fmap.get("price"), "Unit price"),
+            "cols": [(f["label"], _tip(f, fmap)) for f in own],
+            "rows": {i: [_value(HM, f, recs.get(ref) or {}, fmap, s) for f in own] for i, ref in refs.items()}}
 
 
 def view(tenant_id: int, product: dict) -> dict:

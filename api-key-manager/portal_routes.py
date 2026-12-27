@@ -31867,9 +31867,18 @@ def products():
                     for p in product_list]
     wa_stats    = _get_wa_product_stats(tenant_id) if has_azure_index else {}
     total_pages = max(1, (total + 39) // 40)
+    # The business's own HubSpot fields are the table's columns (27 Dec 2026).
+    hs_table = None
+    if _app_src == "HubSpot":
+        try:
+            import product_app
+            hs_table = product_app.hubspot_list(tenant_id, product_list)
+        except Exception as e:
+            print(f"⚠️ products page HubSpot columns {tenant_id}:", e)
 
     return render_template(
         "portal/products.html",
+        hs_table        = hs_table,
         customer        = customer,
         products        = product_list,
         photos_filter   = photos_filter,
@@ -48708,21 +48717,12 @@ def quotes_quotation(qid: int):
             raw = _json.loads(request.form.get("data_json") or "{}")
         except (TypeError, ValueError):
             raw = {}
-        if action == "accept_price":       # the new HubSpot price (25 Dec 2026)
-            _shown = _qq.price_changes(q)
-            if (request.form.get("loaded_at") or "") != (q["updated_at"].isoformat() if q.get("updated_at") else ""):
-                flash("This quotation changed while you had it open. Check the price and accept it again.", "warning")
-                return redirect(url_for("portal.quotes_quotation", qid=qid))
-        if raw or action not in ("accept_price", "shopify_refresh"):       # those two come from the check page: nothing typed
+        if raw or action != "shopify_refresh":       # that one comes from the check page: nothing typed
             ok, msg = _qq.save(tenant_id, qid, raw, _current_actor(customer))
             if not ok:
                 flash(msg, "warning")
                 return redirect(url_for("portal.quotes_quotation", qid=qid, edit=1))
             _app_draft_saved(tenant_id, qid)
-        if action == "accept_price":
-            ok, msg = _qq.accept_prices(tenant_id, qid, _shown, _current_actor(customer))
-            flash(msg, "success" if ok else "warning")
-            return redirect(url_for("portal.quotes_quotation", qid=qid))
         if action in ("send", "preview") and _qq.rule_blocked((_qq.get(tenant_id, qid) or {}).get("data") or {}):
             flash("Fix the quantities for the buyer's Shopify rules first: press Fix quantities.", "warning")
             return redirect(url_for("portal.quotes_quotation", qid=qid))
@@ -48797,8 +48797,7 @@ def _quotation_check_page(customer, tenant_id, q, req):
     may = (can or not why) and not (ap.get("status") == "asked" and not _qa_is_approver(tenant_id, me, ap))
     chk = _qq.checks(tenant_id, q, req)
     gone, pc = _un.messages(tenant_id, q), _qq.price_changes(q)
-    bad = [t for lv, t in chk if lv == "bad" and not (gone and t.startswith("No longer available"))
-           and not (pc and t.startswith("Accept the new HubSpot price"))]
+    bad = [t for lv, t in chk if lv == "bad" and not (gone and t.startswith("No longer available"))]
     warn = [t for lv, t in chk if lv == "warn"]
     try:
         dest = _qas.channel_for(tenant_id, req)

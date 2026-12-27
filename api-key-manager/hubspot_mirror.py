@@ -309,6 +309,34 @@ def _shown(f: dict, v) -> str:
     return v
 
 
+# HubSpot's own record keeping (ids, dates, who made it), and the raw price tiers (shown as prices): not a field
+# the business filled in.
+_RECORD = re.compile(r"^(createdate|hubspot_.*|hs_(createdate|lastmodifieddate|object_.*|created_by.*|updated_by.*|merged_object_ids"
+                     r"|rich_text_description|tier_.*|all_.*|unique_.*|user_ids.*|read_only|was_imported))$")
+_MONEY = re.compile(r"\b(?:prices?|costs?|margins?|mark-?up|profit)\b|^(?:trade|wholesale)$", re.I)
+# HubSpot's own fields that describe the product to a buyer
+_DESCRIBE = ("hs_product_type", "hs_product_classification", "recurringbillingfrequency", "hs_recurring_billing_period", "hs_url")
+
+
+def shown_fields(fs: list, fmap: dict) -> list:
+    """Every product field the business sees in HubSpot, its own first (27 Dec 2026, the owner's design:
+    "Everything else appears as the business built it")."""
+    used = set(fmap.values())
+    return [f for f in fs if not _RECORD.match(f["name"]) and (not f["is_hidden"] or f["name"] in used)]
+
+
+def ai_fields(fs: list, fmap: dict) -> list:
+    """The fields nobody matched that your AI Agent reads too: the business's own ones and those that describe
+    the product. Never a cost, a margin or another price."""
+    used = set(fmap.values())
+    return [f for f in shown_fields(fs, fmap) if f["name"] not in used and (f["is_custom"] or f["name"] in _DESCRIBE)
+            and not _MONEY.search(f["label"] or "")]
+
+
+def _plain(v: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", v or "")).strip()
+
+
 def product_row(rec: dict, fmap: dict, by_name: dict, currency: str) -> dict:
     data = rec["data"] or {}
     val = lambda k: _shown(by_name.get(fmap.get(k), {}), data.get(fmap.get(k))) if fmap.get(k) else ""
@@ -325,8 +353,14 @@ def product_row(rec: dict, fmap: dict, by_name: dict, currency: str) -> dict:
         tiers = T.read(data, code, currency)
     sku = val("sku")
     details = [(by_name[fmap[k]]["label"], val(k)) for k in DETAILS if fmap.get(k) in by_name and val(k)]
+    more_facts = []
+    for f in ai_fields(list(by_name.values()), fmap):
+        v = _plain(_shown(f, data.get(f["name"])))
+        if v and f["label"].lower() not in {a.lower() for a, _ in details + more_facts}:
+            # A short value of the business's own is compared with photos and lists too, like the matched ones.
+            (details if f["is_custom"] and len(v) <= 200 else more_facts).append((f["label"], v[:1000]))
     img = val("image").split(";")[0].strip()
-    lines = ([f"SKU: {sku}"] if sku else []) + [f"{a}: {b}" for a, b in details] + ([val("description")] if val("description") else [])
+    lines = ([f"SKU: {sku}"] if sku else []) + [f"{a}: {b}" for a, b in details + more_facts] + ([val("description")] if val("description") else [])
     inactive = not rec["deleted"] and (data.get("hs_status") or "active").lower() == "inactive"
     more = {**({"tiers": tiers} if tiers else {}), **({"inactive": True} if inactive else {})}
     return {
@@ -485,7 +519,7 @@ def _save_details(cur, tenant_id: int, wanted: dict):
         want = {}
         for n, v in ([("SKU", a["hubspot_sku"])] if a["hubspot_sku"] else []) + list(a["details"].items()):
             want.setdefault(n.lower(), (n, v))
-        for i, (low, (n, v)) in enumerate(want.items()):
+        for i, (low, (n, v)) in enumerate(list(want.items())[:PE.MAX_DETAILS]):
             o = now.get(low)
             if not o or (o["source"] != "typed" and (o["value"], o["name"], o["updated_by"]) != (v, n, PE.HUBSPOT)):
                 put.append((tenant_id, key, n, v, i, PE.HUBSPOT))
@@ -532,7 +566,7 @@ def _open(cur, tenant_id: int, link) -> dict:
 
 
 def _to_drafts(tenant_id: int):
-    """Quotations still waiting follow the new prices ("Price changed"). A failure is repaired when the
+    """Quotations still waiting follow the new prices. A failure is repaired when the
     quotation is opened, saved or approved: each of them does the same check."""
     try:
         import quote_quotes

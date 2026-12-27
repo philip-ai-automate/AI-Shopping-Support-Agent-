@@ -147,12 +147,10 @@
   {% endif %}
   {% set _pc = qq.price_changes(q) %}
   {% if _pc %}
-  {% set _new = _pc|selectattr('kind', 'equalto', 'new')|list %}
   <div class="qe-pc" id="qePrice" role="status">
     <b>Price changed</b>
     {% for e in _pc %}<span>{{ e.name }}{% if e.tiered %} ({{ '{:,.10g}'.format(e.qty or 0) }}){% endif %} was {{ e.was or 'without a price' }} and {% if e.now %}is now {{ e.now }} in HubSpot.{% else %}has no price in HubSpot now.{% endif %}
       {% if e.kind == 'new' %}The quotation shows the new price.{% elif e.kind == 'own' %}The price on this quotation stays as it is.{% else %}Type your price on the line.{% endif %}</span>{% endfor %}
-    {% if _new and draft and ((appr or {}).get('status') != 'asked' or may_approve_send) %}<button type="submit" form="qeForm" class="qt-btn dark sm" data-act="accept_price" title="Use the new HubSpot price on this quotation. You can approve it after that.">Accept the new price{{ 's' if _new|length > 1 }}</button>{% endif %}
   </div>
   {% endif %}
 

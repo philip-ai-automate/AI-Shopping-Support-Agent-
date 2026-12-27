@@ -109,6 +109,7 @@
   .prod-filters input[type=text]{width:auto;min-width:0}
   .prod-filters select{width:auto;flex:0 0 220px;max-width:100%}
   .prod-table th{white-space:nowrap}
+  .pp-hv{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .prod-cat{white-space:nowrap}
   .row-actions{flex-wrap:wrap;white-space:normal;row-gap:6px}
   .row-actions .btn{white-space:nowrap}
@@ -174,12 +175,12 @@
 
   <form method="GET" action="{{ url_for('portal.products') }}" class="prod-filters">
     <input type="text" name="q" value="{{ q }}" placeholder="🔍  Search product or SKU" title="Type part of a name or SKU">
-    <select name="category" onchange="this.form.submit()" title="Show only the products in one category. The category is set on each product">
+    {% if categories or not hs_table %}<select name="category" onchange="this.form.submit()" title="Show only the products in one category. The category is set on each product">
       <option value="">All categories</option>
       {% for cat in categories %}
       <option value="{{ cat }}" {% if cat == category %}selected{% endif %}>{{ cat }}</option>
       {% endfor %}
-    </select>
+    </select>{% endif %}
     <button type="submit" class="btn btn-sm" title="Search for what you typed">Search</button>
     {% if photos_filter %}<input type="hidden" name="photos" value="unlabelled">{% endif %}
     {% if mto_filter %}<input type="hidden" name="mto" value="1">{% endif %}
@@ -201,6 +202,14 @@
   <div style="overflow-x:auto">
     <table class="prod-table m-cards">
       <thead>
+        {% if hs_table %}
+        <tr>
+          <th style="min-width:240px">{{ hs_table.name }}{{ pp_tip("The product name in HubSpot.") }}</th>
+          <th>{{ hs_table.price }}{{ pp_tip("The price your AI Agent quotes from.") }}</th>
+          {% for l, t in hs_table.cols %}<th>{{ l }}{{ pp_tip(t) }}</th>{% endfor %}
+          <th>Action{{ pp_tip("Open the product.") }}</th>
+        </tr>
+        {% else %}
         <tr>
           <th style="width:38%">Product{{ pp_tip("The product name and SKU.") }}</th>
           <th class="col-cat" style="width:15%">Category{{ pp_tip("The group it belongs to.") }}</th>
@@ -208,11 +217,12 @@
           <th style="width:13%">Stock{{ pp_tip("Whether you have it now, or make it when ordered.") }}</th>
           <th style="width:14%">Action{{ pp_tip("Open the product.") }}</th>
         </tr>
+        {% endif %}
       </thead>
       <tbody>
         {% if not products %}
         <tr class="empty-row">
-          <td colspan="5">
+          <td colspan="{{ (hs_table.cols|length + 3) if hs_table else 5 }}">
             <div style="font-size:32px;margin-bottom:10px;opacity:.25">📦</div>
             <div style="font-weight:700;margin-bottom:6px">
               {{ 'No products match your search' if (q or category) else 'No products yet' }}
@@ -246,7 +256,7 @@
               {% endif %}
               <div>
                 <div class="prod-name">{{ p.name }}</div>
-                {% if p|product_sku %}<div class="muted" style="font-size:13px">{{ p|product_sku }}</div>{% endif %}
+                {% if p|product_sku and not hs_table %}<div class="muted" style="font-size:13px">{{ p|product_sku }}</div>{% endif %}
                 {% if p.photo_unl or p.name in list_names %}<div class="pp-chips">
                 {% if p.photo_unl %}<a href="{{ url_for('portal.product_edit', product_id=p.id) }}#photos" class="pg-chip w" style="text-decoration:none;cursor:pointer" title="Photos on this product that still need a label. Click to label them">{{ p.photo_unl }} to label</a>{% endif %}
                 {% if p.name in list_names %}<span class="pg-chip n" title="From your uploaded Excel or CSV list">Uploaded list</span>{% endif %}
@@ -254,20 +264,21 @@
               </div>
             </div>
           </td>
-          <td class="col-cat" data-m="Category">{% if p.category %}{{ p.category }}{% else %}<span class="muted">—</span>{% endif %}</td>
-          <td data-m="Price"><div>
+          {% if not hs_table %}<td class="col-cat" data-m="Category">{% if p.category %}{{ p.category }}{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
+          <td data-m="{{ hs_table.price if hs_table else 'Price' }}"><div>
             {%- if _sz and _sz|length > 1 %}<b>{{ _sz[0].price|unit_price(p.currency) }}</b><div class="muted" style="font-size:13px">{{ _sz|length }} order-size prices</div>
             {%- elif _sz and _sz[0].price %}<b>{{ _sz[0].price|unit_price(p.currency) }}</b>{% if _sz[0].from != '1' %}<div class="muted" style="font-size:13px">Smallest order {{ _sz[0].from }}</div>{% endif %}
             {%- elif _tp %}<b>{{ (p.attributes|tiers_first)|unit_price(p.currency) }}</b><div class="muted" style="font-size:13px">{{ _tp.list|length }} order-size prices</div>
             {%- elif p.price_on_request %}<span class="muted" title="A quotation with it waits until your team gives a price">No price yet</span>
             {%- else %}<b>{{ p.price|unit_price(p.currency) }}</b>{% endif %}</div></td>
-          <td data-m="Stock">
+          {% if hs_table %}{% for v in hs_table.rows.get(p.id|string, []) %}<td data-m="{{ hs_table.cols[loop.index0][0] }}">{% if v %}<div class="pp-hv" title="{{ v }}">{{ v }}</div>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
+          {% else %}<td data-m="Stock">
             {%- if _app and not _xero_items[p.id|string] %}Available
             {%- elif _m and _m.made %}Made to order
             {%- elif p.is_service %}Service
             {%- elif (p.stock_quantity or 0) >= 999 and not _app and p.stock_quantity == 999 %}Available
             {%- elif p.stock_quantity and p.stock_quantity > 0 %}{{ '{:,}'.format(p.stock_quantity) }}
-            {%- else %}Out of stock{% endif %}</td>
+            {%- else %}Out of stock{% endif %}</td>{% endif %}
           <td data-mrole="foot">
             {% if _app %}<a href="{{ url_for('portal.product_view', product_id=p.id) }}" class="btn btn-sm" title="Opens this product">View</a>
             {% elif staff_can_open('portal.product_edit') %}<a href="{{ url_for('portal.product_edit', product_id=p.id) }}" class="btn btn-sm" title="Opens this product">Edit</a>{% endif %}
