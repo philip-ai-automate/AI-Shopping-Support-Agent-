@@ -291,7 +291,8 @@ def detect_and_process_handoff(
     # Channels › Email (6 Dec 2026): the Inbox already shows the email as
     # "Needs your reply"; no website-chat hand-over row. Messenger ('fb-',
     # 7 Dec 2026): the gateway records the hand-over and alerts the team.
-    if str(session_id).startswith(("em-", "fb-")):
+    # The business testing its own AI Agent (28 Dec 2026): nothing is recorded, no one is alerted.
+    if str(session_id).startswith(("em-", "fb-")) or re.match(r"playground-ab\d+-(wa|wb|ms|em)-", str(session_id)):
         return answer, True
 
     # 2. Log to DB — email will be sent when the contact form is submitted or skipped

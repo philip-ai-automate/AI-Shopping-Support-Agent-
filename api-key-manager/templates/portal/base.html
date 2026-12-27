@@ -1378,7 +1378,7 @@
     <!-- ── AI Agent group — not part of PhiXtra Connect. Store Information
          moved in as a sub-menu 2026-10-24 (it's what the AI reads). ── -->
     {% set _si_group = request.endpoint and (request.endpoint == 'portal.store_info' or request.endpoint.startswith('portal.store_info_')) %}
-    {% set _ai_group = _si_group or request.endpoint == 'about.page' or request.endpoint in ('portal.chat_archive', 'portal.chat_archive_session') or request.endpoint in ('portal.api_keys', 'portal.ai_instruction', 'portal.ai_instruction_whatsapp', 'portal.ai_instruction_website', 'portal.handoff_rules', 'portal.ai_agents', 'portal.ai_agents_new', 'portal.ai_agents_edit') %}
+    {% set _ai_group = _si_group or request.endpoint in ('about.page', 'agent_test.page', 'agent_test.document') or request.endpoint in ('portal.chat_archive', 'portal.chat_archive_session') or request.endpoint in ('portal.api_keys', 'portal.ai_instruction', 'portal.ai_instruction_whatsapp', 'portal.ai_instruction_website', 'portal.handoff_rules', 'portal.ai_agents', 'portal.ai_agents_new', 'portal.ai_agents_edit') %}
     <div class="sb-group">
       <div class="sb-group-toggle {% if _ai_group %}open{% endif %}"
            data-tour="nav-ai" onclick="sbToggle(this)">
@@ -1393,6 +1393,9 @@
         {% if staff_can_open('about.page') %}
         {% set _sn = setup_needed_count() if setup_needed_count is defined else 0 %}
         <a href="{{ url_for('about.page') }}" class="{% if request.endpoint == 'about.page' %}active{% endif %}" title="Everything your AI Agent needs, on one page">Set up your AI Agent{% if _sn %} <span style="background:#F79009;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px;margin-left:4px" title="{{ _sn }} {{ 'step still needs' if _sn == 1 else 'steps still need' }} you">{{ _sn }}</span>{% endif %}</a>
+        {% endif %}
+        {% if staff_can_open('agent_test.page') %}
+        <a href="{{ url_for('agent_test.page') }}" class="{% if request.endpoint in ('agent_test.page', 'agent_test.document') %}active{% endif %}" title="Write to your AI Agent as a customer would, and see what the customer sees">Test your AI Agent</a>
         {% endif %}
         {# 11 Dec 2026: Connect / Sync / Delete Website are steps of Set up your AI Agent now (pop-ups there). #}
         {% set _no_setup2 = setup_page_open is defined and not setup_page_open() %}
@@ -2237,6 +2240,7 @@
     { icon:'👤', title:'My Customers',           desc:'View your customer list and profiles',         url:'{{ url_for("portal.customers") }}',                  tags:'customers buyers profiles crm list' },
     {% if staff_can_open('portal.wa_discount_settings') %}{ icon:'💰', title:'Discount Settings',      desc:'Set WhatsApp discount offers',                 url:'{{ url_for("portal.wa_discount_settings") }}',       tags:'discount promo offer coupon price sale' },{% endif %}
     { icon:'🏬', title:'Set up your AI Agent', desc:'Everything your AI Agent needs: what you do, products and services, hours, terms, hand-over rules', url:'{{ url_for("about.page") }}', tags:'about business store information knowledge ai agent instruction prices hours delivery returns payment faq documents corrections turn on' },
+    {% if staff_can_open('agent_test.page') %}{ icon:'🧪', title:'Test your AI Agent', desc:'Write to your AI Agent as a customer would, on WhatsApp, website chat, Messenger or email', url:'{{ url_for("agent_test.page") }}', tags:'test try ai agent chat whatsapp messenger email website quotation photo preview' },{% endif %}
     { icon:'🕘', title:'Set up your AI Agent › Your team\'s hours', desc:'When your team replies; used by your AI Agent, chat box and email', url:'{{ url_for("about.page") }}#sec-hours', tags:'hours opening times business hours team available away out of hours time zone' },
     { icon:'💬', title:'Set up your AI Agent › Languages', desc:'Translate chats for your team in the Inbox', url:'{{ url_for("about.page") }}#sec-languages', tags:'translation translate language chat translation' },
     { icon:'🌐', title:'Set up your AI Agent › Your website', desc:'Let your AI Agent read your website',               url:'{{ url_for("about.page") }}#sec-website', tags:'website connect read crawl site pages wix shopify ai knowledge' },

@@ -150,7 +150,7 @@ def _conv_from(t, joins):
          (array_agg(m.role ORDER BY m.created_at DESC))[1] = 'user',
          MIN(m.created_at) FILTER (WHERE m.role = 'assistant'),
          EXISTS (SELECT 1 FROM handoff_requests h WHERE h.tenant_id = {t} AND h.session_id = m.session_id)
-    FROM chat_messages m WHERE m.tenant_id = {t}
+    FROM chat_messages m WHERE m.tenant_id = {t} AND m.session_id !~ '^playground-ab[0-9]+-(wa|wb|ms|em)-'
    GROUP BY m.tenant_id, m.session_id
   UNION ALL
   SELECT 'facebook', f.tenant_id, f.psid,

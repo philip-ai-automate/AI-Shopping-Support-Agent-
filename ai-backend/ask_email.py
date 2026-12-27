@@ -25,6 +25,11 @@ ASK_TAG = "<<<PHIXTRA_ASKED_EMAIL>>>"
 MAX_ASKS = 2
 LINE = "In case we lose connection, can I take your email so I can still get back to you?"
 SKIP_PREFIXES = ("cw-", "em-")
+
+
+def _skip(session_id: str) -> bool:
+    """No email question here: Chatwoot, email, and an email test (Test your AI Agent, 28 Dec 2026)."""
+    return session_id.startswith(SKIP_PREFIXES) or bool(re.match(r"playground-ab\d+-em-", session_id))
 _EMAIL = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _TAG_ANY = re.compile(r"<<<\s*PHIXTRA_ASKED_EMAIL\s*>>>")
 _ready = [False]
@@ -71,7 +76,7 @@ def _known_email(cur, tenant_id: int, session_id: str) -> bool:
 def addon(tenant_id: int, session_id: str, message: str, visitor: dict = None) -> str:
     """The instruction for this reply, or ''. Never raises."""
     session_id = str(session_id or "")
-    if not session_id or session_id.startswith(SKIP_PREFIXES):
+    if not session_id or _skip(session_id):
         return ""
     try:
         conn = get_db_connection()
@@ -129,7 +134,7 @@ def after_reply(tenant_id: int, session_id: str, answer: str) -> str:
         return answer
     clean = _TAG_ANY.sub("", answer).rstrip()
     session_id = str(session_id or "")
-    if not session_id or session_id.startswith(SKIP_PREFIXES):
+    if not session_id or _skip(session_id):
         return clean
     try:
         conn = get_db_connection()
@@ -166,7 +171,7 @@ _TAGS = re.compile(r"<<<.*?>>>", re.S)
 def ensure_asked(tenant_id: int, session_id: str, message: str, answer: str, visitor: dict = None) -> str:
     """The reply, with the email line added when the AI skipped its first ask. Never raises."""
     session_id = str(session_id or "")
-    if not answer or not session_id or session_id.startswith(SKIP_PREFIXES):
+    if not answer or not session_id or _skip(session_id):
         return answer
     visible = _TAGS.sub("", answer).strip()
     if not visible or any(q in visible for q in ("?", "\u061f", "\uff1f")):

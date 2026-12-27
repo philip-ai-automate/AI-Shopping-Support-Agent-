@@ -874,7 +874,8 @@ def _chat(req: ChatRequest):
     # Per-number agent prompt overrides the tenant default (set by WA gateway)
     if req.override_system_prompt:
         system_prompt = req.override_system_prompt
-    elif _sid0.startswith(("fb-", "em-")):
+    elif _sid0.startswith(("fb-", "em-")) or _re.match(r"playground-ab\d+-(ms|em)-", _sid0):
+        # (or the business testing its AI Agent as if on Messenger or by email, 28 Dec 2026)
         # Facebook Messenger (7 Dec 2026), and email (10 Dec 2026, guardrail:
         # email used to get only the website one): the website instruction, else the
         # WhatsApp one the business wrote, else the standard PhiXtra one.
@@ -1523,7 +1524,8 @@ def _chat(req: ChatRequest):
         )
     except Exception as _hf_err:
         print("⚠️ handoff detection error:", _hf_err)
-    if handoff_triggered and (req.channel or "") != "whatsapp" and not str(session_id).startswith(("wa-", "cw-", "em-", "fb-")):
+    if handoff_triggered and (req.channel or "") != "whatsapp" and not str(session_id).startswith(("wa-", "cw-", "em-", "fb-")) \
+            and not _re.match(r"playground-ab\d+-(wa|wb|ms|em)-", str(session_id)):
         try:
             from web_team_chat import queue_alert as _tc_queue
             _tc_conn = get_db_connection()
@@ -1540,7 +1542,7 @@ def _chat(req: ChatRequest):
     if _gr_on and not _gr_held and __import__("guardrail").team_message_on():
         try:
             answer = _gr.put_team_message(answer, bool(needs_handoff), req.message, _cb_settings(int(tenant_id)),
-                                          int(tenant_id), email=str(session_id).startswith("em-"))
+                                          int(tenant_id), email=bool(_re.match(r"em-|playground-ab\d+-em-", str(session_id))))
         except Exception as _tm_err:
             print("⚠️ hand-over message:", _tm_err)
             answer = _gr._TEAM_MARK_RE.sub("", answer or "").strip()

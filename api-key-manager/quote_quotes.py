@@ -169,6 +169,48 @@ def get(tenant_id: int, qid: int):
         cur.close(); conn.close()
 
 
+def first_data(cur, tenant_id: int, req: dict, s: dict, actor: dict, valid_until: date = None) -> dict:
+    """The contents of a request's first quotation. Saves nothing (also used by agent_test.py)."""
+    products = qr.products_for(tenant_id, [ln.get("product_id") for ln in req["lines"]])
+    lines, waiting = [], []
+    for ln in req["lines"]:
+        if ln.get("fit") == "held":
+            # phase 5 (C): an item the customer is still checking stays off the quotation
+            waiting.append(f"Item {ln.get('n')} ({ln.get('what') or 'an item'}): we'll add this once you "
+                           f"confirm the {(ln.get('missing') or 'detail').lower()}.")
+            continue
+        p = products.get(ln.get("product_id"))
+        if ln.get("mto"):
+            # Autonomous RFQ Agent (17 Dec 2026): made to the customer's details;
+            # no list price, the team types it (Part 1).
+            import rfq_agent as _rfq
+            # Part 2: the price from the product's price rules, when it has them
+            rp = ln.get("price") if ln.get("price_by") == "rules" else None
+            lines.append({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
+                          "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": rp,
+                          "price": rp, "disc": 0, "note": _rfq.details_text(ln) or (ln.get("note") or ""),
+                          "mto": True, "details": ln.get("details") or {},
+                          **({"price_by": "rules"} if rp is not None else {})})
+            continue
+        lines += priced(dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
+                      "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": None, "price": None,
+                      "variant_id": ln.get("variant_id"),
+                      "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln)), p)
+    cur.execute("""SELECT data->'tax' AS tax FROM quotations WHERE tenant_id=%s AND status='sent'
+                    ORDER BY sent_at DESC LIMIT 1""", (tenant_id,))
+    last = cur.fetchone()
+    import rfq_agent as _rfq
+    data = {"lines": lines, "charges": _rfq.rules_charges(req["lines"]), "tax": (last or {}).get("tax") or dict(TAX_DEFAULT),
+            "valid_until": (valid_until or date.today() + timedelta(days=s["valid_days"])).isoformat(),
+            "deliver_place": req.get("deliver_to") or "", "deliver_terms": "",
+            "note": "\n".join(waiting), "plan": [], "prepared_by": _person(cur, tenant_id, req.get("assigned_key"),
+                                                           req.get("assigned_to") or actor["label"])}
+    _told = _rfq.rules_told(req["lines"])
+    if _told is not None:
+        data["rules_total"] = _told     # what the price rules gave (the chat price on Growth and Scale)
+    return data
+
+
 def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> int:
     """The request's draft quotation (made now from the request if there is none).
     valid_until: the new date when an extension makes the new version."""
@@ -210,43 +252,7 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
             data["valid_until"] = (valid_until or date.today() + timedelta(days=s["valid_days"])).isoformat()
         else:
             number, version = _take_number(cur, tenant_id), 1
-            products = qr.products_for(tenant_id, [ln.get("product_id") for ln in req["lines"]])
-            lines, waiting = [], []
-            for ln in req["lines"]:
-                if ln.get("fit") == "held":
-                    # phase 5 (C): an item the customer is still checking stays off the quotation
-                    waiting.append(f"Item {ln.get('n')} ({ln.get('what') or 'an item'}): we'll add this once you "
-                                   f"confirm the {(ln.get('missing') or 'detail').lower()}.")
-                    continue
-                p = products.get(ln.get("product_id"))
-                if ln.get("mto"):
-                    # Autonomous RFQ Agent (17 Dec 2026): made to the customer's details;
-                    # no list price, the team types it (Part 1).
-                    import rfq_agent as _rfq
-                    # Part 2: the price from the product's price rules, when it has them
-                    rp = ln.get("price") if ln.get("price_by") == "rules" else None
-                    lines.append({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
-                                  "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": rp,
-                                  "price": rp, "disc": 0, "note": _rfq.details_text(ln) or (ln.get("note") or ""),
-                                  "mto": True, "details": ln.get("details") or {},
-                                  **({"price_by": "rules"} if rp is not None else {})})
-                    continue
-                lines += priced(dict({"product_id": ln.get("product_id"), "name": ln["name"], "code": (p or {}).get("sku") or "",
-                              "qty": ln.get("qty") or 0, "unit": ln.get("unit") or "", "list_price": None, "price": None,
-                              "variant_id": ln.get("variant_id"),
-                              "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln)), p)
-            cur.execute("""SELECT data->'tax' AS tax FROM quotations WHERE tenant_id=%s AND status='sent'
-                            ORDER BY sent_at DESC LIMIT 1""", (tenant_id,))
-            last = cur.fetchone()
-            import rfq_agent as _rfq
-            data = {"lines": lines, "charges": _rfq.rules_charges(req["lines"]), "tax": (last or {}).get("tax") or dict(TAX_DEFAULT),
-                    "valid_until": (valid_until or date.today() + timedelta(days=s["valid_days"])).isoformat(),
-                    "deliver_place": req.get("deliver_to") or "", "deliver_terms": "",
-                    "note": "\n".join(waiting), "plan": [], "prepared_by": _person(cur, tenant_id, req.get("assigned_key"),
-                                                                   req.get("assigned_to") or actor["label"])}
-            _told = _rfq.rules_told(req["lines"])
-            if _told is not None:
-                data["rules_total"] = _told     # what the price rules gave (the chat price on Growth and Scale)
+            data = first_data(cur, tenant_id, req, s, actor, valid_until)
         currency = req.get("currency")
         if not prev:
             # Shopify Part 5: a recognised trade customer's own site prices.

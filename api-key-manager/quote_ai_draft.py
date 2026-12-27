@@ -209,6 +209,33 @@ def prepare(tenant_id: int, qid: int, req: dict) -> dict:
     q = qq.get(tenant_id, qid)
     if not q or q["status"] != "draft" or (q["version"] or 1) > 1 or (q["data"] or {}).get("ai_draft"):
         return {"status": "off", "n": 0}
+    d, status, changes = fill(tenant_id, q, req)
+    qa, cover = d.get("qa"), d["ai_draft"]["cover"]
+    s_design = qd.get(tenant_id)
+    conn, cur = _db()
+    try:
+        cur.execute("UPDATE quotations SET data=%s, updated_at=NOW() WHERE id=%s AND tenant_id=%s AND status='draft'",
+                    (psycopg2.extras.Json(d), qid, tenant_id))
+        if changes or qa or cover:
+            qr._event(cur, req["id"], f"Draft prepared by AI Agent ({len(changes)} change{'s' if len(changes) != 1 else ''})",
+                      "AI Agent")
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    try:
+        tot = qq.to_doc(tenant_id, {**q, "data": d}, s_design, req)["total"]
+        conn, cur = _db()
+        cur.execute("UPDATE quotations SET total=%s WHERE id=%s", (tot, qid)); conn.commit()
+        cur.close(); conn.close()
+    except Exception:
+        pass
+    return {"status": status, "n": len(changes)}
+
+
+def fill(tenant_id: int, q: dict, req: dict) -> tuple:
+    """The draft as your AI Agent fills it in: (data, status, changes). Saves nothing (also used by agent_test.py)."""
+    import quote_quotes as qq
+    qid = q.get("id")
     d = json.loads(json.dumps(q["data"], default=_plain))
     base = {k: json.loads(json.dumps(d.get(k), default=_plain)) for k in ("lines", "charges", "plan", "note")}
     changes = []
@@ -329,24 +356,7 @@ def prepare(tenant_id: int, qid: int, req: dict) -> dict:
     d["ai_draft"] = {"at": date.today().isoformat(), "status": status, "n": len(changes), "changes": changes,
                      "cover": cover, "base": base}
     d = json.loads(json.dumps(d, default=_plain))   # Decimal/date from the database → plain JSON
-    conn, cur = _db()
-    try:
-        cur.execute("UPDATE quotations SET data=%s, updated_at=NOW() WHERE id=%s AND tenant_id=%s AND status='draft'",
-                    (psycopg2.extras.Json(d), qid, tenant_id))
-        if changes or qa or cover:
-            qr._event(cur, req["id"], f"Draft prepared by AI Agent ({len(changes)} change{'s' if len(changes) != 1 else ''})",
-                      "AI Agent")
-        conn.commit()
-    finally:
-        cur.close(); conn.close()
-    try:
-        tot = qq.to_doc(tenant_id, {**q, "data": d}, s_design, req)["total"]
-        conn, cur = _db()
-        cur.execute("UPDATE quotations SET total=%s WHERE id=%s", (tot, qid)); conn.commit()
-        cur.close(); conn.close()
-    except Exception:
-        pass
-    return {"status": status, "n": len(changes)}
+    return d, status, changes
 
 
 def start_again(tenant_id: int, qid: int) -> bool:

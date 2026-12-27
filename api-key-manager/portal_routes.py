@@ -13706,7 +13706,8 @@ def _get_chat_sessions(tenant_id: int, date_from=None, date_to=None, q=None, lim
         conn = get_db_connection()
         cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
 
-        where  = ["cs.tenant_id = %s"]
+        # Test your AI Agent chats are not customers' chats (28 Dec 2026)
+        where  = ["cs.tenant_id = %s", "cs.session_id !~ '^playground-ab[0-9]+-(wa|wb|ms|em)-'"]
         params = [tenant_id]
 
         # Retention-window enforcement — applied unconditionally when set so

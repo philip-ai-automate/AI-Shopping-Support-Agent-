@@ -1169,6 +1169,9 @@ def _gap_reply(message: str, history: list, facts: Facts, statuses: list, proble
 def record_handover(tenant_id: int, session_id: str, reason: str, message: str, history: list,
                     facts: Facts, statuses: list, problems: list) -> None:
     """Background: one open hand-over per chat with the details and the gap reply."""
+    if re.match(r"playground-ab\d+-(wa|wb|ms|em)-", str(session_id)):
+        return              # the business testing its own AI Agent: no hand-over, no AI spent on it (28 Dec 2026)
+
     def _run():
         try:
             ensure_tables()
@@ -1270,14 +1273,14 @@ def log(tenant_id: int, session_id: str, channel: str, run_mode: str, outcome: s
 
 def channel_of(session_id: str, channel: str = "") -> str:
     s = session_id or ""
+    if s.startswith("playground-"):      # the business's own test, on any channel: never counted as buyers
+        return "test"
     if channel == "whatsapp" or s.startswith("wa-"):
         return "whatsapp"
     if s.startswith("fb-"):
         return "messenger"
     if s.startswith("em-"):
         return "email"
-    if s.startswith("playground-"):
-        return "test"
     if s.startswith("cw-"):
         return "chatwoot"
     return "website"

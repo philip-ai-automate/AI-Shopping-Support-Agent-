@@ -34,13 +34,14 @@ def _steps():
     import photo_intake         # Image to Quotation phase 2: photo intake on every channel (13 Dec 2026)
     import rfq_agent            # Autonomous RFQ Agent: made-to-order products + RFQ requests (17 Dec 2026)
     import price_exact          # unit prices keep every decimal (25 Dec 2026)
+    import agent_test           # Test your AI Agent: test quotations (28 Dec 2026)
     import one_instruction      # new signups start on the One Instruction (17 Dec 2026)
     return [ensure_portal_tables, price_exact.ensure_columns, ensure_b2b_tables, ensure_coexist_tables, ensure_wa_usage_column,
             ensure_handoff_text_columns, ensure_school_tables, shopify_app.ensure_tables, ensure_inbox_done_table,
             about_business.ensure_tables, about_business.update_default_wording, plan_set.ensure_tables,
             report_plan.ensure_tables, report_ready.ensure_tables, report_ready.ensure_phone_indexes,
             messenger_settings.ensure_tables, merchant_pipeline.migrate_flow_stages,
-            photo_enquiries.ensure_tables, photo_intake.ensure_tables, rfq_agent.ensure_tables, one_instruction.migrate]
+            photo_enquiries.ensure_tables, photo_intake.ensure_tables, rfq_agent.ensure_tables, one_instruction.migrate, agent_test.ensure_tables]
 
 
 def _run_once():

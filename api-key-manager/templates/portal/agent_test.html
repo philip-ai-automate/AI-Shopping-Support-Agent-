@@ -1,0 +1,245 @@
+{% extends "portal/base.html" %}
+{% block title %}Test your AI Agent — PhiXtra Portal{% endblock %}
+{# 28 Dec 2026, mock-up https://claude.ai/artifact/EwiDWcKeXm7UYtHP3fAfrP. Logic: agent_test.py. #}
+{% block content %}
+<style>{% raw %}
+.ta{--ink:#0B1D40;--txt:#1B2536;--mut:#566176;--line:#E1E6EE;--blue:#1F4FD1;--soft:#F0F5FF;color:var(--txt);font-size:15px;line-height:1.5;display:flex;flex-direction:column;gap:16px;max-width:1280px}
+.ta *{box-sizing:border-box;min-width:0}.ta p,.ta h1,.ta h2{margin:0}.ta h1{font-size:25px;line-height:1.2;color:var(--ink)}.ta button{cursor:pointer;font:inherit;color:inherit}.ta [hidden]{display:none!important}.ta :focus-visible{outline:3px solid #9DB8E8;outline-offset:2px}
+.ta .sub{color:var(--mut);margin-top:4px}.ta .rw{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.ta .btn{border:1px solid #CDD5E1;background:#fff;border-radius:10px;padding:9px 16px;font-weight:650;min-height:44px;color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;justify-content:center}.ta .btn.pri{background:#0B1D40;border-color:#0B1D40;color:#fff}.ta .btn:disabled,.ta .go:disabled{opacity:.5;cursor:default}
+.ta .cd{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}.ta .cd h2{font-size:17px;line-height:1.3;color:var(--ink)}
+.ta .tip{border:1px solid #C3CEDF;background:#fff;color:var(--mut);border-radius:50%;width:20px;height:20px;font-size:12px;font-weight:700;line-height:1;padding:0;margin-left:7px;vertical-align:2px}
+.ta .bad{color:#7A3E06;background:#FEF3C7;border-radius:9px;padding:9px 12px;font-size:14px}.ta .er{align-self:center;background:#FEF3C7;color:#7A3E06;border-radius:9px;padding:8px 12px;font-size:13.5px;max-width:92%}.ta a{color:#0B62D6}
+.ta .dots{color:#667781}.ta .pcd{display:flex;gap:9px;align-items:center;border-top:1px solid #0000001a;margin-top:7px;padding-top:7px;font-size:13.5px}.ta .pcd img{width:44px;height:44px;object-fit:cover;border-radius:7px}
+.ta .thumb{display:block;height:112px;overflow:hidden;background:#fff;position:relative}.ta .thumb iframe{border:0;width:794px;height:400px;transform:scale(.4);transform-origin:0 0;pointer-events:none}.ta .doc,.ta .att{text-decoration:none;color:inherit}
+.ta .rep{border-top:1px solid #E8ECF2;padding:14px 20px 18px}.ta .rep textarea{width:100%;border:1px solid #CDD5E1;border-radius:10px;padding:10px 12px;font-size:16px;font-family:inherit;min-height:90px;margin-bottom:10px}.ta .bb img.pic+img.pic{margin-top:4px}
+#taTip{position:fixed;z-index:9999;background:#0B1D40;color:#fff;font-size:13px;line-height:1.4;border-radius:8px;padding:7px 10px;max-width:260px;pointer-events:none}
+.ta .r .ml .mt,.ta .r .ml .att{margin-left:0}.ta .r .ml .msg{padding:12px 14px}.ta .r .ml .mh{flex-wrap:wrap}
+.ta .lb{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.ta .tw{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.ta .tw>.l{flex:999 1 430px}
+.ta .tw>.r{flex:1 1 300px;display:flex;flex-direction:column;gap:14px}
+.ta .chn{display:flex;gap:8px;flex-wrap:wrap}
+.ta .chn button{display:flex;gap:8px;align-items:center;border:1px solid #CDD5E1;background:#fff;border-radius:10px;padding:9px 14px;font-weight:650;min-height:44px;color:var(--ink)}
+.ta .chn button[aria-pressed=true]{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue);background:var(--soft)}
+.ta .chn svg{width:20px;height:20px;flex:none}
+.ta .stage{background:#E9EEF6;border:1px solid var(--line);border-radius:14px;padding:24px 14px;display:flex;justify-content:center}
+.ta .ph0{width:100%;max-width:390px;background:#111;border-radius:38px;padding:9px;box-shadow:0 14px 34px #0b1d4030}
+.ta .scn{border-radius:30px;overflow:hidden;display:flex;flex-direction:column;height:640px;background:#fff}
+.ta .stb{display:flex;justify-content:space-between;padding:8px 22px 4px;font-size:13px;font-weight:650}
+.ta .hdx{display:flex;align-items:center;gap:10px;padding:8px 12px 10px}
+.ta .hdx b{display:block;font-size:15.5px;line-height:1.25}
+.ta .hdx small{font-size:12.5px;display:block}
+.ta .hdx .ic{margin-left:auto;display:flex;gap:16px}
+.ta .hdx svg,.ta .cmp svg{width:22px;height:22px;flex:none}
+.ta .av{width:38px;height:38px;border-radius:50%;background:#0B1D40;color:#fff;display:grid;place-items:center;font-size:13px;font-weight:700;flex:none}
+.ta .ms{flex:1;overflow-y:auto;padding:12px 10px;display:flex;flex-direction:column;gap:7px}
+.ta .ms>*{flex:none}
+.ta .day{align-self:center;font-size:12px;padding:4px 10px;border-radius:8px}
+.ta .bb{max-width:84%;font-size:14.5px;line-height:1.4;white-space:pre-line;overflow-wrap:anywhere;position:relative}
+.ta .bb img.pic{display:block;width:100%;height:190px;object-fit:cover;object-position:50% 40%;border-radius:7px;margin-bottom:5px}
+.ta .bb time{display:block;text-align:right;font-size:11px;margin-top:2px}
+.ta .me{align-self:flex-end}
+.ta .ai{align-self:flex-start}
+.ta .cmp{display:flex;align-items:center;gap:8px;padding:8px 10px 14px}
+.ta .cmp .in{flex:1;min-height:42px;border:0;border-radius:22px;padding:9px 14px;font-size:16px;width:100%}
+.ta .cmp button{border:0;background:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;padding:0}
+.ta .k-wa .stb,.ta .k-wa .hdx{background:#fff;color:#0A0A0A}
+.ta .k-wa .hdx small{color:#667781}
+.ta .k-wa .ms{background:#EFE7DD}
+.ta .k-wa .day{background:#fff;color:#54656F}
+.ta .k-wa .bb{padding:6px 8px 5px 9px;border-radius:9px;box-shadow:0 1px 1px #0b141a22;color:#111B21}
+.ta .k-wa .me{background:#D9FDD3;border-top-right-radius:0}
+.ta .k-wa .ai{background:#fff;border-top-left-radius:0}
+.ta .k-wa time{color:#667781}
+.ta .k-wa time i{color:#53BDEB;font-style:normal;letter-spacing:-3px;margin-left:4px;padding-right:3px}
+.ta .k-wa .cmp{background:#EFE7DD}
+.ta .k-wa .cmp .in{background:#fff}
+.ta .k-wa .cmp .go{background:#1DAA61;color:#fff}
+.ta .k-wa .cmp{color:#54656F}
+.ta .doc{display:block;width:100%;border:0;background:#F5F6F6;border-radius:7px;padding:0;overflow:hidden;text-align:left;margin-bottom:6px}
+.ta .doc img{display:block;width:100%;height:112px;object-fit:cover;object-position:top}
+.ta .doc span{display:flex;gap:9px;align-items:center;padding:8px 10px;font-size:13.5px}
+.ta .doc i{font-style:normal;background:#E5484D;color:#fff;border-radius:5px;font-size:10.5px;font-weight:800;padding:7px 5px;flex:none}
+.ta .doc small{display:block;color:#667781;font-size:12px}
+.ta .lnk{border:0;background:none;padding:0;color:#0B62D6;text-decoration:underline;font:inherit;text-align:left;overflow-wrap:anywhere}
+.ta .k-ms .hdx{border-bottom:1px solid #eee;color:#050505}
+.ta .k-ms .hdx small{color:#65676B}
+.ta .k-ms .hdx svg,.ta .k-ms .cmp svg{color:#0A7CFF}
+.ta .k-ms .day{color:#65676B}
+.ta .k-ms .bb{padding:8px 12px;border-radius:18px}
+.ta .k-ms .me{background:#0A7CFF;color:#fff;border-bottom-right-radius:5px}
+.ta .k-ms .ai{background:#F0F0F0;color:#050505;border-bottom-left-radius:5px}
+.ta .k-ms .pc{padding:0;background:none}
+.ta .k-ms .pc img.pic{border-radius:18px;margin:0}
+.ta .k-ms time{display:none}
+.ta .k-ms .cmp .in{background:#F0F2F5}
+.ta .k-ms .cmp button{width:38px}
+.ta .site{width:100%;max-width:720px;background:#fff;border:1px solid #C9D3E3;border-radius:12px;overflow:hidden;box-shadow:0 14px 34px #0b1d4022;position:relative}
+.ta .url{display:flex;gap:6px;align-items:center;background:#E3E8F0;padding:9px 12px;font-size:13px;color:#4A5568}
+.ta .url i{width:10px;height:10px;border-radius:50%;background:#B4BFCE}
+.ta .url span{background:#fff;border-radius:8px;flex:1;padding:4px 12px;margin-left:8px}
+.ta .sitein{display:flex;justify-content:flex-end;padding:20px;background:linear-gradient(#0F2B46 0 210px,#F7F9FC 210px);min-height:640px;position:relative}
+.ta .sitein .bg{position:absolute;left:24px;top:26px;color:#fff;width:270px}
+.ta .sitein .bg b{font-size:24px;line-height:1.2;display:block;margin:28px 0 8px}
+.ta .sitein .bg span{font-size:14px;opacity:.85}
+.ta .wbx{width:100%;max-width:370px;background:#fff;border-radius:18px;overflow:hidden;display:flex;flex-direction:column;height:590px;box-shadow:0 16px 40px #030c1840;position:relative}
+.ta .k-wb .hdx{background:#0B1D40;color:#fff;padding:12px 14px}
+.ta .k-wb .av{background:#fff;color:#0B1D40}
+.ta .k-wb .ms{background:#F4F6FA;padding:14px}
+.ta .k-wb .day{color:#4A5B78}
+.ta .k-wb .bb{padding:9px 12px;border-radius:14px;color:#111E2D}
+.ta .k-wb .me{background:#0B1D40;color:#fff;border-bottom-right-radius:4px}
+.ta .k-wb .ai{background:#fff;border:1px solid #D9E1EE;border-bottom-left-radius:4px}
+.ta .k-wb time{display:none}
+.ta .k-wb .cmp{border-top:1px solid #D9E1EE;padding:10px}
+.ta .k-wb .cmp .in{border:1px solid #C3CEDF;border-radius:12px}
+.ta .k-wb .cmp .go{background:#0B1D40;color:#fff;border-radius:12px}
+@media(max-width:760px){.ta .sitein{padding:12px;min-height:0}
+.ta .sitein .bg{display:none}
+.ta .wbx{max-width:none}
+.ta .stage{padding:12px 8px}
+.ta .ph0{border-radius:30px;padding:6px}
+.ta .scn{border-radius:25px;height:590px}
+}
+.ta .ml{width:100%;max-width:760px;background:#fff;border:1px solid #C9D3E3;border-radius:12px;overflow:hidden;box-shadow:0 14px 34px #0b1d4022}
+.ta .ml h2{padding:18px 20px 10px;font-size:20px;font-weight:500}
+.ta .msg{border-top:1px solid #E8ECF2;padding:14px 20px 18px}
+.ta .mh{display:flex;gap:12px;align-items:center;font-size:14px}
+.ta .mh .d{margin-left:auto;color:#5F6B7D;font-size:13px;white-space:nowrap}
+.ta .mh small{display:block;color:#5F6B7D;font-size:13px;overflow-wrap:anywhere}
+.ta .mt{white-space:pre-line;margin:12px 0 0 50px;font-size:14.5px;overflow-wrap:anywhere}
+.ta .att{margin:12px 0 0 50px;width:230px;max-width:calc(100% - 50px);border:1px solid #D5DCE6;border-radius:9px;overflow:hidden;padding:0;background:#fff;text-align:left;display:block}
+.ta .att img{display:block;width:100%;height:112px;object-fit:cover;object-position:top}
+.ta .att span{display:block;padding:8px 10px;font-size:13px;border-top:1px solid #E8ECF2}
+.ta .cp{padding:6px 20px 18px}
+.ta .cp label{display:flex;gap:10px;align-items:center;border-bottom:1px solid #E8ECF2;min-height:46px;color:#5F6B7D;font-size:14px}
+.ta .cp input,.ta .cp textarea{border:0;flex:1;font-size:16px;color:var(--txt);width:100%;background:none}
+.ta .cp textarea{padding:14px 0;resize:vertical;min-height:170px}
+@media(max-width:520px){.ta .mt,.ta .att{margin-left:0;max-width:100%}
+.ta .mh .d{display:none}
+}
+.ta .tst{display:inline-block;background:#FEF3C7;color:#7A3E06;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700}
+.ta .pg{position:relative;max-width:760px;margin:0 auto;background:#fff;border:1px solid var(--line);box-shadow:0 10px 30px #0b1d401f}
+.ta .pg img{display:block;width:100%}
+.ta .pg .st{position:absolute;left:29%;top:66%;transform:translate(-50%,-50%) rotate(-8deg);border:4px solid #C2410C;color:#C2410C;border-radius:10px;font-weight:800;font-size:clamp(20px,4vw,34px);padding:2px 18px;opacity:.6}
+.ta .fz{display:flex;flex-direction:column;gap:8px}
+.ta .fz>div{padding-top:8px;border-top:1px solid var(--line);font-size:14px}
+.ta .fz>div:first-child{border:0;padding:0}
+.ta .tw .r .btn{white-space:normal;text-align:center;max-width:100%}
+.ta .tw>.r{min-width:0}
+.ta .pre{display:flex;gap:10px;align-items:center;padding:8px 12px;background:#fff;border-top:1px solid #0000000d;font-size:13px;color:#54656F}
+.ta .pre img{width:58px;height:58px;object-fit:cover;object-position:50% 50%;border-radius:8px}
+.ta .att img[src*=mcb]{object-position:50% 48%;height:130px}
+{% endraw %}</style>
+<div class="ta" id="ta">
+  <div><h1>Test your AI Agent</h1><p class="sub">Write to your AI Agent as a customer would, and see what the customer sees.</p></div>
+  {% if off %}<div class="cd"><p>{{ off }}</p><div><a class="btn" href="{{ url_for('about.page') }}" data-tip="Opens Set up your AI Agent.">Set up your AI Agent</a></div></div>
+  {% else %}
+  <div class="rw">
+    <div class="chn" role="group" aria-label="Channel to test" id="chn"></div>
+    <button type="button" class="btn" id="again" data-tip="Clears this test so you can try another question.">Start again</button>
+  </div>
+  <div class="tw"><div class="l" id="stage"></div><div class="r" id="side" aria-live="polite"></div></div>
+  <input type="file" id="pick" accept="image/*,.heic,.heif" multiple hidden>
+  {% endif %}
+</div>
+<div id="taTip" role="tooltip" hidden></div>
+<script>{
+const CFG={{ {'biz':biz,'ini':initials,'photos':photos,'max':max_photos,'send':url_for('agent_test.send'),'quote':url_for('agent_test.quote'),'approve':url_for('agent_test.approve'),'about':url_for('about.page'),'products':url_for('portal.products'),'doc':'/ai-agent/test/quotation/'}|tojson }};
+{% raw %}const $=i=>document.getElementById(i),E=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tipEl=$('taTip');
+function tip(b){tipEl.textContent=b.dataset.tip;tipEl.hidden=false;const r=b.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;tipEl.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';tipEl.style.top=(r.top-h-9<8?r.bottom+9:r.top-h-9)+'px'}
+document.addEventListener('pointerover',e=>{if(e.pointerType!=='mouse')return;const b=e.target.closest('.ta [data-tip]');b?tip(b):tipEl.hidden=true});
+document.addEventListener('focusin',e=>{const b=e.target.closest('.ta [data-tip]');b&&!e.target.matches('input,textarea')&&e.target.matches(':focus-visible')?tip(b):tipEl.hidden=true});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')tipEl.hidden=true});addEventListener('scroll',()=>tipEl.hidden=true,true);
+if($('stage')){
+const v=p=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const CLIP=v('<path d="M21 11.5 12.5 20a5.5 5.5 0 0 1-8-8L13 3.6a3.7 3.7 0 0 1 5.3 5.3L9.8 17.4a1.8 1.8 0 0 1-2.6-2.6L15 7"/>'),SEND=v('<path d="M4 12 20 4l-5 16-3.5-6.5z"/>'),CAM=v('<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="m8 6 1.5-2h5L16 6"/>'),BACK=v('<path d="m15 5-7 7 7 7"/>');
+const CH={
+wa:{l:'WhatsApp',t:'See how your AI Agent answers on WhatsApp.',i:'<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#25D366" d="M12 2a10 10 0 0 0-8.6 15L2 22l5.1-1.3A10 10 0 1 0 12 2"/><path fill="#fff" d="M8.6 7c-.3 0-.7.1-1 .5-.4.5-1 1-1 2.3 0 1.4 1 2.7 1.2 2.9.1.2 2 3.1 4.9 4.2 2.4 1 2.9.8 3.4.7.5 0 1.7-.7 1.9-1.3.2-.7.2-1.200.2-1.300l-.5-.300-1.900-.900c-.300-.1-.5-.1-.7.2l-.8 1c-.2.2-.3.2-.6.1-1.500-.700-2.500-1.400-3.400-3-.2-.300 0-.4.2-.6l.6-.8v-.5L10.2 7.500c-.2-.5-.4-.5-.7-.5z"/></svg>'},
+wb:{l:'Website chat',t:'See how your AI Agent answers in the chat box on your website.',i:v('<rect x="3" y="4" width="18" height="13" rx="3"/><path d="M8 21l4-4"/>')},
+ms:{l:'Messenger',t:'See how your AI Agent answers on Facebook Messenger.',i:'<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#0A7CFF" d="M12 2C6.3 2 2 6.1 2 11.700c0 2.900 1.200 5.400 3.100 7.100V22l3-1.600c1.200.3 2.500.5 3.900.5 5.700 0 10-4.100 10-9.700S17.700 2 12 2"/><path fill="#fff" d="m6 14.500 3-4.700 3 2.300 3.200-2.300-3 4.700-3-2.300z"/></svg>'},
+em:{l:'Email',t:'See how your AI Agent answers a customer’s email.',i:v('<rect x="3" y="5" width="18" height="14" rx="2" stroke="#C2410C"/><path d="m3 7 9 6 9-6" stroke="#C2410C"/>')}};
+const newId=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(x=>(x%36).toString(36)).join('');
+const fresh=()=>({sid:newId(),ms:[],files:[],draft:'',subj:'',busy:0,q:null,src:null,checking:0,t:0,done:null,gen:0});
+const ST={wa:fresh(),wb:fresh(),ms:fresh(),em:fresh()};let cur=CH[location.hash.slice(1)]?location.hash.slice(1):'wa';
+const now=()=>new Date().toTimeString().slice(0,5);
+// links and bold, as the customer sees them (WhatsApp writes *bold*, the website chat **bold**)
+function fmt(t,k){let s=E(t).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?'])/g,'$1<a href="$2" target="_blank" rel="noopener">$2</a>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>');return k==='wa'?s.replace(/(^|[\s(])\*([^*\n]+)\*/g,'$1<b>$2</b>'):s}
+const pics=f=>f.map(x=>`<img class="pic" src="${x.u}" alt="${E(x.f.name)}">`).join('');
+const thumb=id=>`<span class="thumb" style="padding:0;border:0"><iframe src="${CFG.doc}${id}/view" tabindex="-1" aria-hidden="true" title="Test quotation" loading="lazy"></iframe></span>`;
+const file=(a,c)=>`<a class="${c}" href="${CFG.doc}${a.id}" target="_blank" rel="noopener" data-tip="Opens the quotation the customer gets.">${thumb(a.id)}<span>${c==='doc'?`<i>PDF</i><span style="display:block;padding:0"><b>${E(a.pdf)}</b><small>PDF</small></span>`:E(a.pdf)}</span></a>`;
+const cards=p=>(p||[]).map(x=>`<div class="pcd">${/^https:/.test(x.image)?`<img src="${E(x.image)}" alt="">`:''}<div><b>${E(x.name)}</b>${x.price?'<br>'+E(x.price):''}</div></div>`).join('');
+function bub(m,k){if(m.w==='er')return `<div class="er" role="alert">${E(m.t)}</div>`;
+ if(m.w==='wait')return '<div class="bb ai dots" role="status">Typing…</div>';
+ const pc=m.f?.length&&!m.t?' pc':'';return `<div class="bb ${m.w}${pc}">${m.f?pics(m.f):''}${m.doc?file(m.doc,'doc'):''}${fmt(m.t,k)}${cards(m.p)}<time>${m.at}${m.w==='me'?'<i>✓✓</i>':''}</time></div>`}
+const pre=s=>s.files.length?`<div class="pre">${s.files.map(x=>`<img src="${x.u}" alt="${E(x.f.name)}">`).join('')}<span>${s.files.length===1?'Photo added':s.files.length+' photos added'}</span><button type="button" class="btn" id="nofile" style="min-height:36px;padding:4px 12px" data-tip="Takes the photos out of this message.">Remove</button></div>`:'';
+const addB=(k,lab)=>CFG.photos?`<button type="button" id="add" ${lab?'class="btn"':''} data-tip="Add a photo, as a customer would." ${lab?'':'aria-label="Add a photo"'}>${lab||(k==='ms'?CAM:CLIP)}</button>`:'';
+function chat(k,s){const b=`<div class="ms" id="ms" tabindex="0" role="log" aria-label="Test chat"><div class="day">Today</div>${s.ms.map(m=>bub(m,k)).join('')}</div>${pre(s)}<form class="cmp" id="f">${addB(k)}<input class="in" id="msg" autocomplete="off" maxlength="4000" value="${E(s.draft)}" placeholder="${k==='ms'?'Aa':'Message'}" aria-label="Your message as the customer" data-tip="Type what a customer would write."><button class="go" ${s.busy?'disabled':''} data-tip="Send this to your AI Agent." aria-label="Send">${SEND}</button></form>`;
+ const hd=(sub,bk)=>`<div class="hdx">${bk}<span class="av">${E(CFG.ini)}</span><div><b>${E(CFG.biz)}</b><small>${sub}</small></div></div>`;
+ if(k==='wb')return `<div class="stage k-wb"><div class="site"><div class="url"><i></i><i></i><i></i><span>your website</span></div><div class="sitein"><div class="bg"><b>${E(CFG.biz)}</b></div><div class="wbx">${hd('● Online','')}${b}</div></div></div></div>`;
+ return `<div class="stage k-${k}"><div class="ph0"><div class="scn"><div class="stb"><span>${now()}</span><span>5G ▮▮▮</span></div>${hd(k==='wa'?'Business account':'Messenger',BACK)}${b}</div></div></div>`}
+function mailMsg(m){if(m.w==='er')return `<div class="msg"><p class="bad" role="alert">${E(m.t)}</p></div>`;if(m.w==='wait')return '<div class="msg"><p class="sub" role="status">Your AI Agent is writing…</p></div>';
+ const me=m.w==='me',n=me?'Test customer':E(m.from||CFG.biz);
+ return `<div class="msg"><div class="mh"><span class="av" ${me?'style="background:#6B7280"':''}>${me?'TC':E(CFG.ini)}</span><div><b>${n}</b><small>to ${me?E(CFG.biz):E(m.to||'Test customer')}</small></div><span class="d">${m.at}</span></div>${m.s?`<div class="mt"><b>${E(m.s)}</b></div>`:''}<div class="mt">${fmt(m.t,'em')}</div>${(m.f||[]).map(x=>`<div class="att"><img src="${x.u}" alt="${E(x.f.name)}"><span>${E(x.f.name)}</span></div>`).join('')}${m.doc?file(m.doc,'att'):''}</div>`}
+function email(s){const btns=t=>`<div class="rw" style="justify-content:flex-start"><button class="btn pri" ${s.busy?'disabled':''} data-tip="Send this to your AI Agent.">Send</button>${addB('em','Add a photo')}</div>`;
+ if(!s.ms.length)return `<div class="stage"><div class="ml"><h2>New message</h2><form class="cp" id="f"><label for="to">To<input id="to" value="${E(CFG.biz)}" readonly data-tip="Your business. The test never leaves PhiXtra."></label><label for="subj">Subject<input id="subj" maxlength="150" value="${E(s.subj)}" data-tip="The subject a customer would write."></label><textarea id="msg" maxlength="4000" aria-label="Your email as the customer" placeholder="Write your email as the customer" data-tip="Write what a customer would write.">${E(s.draft)}</textarea>${pre(s)}<div style="height:12px"></div>${btns()}</form></div></div>`;
+ return `<div class="stage"><div class="ml" id="ms"><h2>${E(s.subj||'(no subject)')}</h2>${s.ms.map(mailMsg).join('')}<form class="rep" id="f"><textarea id="msg" maxlength="4000" aria-label="Reply as the customer" placeholder="Reply as the customer" data-tip="Write what a customer would write.">${E(s.draft)}</textarea>${pre(s)}<div style="height:10px"></div>${btns()}</form></div></div>`}
+// beside the chat
+const cd=(h,t,b,x='')=>`<section class="cd"><h2>${h}${x}<button type="button" class="tip" data-tip="${E(t)}" aria-label="${E(t)}">i</button></h2>${b}</section>`,fz=a=>`<div class="fz">${a.map(x=>`<div>${x}</div>`).join('')}</div>`,TST=' <span class="tst">Test</span>';
+const ABOUT=()=>cd('Only a test','What happens to this chat.',fz(['Only you and your team see it. It isn’t in your Inbox, Requests or reports.','Nothing is sent to a real customer.','Your AI Agent’s answers count as AI Agent replies, as with a customer.']));
+function srcCard(s){const x=s.src;if(!x)return'';let h='';
+ const it=(x.sources||[]).map(i=>{let a='';if(i.kind==='product')a=`<a href="${CFG.products}?q=${encodeURIComponent(i.q||'')}" target="_blank" rel="noopener" data-tip="Opens this product in My Products &amp; Services.">Open the product</a>`;
+  else if(i.kind==='site'&&/^https?:/.test(i.url||''))a=`<a href="${E(i.url)}" target="_blank" rel="noopener" data-tip="Opens the page on your website.">Open the page</a>`;
+  else if(i.section)a=`<a href="${CFG.about}#sec-${encodeURIComponent(i.section)}" target="_blank" data-tip="Opens this part of Set up your AI Agent.">Change</a>`;return E(i.label)+(a?'<br>'+a:'')});
+ for(const r of x.rfq||[]){const l=['<b>'+E(r.product)+'</b>'];if(r.got?.length)l.push('Collected: '+E(r.got.join(' · ')));if(r.need?.length)l.push('Still needed: '+E(r.need.join(', ')));for(const p of r.lines||[])l.push(E(p.a)+': '+E(p.b));if(r.total)l.push('Total before VAT: '+E(r.total));it.push(l.join('<br>'))}
+ if(it.length)h+=cd('Where it came from','Where the last answer came from, so you can correct it at the source.',fz(it));
+ if(x.handed_over){const nf=x.not_found&&!(x.sources||[]).length;const a=[nf?'Your AI Agent had no answer, so it passed the question to your team.':x.held?'Your AI Agent’s own answer didn’t pass the fact check, so your team would answer this customer.':'Your AI Agent passed this to your team.','With a real customer, your team is alerted here. In this test, no one is.'];
+  if(nf||x.held)a.push(`<a class="btn pri" href="${CFG.about}#sec-faq" target="_blank" data-tip="Opens Common questions on Set up your AI Agent. Add the question and its answer there.">Add an answer</a>`,'Then ask again here.');h+=cd(nf?'Not found':'Passed to your team','What happens when your AI Agent hands a customer to your team.',fz(a))}
+ return h}
+function quoteCard(k,s){const q=s.q;if(s.checking)return cd('Quotation','Your AI Agent makes a quotation once the customer has given what is needed.','<p class="sub" style="margin:0">Checking if a quotation can be made…</p>');if(!q)return'';
+ if(q.ok===false)return cd('Quotation','The test quotation.',`<p class="bad">${E(q.error)}</p>`);
+ if(q.state==='details')return cd('Quotation','What the customer still has to tell your AI Agent.',fz(['Still needed before a quotation can be made:',...q.missing.map(E)]));
+ if(q.state==='request')return cd('Request'+TST,'What the customer asked for.',fz([...q.lines.map(l=>`<b>${E(l.name)}</b><br>Quantity: ${E(l.qty)}`),'Your quotations aren’t made in PhiXtra, so with a real customer your team gets this request.']));
+ if(q.state!=='quote')return'';
+ if(s.done)return cd('Test finished','What this test showed.',`<p>${{wa:'On WhatsApp, the customer gets this message with the quotation attached.',wb:s.done.email?'On your website, the customer gets the quotation in the chat and by email.':'On your website, the customer gets the quotation in the chat.',ms:'From Messenger, the quotation goes to the customer’s email. This is that email. Nothing was sent.',em:'By email, the customer gets this message with the quotation attached.'}[k]}</p><div><a class="btn pri" href="${CFG.doc}${s.done.id}" target="_blank" data-tip="Opens the document the customer gets.">See the quotation</a></div>`)+(s.done.email&&(k==='wb'||k==='ms')?cd('The email','What the customer also gets by email.',`<div class="ml" style="box-shadow:none">${mailMsg({w:'ai',at:now(),s:s.done.email.subject,t:s.done.email.body,from:s.done.email.from,to:s.done.email.to,doc:s.done})}</div>`):'');
+ const r=(a,b,t='span')=>`<span class="rw"><${t}>${a}</${t}><${t}>${b}</${t}></span>`;
+ return cd('Quotation '+E(q.number),'The quotation your AI Agent drafted from this chat.',fz([...q.lines.map(l=>`<b>${E(l.name)}</b><br>${E(l.qty)} × ${E(l.price)}`),...q.charges.map(c=>r(E(c.name),E(c.amount))),r('Before VAT',E(q.subtotal)),...q.taxes.map(t=>r(E(t.label),E(t.amount))),r('Total',E(q.total),'b')])+
+  (q.bad.length?`<div class="bad"><b>Before this can be sent:</b><br>${q.bad.map(E).join('<br>')}</div>`:'<p class="sub" style="margin:0">With a real customer, it waits here for your approval.</p>')+(q.app?`<p class="sub" style="margin:0">With a real customer, the quotation is also made in ${E(q.app)}. The test doesn’t touch ${E(q.app)}.</p>`:'')+
+  `<button type="button" class="btn pri" id="ok" ${q.bad.length||s.busy?'disabled':''} data-tip="Shows the quotation arriving in this test. Nothing is sent to a real customer.">Approve and see what the customer gets</button>`,TST)}
+const START=()=>cd('Start','How to test.',fz([CFG.photos?'Add a photo or type a question, then press Send.':'Type a question, then press Send.','You don’t need to connect WhatsApp, Messenger, email or your website first.']));
+function draw(foc){const s=ST[cur];tipEl.hidden=true;
+ $('chn').innerHTML=Object.entries(CH).map(([k,c])=>`<button type="button" data-ch="${k}" aria-pressed="${k===cur}" data-tip="${E(c.t)}">${c.i}${c.l}</button>`).join('');
+ $('stage').innerHTML=cur==='em'?email(s):chat(cur,s);side();const m=$('ms');if(m)m.scrollTop=m.scrollHeight;if(foc)$('msg')?.focus({preventScroll:true})}
+function side(){const s=ST[cur];$('side').innerHTML=(s.ms.length?'':START())+quoteCard(cur,s)+srcCard(s)+ABOUT()}
+const keep=()=>{const s=ST[cur];if($('msg'))s.draft=$('msg').value;if($('subj'))s.subj=$('subj').value};
+async function post(u,b,j){const r=await fetch(u,{method:'POST',body:j?JSON.stringify(b):b,headers:j?{'Content-Type':'application/json'}:{}});return r.json()}
+const FAIL='Something went wrong. Please try again.';
+async function send(){const k=cur,s=ST[k];keep();const t=s.draft.trim(),f=s.files;if(s.busy||(!t&&!f.length))return;
+ clearTimeout(s.t);const g=++s.gen;s.checking=0;s.busy=1;s.src=null;if(s.done){s.done=null;s.q=null}s.draft='';s.files=[];s.ms.push({w:'me',t,f,at:now()},{w:'wait'});draw(1);
+ const b=new FormData();b.append('ch',k);b.append('sid',s.sid);b.append('message',t);b.append('subject',s.subj);f.forEach(x=>b.append('files',x.f,x.f.name));
+ let d;try{d=await post(CFG.send,b)}catch(e){d={ok:false,error:FAIL}}
+ if(ST[k]!==s)return;s.busy=0;s.ms.pop();
+ if(d.ok){if(d.photo_problem)s.ms.push({w:'er',t:d.photo_problem});
+  s.ms.push(d.reply?{w:'ai',t:d.reply,p:d.products,at:now()}:{w:'er',t:'Nothing is sent to the customer yet. Your team gets this email to answer.'});s.src=d;
+  s.t=setTimeout(()=>check(k,s,g),5000)}
+ else s.ms.push({w:'er',t:d.error||FAIL});
+ if(k===cur){keep();draw(1)}}
+async function check(k,s,g){s.checking=1;if(k===cur)side();let d;try{d=await post(CFG.quote,{ch:k,sid:s.sid},1)}catch(e){d={ok:false,error:FAIL}}
+ if(ST[k]!==s||s.gen!==g)return;s.checking=0;s.q=d;if(k===cur)side()}
+async function approve(){const k=cur,s=ST[k];if(s.busy||!s.q?.id)return;s.busy=1;const b=$('ok');b.disabled=true;let d;try{d=await post(CFG.approve,{ch:k,sid:s.sid,id:s.q.id},1)}catch(e){d={ok:false,error:FAIL}}
+ if(ST[k]!==s)return;s.busy=0;keep();
+ if(!d.ok)s.ms.push({w:'er',t:d.error||FAIL});
+ else{s.done=d;if(k==='em')s.ms.push({w:'ai',at:now(),s:d.email.subject,t:d.email.body,from:d.email.from,doc:d});else if(d.chat)s.ms.push({w:'ai',at:now(),t:d.chat,doc:k==='wa'?d:null})}
+ if(k===cur)draw()}
+$('ta').addEventListener('submit',e=>{e.preventDefault();send()});
+$('ta').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.ch){keep();cur=b.dataset.ch;history.replaceState(null,'','#'+cur);draw()}
+ else if(b.id==='again'){clearTimeout(ST[cur].t);ST[cur]=fresh();draw(1)}
+ else if(b.id==='add')$('pick').click();else if(b.id==='nofile'){keep();ST[cur].files=[];draw(1)}else if(b.id==='ok')approve();else if(b.classList.contains('tip'))tip(b)});
+$('pick').addEventListener('change',e=>{keep();const s=ST[cur];for(const f of e.target.files)if(s.files.length<CFG.max)s.files.push({f,u:URL.createObjectURL(f)});e.target.value='';draw(1)});
+draw();
+}{% endraw %}
+}</script>
+{% endblock %}

@@ -35,7 +35,8 @@ import psycopg2.extras
 
 from db import get_db_connection
 
-CHANNELS = ("whatsapp", "messenger", "email", "webchat", "manual")      # manual = added on New request (quote_by_hand.py)
+CHANNELS = ("whatsapp", "messenger", "email", "webchat", "manual", "test")      # manual = added on New request (quote_by_hand.py);
+# test = Test your AI Agent (agent_test.py, 28 Dec 2026): no request, alert, reminder or timer is ever made from it
 DEFAULTS = {"max_photos": 10,
             "logo_tiny_px": 150, "logo_small_px": 400,
             "nudge_minutes": 10, "carry_on_minutes": 20,
@@ -299,7 +300,7 @@ def add_photo(tenant_id, channel: str, conv_key: str, filename: str, data: bytes
                            VALUES (%s,%s,%s,%s,%s) RETURNING *""",
                         (int(tenant_id), channel, conv_key, (customer_ref or "")[:300] or None, unread))
             enq = cur.fetchone()
-            if unread:
+            if unread and channel != "test":
                 i2q_billing.unread_started(tenant_id)
         if caption and caption not in (enq["captions"] or ""):
             caps = ((enq["captions"] or "") + "\n" + caption).strip()[:4000]
@@ -986,7 +987,7 @@ def fit_answer(tenant_id, channel: str, conv_key: str, text: str) -> dict:
         _set_unlock(conn, cur, eid)
     if res.get("settled"):
         settle(eid, res)
-    if res.get("later"):
+    if res.get("later") and channel != "test":
         try:
             import photo_hold
             photo_hold.later(eid, tenant_id)     # "not ready yet": one reminder after 2 weeks
@@ -1040,6 +1041,14 @@ def settle(enquiry_id, res: dict = None) -> dict:
     next-day follow-up (B). Returns the quote request result or {}."""
     enq = enquiry(enquiry_id)
     if not enq or not enq.get("fit"):
+        return {}
+    if enq["channel"] == "test":           # Test your AI Agent: the test page makes its own test quotation
+        conn = get_db_connection(); cur = conn.cursor()
+        try:
+            cur.execute("UPDATE photo_enquiries SET fit_status='done' WHERE id=%s", (enq["id"],))
+            conn.commit()
+        finally:
+            cur.close(); conn.close()
         return {}
     if res is None or "lines" not in res:
         try:
