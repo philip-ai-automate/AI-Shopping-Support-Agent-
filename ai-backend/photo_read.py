@@ -144,7 +144,8 @@ def _price(doc, tenant_id, on_request):
             return _fmt_currency_val(mn or mx, doc.get("currency") or "", tenant_id)
     except Exception as e:
         print("⚠️ photo_read price:", e)
-    return ""
+    from search import shop_no_price      # store product with no price (27 Dec 2026)
+    return "price on request" if shop_no_price(doc) else ""
 
 
 def candidate(cur, tenant_id, doc, by_photo, rules):

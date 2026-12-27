@@ -181,15 +181,17 @@ class Facts:
     def __init__(self, about: str, instruction: str, docs: list, currency: str = ""):
         self.about = about or ""
         self.instruction = instruction or ""
-        self.products = [d for d in (docs or []) if _is_product(d)]
+        from search import with_price_note      # store products with no price (27 Dec 2026)
+        self.products = [with_price_note(d) for d in (docs or []) if _is_product(d)]
         self.website = [d for d in (docs or []) if not _is_product(d)]
         self.currency = (currency or "").upper()
 
     def add_products(self, docs: list):
+        from search import with_price_note
         have = {d.get("id") for d in self.products}
         for d in docs or []:
             if d.get("id") not in have:
-                self.products.append(d)
+                self.products.append(with_price_note(d))
 
     def source_text(self, src: str) -> str:
         if src == "list":

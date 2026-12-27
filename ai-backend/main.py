@@ -746,8 +746,12 @@ def _no_products_instruction(tenant_id: int) -> str:
         cur = conn.cursor()
         cur.execute("SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' LIMIT 1", (tenant_id,))
         has = cur.fetchone() is not None
-        cur.execute("""SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' AND (id LIKE 'man-%%' OR id LIKE 'xls-%%')
-                         AND content LIKE '%%Price: on request%%' LIMIT 1""", (tenant_id,))
+        # Also WooCommerce / Shopify products, or one of their options, with no price (27 Dec 2026).
+        cur.execute("""SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' AND (
+                         ((id LIKE 'man-%%' OR id LIKE 'xls-%%') AND content LIKE '%%Price: on request%%')
+                         OR (id LIKE 'product-%%' AND ((COALESCE(price_min, 0) <= 0 AND COALESCE(price_max, 0) <= 0)
+                             OR (content LIKE '%%Options:%%' AND content ~ E': (no price|([A-Z]{3} )?0\\.00)( \\(sold out\\))?(\n|$)')))
+                         ) LIMIT 1""", (tenant_id,))
         on_request = cur.fetchone() is not None
         cur.execute("""SELECT 1 FROM documents WHERE tenant_id=%s AND type='product' AND price_max > price_min
                          AND content LIKE '%%Options:%%' LIMIT 1""", (tenant_id,))

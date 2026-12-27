@@ -320,6 +320,43 @@ def _find_title_matches(tenant_id: int, query: str) -> List[Dict[str, Any]]:
         conn.close()
 
 
+# WooCommerce / Shopify products with no price (27 Dec 2026, user: never guess, tell the team and the customer).
+# Said in the same words as My Products & Services ("Price: on request"), so main._PRICE_ON_REQUEST_INSTRUCTION fits.
+PRICE_ON_REQUEST = "Price: on request (the team confirms the price)"
+_OPTION_NO_PRICE = re.compile(r"(?m)^(?P<o>[^\n]+): (?:no price|(?:[A-Z]{3} )?0\.00)(?P<s> \(sold out\))?$")
+
+
+def _is_shop_product(doc: Dict[str, Any]) -> bool:
+    return (doc.get("type") or "") == "product" and str(doc.get("id") or "").startswith("product-")
+
+
+def shop_no_price(doc: Dict[str, Any]) -> bool:
+    """A store product with no price at all (0 is saved by stores for "no price")."""
+    if not _is_shop_product(doc):
+        return False
+    try:
+        return not any(doc.get(k) is not None and float(doc[k]) > 0 for k in ("price_min", "price_max"))
+    except (TypeError, ValueError):
+        return False
+
+
+def shop_text(doc: Dict[str, Any]) -> str:
+    """Its text, with each option that has no price said as on request. Other products: unchanged."""
+    text = doc.get("content") or ""
+    if not _is_shop_product(doc) or "Options:\n" not in text:
+        return text
+    head, sep, opts = text.rpartition("Options:\n")
+    return head + sep + _OPTION_NO_PRICE.sub(lambda m: f"{m['o']}: Price: on request{m['s'] or ''}", opts)
+
+
+def with_price_note(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """The product as the fact check reads it (guardrail.Facts). Same dict when nothing changes."""
+    text = shop_text(doc)
+    if shop_no_price(doc) and PRICE_ON_REQUEST not in text:
+        text = (PRICE_ON_REQUEST + "\n" + text).strip()
+    return doc if text == (doc.get("content") or "") else {**doc, "content": text}
+
+
 def _format_doc(doc: Dict[str, Any], max_chars: int, tenant_id: Optional[int] = None) -> str:
     """One search result as the AI sees it. Products keep the short
     RAG_CHUNK_MAX_CHARS limit (their cards carry the detail); information
@@ -382,8 +419,10 @@ def _format_doc(doc: Dict[str, Any], max_chars: int, tenant_id: Optional[int] = 
                     parts.append(f"Price: {_fmt_currency_val(pmax, currency, tenant_id)}")
         except Exception:
             pass
+    if shop_no_price(doc):
+        parts.append(PRICE_ON_REQUEST)
 
-    content = (doc.get("content") or "").strip()
+    content = shop_text(doc).strip()
     if content:
         if max_chars > 0 and len(content) > max_chars:
             content = content[:max_chars].rstrip() + "…"
