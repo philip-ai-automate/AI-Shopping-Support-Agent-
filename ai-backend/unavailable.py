@@ -92,12 +92,12 @@ def close_matches(tenant_id: int, title: str) -> list:
     conn = get_db_connection()
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
-        docs = pr._docs(cur, tenant_id, pr._text_ids(tenant_id, title, pr.LIST_PER_LINE))
+        docs = pr._docs(cur, tenant_id, pr._text_ids(tenant_id, title))
         rules = pr._rules(cur, tenant_id)
         cands = [pr.candidate(cur, tenant_id, d, False, rules) for d in docs.values()]
     finally:
         cur.close(); conn.close()
-    return pr._same_kind(title, "", cands)[:pr.MAX_OPTIONS]
+    return pr._same_kind(title, "", cands)
 
 
 def tiers_for(cur, tenant_id: int, product_id):
@@ -126,7 +126,7 @@ def quantities(texts: list) -> list:
                 continue
             if 0 < f <= 1e7 and f not in out:
                 out.append(f)
-    return out[:6]
+    return out
 
 
 def price_note(tenant_id: int, message: str, history: list, docs: list) -> str:
@@ -140,7 +140,9 @@ def price_note(tenant_id: int, message: str, history: list, docs: list) -> str:
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        for d in hits[:8]:
+        for d in hits:                    # every product with quantity prices (26 Dec 2026)
+            if sum(map(len, lines)) > 20000:      # what the AI can read with the rest
+                break
             t = tiers_for(cur, tenant_id, str(d["id"]).split("-", 2)[-1])
             for q in qs if t else []:
                 w = T.words(t, q, money(tenant_id, d.get("currency") or ""))

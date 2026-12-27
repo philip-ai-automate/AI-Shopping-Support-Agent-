@@ -463,6 +463,21 @@ def _ask(prompt: str, job: str = "lead_qualify") -> dict:
     return json.loads(resp.choices[0].message.content or "{}")
 
 
+def _products_for(products: list, text: str, room: int = 30000) -> tuple:
+    """(names, all of them?): every product while there is room; else the ones that share words with the text first."""
+    if sum(len(n) + 3 for n in products) <= room:
+        return products, True
+    stem = lambda w: w[:-1] if len(w) > 3 and w.endswith("s") else w          # noqa: E731
+    words = lambda t: {stem(w) for w in re.findall(r"[^\W_]+", (t or "").lower())}    # noqa: E731
+    want, out, used = words(text), [], 0
+    for n in sorted(products, key=lambda n: -sum(1 if w.isdigit() else 2 for w in want & words(n))):
+        used += len(n) + 3
+        if used > room:
+            break
+        out.append(n)
+    return out, False
+
+
 def _business_context(tenant_id: int) -> dict:
     conn, cur = _db()
     try:
@@ -471,7 +486,7 @@ def _business_context(tenant_id: int) -> dict:
                     (tenant_id,))
         t = cur.fetchone() or {}
         cur.execute("""SELECT name FROM products WHERE tenant_id=%s AND COALESCE(is_active, TRUE)
-                        ORDER BY updated_at DESC NULLS LAST LIMIT 200""", (tenant_id,))
+                        ORDER BY updated_at DESC NULLS LAST""", (tenant_id,))
         products = [r["name"] for r in cur.fetchall() if r["name"]]
     finally:
         cur.close(); conn.close()
@@ -487,6 +502,7 @@ def _business_context(tenant_id: int) -> dict:
 def read(tenant_id: int, kind: str, text: str, s: dict, known: dict = None, today: date = None) -> dict:
     """The AI's reading of one email / reply / chat. kind: email | reply | chat."""
     biz = _business_context(tenant_id)
+    names, all_names = _products_for(biz["products"], text)
     today = today or date.today()
     what = {
         "email": "an email that arrived in the business's sales inbox",
@@ -522,7 +538,7 @@ def read(tenant_id: int, kind: str, text: str, s: dict, known: dict = None, toda
         rules.append(f"The business delivers to: {s['deliver_to']}.")
     prompt = f"""You qualify sales leads for {biz['name']}, a business that sells to other businesses.
 What they sell: {biz['sells'] or 'see the product list'}.
-Products / services{' (sample)' if len(biz['products']) >= 200 else ''}: {' | '.join(biz['products'][:200]) or 'not listed'}.
+Products / services{'' if all_names else f" ({len(names)} of {len(biz['products'])}, the closest to the text)"}: {' | '.join(names) or 'not listed'}.
 {' '.join(rules)}{mto_txt}
 Today is {today.isoformat()}.{own_txt}
 
@@ -623,7 +639,7 @@ Reply with JSON only:
 }}
 
 TEXT:
-\"\"\"{(text or '')[:6000]}\"\"\""""
+\"\"\"{(text or '')[:60000]}\"\"\""""
     out = _ask(prompt)
     if not isinstance(out, dict):
         return {}
@@ -658,7 +674,7 @@ TEXT:
                 ans[qid] = {"answer": a, "met": m}
     out["answers"] = ans
     items = []
-    for it in (out.get("items") if isinstance(out.get("items"), list) else [])[:200]:
+    for it in (out.get("items") if isinstance(out.get("items"), list) else []):
         if not isinstance(it, dict):
             continue
         name = it.get("product")
@@ -1172,7 +1188,7 @@ def follow_ai_agent(tenant_id: int, r: dict, words: str, session_id: str = "", s
         if not names:
             return {}
         import requests
-        body = {"tenant_id": int(tenant_id), "names": names[:12], "message": (words or "")[-3000:],
+        body = {"tenant_id": int(tenant_id), "names": names, "message": (words or "")[-30000:],
                 "session_id": session_id or "", "since": since.isoformat() if hasattr(since, "isoformat") else (since or "")}
         url = os.getenv("AI_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/") + "/guardrail/items"
         hdr = {"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")}

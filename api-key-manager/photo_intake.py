@@ -784,7 +784,7 @@ def reading(enq: dict):
     try:
         r = requests.post(os.getenv("AI_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/") + "/internal/photo-read",
                           json={"tenant_id": int(enq["tenant_id"]), "enquiry_id": int(enq["id"])},
-                          headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")}, timeout=70)
+                          headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")}, timeout=140)
         if r.status_code != 200:
             print(f"⚠️ photo_intake.reading: ai-backend {r.status_code}")
             return None

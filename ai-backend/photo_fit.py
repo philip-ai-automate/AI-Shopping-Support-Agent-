@@ -61,6 +61,8 @@ def start(reading: dict) -> dict:
                 row.update(state="open", options=it.get("options") or [], missing=it.get("missing") or [])
             elif st == "inactive":
                 _unavailable(row, it.get("product") or {}, it.get("options") or [], it.get("missing") or [])
+            elif st == "many":
+                row.update(state="unmatched", many=it.get("many"), differ=it.get("differ") or "", kind=it.get("kind") or "")
             elif st == "unreadable":
                 row.update(state="open", retype=True)
             else:
@@ -74,6 +76,8 @@ def start(reading: dict) -> dict:
             row.update(state="open", options=it.get("options") or [], missing=it.get("missing") or [])
         elif st == "inactive":
             _unavailable(row, it.get("product") or {}, it.get("options") or [], it.get("missing") or [])
+        elif st == "many":
+            row.update(state="unmatched", many=it.get("many"), differ=it.get("differ") or "", kind=it.get("kind") or "")
         elif st == "unclear":
             row.update(state="open", photo_needed=True)
         else:
@@ -122,13 +126,14 @@ Return JSON only:
  "other_question": true | false}}
 
 - "option": they name one of the item's options or one of its details. option_id = the option they mean.
-  "words" = their exact words that name it (e.g. "M12"). If they only describe it ("the bigger one", "the
+  "words" = their exact words that name it (e.g. "M12"). When what they say fits SEVERAL of the options
+  ("1/2 inch" and there are five of that size), answer "describes" instead, with their words as the description. If they only describe it ("the bigger one", "the
   cheaper one"), still give option_id but leave "words" empty.
 - "yes" / "no": their answer to the "Just to check" question about that item.
 - "dont_know": they say they don't know or can't check.
 - "later": they say they aren't ready yet, will check later, or are still waiting for the details.
-- "describes": for an item marked not found, they say what it is or what it's used for. For a list line they
-  were asked to type, the line they typed (description = their words for it, without changing them).
+- "describes": for an item marked not found or with too many products, they say what it is or what it's used for. For a list line they
+  were asked to type, the line they typed. Leave out what they say they do NOT want (description = their words for it, without changing them).
 - "not_needed": they say they don't need that item any more.
 - "none": the message says nothing about that item.
 - qty: only a number they actually wrote as the quantity of that item, else null. One quantity for "all of
@@ -154,7 +159,8 @@ def _ai_items(fit: dict) -> str:
             line["confirmed as"] = (i.get("product") or {}).get("name")
             line["quantity known"] = i.get("qty") is not None
         elif i["state"] == "unmatched":
-            line["note"] = "not found in the range; the AI Agent asked what it is used for"
+            line["note"] = (f"{i['many']} products could be it; the AI Agent asked which size or type" if i.get("many") else
+                            "not found in the range; the AI Agent asked what it is used for")
         else:
             line["options"] = [{"id": o["id"], "name": o["name"], "details": o.get("details") or {}}
                                for o in i["options"]]
@@ -258,14 +264,35 @@ def _search_again(tenant_id, item, description, client=None):
     import photo_read as pr
     conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
-        docs = pr._docs(cur, tenant_id, pr._all_ids(tenant_id, description, has_inactive=pr._has_inactive(cur, tenant_id)))
+        # with too many products the answer ("1/2 inch brass") only narrows down what the item is
+        words = f"{item.get('kind') or item.get('what') or ''} {description}".strip() if item.get("many") else description
+        found = pr._all_find(tenant_id, words, pr._has_inactive(cur, tenant_id))
+        what = f"{item.get('what') or 'an item'} (the customer says it is: {description})"
+        same = pr._same_kind(what, "", pr._named(found["docs"]), client=client)
+        docs = pr._docs(cur, tenant_id, [c["id"] for c in same])
         rules = pr._rules(cur, tenant_id)
-        cands = [pr.candidate(cur, tenant_id, d, False, rules) for d in docs.values()]
+        keep = [pr.candidate(cur, tenant_id, docs[c["id"]], False, rules) for c in same if c["id"] in docs]
     finally:
         cur.close(); conn.close()
-    what = f"{item.get('what') or 'an item'} (the customer says it is: {description})"
-    keep = (pr._same_kind(what, "", cands, client=client) if cands else [])[:pr.MAX_OPTIONS]
+    if found["many"] and keep:
+        item.update(many=found["many"][0]["count"], differ=found["many"][0]["differ"])
+        return [], []
+    if item.pop("many", None):
+        item.pop("differ", None)
+        keep = pr._narrow(keep, description) or keep
     return [pr._public(c) for c in keep], pr._missing(keep)
+
+
+def pr_pick(options, words, qty):
+    import photo_read as pr
+    return pr._line_pick(options, words, qty) if len(options) > 1 else (options[0] if options else None)
+
+
+def _said(description, text):
+    """The parts of the AI's description that the customer really wrote."""
+    text = re.sub(r"\b(?:not|no|without|except|don'?t want)\b[^,.;\n]*", " ", str(text or ""), flags=re.I)     # what they don't want
+    low = f" {text.lower()} "
+    return " ".join(w for w in str(description or "").split() if w.lower().strip(".,;:!?") in low)
 
 
 def _retyped(tenant_id, it, typed, client=None):
@@ -283,6 +310,9 @@ def _retyped(tenant_id, it, typed, client=None):
     if opts:
         it.update(state="open", options=opts, missing=missing, asked=1, proposed=None)
         return "suggest_list"
+    if it.get("many"):
+        it.update(state="unmatched", asked=1)
+        return "many"
     it["state"] = "not_offered"
     return "not_offered"
 
@@ -346,6 +376,15 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
                     ev[it["n"]] = _confirm(it, opt, why)
                 else:
                     it["proposed"], ev[it["n"]] = opt["id"], "check"
+            elif ans == "describes" and it["options"]:
+                import photo_read as pr
+                left = pr._narrow(it["options"], _said(x.get("description"), text), it.get("qty"))
+                if len(left) == 1:
+                    ev[it["n"]] = _confirm(it, left[0], _said(x.get("description"), text) + ", as you confirmed")
+                elif left:
+                    it.update(options=left, missing=[m for m in it.get("missing") or []
+                                                     if len({_low(o.get("details")).get(m.lower(), "") for o in left}) > 1])
+                    ev[it["n"]] = "narrowed"
             elif ans == "dont_know":
                 ev[it["n"]] = "dont_know"
             elif ans == "later":
@@ -356,9 +395,17 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
         elif it["state"] == "unmatched":
             desc = str(x.get("description") or "").strip()[:200]
             if ans == "describes" and desc:
+                was_many = bool(it.get("many"))
+                desc = (_said(desc, text) or desc) if was_many else desc
                 opts, missing = _search_again(tenant_id, it, desc, client=client)
                 it["described"] = desc
-                if opts and all(o.get("inactive") for o in opts):
+                pick = pr_pick(opts, desc, it.get("qty")) if was_many and opts else None
+                if pick:
+                    it.update(state="open", options=opts, missing=missing)
+                    ev[it["n"]] = _confirm(it, pick, desc + ", as you confirmed")
+                elif it.get("many"):
+                    ev[it["n"]] = "many"
+                elif opts and all(o.get("inactive") for o in opts):
                     _unavailable(it, opts[0], [], [])
                     ev[it["n"]] = "unavailable"
                 elif opts:
@@ -383,7 +430,7 @@ def answer(tenant_id: int, fit: dict, text: str, client=None) -> dict:
     note = _note(fit, ev, bool(r.get("other_question")), touched)
     if touched:
         for it in fit["items"]:
-            if it["state"] == "open" and ev.get(it["n"]) in ("dont_know", "said_no", "check", "suggest", None):
+            if it["state"] == "open" and ev.get(it["n"]) in ("dont_know", "said_no", "check", "suggest", "narrowed", None):
                 it["asked"] += 1
     return {"fit": fit, "note": note, "settled": settled(fit), "touched": touched,
             "later": any(e == "later" for e in ev.values())}
@@ -394,6 +441,8 @@ def apply_choice(it: dict) -> None:
     An unclear photo with no options at all goes to the team."""
     it["options"] = [o for o in it.get("options") or [] if not o.get("inactive")]     # never quoted
     choice = next((o.get("if_unknown") for o in it.get("options") or [] if o.get("if_unknown")), "wait")
+    if choice == "both" and len(it.get("options") or []) > 6:
+        choice = "wait"          # "quote both" can't mean dozens: on hold, asked once more
     it["state"] = CHOICE_STATE.get(choice, "held") if it.get("options") else "team"
     it["proposed"] = None
 
@@ -416,12 +465,16 @@ def nudge(fit: dict) -> str:
             else:
                 asks.append(f"item {it['n']}: which {_miss(it)}, naming the options: {_opts(it)}")
         elif it["state"] == "unmatched":
-            asks.append(f"item {it['n']} ({json.dumps(it['what'] or 'the item')}): what it is used for")
+            asks.append(f"item {it['n']} ({json.dumps(it['what'] or 'the item')}): " + (
+                f"which size or type ({it['many']} products could be it; what sets them apart: {it.get('differ')})"
+                if it.get("many") else "what it is used for"))
         elif it["state"] in ("confirmed", "both") and it.get("qty") is None and it.get("qty_turns", 0) < 1:
             asks.append(f"item {it['n']}: how many they need")
     if not asks:
         return ""
-    return ("[System note: You asked the customer about the items in their photos and they haven't answered. "
+    import photo_read as pr
+    big = (pr.MANY_RULE + " ") if any(len(i.get("options") or []) > pr.MANY for i in fit["items"]) else ""
+    return ("[System note: " + big + "You asked the customer about the items in their photos and they haven't answered. "
             "Write ONE short, friendly message checking in, along these lines: \"Just checking: …\". Ask again "
             "briefly about: " + "; ".join(asks) + ". Use names and prices exactly as given. Don't repeat "
             "anything else.]")
@@ -508,7 +561,7 @@ def quote_lines(fit: dict) -> list:
                                  "it. Team to check the photo."))
         elif st == "team":
             out.append(dict(base, product=nm, free=True, fit="not_found",
-                            note=(src + ". " if src else "") + "Not found in the range"
+                            note=(src + ". " if src else "") + (f"{it['many']} products could fit" if it.get("many") else "Not found in the range")
                                  + (f"; the customer says: {it['described']}" if it.get("described") else "")
                                  + ". Team to look."))
     return out
@@ -532,7 +585,7 @@ def confirmed_ids(fit: dict) -> list:
 
 
 def unmatched(fit: dict) -> list:
-    return [it["what"] or "an item" for it in fit["items"] if it["state"] == "unmatched"][:10]
+    return [it["what"] or "an item" for it in fit["items"] if it["state"] == "unmatched" and not it.get("many")]
 
 
 # ── the AI Agent's note ──────────────────────────────────────────────────────
@@ -573,6 +626,8 @@ def _choice_lines(fit, ev):
         elif it["state"] == "team" and it.get("retype"):
             out.append(f"- Item {n} (line {it.get('line_no')} of their list): still not typed. Say you'll ask the "
                        "team to check that line.")
+        elif it["state"] == "team" and it.get("many"):
+            out.append(f"- Item {n} ({nm}): still not known which one. Say you'll ask the team to look at it.")
         elif it["state"] == "team":
             out.append(f"- Item {n} ({nm}): not found. Say you'll ask the team to look at it.")
     return out
@@ -585,6 +640,9 @@ def _note(fit: dict, ev: dict, other_question: bool, touched: bool) -> str:
              "business's own data: use names, prices and details exactly as given. Say an item fits or is the "
              "right one ONLY where this note says it's confirmed, never state a size or detail of their item "
              "that this note doesn't give, and don't work out totals."]
+    import photo_read as pr
+    if any(len(i.get("options") or []) > pr.MANY for i in live):
+        lines.append(pr.MANY_RULE)
     for it in fit["items"]:
         e, n, nm = ev.get(it["n"]), it["n"], json.dumps(it.get("what") or "the item")
         p = it.get("product") or {}
@@ -609,6 +667,10 @@ def _note(fit: dict, ev: dict, other_question: bool, touched: bool) -> str:
         elif e == "retype_team":
             lines.append(f"- Item {n}: they can't type line {it.get('line_no')} of their list. Say you'll ask the team "
                          "to check that line.")
+        elif e == "many":
+            lines.append(f"- Item {n} ({nm}): they said {json.dumps(it.get('described') or it.get('line') or '')}. Still {pr.many_words(it)}")
+        elif e == "narrowed":
+            lines.append(f"- Item {n} ({nm}): that leaves these: {_opts(it)}. Ask which {_miss(it)} they need, naming what sets them apart.")
         elif e == "suggest_list":
             lines.append(f"- Item {n}: they typed line {it.get('line_no')} of their list: {json.dumps(it['line'])}. "
                          f"It doesn't say which: {_opts(it)}. Ask which they need, naming the options.")
@@ -656,7 +718,8 @@ def _note(fit: dict, ev: dict, other_question: bool, touched: bool) -> str:
                 lines.append(f"- Item {n} ({nm}){q}: still open. Ask which {_miss(it)} they need, naming the options: "
                              f"{_opts(it)}.")
         elif it["state"] == "unmatched" and touched:
-            lines.append(f"- Item {n} ({nm}): not in the range; still waiting to hear what it's used for. Ask again "
+            lines.append(f"- Item {n} ({nm}): still open. {pr.many_words(it)}" if it.get("many") else
+                         f"- Item {n} ({nm}): not in the range; still waiting to hear what it's used for. Ask again "
                          "briefly.")
         elif (it["state"] in ("confirmed", "both") and it.get("qty") is None and it.get("qty_turns", 0) < 1
               and touched):

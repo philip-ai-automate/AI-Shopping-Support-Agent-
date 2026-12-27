@@ -675,109 +675,45 @@ def search_documents_with_meta(
     precomputed_embedding: Optional[List[float]] = None,
 ) -> tuple:
     """
-    Returns (chunks: List[str], raw_docs: List[Dict])
-
-    When OpenAI is available: runs both vector search and keyword search then
-    merges with Reciprocal Rank Fusion (RRF). This catches exact-match queries
-    (e.g. SKU lookups) that pure vector search can miss.
-
-    When OpenAI is unavailable: falls back to keyword-only search so chat still
-    works during an OpenAI outage.
-
-    Price-filter fallback: if a price filter is active but returns 0 results
-    (common when price_min is NULL for products not yet re-synced), we retry
-    without the price SQL filter so the AI can still find semantically-matching
-    products and reason about prices from the context text.
+    Returns (chunks: List[str], raw_docs: List[Dict]): every product that fits, then website information.
     """
-    top_k = int(os.getenv("RAG_TOP_K", "6"))
+    # Every product that fits (26 Dec 2026, product_search.py), then the closest website information.
+    import product_search as P
     max_chars = int(os.getenv("RAG_CHUNK_MAX_CHARS", "900"))
-
-    # Use only the customer's actual text for filter parsing and keyword search.
-    # The full query (with background context) is still used for embeddings.
     clean_query = _clean_search_query(query)
-
-    tenant_currency = _get_tenant_currency(tenant_id)
-    filter_parts, filter_params = _parse_filters_sql(clean_query, tenant_currency, tenant_id)
-    if filter_parts:
-        print(f"   🔍 pgvector filter applied: {' AND '.join(filter_parts)}")
-
-    if precomputed_embedding:
-        q_vec = precomputed_embedding
-    else:
+    q_vec = precomputed_embedding
+    if not q_vec:
         try:
             q_vec = _embed_query(query)
         except Exception as e:
             print(f"   ⚠️ embedding failed — keyword-only search: {e}")
             q_vec = None
-
-    def _run_search(fp: List[str], pp: List[Any]) -> List[Dict[str, Any]]:
+    docs, chunks = [], []
+    try:
+        docs = P.find(int(tenant_id), clean_query, vec=q_vec)["docs"]
+        chunks = P.chunks(docs, int(tenant_id))
+        info = "type IN ('page', 'post', 'store_info', 'product_off')"
         conn = _get_pg_conn()
         try:
+            k = int(os.getenv("RAG_INFO_TOP_K", "5"))
+            rows = _run_keyword_search(conn, tenant_id, clean_query, k * 2, [info], [])
             if q_vec is not None:
-                vec_rows = _run_vector_search(conn, tenant_id, q_vec, top_k * 2, fp, pp)
-                try:
-                    kw_rows = _run_keyword_search(conn, tenant_id, clean_query, top_k * 2, fp, pp)
-                except Exception as kw_err:
-                    print(f"   ⚠️ keyword search failed (vector-only fallback): {kw_err}")
-                    kw_rows = []
-                merged = _rrf_merge(vec_rows, kw_rows, top_k)
-                print(f"   🔀 hybrid RRF: {len(vec_rows)} vec + {len(kw_rows)} kw → {len(merged)} merged")
-                return merged
-            else:
-                return _run_keyword_search(conn, tenant_id, clean_query, top_k, fp, pp)
+                rows = _rrf_merge(_run_vector_search(conn, tenant_id, q_vec, k * 2, [info], []), rows, k)
         finally:
             conn.close()
-
-    try:
-        rows = _run_search(filter_parts, filter_params)
-
-        # If a price filter was active but returned nothing, products may have
-        # NULL price_min (not yet re-synced). Retry without the price filter so
-        # the AI can still find semantically-matching products.
-        has_price_filter = any("price_min" in p or "price_max" in p for p in filter_parts)
-        if not rows and has_price_filter:
-            non_price_parts = [p for p in filter_parts if "price_min" not in p and "price_max" not in p]
-            # Rebuild params: count %s placeholders in removed parts to drop correct params
-            removed_parts = [p for p in filter_parts if "price_min" in p or "price_max" in p]
-            n_removed = sum(p.count("%s") for p in removed_parts)
-            non_price_params = filter_params[n_removed:] if n_removed else filter_params
-            print(f"   ⚡ price filter returned 0 — retrying without price filter (products may need re-sync)")
-            rows = _run_search(non_price_parts, non_price_params)
-
+        for row in rows[:k]:
+            chunk = _format_doc(row, max_chars=max_chars, tenant_id=tenant_id)
+            if chunk:
+                docs.append(row); chunks.append(chunk)
     except Exception as e:
         print(f"   ⚠️ search failed: {e}")
-        return [], []
-
-    # Guarantee FAQ/policy pages (payment terms, shipping, returns, etc.) get a
-    # chance to reach the LLM even when informal phrasing or a strong product
-    # context causes the mixed hybrid search above to return only products.
-    page_top_k = int(os.getenv("RAG_PAGE_TOP_K", "2"))
-    if q_vec is not None and not any(r.get("type") == "page" for r in rows):
-        try:
-            conn = _get_pg_conn()
-            try:
-                page_rows = _run_vector_search(conn, tenant_id, q_vec, page_top_k, ["type = %s"], ["page"])
-            finally:
-                conn.close()
-            existing_ids = {r["id"] for r in rows}
-            rows.extend(r for r in page_rows if r["id"] not in existing_ids)
-        except Exception as e:
-            print(f"   ⚠️ page-supplement search failed: {e}")
-
-    chunks: List[str] = []
-    raw_docs: List[Dict[str, Any]] = []
-    for row in rows:
-        chunk = _format_doc(row, max_chars=max_chars, tenant_id=tenant_id)
-        if chunk:
-            chunks.append(chunk)
-            raw_docs.append(row)
-
-    return chunks[:top_k + page_top_k], raw_docs[:top_k + page_top_k]
+    return chunks, docs
 
 
 def search_two_engines(
     query: str, tenant_id: int,
     precomputed_embedding: Optional[List[float]] = None,
+    history: Optional[list] = None,
 ) -> Dict[str, list]:
     """Two separate searches so products and website information never
     compete for the same places (2026-10-01, under test):
@@ -786,12 +722,13 @@ def search_two_engines(
         become product cards.
       - website engine: website pages, posts and Store Information only,
         no product filters; its best matches go straight to the AI.
-    Returns {"product_chunks", "product_docs", "info_chunks", "info_docs"}."""
-    product_top_k = int(os.getenv("RAG_TOP_K", "6"))
+    Returns {"product_chunks", "product_docs", "info_chunks", "info_docs", "product_note"}.
+    Products: every one that fits (product_search.py, 26 Dec 2026); history = the chat so far, so an
+    answer to your AI Agent's own question ("22 mm") is searched with what it belongs to."""
     info_top_k = int(os.getenv("RAG_INFO_TOP_K", "5"))
     max_chars = int(os.getenv("RAG_CHUNK_MAX_CHARS", "900"))
     clean_query = _clean_search_query(query)
-    out: Dict[str, list] = {"product_chunks": [], "product_docs": [], "info_chunks": [], "info_docs": []}
+    out: Dict[str, list] = {"product_chunks": [], "product_docs": [], "info_chunks": [], "info_docs": [], "product_note": ""}
 
     q_vec = precomputed_embedding
     if q_vec is None:
@@ -817,19 +754,13 @@ def search_two_engines(
 
     # Product engine
     try:
-        tenant_currency = _get_tenant_currency(tenant_id)
-        fp, pp = _parse_filters_sql(clean_query, tenant_currency, tenant_id)
-        rows = _hybrid(fp + ["type = 'product'"], pp, product_top_k)
-        if not rows and any("price_min" in p or "price_max" in p for p in fp):
-            removed = [p for p in fp if "price_min" in p or "price_max" in p]
-            n_removed = sum(p.count("%s") for p in removed)
-            keep = [p for p in fp if p not in removed]
-            rows = _hybrid(keep + ["type = 'product'"], pp[n_removed:] if n_removed else pp, product_top_k)
-        for row in rows:
-            chunk = _format_doc(row, max_chars=max_chars, tenant_id=tenant_id)
-            if chunk:
-                out["product_chunks"].append(chunk)
-                out["product_docs"].append(row)
+        import product_search as P
+        before = P.said_before(history)
+        vec_before = P.embed_many([before[0] + "\n" + clean_query])[0] if before else None
+        found = P.find(int(tenant_id), clean_query, vec=q_vec, before=before, vec_before=vec_before)
+        out["product_docs"] = found["docs"]
+        out["product_chunks"] = P.chunks(found["docs"], int(tenant_id))
+        out["product_note"] = P.note(found)
     except Exception as e:
         print(f"   ⚠️ product engine failed: {e}")
 

@@ -1818,7 +1818,7 @@ def photo_rows(lines_in: list, products: dict) -> list:
                 row["options"] = [{"id": str(o.get("id") or "")[:80], "name": str(o.get("name") or "")[:300],
                                    "price": str(o.get("price") or "")[:40],
                                    "details": {str(k)[:60]: str(v)[:80] for k, v in (o.get("details") or {}).items()}}
-                                  for o in ln["options"][:6] if isinstance(o, dict)]
+                                  for o in ln["options"] if isinstance(o, dict)]
         lines.append(row)
     return lines
 
@@ -2049,7 +2049,7 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
     rfq_summary = (r.get("rfq_summary") or None) if is_rfq else None
     deliver_to = r.get("deliver_to") or r.get("delivery_country")
     needed_by = _parse_day(r.get("needed_by")) or _parse_day(r.get("deadline_date"))
-    words = (buyer_words or "").strip()[:8000] or None
+    words = (buyer_words or "").strip() or None
     conn, cur = _db()
     try:
         cur.execute("SELECT pg_advisory_xact_lock(80301031, %s)", (tenant_id,))

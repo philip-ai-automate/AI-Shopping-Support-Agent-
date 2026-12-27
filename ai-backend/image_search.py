@@ -70,7 +70,8 @@ def embed_image_bytes(image_bytes: bytes, timeout: float = 15.0) -> Tuple[Option
     return resp.json().get("embedding"), None
 
 
-def find_matching_products(tenant_id: int, image_bytes: bytes, top_k: int = 3, inactive: bool = False) -> Dict[str, Any]:
+def find_matching_products(tenant_id: int, image_bytes: bytes, top_k: int = 3, inactive: bool = False,
+                           close: float = None) -> Dict[str, Any]:
     """
     Returns:
       {
@@ -149,6 +150,11 @@ def find_matching_products(tenant_id: int, image_bytes: bytes, top_k: int = 3, i
             "url": row.get("url") or "",
             "score": round(score, 4),
         })
+
+    if close is not None and matches:                    # every photo about as close as the closest one (26 Dec 2026)
+        import product_search as P
+        matches = [m for n, m in enumerate(matches) if n < 5 or m["score"] >= max(LOW_CONFIDENCE_FLOOR, matches[0]["score"] - close)]
+        matches = matches[:P.READ_CHARS // 200]          # what the AI can read with a photo; the words search has the rest
 
     top_score = matches[0]["score"] if matches else 0.0
     confident = bool(matches) and top_score >= CONFIDENT_THRESHOLD

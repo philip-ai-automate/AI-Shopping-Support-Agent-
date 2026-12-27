@@ -279,5 +279,11 @@ def for_reader(tenant_id: int, text: str) -> str:
     want = {stem(w) for w in want}
     hit = lambda r: len(want & {stem(w) for w in re.findall(r"[^\W\d_]{3,}", (r[0] or "").lower())})   # noqa: E731
     top = sorted(rows, key=lambda r: -hit(r))
-    top = [r for r in top if hit(r)][:30] or (top if len(top) <= 30 else [])
-    return "\n".join(f"- {t}: " + " | ".join(o.get("title") or "" for o in (opts or [])[:60]) for t, opts in top)
+    top = [r for r in top if hit(r)] or (top if len(top) <= 30 else [])
+    out, used = [], 0                        # no fixed number (26 Dec 2026): as much as the AI can read, best matches first
+    for t, opts in top:
+        out.append(f"- {t}: " + " | ".join(o.get("title") or "" for o in (opts or [])))
+        used += len(out[-1])
+        if used > 40000:
+            break
+    return "\n".join(out)

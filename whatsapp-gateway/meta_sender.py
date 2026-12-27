@@ -74,7 +74,7 @@ def pop_sent_id(phone_number_id, to):
     return first[1]
 
 
-async def _send(phone_number_id: str, access_token: str, payload: dict) -> bool:
+async def _send(phone_number_id: str, access_token: str, payload: dict, remember: bool = True) -> bool:
     """
     POST one message to the Meta Graph API with up to _MAX_ATTEMPTS tries.
 
@@ -91,7 +91,8 @@ async def _send(phone_number_id: str, access_token: str, payload: dict) -> bool:
                 r = await client.post(url, json=payload, headers=headers)
 
             if r.status_code == 200:
-                _remember_id(phone_number_id, payload.get("to"), r)
+                if remember:
+                    _remember_id(phone_number_id, payload.get("to"), r)
                 if attempt > 1:
                     print(f"✅ [META] send succeeded on attempt {attempt}/{_MAX_ATTEMPTS}")
                 return True
@@ -196,19 +197,38 @@ async def send_template(
 
 # ── Plain text ────────────────────────────────────────────────────────────────
 
+_TEXT_MAX = 4000      # WhatsApp refuses a text over 4,096 characters
+
+
+def text_parts(text: str, size: int = _TEXT_MAX) -> list:
+    """A long text in parts WhatsApp accepts, cut between lines (else between words); nothing is left out."""
+    text, out = text or "", []
+    while len(text) > size:
+        cut = max(text.rfind("\n\n", size // 2, size), 0) or max(text.rfind("\n", size // 2, size), 0) \
+            or max(text.rfind(" ", size // 2, size), 0) or size
+        out.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    return out + [text] if text or not out else out
+
+
 async def send_text(
     phone_number_id: str,
     access_token: str,
     to: str,
     text: str,
 ) -> bool:
-    return await _send(phone_number_id, access_token, {
-        "messaging_product": "whatsapp",
-        "recipient_type": "individual",
-        "to": to,
-        "type": "text",
-        "text": {"preview_url": False, "body": text},
-    })
+    parts = text_parts(text)
+    for n, part in enumerate(parts, 1):
+        # one entry in the Inbox for the whole text, so only the last part's id is kept for its ticks
+        if not await _send(phone_number_id, access_token, {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": to,
+            "type": "text",
+            "text": {"preview_url": False, "body": part},
+        }, remember=n == len(parts)):
+            return False
+    return True
 
 
 # ── Interactive list — product recommendations ────────────────────────────────

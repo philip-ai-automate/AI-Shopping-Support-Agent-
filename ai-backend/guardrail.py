@@ -140,47 +140,32 @@ def _is_product(d: dict) -> bool:
 
 
 def lookup_products(tenant_id: int, names: list) -> list:
-    """Products whose title contains the item name or its longest word."""
+    """Every product that fits these names (product_search.py), in stock or not, and the inactive ones."""
     out, seen = [], set()
+    try:
+        import product_search as P
+        import fact_rules as R      # the business's own words: "jubilee clip" is a hose clip (26 Dec 2026)
+        out = P.find(int(tenant_id), "\n".join(R.in_own_words(tenant_id, n) for n in names), least=0, any_stock=True)["docs"]
+        seen = {d["id"] for d in out}
+    except Exception as e:
+        print("⚠️ guardrail lookup:", e)
     conn = get_db_connection()
     if not conn:
         return out
     try:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        for n in names[:6]:
+        for n in names:
             words = sorted([w for w in re.findall(r"[^\W\d_]{4,}", n or "")], key=len, reverse=True)
-            pats = [n.strip()] + words[:2]
-            for p in pats:
+            for p in [n.strip()] + words[:2]:
                 if not p:
                     continue
                 cur.execute("""SELECT id, title, left(content, 600) AS content, price_min, price_max, currency, type
-                                 FROM documents WHERE tenant_id=%s AND type IN ('product', 'product_inactive') AND title ILIKE %s
-                                ORDER BY type LIMIT 5""",
+                                 FROM documents WHERE tenant_id=%s AND type='product_inactive' AND title ILIKE %s""",
                             (tenant_id, "%" + p.replace("%", "").replace("_", "") + "%"))
                 for r in cur.fetchall():
                     if r["id"] not in seen:
                         seen.add(r["id"])
                         out.append(dict(r))
-        # Every word of it in the name, brand or code (26 Dec 2026: "not on our list" is looked up again).
-        import fact_code as FC
-        import fact_rules as R
-        for n in names[:12]:
-            ws = [w for w in FC.toks(R.in_own_words(tenant_id, n)) if w not in FC._FILL and w not in FC._CHAT and w not in ("and", "for")]
-            if not ws or not any(w.isalpha() and len(w) >= 3 for w in ws):
-                continue
-            cur.execute("""SELECT id, title, left(content, 600) AS content, price_min, price_max, currency, type, brand, sku, in_stock
-                             FROM documents WHERE tenant_id=%s AND type='product'
-                              AND lower(coalesce(title,'')||' '||coalesce(brand,'')||' '||coalesce(sku,'')) LIKE ALL(%s)
-                            ORDER BY length(title) LIMIT 20""",
-                        (tenant_id, ["%" + w.replace("%", "").replace("_", "") + "%" for w in ws[:12]]))
-            for r in cur.fetchall():
-                if r["id"] in seen:
-                    old = next((d for d in out if d.get("id") == r["id"]), None)
-                    if old is not None:
-                        old.update(brand=r["brand"], sku=r["sku"], in_stock=r["in_stock"])
-                    continue
-                seen.add(r["id"])
-                out.append(dict(r))
         cur.close()
     except Exception as e:
         conn.rollback()
@@ -233,6 +218,13 @@ class Facts:
         if self.instruction.strip():
             parts.append("THE BUSINESS'S OWN INSTRUCTION:\n" + self.instruction.strip())
         if self.products:
+            # In full; with many products (every one that fits, 26 Dec 2026) each is kept, its details shorter.
+            import product_search as P
+            size = None
+            if len(self.products) > 12:
+                for size in (None, 600, 300, 150, 60, 0):
+                    if sum(len(d.get("title") or "") + 40 + len((d.get("content") or "")[:size]) for d in self.products) <= P.READ_CHARS:
+                        break
             lines = []
             for d in self.products:
                 price = ""
@@ -242,7 +234,9 @@ class Facts:
                         price += f" to {d.get('price_max')}"
                 if d.get("type") == "product_inactive":
                     price = " — NOT AVAILABLE at the moment (the business has it, but it can't be ordered now)"
-                lines.append(f"- {d.get('title')}{price}: {d.get('content') or ''}")
+                if d.get("brand") or d.get("sku"):
+                    price += "".join(f", {k} {d[v]}" for k, v in (("brand", "brand"), ("code", "sku")) if d.get(v))
+                lines.append(f"- {d.get('title')}{price}: {(d.get('content') or '')[:size]}")
             parts.append("PRODUCTS AND SERVICES LIST:\n" + "\n".join(lines))
         if self.website:
             import fact_code as FC
@@ -311,14 +305,119 @@ _SHORT_LIST = (
 
 
 def understand(message: str, history: list, docs: list, facts: Facts, ask_about: list = None) -> tuple:
+    """_understand, a long list in parts read at the same time, so every line of it is followed (26 Dec 2026)."""
+    lines = list(ask_about or []) or [x for x in re.split(r"\n+", message or "") if x.strip()]
+    if len(lines) <= PART_LINES:
+        return _understand(message, history, docs, facts, ask_about)
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+    parts = [lines[k:k + PART_LINES] for k in range(0, len(lines), PART_LINES)]
+    mine = _for_parts(docs, parts)      # each part reads only the products that fit its own lines (27 Dec 2026)
+
+    def one(a):
+        p, own = a
+        text = "\n".join(p)
+        f = Facts(facts.about, facts.instruction, own, facts.currency)
+        return _understand(_about_these(message, p) if ask_about else text, history, own, f, p if ask_about else None)
+    ctx = [contextvars.copy_context() for _ in parts]
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        got = list(ex.map(lambda a: a[0].run(one, a[1]), zip(ctx, zip(parts, mine))))
+    need, rel, items, usage = False, set(), [], {}
+    for n, r, i, u in got:
+        need, rel, usage = need or n, rel | r, add_usage(usage, u)
+        items += i
+    return need, rel, items, usage
+
+
+PART_LINES = 10
+
+
+def _for_parts(docs: list, parts: list) -> list:
+    """For each part of a long list: every product that fits one of its lines best, all of them when several fit equally
+    (no fixed number); website information always. A part where most lines share no word with any product (another
+    language) keeps them all."""
+    import math
+    import product_search as P
+    prods = [d for d in docs or [] if _is_product(d)]
+    where, names, codes = {}, {}, {}
+    for n, d in enumerate(prods):
+        name = P._forms(" ".join(str(d.get(k) or "") for k in ("title", "sku", "brand", "categories_text")))
+        for w in name:
+            names.setdefault(w, set()).add(n)
+        for w in name | P._forms(d.get("content") or ""):
+            where.setdefault(w, set()).add(n)
+        sku = re.sub(r"[^a-z0-9]", "", str(d.get("sku") or "").lower())
+        if len(sku) >= 4:
+            codes.setdefault(sku, set()).add(n)
+    starts = {}
+    for w, s in where.items():
+        if len(w) >= 4 and w.isalpha():
+            starts.setdefault(w[:4], set()).update(s)
+    stem = lambda w: w[:-1] if len(w) > 3 and w.endswith("s") else w       # noqa: E731
+
+    def fit(line):
+        score, word = {}, False
+        text = P._clean(line)
+        for is_num, alts in P._groups(P._QTY.sub("", text) or text):
+            alts = [{stem(w.lstrip("-")) for w in a} for a in alts]
+            got = [set.intersection(*[where.get(w, set()) for w in a]) for a in alts if a]
+            hit = set().union(*got) if got else set()
+            if not hit and not is_num:                    # a typing mistake or another form of the word
+                hit = set().union(*[starts.get(w[:4], set()) for a in alts for w in a if len(w) >= 4 and w.isalpha()] or [set()])
+            if not hit:
+                continue
+            word = word or not is_num
+            named = set().union(*[set.intersection(*[names.get(w, set()) for w in a]) for a in alts if a])
+            v = min(1.4, max(0.8, math.log(1 + len(prods) / len(hit))))
+            for n in hit:
+                score[n] = score.get(n, 0) + (v if n in named else 0.3 * v)
+        for c in {re.sub(r"[^a-z0-9]", "", w) for w in text.split()}:
+            for n in codes.get(c, ()):
+                score[n], word = score.get(n, 0) + 5, True
+        top = max(score.values(), default=0)
+        return word, {n for n, v in score.items() if v >= 0.85 * top}
+
+    out = []
+    for p in parts:
+        fits = [fit(x) for x in p]
+        keep = set().union(*[s for _w, s in fits])
+        asked = [w for (w, _s), x in zip(fits, p) if P._groups(P._clean(x))]
+        if asked and sum(asked) * 2 < len(asked):
+            keep = set(range(len(prods)))
+        own = {id(prods[n]) for n in keep}
+        out.append([d for d in docs or [] if not _is_product(d) or id(d) in own])
+    return out
+
+
+def _about_these(message: str, names: list, room: int = 3000) -> str:
+    """A long message: the lines of it about these names (each part of a list had the whole of it before)."""
+    if len(message or "") <= room:
+        return message
+    import product_search as P
+    want = [P._forms(n) for n in names]
+    rows = [x for x in re.split(r"\n+", message) if x.strip()]
+    if len(rows) < 2:
+        return message
+    has = [P._forms(x) for x in rows]
+    best = [max(range(len(rows)), key=lambda k: len(w & has[k])) for w in want]
+    keep = {k for w, k in zip(want, best) if w & has[k]}
+    out, used = [], 0
+    for k, x in enumerate(rows):
+        if k in keep or (len(rows) - 5 <= k or k < 3) and used + len(x) < room:      # what they wrote around the list too
+            out.append(x); used += len(x)
+    return "\n".join(out) or message
+
+
+def _understand(message: str, history: list, docs: list, facts: Facts, ask_about: list = None) -> tuple:
     """→ (requires_store_data, relevant_ids:set, items:list, usage). Fails safe:
     (True, set(), [], {}) — a store question with no statuses (rules still apply).
     ask_about (quote requests, 11 Dec 2026): names the items must be listed under."""
     try:
-        cands = []
+        cands, by_no = [], {}
         for d in (docs or []):
-            c = {"id": d.get("id"), "title": d.get("title"), "type": d.get("type") or "",
-                 "price_min": d.get("price_min")}
+            by_no[str(len(by_no) + 1)] = d.get("id")
+            c = {"id": str(len(by_no)), "title": d.get("title"), "type": d.get("type") or "",
+                 "price_min": d.get("price_min"), **({"brand": d["brand"]} if d.get("brand") else {})}
             if not _is_product(d) and not __import__("fact_code").lean():      # its text is in WEBSITE PAGES already
                 c["excerpt"] = (d.get("content") or "")[:300]
             cands.append(c)
@@ -345,6 +444,9 @@ def understand(message: str, history: list, docs: list, facts: Facts, ask_about:
             "- could_fit: the same kind of thing the business does, or related to it, but not on its list (e.g. "
             "biodegradable straws at a catering supplies wholesaler), OR the business hasn't said what it does. "
             "Never call something outside just because the list is empty or short.\n"
+            "When the customer's words can mean more than one thing (a range or one combined size; a size, a quantity or a "
+            "price) and one of those meanings is on the list, use that meaning: name the item in the customer's own words "
+            "and mark it offered. Never pick a meaning that isn't on the list.\n"
             "Also list as kind 'detail' each specific thing the customer ASKS about an item (its price, delivery "
             "to a place, delivery time or cost, payment terms, minimum order, a specification, stock, a "
             "discount), with of_item set to the item. Never list what the customer TELLS you (a quantity they "
@@ -367,23 +469,23 @@ def understand(message: str, history: list, docs: list, facts: Facts, ask_about:
             f"BUSINESS INFORMATION:\n{facts.brief(about_message=message or '')}\n\n"
             f"CANDIDATES (JSON): {json.dumps(cands, default=str)}\n\n"
             "CONVERSATION SO FAR:\n" + ("\n".join(thread) or "(none)") +
-            f"\n\nLATEST CUSTOMER MESSAGE:\n{(message or '')[:3000]}"
+            f"\n\nLATEST CUSTOMER MESSAGE:\n{(message or '')[:30000]}"
         )
         if ask_about:
             prompt += ("\n\nList each of these things the customer asks about as an item (kind 'item'), with name "
-                       "copied exactly as written here: " + json.dumps([str(n)[:120] for n in ask_about[:12]]))
+                       "copied exactly as written here: " + json.dumps([str(n)[:120] for n in ask_about]))
         _effort = os.getenv("GUARDRAIL_REASONING_EFFORT", "low")
         if not ask_about:
             _effort = (os.getenv("GUARD_UNDERSTAND_EFFORT") or "").strip() or _effort
         resp = _client().chat.completions.create(**__import__("ai_models").cache_args("guard_understand"),
             model=_model("guard_understand"), messages=[{"role": "system", "content": fixed}, {"role": "user", "content": prompt}],
-            max_completion_tokens=1500,
+            max_completion_tokens=min(16000, 1500 + 6 * len(cands) + 150 * len(re.findall(r"\n|, | and ", message or ""))),
             reasoning_effort=_effort,
             response_format={"type": "json_schema", "json_schema": _UNDERSTAND_SCHEMA})
         __import__("ai_models").log_call("guard_understand", resp)
         p = json.loads(resp.choices[0].message.content or "{}")
         items = [i for i in (p.get("items") or []) if isinstance(i, dict) and (i.get("name") or "").strip()]
-        return bool(p.get("requires_store_data", True)), set(p.get("relevant_ids") or []), items[:12], _usage(resp)
+        return bool(p.get("requires_store_data", True)), {by_no[str(i)] for i in p.get("relevant_ids") or [] if str(i) in by_no}, items, _usage(resp)
     except Exception as e:
         print(f"⚠️ guardrail understand failed (rules still apply, no statuses): {e}")
         return True, set(), [], {}
@@ -839,9 +941,9 @@ def ai_check(reply: str, message: str, facts: Facts, statuses: list, needs_hando
             + (("WHAT THE CUSTOMER SAID EARLIER IN THIS CHAT (repeating it back to them, e.g. in a summary of "
                 "their request, is not a problem; it is never evidence about the business):\n"
                 + earlier[-3000:] + "\n\n") if earlier else "")
-            + f"CUSTOMER'S MESSAGE:\n{(message or '')[:2000]}\n\n"
+            + f"CUSTOMER'S MESSAGE:\n{(message or '')[:30000]}\n\n"
             f"HAND-OVER: {'yes' if needs_handoff else 'no'}\n\n"
-            f"THE REPLY TO CHECK:\n{(reply or '')[:4000]}"
+            f"THE REPLY TO CHECK:\n{(reply or '')[:40000]}"
         )
         resp = _client().chat.completions.create(**__import__("ai_models").cache_args("guard_check"),
             model=_model("guard_check"), messages=[{"role": "system", "content": fixed}, {"role": "user", "content": prompt}],

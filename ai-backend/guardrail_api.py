@@ -242,7 +242,7 @@ def guardrail_items(req: _ItemsReq, authorization: str = Header(default="")):
         raise HTTPException(status_code=401, detail="Unauthorized")
     __import__("ai_models").set_tenant(req.tenant_id)  # cache key + usage log (12 Dec 2026)
     mode = G.mode()
-    names = [str(n).strip()[:120] for n in (req.names or []) if str(n or "").strip()][:12]
+    names = [str(n).strip()[:120] for n in (req.names or []) if str(n or "").strip()]
     if mode == "off" or not names:
         return {"mode": mode, "items": {}, "source": ""}
     tid = int(req.tenant_id)
@@ -264,7 +264,9 @@ def guardrail_items(req: _ItemsReq, authorization: str = Header(default="")):
     if missing:
         try:
             facts, docs = _check_facts(tid)
-            _r, rel, items, _u = G.understand((req.message or "")[-3000:], [], docs, facts, ask_about=missing)
+            facts.add_products(G.lookup_products(tid, missing))       # every product that fits these names (26 Dec 2026)
+            docs = facts.products + facts.website
+            _r, rel, items, _u = G.understand((req.message or "")[-30000:], [], docs, facts, ask_about=missing)
             calls += 1
             sts = G.verify(items, facts, tid, rel)
             for n in missing:

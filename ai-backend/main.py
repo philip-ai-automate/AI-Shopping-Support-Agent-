@@ -1150,7 +1150,7 @@ def _chat(req: ChatRequest):
         import fact_rules as _fr
         _same_words = _fr.same_words(int(tenant_id), req.message or "")
         _engines = search_two_engines(_fr.in_own_words(int(tenant_id), req.message or "") if _same_words else req.message,
-                                      tenant_id, precomputed_embedding=msg_embedding)
+                                      tenant_id, precomputed_embedding=msg_embedding, history=history)
         if _same_words:
             _sw = "\n\n[THE SAME PRODUCT] This business confirmed: " + "; ".join(f'"{a}" means "{b}"' for a, b in _same_words) + "."
             system_prompt += _sw
@@ -1179,6 +1179,13 @@ def _chat(req: ChatRequest):
         system_prompt += _tier_note
     except Exception as _un_err:
         print("⚠️ inactive products / price tiers:", _un_err)
+    # Too many products fit to read at once: your AI Agent knows how many and asks (26 Dec 2026).
+    import product_search as _ps
+    _find_note = (_engines or {}).get("product_note") or ""
+    _tier_note += _find_note
+    system_prompt += _find_note + _ps.ASK
+    if any(isinstance(h, dict) and h.get("role") == "assistant" for h in history or []):
+        system_prompt += _ps.EARLIER
 
     # ── No-hallucination guard ───────────────────────────────────────────────
     # A single classification call, made BEFORE the customer-facing reply is
@@ -1254,10 +1261,12 @@ def _chat(req: ChatRequest):
                                      "of": "", "status": "photo_unmatched", "source": "none", "quote": "",
                                      "proposed": "photo_unmatched", "note": "photo reading"})
         if _engines is not None:
-            _gr_kept = _engines["product_chunks"]
-            if rec_enabled and _engines["product_docs"]:
-                _gr_kept = [c for c, d in zip(_engines["product_chunks"], _engines["product_docs"])
-                            if d.get("id") in _gr_rel]
+            _gr_kept_docs = _engines["product_docs"]
+            if (rec_enabled or len(_gr_kept_docs) > 12) and _gr_kept_docs:      # many fit: only the ones that answer
+                _named = _ps.named_before(_gr_kept_docs, history)       # what was already talked about stays
+                _gr_kept_docs = ([d for d in _gr_kept_docs if d.get("id") in _gr_rel or d.get("id") in _named]
+                                 or ([] if rec_enabled else _gr_kept_docs[:12]))     # none picked: the closest ones, as before
+            _engines["product_chunks"], _engines["product_docs"] = _ps.chunks(_gr_kept_docs, int(tenant_id)), _gr_kept_docs
             # Website pages only when this question needs them (26 Dec 2026).
             import fact_code as _fc
             if _fc.lean():
@@ -1270,7 +1279,7 @@ def _chat(req: ChatRequest):
                                _fmt({**d, "content": _fc.page_part(d, req.message or "", 1200)}, 900, int(tenant_id)), d) for c, d in _pairs]
                 print(f"   📄 website pages sent: {len(_pairs)} of {len(_engines['info_docs'])}")
                 _engines["info_chunks"], _engines["info_docs"] = [c for c, _ in _pairs], [d for _, d in _pairs]
-            gen_chunks = _engines["info_chunks"] + _gr_kept
+            gen_chunks = _engines["info_chunks"] + _engines["product_chunks"]
         elif rec_enabled:
             if not _gr_req:
                 gen_chunks = []
@@ -1377,10 +1386,16 @@ def _chat(req: ChatRequest):
     _max_out = None
     if _engines is not None and _engines["info_chunks"]:
         _max_out = int(os.getenv("LLM_MAX_OUTPUT_TOKENS_INFO") or os.getenv("LLM_MAX_OUTPUT_TOKENS", "1200"))
+    # Room to name every product or list line the reply is about (26 Dec 2026): a cut reply loses some.
+    _about_n = max(len((_engines or {}).get("product_docs") or []), len(_ps.segments(req.message or "")))
+    if _about_n > 8:
+        _max_out = max(_max_out or int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "1200")), min(12000, 600 + 70 * _about_n))
     # The documents behind the chunks the AI is given, for the test chat's
     # "From: …" lines (answer_sources, 22 Nov 2026).
     _chunk_doc = {}
     for _c, _d in zip(context_chunks or [], raw_docs or []):
+        _chunk_doc.setdefault(_c, _d)
+    for _c, _d in zip((_engines or {}).get("product_chunks") or [], (_engines or {}).get("product_docs") or []):
         _chunk_doc.setdefault(_c, _d)
     _gen_docs = [_chunk_doc[_c] for _c in (gen_chunks or []) if _c in _chunk_doc]
     if _one_oi:
@@ -1388,7 +1403,7 @@ def _chat(req: ChatRequest):
     import fact_code as _fc
     if _gr_on and _fc.lean():
         _blocks = [_PRODUCT_REC_INSTRUCTION + _SCOPE_INSTRUCTION, _PAGE_LINK_INSTRUCTION + _CORRECTION_INSTRUCTION, _PRICE_INSTRUCTION,
-                   _handoff_block, "\n" + _gr.rules_text()]
+                   _handoff_block, _ps.ASK, "\n" + _gr.rules_text()]
         system_prompt = _gr.fixed_first(system_prompt, _gr.strip_clashing(_fixed_head, (_NO_PRODUCTS_INSTRUCTION,)),
                                         [_gr.strip_clashing(b) for b in _blocks if b])
     answer, needs_handoff, usage = ask_llm(
