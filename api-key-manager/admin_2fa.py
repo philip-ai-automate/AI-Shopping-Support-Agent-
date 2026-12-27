@@ -91,7 +91,7 @@ def _code_at(secret: str, step: int) -> str:
 
 def match_step(secret: str, code: str, now=None):
     """The time step the code belongs to (now ± 30 s), else None."""
-    code = "".join(ch for ch in (code or "") if ch.isdigit())
+    code = "".join(ch for ch in (code or "") if ch in "0123456789")   # isdigit() lets other alphabets' digits in
     if len(code) != 6 or not secret:
         return None
     step = int((now or time.time()) // 30)

@@ -9,7 +9,7 @@
 
 Session: ts_pending = who has given the right password but no code yet (10 minutes, not logged in);
 ts_secret = the authenticator key being set up; ts_ok = a code was just given in Settings (5 minutes);
-ts_codes = new recovery codes, shown once.
+ts_codes = new recovery codes, shown once; ts_next = the page to open after them.
 """
 import time
 
@@ -72,7 +72,7 @@ def gate(kind, row, nxt=None, connect=None):
             return None
     elif connect or kind != "staff" or not T.staff_required(row["tenant_id"]):
         return None
-    for k in ("ts_secret", "ts_ok", "ts_codes"):
+    for k in ("ts_secret", "ts_ok", "ts_codes", "ts_next"):
         session.pop(k, None)
     session["ts_pending"] = {"kind": kind, "id": pid, "at": time.time(), "next": nxt or "", "connect": connect}
     if not st:
@@ -232,8 +232,11 @@ def login_setup(method=None):
         codes = _try_turn_on(kind, row, method)
         if not codes:
             return redirect(url_for("twostep.login_setup", method=method))
+        nxt = session["ts_pending"].get("next")
         _let_in(kind, row)
         session["ts_codes"] = codes
+        if nxt:
+            session["ts_next"] = nxt               # the page they wanted, once the codes are saved
         return redirect(url_for("twostep.recovery_codes"))
     conn = get_db_connection(); cur = conn.cursor()
     try:
@@ -309,7 +312,7 @@ def _ask(purpose):
 def _page(step, **kw):
     P = _pr()
     return render_template("portal/two_step_settings.html", customer=P._get_customer(P._customer_id()), step=step,
-                           back=_back_url(), is_staff=bool(session.get("team_member_id")), **kw)
+                           is_staff=bool(session.get("team_member_id")), **{"back": _back_url(), **kw})
 
 
 @two_step_bp.route("/settings/two-step", methods=["GET", "POST"])
@@ -364,10 +367,10 @@ def recovery_codes():
         session.pop("ts_ok", None)
         _log("two_step_new_recovery_codes", kind, row)
         return redirect(url_for("twostep.recovery_codes"))
-    codes = session.pop("ts_codes", None)
+    codes, nxt = session.pop("ts_codes", None), session.pop("ts_next", None)
     if not codes:
         return _back()
-    resp = current_app.make_response(_page("recovery", codes=codes))
+    resp = current_app.make_response(_page("recovery", codes=codes, back=nxt or _back_url()))
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

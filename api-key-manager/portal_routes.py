@@ -5595,6 +5595,9 @@ def reset_password():
         flash("Reset link expired. Request a new one.", "warning")
         return redirect(url_for("portal.forgot_password"))
 
+    # A new password: every trusted device asks for a code again (27 Dec 2026).
+    import two_step
+    two_step.forget_devices("owner", int(c["id"]))
     cur2 = conn.cursor()
     cur2.execute("UPDATE customers SET password_hash=%s, reset_token=NULL, reset_expires_at=NULL WHERE id=%s",
                  (hash_password(password), int(c["id"])))
@@ -6609,8 +6612,12 @@ def team_remove(member_id: int):
     conn = get_db_connection()
     cur  = conn.cursor()
     cur.execute("DELETE FROM team_members WHERE id=%s AND tenant_id=%s", (member_id, tenant_id))
+    gone = cur.rowcount > 0        # only this business's own team member
     conn.commit()
     cur.close(); conn.close()
+    if gone:
+        import two_step
+        two_step.turn_off("staff", member_id)      # nothing of their two-step login stays behind
     flash("Team member removed." + (f" Their {moved} open opportunit{'ies' if moved != 1 else 'y'} moved to {to}." if moved else ""), "success")
     return redirect(url_for("portal.team_page"))
 
@@ -6643,6 +6650,9 @@ def team_reset_password(member_id: int):
         flash("Team member not found.", "danger")
         return redirect(url_for("portal.team_page"))
 
+    # A new password: every trusted device asks for a code again (27 Dec 2026).
+    import two_step
+    two_step.forget_devices("staff", member_id)
     new_password = _new_temp_password(12)
     cur2 = conn.cursor()
     cur2.execute("UPDATE team_members SET password_hash=%s WHERE id=%s AND tenant_id=%s",
@@ -15116,6 +15126,9 @@ def _settings_me_save(kind: str):
             elif new_pw == cur_pw:
                 flash("Your new password can't be the same as your current one.", "danger")
             else:
+                # A new password: every trusted device asks for a code again (27 Dec 2026).
+                import two_step
+                two_step.forget_devices("staff", tm_id)
                 cur.execute("UPDATE team_members SET password_hash=%s WHERE id=%s", (hash_password(new_pw), tm_id))
                 flash("Password changed successfully ✅", "success")
         conn.commit()
@@ -15474,6 +15487,9 @@ def settings_password():
         return redirect(url_for("portal.settings"))
 
     try:
+        # A new password: every trusted device asks for a code again (27 Dec 2026).
+        import two_step
+        two_step.forget_devices("owner", cid)
         conn = get_db_connection()
         cur  = conn.cursor()
         cur.execute("UPDATE customers SET password_hash=%s WHERE id=%s",
