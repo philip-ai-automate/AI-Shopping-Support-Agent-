@@ -1379,7 +1379,10 @@ def customer_detail(customer_id: int):
         tenant_system_prompt = ""
 
     # Plan data for assignment panel
-    cur.execute("SELECT id, slug, name, annual_discount_pct FROM plans WHERE is_active=TRUE ORDER BY sort_order")
+    # Old plans never show here; a business still on one keeps its own in the list (28 Dec 2026).
+    cur.execute("""SELECT id, slug, name, annual_discount_pct FROM plans
+                    WHERE is_active=TRUE AND (NOT COALESCE(is_legacy, FALSE)
+                          OR id = (SELECT plan_id FROM tenants WHERE id=%s)) ORDER BY sort_order""", (tenant_id,))
     all_plans = cur.fetchall() or []
 
     # Messages used this billing period
