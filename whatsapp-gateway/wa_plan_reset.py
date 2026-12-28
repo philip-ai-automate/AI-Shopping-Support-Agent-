@@ -6,8 +6,7 @@ Scheduled daily at 00:05 UTC by the gateway scheduler.
 Logic:
   - Monthly tenants: if plan_period_start is in a past month, reset to
     the 1st of the current month and clear quota_notified_at.
-  - Annual tenants: if plan_period_start + 1 year <= today, reset to
-    today and clear quota_notified_at.
+  - Annual tenants: the same (their replies are monthly too, 28 Dec 2026).
 
 This is what makes the AI message quota "refresh" each billing period.
 """
@@ -354,30 +353,23 @@ def run_plan_resets() -> dict:
     results = {"monthly_reset": 0, "annual_reset": 0, "trials_expired": 0}
 
     try:
-        # ── Monthly: reset if period_start is before the 1st of this month ─────
-        cur.execute("""
-            UPDATE tenants
-            SET plan_period_start = DATE_TRUNC('month', NOW())::DATE,
-                quota_notified_at  = NULL
-            WHERE billing_cycle = 'monthly'
-              AND plan_id IS NOT NULL
-              AND plan_period_start < DATE_TRUNC('month', NOW())::DATE
-              -- the free trial has one number of replies for its 14 days, not one per month (28 Dec 2026)
-              AND NOT (trial_ends_at IS NOT NULL AND trial_ends_at > CURRENT_DATE
-                       AND (source_type = 'whatsapp' OR signup_channel IS NOT NULL))
-        """)
-        results["monthly_reset"] = cur.rowcount
-
-        # ── Annual: reset if period_start + 1 year <= today ──────────────────
-        cur.execute("""
-            UPDATE tenants
-            SET plan_period_start = CURRENT_DATE,
-                quota_notified_at  = NULL
-            WHERE billing_cycle = 'annual'
-              AND plan_id IS NOT NULL
-              AND plan_period_start + INTERVAL '1 year' <= CURRENT_DATE
-        """)
-        results["annual_reset"] = cur.rowcount
+        # ── The plan's monthly numbers start again on the 1st, for businesses
+        #    paying monthly AND yearly (28 Dec 2026: yearly ones used to start
+        #    again only once a year). plan_period_start is only the counting
+        #    date; what was paid and until when is in plan_subscriptions. ─────
+        for cycle, key in (("monthly", "monthly_reset"), ("annual", "annual_reset")):
+            cur.execute("""
+                UPDATE tenants
+                SET plan_period_start = DATE_TRUNC('month', NOW())::DATE,
+                    quota_notified_at  = NULL
+                WHERE billing_cycle = %s
+                  AND plan_id IS NOT NULL
+                  AND plan_period_start < DATE_TRUNC('month', NOW())::DATE
+                  -- the free trial has one number of replies for its 14 days, not one per month (28 Dec 2026)
+                  AND NOT (trial_ends_at IS NOT NULL AND trial_ends_at > CURRENT_DATE
+                           AND (source_type = 'whatsapp' OR signup_channel IS NOT NULL))
+            """, (cycle,))
+            results[key] = cur.rowcount
 
         conn.commit()
 
