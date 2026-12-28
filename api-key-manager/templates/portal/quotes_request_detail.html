@@ -188,6 +188,11 @@
         {% if can_reach %}<div class="x-chat"><div class="x-out" id="npOut" aria-live="polite"></div></div>{% else %}<p class="x-warn">{{ asks[0].reach or 'This request was added by your team, so there is no chat to write in. Please tell the buyer yourself.' }}</p>{% endif %}{% endcall %}
     {% endif %}
     {{ b.who(r, ch, received, r.assigned_to|who(r.assigned_key) if r.assigned_to else '', country_name.get(r.buyer_country, r.buyer_country) if r.buyer_country else '', (url_for('portal.opportunity_detail', lead_id=lead.id) if lead.is_opportunity else url_for('portal.lead_detail', lead_id=lead.id)) if lead else '') }}
+    {% if xq and stage in ('sent', 'won', 'lost') %}
+      {% call x.sec('Quote in Xero', 'The same quotation in your Xero. PhiXtra keeps the two together.') %}{{ x.dl([('Quote', xq.number), ('Status', xq.status)]) }}
+        {% if xq.differs %}<p class="x-warn">Its total in Xero is {{ xq.differs }}, not the total the buyer was sent. Check the tax rate on the quote in Xero.</p>{% endif %}
+        <div class="x-row"><a class="x-btn" href="{{ xq.url }}" target="_blank" rel="noopener" data-tip="Opens {{ xq.number }} in Xero in a new tab.">Open the quote in Xero</a></div>{% endcall %}
+    {% endif %}
     {% if shopify_trade %}<div class="stc-q"><style>.stc-q .stc{margin:0}</style>{% include "portal/_shopify_trade_card.html" %}</div>{% endif %}
     {% if stage == 'collect' %}
       {% call x.sec('What happens next', 'Your AI Agent’s next step.') %}

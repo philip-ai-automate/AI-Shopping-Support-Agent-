@@ -64,7 +64,7 @@
   <div class="psb-foot">Chosen in your HubSpot settings, so the other places (your website's product pages, a list, adding products by hand) aren't used while it's on.{% if h.list or h.shop or h.site %} They are switched off and kept, not removed.{% endif %}</div>
   {% elif ps.source == 'xero' %}
   <div class="psb-acts">
-    {% if staff_can_open('xero.page') %}<a class="psb-btn" href="{{ url_for('xero.page', edit=1) }}#settings">Change this in Xero settings</a>{% endif %}
+    {% if staff_can_open('xero.page') %}<a class="psb-btn" href="{{ url_for('xero.page') }}#products">Change this on the Xero page</a>{% endif %}
   </div>
   <div class="psb-foot">Chosen in your Xero settings, so the other places (your website's product pages, a list, adding products by hand) aren't used while it's on.</div>
   {% else %}
@@ -130,7 +130,7 @@
     {% if ps.xero_connected and ps.shop_kind is none %}
     <li><div><div class="t">Your Xero items</div>
       <div class="d">Your products and prices are kept in Xero: PhiXtra reads your Xero items and keeps them up to date.{% if ps.source == 'list' %} Remove your list first.{% endif %}</div></div>
-      {% if ps.source != 'list' and staff_can_open('xero.page') %}<a class="psb-btn" href="{{ url_for('xero.page', edit=1) }}#settings">Use my Xero items</a>{% endif %}
+      {% if ps.source != 'list' and staff_can_open('xero.page') %}<a class="psb-btn" href="{{ url_for('xero.page') }}#products">Use my Xero items</a>{% endif %}
     </li>
     {% endif %}
 

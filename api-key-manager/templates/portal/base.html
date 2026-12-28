@@ -859,7 +859,7 @@
     <!-- ── Integrations (19 Dec 2026, mock-up KH2EqZgmvVc4D6AQsWyhS6): HubSpot, Xero,
          Sage, QuickBooks and Microsoft Bookings, moved off the Channels page. -->
     {% if staff_can_open('hubspot.integrations_page') %}
-    <a class="sb-link {% if request.endpoint in ('hubspot.integrations_page', 'hubspot.page', 'xero.page', 'xero.release_note', 'sage.page', 'qbo.page', 'bookings.page') %}active{% endif %}"
+    <a class="sb-link {% if request.endpoint in ('hubspot.integrations_page', 'hubspot.page', 'xero.page', 'xero.settings_page', 'xero.release_note', 'sage.page', 'qbo.page', 'bookings.page') %}active{% endif %}"
        href="{{ url_for('hubspot.integrations_page') }}" data-tour="nav-integrations">
       <span class="sb-icon">🧩</span> Integrations
     </a>

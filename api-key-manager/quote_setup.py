@@ -28,11 +28,11 @@ def needed(tenant_id: int, s: dict) -> bool:
 
 
 def fields_step(ps: dict, src: str = "") -> str:
-    """'hubspot', 'xl' or 'gs' when step 2 has something to check, else ''."""
+    """'hubspot', 'xero', 'xl' or 'gs' when step 2 has something to check, else ''."""
     k = ps.get("source")
-    if k in ("hubspot", "xl", "gs"):
-        return k
-    return "hubspot" if src == "hubspot" and ps.get("hubspot_connected") else ""
+    if src in ("hubspot", "xero") and src != k and ps.get(src + "_connected"):
+        return src                                # connected and chosen here, not live yet
+    return k if k in ("hubspot", "xero", "xl", "gs") else ""
 
 
 def picks(ps: dict, u: dict) -> list:
@@ -50,10 +50,8 @@ def picks(ps: dict, u: dict) -> list:
             ("xero", "Xero", ps.get("xero_connected"), "Items and prices are read from Xero."),
             ("xl", "Excel", ps.get("xl_connected"), "Products and prices are read from your sheet on OneDrive or SharePoint."),
             ("gs", "Google Sheets", ps.get("gs_connected"), "Products and prices are read from your Google Sheet.")):
-        if k == "xero" and not con:
-            continue
         add(k, name, "Connected" if con else "Not connected yet", tip, u[k][0],
-            href=u["fields"] if k == "hubspot" and con else u[k][1])
+            href=u["fields"] + k if k in ("hubspot", "xero") and con else u[k][1])
     kind = ps.get("shop_kind")
     for k, name in (("woocommerce", "WooCommerce"), ("shopify", "Shopify")):
         if kind and kind != k:

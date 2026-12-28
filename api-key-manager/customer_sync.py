@@ -36,6 +36,7 @@ FIELD_WORD = {"company": "Company name", "person": "Contact person", "phone": "P
 ADDR = ("addr_street", "addr_city", "addr_state", "addr_country", "addr_postcode")
 LOCK_LOOP, LOCK_ONE, LOCK_DDL, LOCK_ROUND = 80301070, 80301071, 80301072, 80301073
 TICK, POLL, FULL, FULL_SLOW = 30, timedelta(minutes=5), timedelta(hours=1), timedelta(hours=6)
+XERO_POLL, XERO_FULL = timedelta(minutes=10), timedelta(hours=24)   # Xero's free plan: 1,000 requests a day (28 Dec 2026)
 _ready = False
 
 
@@ -786,7 +787,7 @@ def add_at_draft(tenant_id: int, req: dict):
                 H._find_or_add_contact(link, req)
         elif p == "xero":
             import xero_link as X
-            if X.sends_xero_quote(tenant_id):
+            if X.quotes_via_xero(tenant_id):
                 X.find_or_create_contact(link, req)
         elif p == "bc":
             import bc_link as B
@@ -1017,11 +1018,11 @@ def sync(tenant_id: int) -> str:
         try:
             rows, start = _rows(tenant_id, prov), _now()
             held = [r for r in rows if r["state"] in HOLD and r["contact_id"] in {h["contact_id"] for h in _rows(tenant_id, prov, only="held")}]
-            if held:
+            if held and prov != "xero":              # Xero lists them with what changed, archived and restored too
                 refresh(tenant_id, prov, link, held)               # the business may just have restored them
             if prov != main and not rows:
                 continue
-            if prov != "hubspot" and (not s["since"] or start - s["since"] > POLL):
+            if prov != "hubspot" and (not s["since"] or start - s["since"] > (XERO_POLL if prov == "xero" else POLL)):
                 n = _changed(tenant_id, prov, link, acc, s["since"] - timedelta(minutes=2) if s["since"] else None)
                 if not s["since"] and prov == main:                 # just compared with every customer in the app
                     _checked(tenant_id, prov, acc, _unlinked(tenant_id)) if _unlinked(tenant_id) else None
@@ -1029,7 +1030,7 @@ def sync(tenant_id: int) -> str:
                 did.append(f"{prov} changed {n}")
             if prov == main and _find_new(tenant_id, prov, link, acc):
                 did.append(f"{prov} found")
-            if not s["full_at"] or start - s["full_at"] > (FULL_SLOW if prov == "sage" or len(rows) > 1000 else FULL):
+            if not s["full_at"] or start - s["full_at"] > (XERO_FULL if prov == "xero" else FULL_SLOW if prov == "sage" or len(rows) > 1000 else FULL):
                 did.append(f"{prov} full {refresh(tenant_id, prov, link, _rows(tenant_id, prov))}")
                 _state(tenant_id, prov, acc, full_at=start)
             if s["error"]:
@@ -1195,7 +1196,7 @@ def any_app(tenant_id: int) -> bool:
     """Is any app connected (also one that only needs signing in again, and Excel or Google Sheets)? Without one,
     All Contacts has no "Details from" column (26 Dec 2026, owner)."""
     import importlib
-    for m in ("hubspot_link", "xero_link", "qbo_link", "sage_link", "bc_link", "excel_link", "gsheets_link") if A.all_apps() else ("hubspot_link",):
+    for m in ("hubspot_link", "xero_link", "qbo_link", "sage_link", "bc_link", "excel_link", "gsheets_link") if A.all_apps() else tuple(f"{p}_link" for p in A.APPS):
         try:
             k = importlib.import_module(m).link_for(tenant_id)
             if k and k["status"] != "disconnected":
@@ -1212,7 +1213,7 @@ def views(tenant_id: int, contact_ids: list) -> dict:
     adds = p in ("hubspot", "bc")                # is a new customer added there with the draft? (as in add_at_draft)
     if p == "xero":
         import xero_link as X
-        adds = X.sends_xero_quote(tenant_id)     # only with "Quote prepared in Xero"
+        adds = X.quotes_via_xero(tenant_id)
     conn, cur = _db()
     try:
         cur.execute("SELECT * FROM app_customers WHERE tenant_id=%s AND contact_id = ANY(%s)", (tenant_id, list(contact_ids) or [0]))

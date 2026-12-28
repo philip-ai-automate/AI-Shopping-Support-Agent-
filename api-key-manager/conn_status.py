@@ -36,6 +36,7 @@ KINDS = {
     "excel": ("excel.page", "Excel", "XL", "#107C41", "#E3F5EA", "#0B5A2D", "Excel sync status"),
     "gsheets": ("gsheets.page", "Google Sheets", "GS", "#188038", "#E4F5E8", "#0F5A27", "Google Sheets sync status"),
     "bc": ("bc.page", "Business Central", "BC", "#008575", "#DDF5F1", "#05564C", "Business Central sync status"),
+    "xero": ("xero.page", "Xero", "x", "#13B5EA", "#E0F5FD", "#075985", "Xero sync status"),
     "woo": ("portal.woo_sync", "WooCommerce", "Wo", "#7F54B3", "#EFE8F8", "#4E2F78", ""),
     "shopify": ("portal.shopify_store", "Shopify", "S", "#5E8E3E", "#EAF4E2", "#3A5E22", ""),
     "website": ("portal.store_info_website_sync", "Your website", "www", "#0E7490", "#DFF3F8", "#0B4A5C", ""),
@@ -50,7 +51,7 @@ KINDS = {
     "meta": ("portal_admin.wa_diagnostics", "Meta", "M", "#0866FF", "#E2ECFF", "#0A3C94", ""),
     "backups": ("portal_admin.backups", "Server", "DB", "#475467", "#EAEDF2", "#344054", ""),
 }
-BACK = {"excel": "Excel", "gsheets": "Google Sheets", "bc": "Business Central", "whatsapp": "WhatsApp", "email": "Email",
+BACK = {"excel": "Excel", "gsheets": "Google Sheets", "bc": "Business Central", "xero": "Xero", "whatsapp": "WhatsApp", "email": "Email",
         "messenger": "Messenger", "chatbox": "Website", "outlook": "Microsoft 365 (Outlook)",
         "bookings": "Microsoft Bookings", "buffer": "Buffer"}
 
@@ -342,6 +343,35 @@ def _bc(tenant_id):
         return _make("bc", "ok", "Up to date", "Your products are up to date",
                      "PhiXtra follows every change you make in Business Central by itself.", button, at, PRICES, n, word, errs, tz)
     return _late("bc", state, "Business Central", button, at, n, word, errs, tz)
+
+
+def _xero(tenant_id):
+    import xero_link as X
+    link = X.link_for(tenant_id)
+    s = (link or {}).get("settings") or {}
+    if not link or link["status"] not in ("active", "reconnect") or (link["status"] == "active" and s.get("products_from") != "xero"):
+        return None
+    tz, n, at = _zone(tenant_id), int(s.get("items_count") or 0), s.get("items_synced_at")
+    word = f"Item{'s' if n != 1 else ''} from Xero"
+    if link["status"] == "reconnect":
+        since = link.get("updated_at")
+        return _make("xero", "off", "Not connected", "Reconnect Xero to carry on",
+                     f"PhiXtra no longer has access to your Xero since {when(since, tz).replace('Today', 'today')}. New prices and items don’t come in until you sign in again.",
+                     btn("Reconnect", "Sign in to Xero again", _url("xero.connect")), at, PRICES, n, word,
+                     [(since, "Xero ended PhiXtra’s access. Sign in to Xero again.")], tz, note="Xero is not connected")
+    errs = [(e.get("at"), e.get("text")) for e in reversed(s.get("read_errors") or [])]      # a read that works clears them
+    button = _read_again("xero", "PhiXtra follows Xero by itself. Press this to check everything now.", "xero.read_now")
+    state = _age_state(_mins(at), PRICES)
+    if state == "first":
+        return _make("xero", "late" if errs else "first", "Not finished" if errs else "Reading",
+                     "The first read of your items didn’t finish" if errs else "PhiXtra is reading your items",
+                     "PhiXtra keeps trying by itself. You can also press Sync now." if errs else
+                     "This is the first time, so it can take a few minutes. You can leave this page.",
+                     button if errs else None, at, PRICES, n, word, errs, tz)
+    if state == "ok":
+        return _make("xero", "ok", "Up to date", "Your products are up to date",
+                     "PhiXtra follows every change you make in Xero by itself.", button, at, PRICES, n, word, errs, tz)
+    return _late("xero", state, "Xero", button, at, n, word, errs, tz)
 
 
 def _woo(tenant_id):
@@ -875,7 +905,8 @@ def _reading(kind, mod, make):
 
 
 VIEWS = {"excel": _reading("excel", "excel_link", lambda t: _sheet(t, "excel")),
-         "gsheets": _reading("gsheets", "gsheets_link", lambda t: _sheet(t, "gsheets")), "bc": _reading("bc", "bc_link", _bc), "woo": _woo, "shopify": _shopify,
+         "gsheets": _reading("gsheets", "gsheets_link", lambda t: _sheet(t, "gsheets")), "bc": _reading("bc", "bc_link", _bc),
+         "xero": _reading("xero", "xero_link", _xero), "woo": _woo, "shopify": _shopify,
          "website": _website, "whatsapp": _whatsapp, "email": _email, "messenger": _messenger, "chatbox": _chatbox,
          "bookings": _bookings, "buffer": _buffer, "payments": _payments}
 
@@ -927,9 +958,9 @@ def _note(page, title, text, level="Warning", button="Show me", tip="Opens the p
 
 
 def _other_apps(tenant_id):
-    """Xero, QuickBooks and Sage: a sign-in that ended."""
+    """QuickBooks and Sage: a sign-in that ended."""
     out = []
-    for mod, name, pg in (("xero_link", "Xero", "xero.page"), ("qbo_link", "QuickBooks", "qbo.page"), ("sage_link", "Sage", "sage.page")):
+    for mod, name, pg in (("qbo_link", "QuickBooks", "qbo.page"), ("sage_link", "Sage", "sage.page")):
         try:
             link = __import__(mod).link_for(tenant_id)
             if link and link["status"] not in ("active", "disconnected"):
@@ -943,6 +974,7 @@ def _other_apps(tenant_id):
 _HAVE = """SELECT EXISTS(SELECT 1 FROM excel_links WHERE tenant_id=%(t)s AND status<>'disconnected') AS excel,
     EXISTS(SELECT 1 FROM gsheet_links WHERE tenant_id=%(t)s AND status<>'disconnected') AS gsheets,
     EXISTS(SELECT 1 FROM bc_links WHERE tenant_id=%(t)s AND status<>'disconnected') AS bc,
+    EXISTS(SELECT 1 FROM xero_links WHERE tenant_id=%(t)s AND status<>'disconnected') AS xero,
     EXISTS(SELECT 1 FROM woo_shops WHERE tenant_id=%(t)s) AS woo,
     EXISTS(SELECT 1 FROM shopify_shops WHERE tenant_id=%(t)s AND uninstalled_at IS NULL) AS shopify,
     EXISTS(SELECT 1 FROM website_sources WHERE tenant_id=%(t)s) AS website,

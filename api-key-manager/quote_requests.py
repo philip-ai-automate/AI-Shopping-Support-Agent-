@@ -525,6 +525,12 @@ def products_for(tenant_id: int, ids=None) -> dict:
                 except (TypeError, ValueError):
                     pass
             elif ref.startswith("xero:"):
+                import selling_currency
+                import sheet_columns
+                r["vat"], r["vat_name"] = sheet_columns.vat_of({"attributes": attrs})      # the item's own rate (28 Dec 2026)
+                mine = selling_currency.tenant_currency(tenant_id)
+                if r.get("currency") and mine and r["currency"].upper() != mine.upper():
+                    r["price_on_request"] = True         # as for a sheet: never put on as if it were this currency
                 try:
                     a = json.loads(attrs or "{}")
                     sku = a.get("xero_code") or ""
@@ -1323,16 +1329,32 @@ def close(tenant_id: int, request_id: int, reason: str, actor: dict) -> tuple:
             done += _H.on_lost(tenant_id, request_id, reason, actor)
         except Exception as e:
             print(f"⚠️ close hubspot {request_id}:", e)
+        if (actor or {}).get("label") != "Xero":       # its Xero quote is Declined too (28 Dec 2026)
+            try:
+                import xero_link as _X
+                done += _X.on_lost(tenant_id, request_id, actor)
+            except Exception as e:
+                print(f"⚠️ close xero {request_id}:", e)
     return True, done
 
 
-def _hubspot_back(tenant_id: int, request_id: int, actor: dict) -> str:
-    try:
-        import hubspot_link as _H
-        return _H.on_back(tenant_id, request_id, actor)
-    except Exception as e:
-        print(f"⚠️ hubspot back {request_id}:", e)
-        return ""
+def _apps_back(tenant_id: int, request_id: int, actor: dict) -> str:
+    """Undo / Reopen reaches the HubSpot deal and the Xero quote."""
+    out = ""
+    for mod in ("hubspot_link", "xero_link"):
+        try:
+            out += __import__(mod).on_back(tenant_id, request_id, actor)
+        except Exception as e:
+            print(f"⚠️ {mod} back {request_id}:", e)
+    return out
+
+
+def _hold_closed(cur, request_id: int, word: str):
+    """What HubSpot or Xero still says ("won" / "lost") must not mark it again."""
+    import hubspot_link as _H
+    import xero_link as _X
+    _H.hold_closed(cur, request_id, word)
+    _X.hold_closed(cur, request_id, word)
 
 
 @_logs_moves
@@ -1358,13 +1380,12 @@ def reopen(tenant_id: int, request_id: int, actor: dict, tz, s: dict) -> tuple:
                                       updated_at=NOW() WHERE id=%s""", (lead["id"],))
                 _history(cur, lead["id"], "lost", lead["stage"], actor["label"], f"Reopened with request R-{r['ref_no']}")
         if back == "quote_sent":
-            import hubspot_link as _H
-            _H.hold_closed(cur, request_id, "lost")
+            _hold_closed(cur, request_id, "lost")
         conn.commit()
         done = f"R-{r['ref_no']} reopened: {STATUS_WORDS[back]}."
     finally:
         cur.close(); conn.close()
-    return True, done + (_hubspot_back(tenant_id, request_id, actor) if back == "quote_sent" else "")
+    return True, done + (_apps_back(tenant_id, request_id, actor) if back == "quote_sent" else "")
 
 
 # ── money, files ────────────────────────────────────────────────────────────
@@ -1588,7 +1609,7 @@ def items_for_lead(tenant_id: int, lead_id: int) -> list:
     import hubspot_link
     conn, cur = _db()
     try:
-        if not customer_apps.all_apps() and hubspot_link.product_prefix(cur, tenant_id) != "hubspot:":
+        if not customer_apps.all_apps() and (hubspot_link.product_prefix(cur, tenant_id) or "").rstrip(":") not in customer_apps.APPS:
             return []                            # released for HubSpot first (26 Dec 2026)
         return [f"{('%g × ' % ln['qty']) if ln.get('qty') is not None else ''}{ln.get('name')}"
                 for q in _open_requests(cur, tenant_id, lead_id) for ln in q["lines"] if ln.get("fit") != "held"][:60]
@@ -2524,13 +2545,12 @@ def undo_ai(tenant_id: int, request_id: int, actor: dict) -> tuple:
                    actor["label"])
         closed = {"accept": "won", "decline": "lost"}.get(a["answer"])
         if closed:             # HubSpot still says so: it must not mark it again (23 Dec 2026)
-            import hubspot_link as _H
-            _H.hold_closed(cur, request_id, closed)
+            _hold_closed(cur, request_id, closed)
         conn.commit()
         done = f"Undone: R-{q['ref_no']} is back to Quote sent."
     finally:
         cur.close(); conn.close()
-    return True, done + (_hubspot_back(tenant_id, request_id, actor) if closed else "")
+    return True, done + (_apps_back(tenant_id, request_id, actor) if closed else "")
 
 
 def extend(tenant_id: int, request_id: int, new_date, actor: dict) -> tuple:

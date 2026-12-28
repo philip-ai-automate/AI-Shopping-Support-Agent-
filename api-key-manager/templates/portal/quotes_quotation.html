@@ -182,7 +182,7 @@
         <section class="qt-card qe-sec" id="secProducts">
           <h2>Products{{ x.tip("Change anything. The totals follow.") }}</h2>
           <div class="qt-scroll"><table class="qe{{ ' qe-mg' if costs is not none }}">
-            <thead><tr><th>Product</th><th class="r">Qty</th><th>Unit</th><th class="r">Your price ({{ cur_sign(cur) }})</th><th class="r">Disc. %</th><th class="r">Amount</th>{% if costs is not none %}<th class="r" title="The amount less the cost in HubSpot. Only your staff see this. It is never sent to the buyer.">Margin</th>{% endif %}<th></th></tr></thead>
+            <thead><tr><th>Product</th><th class="r">Qty</th><th>Unit</th><th class="r">Your price ({{ cur_sign(cur) }})</th><th class="r">Disc. %</th><th class="r">Amount</th>{% if costs is not none %}<th class="r" title="The amount less the cost in {{ costs_in }}. Only your staff see this. It is never sent to the buyer.">Margin</th>{% endif %}<th></th></tr></thead>
             <tbody id="qeLines"></tbody>
             <tbody id="qeCharges"></tbody>
           </table></div>
@@ -275,7 +275,7 @@
   var PRODUCTS = {{ products_json|tojson }};
   var D0TAX = {{ (q.data.tax or {})|tojson }};
   var CUR = {{ cur_sign(cur)|tojson }};
-  var COSTS = {{ costs|tojson }};   // from HubSpot, for staff only; null = no Margin column
+  var COSTS = {{ costs|tojson }};   // from HubSpot or Xero, for staff only; null = no Margin column
   var PREV = {{ (changes or {})|tojson }};
   var LOCKED = {{ 'true' if (appr or {}).get('status') == 'asked' and not may_approve_send else 'false' }};   // waiting for approval (the approver may still change lines)
   if (LOCKED) { DRAFT = false; }
@@ -666,7 +666,7 @@
         if (tr._opt !== 'B') { n++; mt = (m === null || mt === null) ? null : mt + m; }
       });
       if (!n) { mt = null; }
-      var mk = el('span', { 'class': 'k', title: 'The products less their cost in HubSpot, without charges and tax. Shown only when every product has a cost. It is never sent to the buyer.' }); mk.textContent = 'Margin, seen by staff only';
+      var mk = el('span', { 'class': 'k', title: 'The products less their cost in {{ costs_in }}, without charges and tax. Shown only when every product has a cost. It is never sent to the buyer.' }); mk.textContent = 'Margin, seen by staff only';
       var mv = el('span', { 'class': 'v' }); mv.textContent = marginWords(mt === null ? null : Math.round(mt * 100) / 100, prod);
       t.appendChild(mk); t.appendChild(mv);
     }

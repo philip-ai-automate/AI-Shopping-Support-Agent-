@@ -16,7 +16,7 @@
         <div class="x-grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
         {% for l, val, t in v.fields %}{{ x.fld(l, 'f' ~ loop.index, val, t, ro=true) }}{% endfor %}
         </div>
-        {% if v.desc %}{{ x.area('Description', 'desc', v.desc, 'Your AI Agent matches buyers’ requests against this.', 3, attrs='readonly') }}{% endif %}
+        {% if v.desc %}{{ x.area(v.desc_label or 'Description', 'desc', v.desc, 'Your AI Agent matches buyers’ requests against this.', 3, attrs='readonly') }}{% endif %}
       {% endcall %}
       <section class="x-card">{{ x.head('Price from ' ~ v.short, v.how) }}
         {% if v.prices %}

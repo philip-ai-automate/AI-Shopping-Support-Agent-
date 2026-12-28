@@ -47678,6 +47678,15 @@ def quotes_request_detail(request_id: int):
         hs_won = r["status"] == "won" and bool(_H._hs_quote(tenant_id, r["id"]).get("won_sent"))
     except Exception:
         hs_won = False
+    xq = None
+    try:                                          # the quote in Xero and where it stands (28 Dec 2026)
+        import xero_link as _X
+        xo = _X._followed(tenant_id, r["id"]) if r.get("quote_sent_at") else None
+        if xo:
+            xq = {"number": xo.get("quote_number"), "url": xo.get("quote_url"), "status": (xo.get("quote_status") or "").capitalize(),
+                  "differs": _qr.money(xo["quote_total"], xo.get("currency")) if xo.get("total_differs") else ""}
+    except Exception as e:
+        print(f"⚠️ request page xero {r['id']}:", e)
     vu = r.get("quote_valid_until")
     waiting_no = [x["name"] for x in _qn.rows(tenant_id, r["id"], ("no",))] if stage in ("collect", "answered") else []
     ev = [{"at": _rpg.short(e["created_at"], now), "what": e["what"] + (f" ({e['by_label']})" if e.get("by_label") and e["by_label"] not in ("Your AI Agent", "PhiXtra") and e["by_label"] not in e["what"] else "")}
@@ -47694,7 +47703,7 @@ def quotes_request_detail(request_id: int):
                            told_when=(_rpg.short(answered[0]["answered_at"], now) if answered else ""), waiting_no=waiting_no,
                            needs=_rpg.needs(r) if stage == "collect" else [], fu=_rpg.next_follow_up(tenant_id, r.get("lead_id")) if stage == "collect" else {},
                            by=_rfq.day_time(r.get("due_at"), now), opened=_rpg.short((online or {}).get("last_opened_at"), now),
-                           sent_t=sent_t, pics=_rpg.images(tenant_id, r["lines"]), hs_won=hs_won,
+                           sent_t=sent_t, pics=_rpg.images(tenant_id, r["lines"]), hs_won=hs_won, xq=xq,
                            more_time=(max(vu, now.date()) + timedelta(days=7)).isoformat() if vu else "",
                            events=ev, qr=_qr, lines_text=_qr.lines_text(r), sent_by=_qr.SENT_BY, cur=r.get("currency") or _biz_currency(tenant_id),
                            country_name=dict(_addr.ADDRESS_COUNTRIES), today=now.date(),
@@ -48391,6 +48400,7 @@ def rfq_setup():
                 return redirect(url_for("portal.quotes_requests"))
     ctx = {"step": step, "steps": _qsu.STEPS, "fields": fields, "src": src, "own_count": own, "s": s, "is_owner": is_owner,
            "intro": ["Four short steps. This page goes away when you finish, and Requests opens instead.",
+                     "Your Xero fields are matched for you. Check them once." if fields == "xero" else
                      f"Your AI Agent already matched your {_qsu.SHEETS.get(fields, 'HubSpot')} {'columns' if fields in _qsu.SHEETS else 'fields'}. Change one only if it is wrong.",
                      "Your team approves every quotation. Tell your AI Agent how long that takes.",
                      "What prints on your quotations. You can change it later in Quotation design."][step - 1]}
@@ -48401,7 +48411,7 @@ def rfq_setup():
         ctx["picks"] = _qsu.picks(ps, {
             "hubspot": ("hubspot.go_live", url_for("hubspot.page")), "xero": ("hubspot.go_live", url_for("xero.page")),
             "bc": ("hubspot.go_live", url_for("bc.page")), "xl": ("hubspot.go_live", url_for("excel.page")),
-            "gs": ("hubspot.go_live", url_for("gsheets.page")), "fields": url_for("portal.rfq_setup", step=2, src="hubspot"),
+            "gs": ("hubspot.go_live", url_for("gsheets.page")), "fields": url_for("portal.rfq_setup", step=2) + "&src=",
             "off": url_for(off + ".products_off"), "read_site": url_for("portal.store_info_website_read_products"),
             "site": ("portal.store_info_website_connect", url_for("portal.store_info_website_connect")),
             "list": ("portal.data_sources", url_for("portal.data_sources")), "own": ("portal.product_add", url_for("portal.product_add"))})
@@ -48410,6 +48420,10 @@ def rfq_setup():
             import hubspot_link as _H
             import hubspot_routes as _HR
             ctx.update(hs=_HR._setup(tenant_id, _H.link_for(tenant_id)), can_fields=_may_open("hubspot.go_live"))
+        elif fields == "xero":
+            import xero_items as _XI
+            import xero_link as _X
+            ctx.update(xe=_XI.check(tenant_id, _X.link_for(tenant_id)), can_fields=_may_open("xero.go_live"))
         else:
             import excel_link as _XL
             import gsheets_link as _GS
@@ -48568,7 +48582,7 @@ def _app_draft_saved(tenant_id, qid):
     try:
         import customer_apps as _CA
         import xero_link as _X
-        if _CA.all_apps():                       # released for HubSpot first (26 Dec 2026)
+        if _CA.released("xero"):                 # released for HubSpot first (26 Dec 2026)
             _X.draft_saved(tenant_id, qid)
     except Exception as e:
         print(f"⚠️ Xero draft after save {qid}:", e)
@@ -48797,11 +48811,14 @@ def quotes_quotation(qid: int):
     _money = q["currency"] or _biz_currency(tenant_id)
     try:
         import hubspot_mirror as _HM
-        _costs = _HM.costs_for(tenant_id, _money)      # the margin, for staff only (25 Dec 2026)
+        _costs, _costs_in = _HM.costs_for(tenant_id, _money), "HubSpot"      # the margin, for staff only (25 Dec 2026)
+        if _costs is None:
+            import xero_items as _XI
+            _costs, _costs_in = _XI.costs_for(tenant_id, _money), "Xero"     # 28 Dec 2026
     except Exception as e:
         print(f"⚠️ quotation page costs {qid}:", e)
-        _costs = None
-    return render_template("portal/quotes_quotation.html", costs=_costs, gone_msgs=__import__("quote_unavailable").messages(tenant_id, q), q=q, req=req, doc=doc, s=s, qq=_qq, qr=_qr,
+        _costs, _costs_in = None, ""
+    return render_template("portal/quotes_quotation.html", costs=_costs, costs_in=_costs_in, gone_msgs=__import__("quote_unavailable").messages(tenant_id, q), q=q, req=req, doc=doc, s=s, qq=_qq, qr=_qr,
                            rfq_told_in_chat=_told, may_approve_send=True, checks=_qq.checks(tenant_id, q, req),
                            products_json=_quote_products_json(products), appr=_qa.state(q), cur=_money,
                            changes=_qq.changes_from_last(tenant_id, q),
@@ -48840,13 +48857,23 @@ def _quotation_check_page(customer, tenant_id, q, req):
         hs = _H.active_link(tenant_id) is not None
     except Exception:
         hs = False
+    xcosts = None
+    try:
+        import xero_items as _XI
+        import xero_link as _X
+        xl = _X.link_for(tenant_id)
+        hs = hs or bool(xl and xl["status"] == "active")
+        xcosts = _XI.costs_for(tenant_id, q["currency"])     # the purchase price in Xero, for staff only (28 Dec 2026)
+    except Exception as e:
+        print(f"⚠️ quotation page xero {q['id']}:", e)
+    made = {"hubspot": "HubSpot", "xero": "Xero"}.get(_qr.settings(tenant_id).get("draft_in"), "PhiXtra") if hs else "PhiXtra"
     req["photos"], req["files"] = _pi.request_photos(tenant_id, req["id"]), []
     try:
         import email_channel as _ech
         req["files"] = _ech.request_files(tenant_id, req["id"])
     except Exception as e:
         print("⚠️ quotation page files:", e)
-    return render_template("portal/quotes_check.html", q=q, req=req, qq=_qq, doc=doc, t=_rpg.table(tenant_id, doc, d), appr=ap,
+    return render_template("portal/quotes_check.html", q=q, req=req, qq=_qq, doc=doc, t=_rpg.table(tenant_id, doc, d, xcosts), appr=ap,
                            buyer=_rpg.buyer(req), whom=", ".join(x for x in (req.get("buyer_name"), req.get("buyer_company")) if x) or "the buyer",
                            by=_rfq.day_time(req.get("due_at"), now), ch=_rpg.channel(req) + ", " + _rpg.short(req["created_at"], now),
                            may_approve=may, locked=ap.get("status") == "asked" and not may, bad=bad, warn=warn, gone_msgs=gone, pc=pc,
@@ -48854,7 +48881,7 @@ def _quotation_check_page(customer, tenant_id, q, req):
                            dest=dest or {"via": "", "label": "the buyer", "why": ""}, checked=_rpg.checked(tenant_id, q, chk, _rfq.source(tenant_id)) if not pc and not gone else "",
                            appr_to=[w["label"] for w in _qa.approvers(tenant_id, me.get("team_member_id"))] if not may else [],
                            version=q["version"] > 1, changed=changed, before_label=before, pics=_rpg.images(tenant_id, d.get("lines")),
-                           hs_choice=hs, made_in="HubSpot" if hs and _qr.settings(tenant_id).get("draft_in") == "hubspot" else "PhiXtra",
+                           hs_choice=hs, made_in=made,
                            sheet_old=__import__("sheet_notices").for_quotation(tenant_id, d),
                            plan=_qrm.plan(tenant_id), talk=_rpg.talk(tenant_id, req), made=any(ln.get("mto") for ln in d.get("lines") or []))
 

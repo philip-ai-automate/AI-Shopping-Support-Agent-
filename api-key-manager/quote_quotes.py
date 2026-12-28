@@ -574,8 +574,8 @@ def _price_words(lines: list, cur) -> str:
     return m(lines[0])
 
 
-# Where prices come from by themselves: HubSpot (25 Dec 2026), Excel and Google Sheets (27 Dec 2026).
-FOLLOWS = {"hubspot:": "HubSpot", "xl:": "your Excel sheet", "gs:": "your Google Sheet"}
+# Where prices come from by themselves: HubSpot (25 Dec 2026), Excel and Google Sheets (27 Dec 2026), Xero (28 Dec 2026).
+FOLLOWS = {"hubspot:": "HubSpot", "xero:": "Xero", "xl:": "your Excel sheet", "gs:": "your Google Sheet"}
 
 
 def _new_prices(d: dict, products: dict, cur, src: str = "HubSpot") -> bool:
@@ -661,7 +661,7 @@ def follow_prices(tenant_id: int, qid: int = None) -> int:
                 ps = {x["id"]: {**x, "tiers": price_tiers.of(x)} for x in cur.fetchall()}
                 d = json.loads(json.dumps(q["data"]))
                 moved = _new_prices(d, ps, q["currency"], FOLLOWS[ext])
-                if (d.get("tax") or {}).get("by") and ext in ("xl:", "gs:"):       # the VAT rate in the sheet (27 Dec 2026)
+                if (d.get("tax") or {}).get("by") and ext in ("xl:", "gs:", "xero:"):       # the VAT rate in the sheet (27 Dec 2026) or of the Xero item
                     moved = any([_put_vat(x, ps[x["product_id"]]) for x in d["lines"] if x.get("product_id") in ps]) or moved
                 if moved:
                     if (d.get("ai_draft") or {}).get("cover"):
@@ -682,6 +682,18 @@ def follow_prices(tenant_id: int, qid: int = None) -> int:
         cur.close(); conn.close()
         if changed:
             _H.draft_saved(tenant_id, changed)      # the draft quotes in HubSpot show the new price too (26 Dec 2026)
+            import xero_link as _X
+            _X.draft_saved(tenant_id, changed)      # and the ones in Xero (28 Dec 2026)
+
+
+def _src(tenant_id: int) -> str:
+    """The app or sheet the prices come from, for a sentence."""
+    import hubspot_link as _H
+    conn, cur = _db()
+    try:
+        return FOLLOWS.get(_H.product_prefix(cur, tenant_id) or "", "your sheet")
+    finally:
+        cur.close(); conn.close()
 
 
 def not_available(tenant_id: int, q: dict) -> list:
@@ -708,6 +720,8 @@ def last_check(tenant_id: int, qid: int) -> str:
             hubspot_mirror.ask_now(tenant_id, ids)
             import sheet_columns
             sheet_columns.ask_now(tenant_id, ids)
+            import xero_items
+            xero_items.ask_now(tenant_id, ids)
     except Exception as e:
         print(f"⚠️ quotation {qid} last price check:", e)
     amounts = lambda x: [(_n10(ln.get("qty")), _n10(ln.get("price")), _n10(ln.get("disc")), line_vat(x["data"], ln)) for ln in x["data"].get("lines") or []]   # noqa: E731
@@ -717,7 +731,7 @@ def last_check(tenant_id: int, qid: int) -> str:
     if off:
         return "Not sent: " + "; ".join(f"{n} {w}" for n, w in off) + "."
     if amounts(q) != seen:                       # changed in these seconds: staff approved another total
-        src = next((e.get("src") for e in price_changes(q) if e.get("src")), "your sheet" if (q["data"].get("tax") or {}).get("by") == "sheet" else "HubSpot")
+        src = next((e.get("src") for e in price_changes(q) if e.get("src")), None) or _src(tenant_id)
         what = ("price", "price") if [a[:3] for a in amounts(q)] != [a[:3] for a in seen] else ("VAT rate", "total")
         return f"Not sent: a {what[0]} changed in {src} just now. The quotation has the new {what[1]}. Check it and approve again."
     return ""
@@ -1334,7 +1348,7 @@ def checks(tenant_id: int, q: dict, req: dict) -> list:
         unpriced = [n for n in unpriced if n not in few]
     novat = [ln["name"] for ln in d["lines"] if ln.get("vat") is None and ln.get("product_id")] if (d.get("tax") or {}).get("by") == "sheet" else []
     if novat and q.get("status") == "draft":
-        out.append(("warn", f"No VAT rate in your sheet for {', '.join(novat)}: {d['tax']['rate']:g}% is used"))
+        out.append(("warn", f"No VAT rate in {_src(tenant_id)} for {', '.join(novat)}: {d['tax']['rate']:g}% is used"))
     if few and not unpriced:
         pass
     else:
@@ -1602,13 +1616,13 @@ def _release(qid: int):
 
 def _send(tenant_id, q, req, via, to, subject, message, actor) -> tuple:
     qid = q["id"]
-    # M5 (27 Nov 2026): a business whose products are its Xero items sends the
-    # quotation as a Xero quote: Xero's own PDF (its Xero branding), marked Sent
+    # "Quote prepared in Xero": the buyer gets the quotation as a Xero quote: Xero's own PDF (its Xero branding), marked Sent
     # in Xero once the buyer has it, then followed there.
     xero = None
     try:
         import xero_link as _X
-        if _X.quotes_via_xero(tenant_id):
+        # "Quote prepared in PhiXtra": sent first, then added to Xero, as for HubSpot (28 Dec 2026).
+        if _X.sends_xero_quote(tenant_id):
             if via == "whatsapp":
                 ok_wa, why_wa = wa_ready(tenant_id, to)
                 if not ok_wa:
@@ -1723,6 +1737,16 @@ def _send(tenant_id, q, req, via, to, subject, message, actor) -> tuple:
         except Exception as e:
             print(f"⚠️ quotation via Xero finish {qid}:", e)
             xnote = " The buyer has it, but Xero wasn't updated: mark the quote Sent in Xero."
+    x_products = bool(xero)
+    if not xero:
+        try:
+            import xero_link as _X
+            if _X.quotes_via_xero(tenant_id):
+                x_products = _X.products_in_xero(tenant_id)
+                xnote = _X.push_sent(tenant_id, q, req, actor)
+        except Exception as e:
+            print(f"⚠️ quotation to Xero {qid}:", e)
+            xnote = " Xero wasn't updated just now."
     # HubSpot (19 Dec 2026): the sent quotation goes onto the buyer's deal in HubSpot.
     try:
         import hubspot_link as _H
@@ -1738,7 +1762,7 @@ def _send(tenant_id, q, req, via, to, subject, message, actor) -> tuple:
         import bc_link as _B
         if bcx:
             xnote += _B.finish_quotation(tenant_id, q["request_id"], bcx["view"], via, actor) or ""
-        elif not xero and _B.quotes_to_bc(tenant_id):
+        elif not x_products and _B.quotes_to_bc(tenant_id):
             xnote += _B.push_quotation(tenant_id, q, req, actor) or ""
     except Exception as e:
         print(f"⚠️ quotation to Business Central {qid}:", e)

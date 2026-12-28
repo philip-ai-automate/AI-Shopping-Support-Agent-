@@ -1,0 +1,55 @@
+{% extends "portal/base.html" %}
+{% block title %}Xero settings — PhiXtra Portal{% endblock %}
+{# Mock-up MY8rtCtiDfTMQiZ4pwYbD6, screen 5 (28 Dec 2026). xero_routes.settings_page, saved by xero_routes.settings. #}
+{% block head %}{% include "portal/_xero_css.html" %}{% endblock %}
+{% block content %}
+{% set L = lists or {} %}
+{% macro tip(t) %}<span class="xr-tip" tabindex="0" title="{{ t }}">?</span>{% endmacro %}
+<div class="xr-page">
+<a href="{{ url_for('xero.page') }}" title="Back to the Xero page">← Xero</a>
+<h1 class="xr-h1" style="margin-top:8px">Xero settings</h1>
+<div class="xr-lead" style="margin-bottom:18px">Answer once and press Save. A change applies to the next quote, never to one already sent.</div>
+{% if L.error %}<div class="xr-note warn" style="margin-bottom:16px">{{ L.error }} <a class="btn btn-sm" href="{{ url_for('xero.connect') }}" title="Opens the Xero sign-in">Connect Xero again</a></div>{% endif %}
+<div class="xr-card">
+  <form method="post" action="{{ url_for('xero.settings') }}" class="xr-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    <fieldset style="border:0;margin:0;padding:0;display:grid;gap:16px;min-width:0">
+    {% if link.orgs and link.orgs|length > 1 %}
+    <div><label for="xrOrg">Xero organisation {{ tip('The organisation PhiXtra works with. Another one has its own items, account, tax rates and branding.') }}</label>
+      <select id="xrOrg" name="org">{% for o in link.orgs %}<option value="{{ o.id }}" {% if o.id == link.xero_tenant_id %}selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></div>
+    {% endif %}
+    <div><label>Where does your AI Agent make the draft quote? {{ tip('You approve in PhiXtra either way. Your AI Agent sends it once approved.') }}</label>
+      <label class="xr-radio"><input type="radio" name="draft_in" value="phixtra" required {% if draft_in != 'xero' %}checked{% endif %}>
+        <span><b>Quote prepared in PhiXtra</b> {{ tip('Your AI Agent prepares the quote in PhiXtra. Once sent, it is added to Xero too.') }}</span></label>
+      <label class="xr-radio"><input type="radio" name="draft_in" value="xero" required {% if draft_in == 'xero' %}checked{% endif %}>
+        <span><b>Quote prepared in Xero</b> {{ tip('Your AI Agent prepares the draft quote in Xero and, once approved, sends the Xero quote to the customer.') }}</span></label></div>
+    <div class="xr-2col">
+    <div><label for="account_code">Sales account {{ tip('For lines that aren’t a Xero item, such as delivery. An item uses its own account.') }}</label>
+      {% if L.accounts %}
+      <select id="account_code" name="account_code" required>
+        <option value="">Choose an account</option>
+        {% for a in L.accounts %}<option value="{{ a.code }}" {% if a.code == settings.account_code %}selected{% endif %}>{{ a.code }} · {{ a.name }}</option>{% endfor %}
+        {% if settings.account_code and settings.account_code not in L.accounts|map(attribute='code')|list %}<option value="{{ settings.account_code }}" selected>{{ settings.account_code }} (saved)</option>{% endif %}
+      </select>
+      {% else %}<input type="text" id="account_code" name="account_code" value="{{ settings.account_code or '' }}" placeholder="e.g. 200" maxlength="20">{% endif %}</div>
+    <div><label for="tax_default">Default tax rate {{ tip('For lines that aren’t a Xero item. An item uses its own tax rate.') }}</label>
+      {% if L.tax_rates %}
+      <select id="tax_default" name="tax_default">
+        <option value="">Choose a tax rate</option>
+        {% for t in L.tax_rates %}<option value="{{ t.type }}" {% if t.type == settings.tax_default %}selected{% endif %}>{{ t.name }}{% if t.rate is not none and '%' not in t.name %} ({{ '%g' % t.rate }}%){% endif %}</option>{% endfor %}
+        {% if settings.tax_default and settings.tax_default not in L.tax_rates|map(attribute='type')|list %}<option value="{{ settings.tax_default }}" selected>{{ settings.tax_default }} (saved)</option>{% endif %}
+      </select>
+      {% else %}<input type="text" id="tax_default" name="tax_default" value="{{ settings.tax_default or '' }}" placeholder="Xero tax type, e.g. OUTPUT2" maxlength="50">{% endif %}</div>
+    {% if L.themes %}
+    <div><label for="branding_theme">Quote branding {{ tip('The look of the quotes in Xero, from your Xero branding themes.') }}</label>
+      <select id="branding_theme" name="branding_theme"><option value="">Your Xero default</option>
+        {% for t in L.themes %}<option value="{{ t.id }}" {% if t.id == settings.branding_theme %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></div>
+    {% endif %}
+    </div>
+    </fieldset>
+    <div class="xr-acts"><button class="btn btn-primary" type="submit" title="Saves your Xero settings">Save</button>
+      <a class="btn" href="{{ url_for('xero.page') }}" title="Goes back without saving">Cancel</a></div>
+  </form>
+</div>
+</div>
+{% endblock %}

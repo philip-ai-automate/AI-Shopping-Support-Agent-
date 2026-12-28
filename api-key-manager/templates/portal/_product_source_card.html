@@ -73,7 +73,7 @@
         <div class="psc-name">{{ NAMES.get(ps.source, 'Not chosen yet') }}</div>
         <div class="psc-line">
           {% if ps.source == 'hubspot' %}<span id="pscCount">{{ _hs_n }} product{{ 's' if _hs_n != 1 }}</span> with their prices · kept up to date with HubSpot by itself{% if ps.hubspot_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.hubspot_synced_at }}">recently</span>{% endif %}
-          {% elif ps.source == 'xero' %}<span id="pscCount">{{ _xe_n }} item{{ 's' if _xe_n != 1 }}</span> with their prices · read again from Xero every 5 minutes{% if ps.xero_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.xero_synced_at }}">recently</span>{% endif %}
+          {% elif ps.source == 'xero' %}<span id="pscCount">{{ _xe_n }} item{{ 's' if _xe_n != 1 }}</span> with their prices · kept up to date with Xero by itself{% if ps.xero_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.xero_synced_at }}">recently</span>{% endif %}
           {% elif ps.source == 'bc' %}<span id="pscCount">{{ _bc_n }} item{{ 's' if _bc_n != 1 }}</span> with their prices · read again from Business Central every 5 minutes{% if ps.bc_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.bc_synced_at }}">recently</span>{% endif %}
           {% elif ps.source == 'xl' %}<span id="pscCount">{{ _xl_n }} product{{ 's' if _xl_n != 1 }}</span> with their prices{% if ps.xl_file %} from {{ ps.xl_file }}{% endif %} · {% if not (sheet_notes is defined and sheet_notes()|selectattr('prefix', 'equalto', 'xl:')|list) %}read again every 5 minutes{% else %}<b style="color:#93370D">not updating</b>{% endif %}{% if ps.xl_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.xl_synced_at }}">recently</span>{% endif %}
           {% elif ps.source == 'gs' %}<span id="pscCount">{{ _gs_n }} product{{ 's' if _gs_n != 1 }}</span> with their prices{% if ps.gs_file %} from {{ ps.gs_file }}{% endif %} · {% if not (sheet_notes is defined and sheet_notes()|selectattr('prefix', 'equalto', 'gs:')|list) %}read again every 5 minutes{% else %}<b style="color:#93370D">not updating</b>{% endif %}{% if ps.gs_synced_at %} · last read <span class="psc-ago" data-at="{{ ps.gs_synced_at }}">recently</span>{% endif %}
@@ -176,7 +176,7 @@
     {% if ps.source != 'xero' and ps.xero_connected and staff_can_open('xero.page') %}
     <div class="pch-c"><div class="pch-t">Xero</div>
       <div class="pch-d">Connected · items and prices kept up to date</div>
-      {% if staff_can_open('xero.page') %}<a class="pch-a" href="{{ url_for('xero.page', edit=1) }}#settings">Use my Xero items</a>{% endif %}</div>
+      {% if staff_can_open('xero.page') %}<a class="pch-a" href="{{ url_for('xero.page') }}#products">Use my Xero items</a>{% endif %}</div>
     {% endif %}
 
     {% if ps.source != 'list' %}

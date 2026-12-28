@@ -131,7 +131,7 @@ def gone(tenant_id: int, lines: list) -> list:
             out.append({"pid": i, "name": nm, "source": src, "words": words})
     import customer_apps
     if not customer_apps.all_apps():             # released for HubSpot first (26 Dec 2026)
-        out = [x for x in out if x["source"] in ("hubspot:", "xl:", "gs:")]     # Excel and Google Sheets: 27 Dec 2026
+        out = [x for x in out if x["source"] in ("xl:", "gs:") or x["source"].rstrip(":") in customer_apps.APPS]     # Excel and Google Sheets: 27 Dec 2026
     return sorted(out, key=lambda x: x["name"].lower())
 
 
@@ -522,12 +522,13 @@ def _one(tenant_id: int, q: dict, first_look: bool) -> int:
         cur.close(); conn.close()
     if not new or any(now - r["seen_at"] < WAIT.get(r["source"], timedelta(0)) for r in new):
         return 0
-    if any(r["source"] in ("hubspot:", "xl:", "gs:") for r in new):       # asked once more, so a customer is never told by mistake
+    if any(r["source"] in ("hubspot:", "xero:", "xl:", "gs:") for r in new):       # asked once more, so a customer is never told by mistake
         try:
             import hubspot_mirror
             import sheet_columns
             pids = [r["product_id"] for r in new]
-            asked = hubspot_mirror.ask_now(tenant_id, pids) if any(r["source"] == "hubspot:" for r in new) else sheet_columns.ask_now(tenant_id, pids)
+            srcs = {r["source"] for r in new}
+            asked = (hubspot_mirror if "hubspot:" in srcs else __import__("xero_items") if "xero:" in srcs else sheet_columns).ask_now(tenant_id, pids)
             if not asked:
                 return 0                                   # no answer now: again in a minute
         except Exception as e:

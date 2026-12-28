@@ -266,7 +266,12 @@ class xero:
             d = X._call(link, "GET", "/Contacts", params={
                 "where": f'EmailAddress!=null&&EmailAddress.ToLower()=="{X._q(email.strip().lower())}"', "includeArchived": "true"})
             recs = [cls._make(c) for c in d.get("Contacts") or []]
-        return _pick(recs, email, phones)
+        found = _pick(recs, email, phones)
+        if not found:                             # then by phone number, as for HubSpot (28 Dec 2026)
+            import xero_items
+            cid = xero_items.contact_by_phone(link, phones)
+            found = cls.by_ids(link, [cid]).get(cid) if cid else None
+        return found
 
     @classmethod
     def by_name(cls, link, company):
@@ -481,7 +486,14 @@ class bc:
 def all_apps() -> bool:
     """Released for HubSpot first (26 Dec 2026, owner). CONNECTED_APPS=all in the server settings switches on the other
     apps here, and for every other place products come from (quote_unavailable.py, quote_requests.items_for_lead)."""
-    return os.getenv("CONNECTED_APPS", "hubspot").strip().lower() == "all"
+    return os.getenv("CONNECTED_APPS", RELEASED).strip().lower() == "all"
 
 
-APPS = {"hubspot": hubspot, "xero": xero, "qbo": qbo, "sage": sage, "bc": bc} if all_apps() else {"hubspot": hubspot}
+RELEASED = "hubspot,xero"                        # Xero: 28 Dec 2026, owner
+
+
+def released(app: str) -> bool:
+    return all_apps() or app in [x.strip() for x in os.getenv("CONNECTED_APPS", RELEASED).lower().split(",")]
+
+
+APPS = {k: v for k, v in {"hubspot": hubspot, "xero": xero, "qbo": qbo, "sage": sage, "bc": bc}.items() if released(k)}

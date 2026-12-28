@@ -90,8 +90,8 @@ def images(tenant_id: int, lines: list) -> dict:
         cur.close(); conn.close()
 
 
-def table(tenant_id: int, doc: dict, data: dict) -> dict:
-    """The lines and totals of a quotation, as the pages show them."""
+def table(tenant_id: int, doc: dict, data: dict, costs: dict = None) -> dict:
+    """The lines and totals of a quotation, as the pages show them. costs: {product id: cost}, only on a page for staff."""
     pics, cur, src = images(tenant_id, data.get("lines")), doc["currency"], data.get("lines") or []
     rows = []
     for i, ln in enumerate(doc["lines"]):
@@ -111,7 +111,15 @@ def table(tenant_id: int, doc: dict, data: dict) -> dict:
     if doc.get("tax_amount"):
         tot += [(t["label"], qr.money(t["amount"], cur), "") for t in doc["taxes"]]
     tot.append(("Total", qr.money(doc["total"], cur), "x-b"))
-    return {"rows": rows, "tot": tot}
+    if costs:
+        cost = [costs.get(str(ln.get("product_id") or "")) for ln in src]
+        for row, c in zip(rows, cost):
+            row["cost"] = "–" if c is None else qr.unit_money(c, cur)
+        if doc["lines"] and None not in cost and len(cost) == len(doc["lines"]):       # never a margin with a cost missing
+            sold = sum(float(ln["amount"] or 0) for ln in doc["lines"])
+            m = sold - sum(c * float(ln.get("qty") or 0) for c, ln in zip(cost, src))
+            tot.append(("Your margin (staff only)", qr.money(m, cur) + (f", {m / sold * 100:.1f}%" if sold else ""), ""))
+    return {"rows": rows, "tot": tot, "costs": bool(costs)}
 
 
 def checked(tenant_id: int, q: dict, chk: list, source: dict) -> str:

@@ -84,6 +84,9 @@ def own_table(tenant_id: int, app: str, products: list):
     """The product list with the business's own headings: HubSpot, Excel or Google Sheets."""
     if app == "HubSpot":
         return hubspot_list(tenant_id, products)
+    if app == "Xero":
+        import xero_items
+        return xero_items.table(tenant_id, products)
     prefix = {"Excel": "xl:", "Google Sheets": "gs:"}.get(app)
     if not prefix:
         return None
@@ -94,7 +97,7 @@ def own_table(tenant_id: int, app: str, products: list):
 def view(tenant_id: int, product: dict) -> dict:
     app, ext = (str(product["source_ref"]).split(":", 1) + [""])[:2]
     name, short = APPS.get(app, ("the connected app", "the app"))
-    a, own, link, desc = attrs(product), [], "", product.get("description") or ""
+    a, own, link, desc, xero = attrs(product), [], "", product.get("description") or "", []
     if app == "hubspot":
         try:
             own, link, desc = _hubspot(tenant_id, product, ext)
@@ -107,6 +110,13 @@ def view(tenant_id: int, product: dict) -> dict:
         except Exception as e:
             print("⚠️ product_app link:", e)
         link = link or ("https://go.xero.com/" if app == "xero" else "")
+        if app == "xero":                                  # with Xero's own words (28 Dec 2026)
+            try:
+                import xero_items
+                xero, words = xero_items.product_fields(tenant_id, product)
+                desc = words if xero else desc
+            except Exception as e:
+                print("⚠️ product_app xero:", e)
         if app in ("xl", "gs"):                            # every column of the sheet (27 Dec 2026)
             try:
                 import sheet_columns
@@ -121,6 +131,7 @@ def view(tenant_id: int, product: dict) -> dict:
     if app in ("xl", "gs") and own:
         mine = {str(h).strip().lower() for h, _v, _t in own}
         fields, desc = own + ([] if mine & {"status", "product status", "item status", "state", "active"} else [fields[2]]), ""
+    fields = xero or fields
     cur = product.get("currency") or RP.currency_for(tenant_id)
     t, prices, qty = PT.of(product), [], 10
     if t:
@@ -141,5 +152,5 @@ def view(tenant_id: int, product: dict) -> dict:
            "graduated": "Each part of the quantity has the price of its own order size, exactly as you set it in " + name + ".",
            "stairstep": "One fixed price for the whole order size, exactly as you set it in " + name + "."}.get((t or {}).get("model"),
                                                                                                         "The price your AI Agent quotes from.")
-    return {"app": name, "short": short, "fields": [f for f in fields if f[1]], "desc": desc, "prices": prices, "how": how,
+    return {"app": name, "short": short, "fields": [f for f in fields if f[1]], "desc": desc, "desc_label": "Sales description" if xero else "Description", "prices": prices, "how": how,
             "link": link, "chat": chat, "tiered": bool(t)}
