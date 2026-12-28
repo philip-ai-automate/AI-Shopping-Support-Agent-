@@ -30,7 +30,7 @@
     <p class="muted">Your connected Shopify store: products, chat box, business buyers and the orders PhiXtra made from your quotations.</p>
   </div>
 </div>
-
+{% set v = conn_view("shopify") if conn_view is defined else None %}{% include "portal/_conn_status_top.html" %}
 {% set can_sync = 'ecom.shopify_store_sync' in granted_features and staff_can_open('portal.shopify_store_read_again') %}
 
 <div class="ss-card">

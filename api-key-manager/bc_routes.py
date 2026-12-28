@@ -77,6 +77,9 @@ def page():
     customer, tenant_id, err = _guard()
     if err:
         return err
+    if request.args.get("status"):                      # its status page (28 Dec 2026, conn_status.py)
+        import conn_status
+        return conn_status.page(customer, tenant_id, "bc")
     link = B.link_for(tenant_id)
     if link and link["status"] == "disconnected":
         link = None

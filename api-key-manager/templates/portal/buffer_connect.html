@@ -177,6 +177,7 @@
           {% if account.status == 'needs_attention' %}<span class="bf-pill w">Needs attention</span>{% else %}<span class="bf-pill g">Working</span>{% endif %}</dd>
       </dl>
       <div class="bf-row">
+        <a class="btn btn-sm" href="{{ url_for('buffer.connect', status=1) }}" title="See if your posts can go out, when Buffer was last checked, and any errors">Buffer status</a>
         {% if can_manage %}
         <form method="POST" action="{{ url_for('buffer.refresh') }}"><button type="submit" class="btn btn-sm">Check connection now</button></form>
         <button type="button" class="btn btn-sm" id="bf-replace-btn" aria-expanded="{{ 'true' if (key_error or account.status == 'needs_attention') else 'false' }}" aria-controls="bf-replace">Replace key</button>

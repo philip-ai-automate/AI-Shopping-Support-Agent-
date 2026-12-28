@@ -3144,10 +3144,37 @@ def _w_visitor(row: dict, req) -> dict | None:
             "shopify_signed": True, "shopify_location_id": location or None}
 
 
+_W_LAST_SEEN: dict = {}
+
+
+def _w_seen_now(tenant_id: int) -> None:
+    """The portal's conn_checks row for this chat box (api-key-manager/conn_status.py)."""
+    now = _w_time.time()
+    if now - _W_LAST_SEEN.get(tenant_id, 0) < 600:
+        return
+    _W_LAST_SEEN[tenant_id] = now
+    conn = get_db_connection()
+    if not conn:
+        return
+    try:
+        cur = conn.cursor()
+        cur.execute("""INSERT INTO conn_checks (tenant_id, kind, ref, ok_at, checked_at) VALUES (%s, 'chatbox', '', NOW(), NOW())
+                       ON CONFLICT (tenant_id, kind, ref) DO UPDATE SET ok_at=NOW(), checked_at=NOW(), error=NULL,
+                             reconnect=FALSE, errors='[]'::jsonb""", (tenant_id,))
+        conn.commit(); cur.close()
+    except Exception as e:
+        print("⚠️ _w_seen_now:", e)
+    finally:
+        conn.close()
+
+
 def _w_mark_seen(tenant_id: int) -> None:
     """The chat box just loaded on the business's own website: tick "Add the
     chat box" in its set-up steps (2026-10-18). PhiXtra never visits the
-    website for this; the visitor's browser tells us. Once per tenant."""
+    website for this; the visitor's browser tells us. Once per tenant.
+    Website chat box status (28 Dec 2026) also needs the last time: written at
+    most every 10 minutes per business."""
+    _w_seen_now(tenant_id)
     if tenant_id in _W_SEEN:
         return
     conn = get_db_connection()

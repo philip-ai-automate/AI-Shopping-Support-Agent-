@@ -453,8 +453,10 @@ def start_sync(tenant_id: int) -> bool:
                           error="Business Central items are switched off in your Business Central settings.")
         except BCError as e:
             _sync_set(tenant_id, stage="error", finished_at=_now_iso(), error=str(e))
+            _read_problem(tenant_id, e)
         except Exception as e:
             print(f"⚠️ bc sync {tenant_id}:", e)
+            _read_problem(tenant_id, e)
             _sync_set(tenant_id, stage="error", finished_at=_now_iso(),
                       error="Something went wrong while syncing. Please try again; if it happens again, tell PhiXtra support.")
     threading.Thread(target=run, daemon=True).start()
@@ -906,6 +908,16 @@ def _follow_once():
             print(f"⚠️ bc follow {r['id']}:", e)
 
 
+def _read_problem(tenant_id: int, e: Exception):
+    """A read that failed, kept for Business Central sync status (28 Dec 2026): the last five."""
+    try:
+        text = str(e) if isinstance(e, BCError) else "PhiXtra couldn’t read your Business Central items."
+        old = ((link_for(tenant_id) or {}).get("settings") or {}).get("read_errors") or []
+        save_settings(tenant_id, {"read_errors": (old + [{"at": _now_iso(), "text": text[:300]}])[-5:]})
+    except Exception as x:
+        print(f"⚠️ bc read problem {tenant_id}:", x)
+
+
 def _items_once():
     conn, cur = _db()
     try:
@@ -922,6 +934,7 @@ def _items_once():
             sync_items(tid)
         except Exception as e:
             print(f"⚠️ bc products {tid}:", e)
+            _read_problem(tid, e)
 
 
 def _loop():

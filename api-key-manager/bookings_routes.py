@@ -95,6 +95,9 @@ def page():
     if r:
         return r
     tenant_id = int(customer["tenant_id"])
+    if request.args.get("status"):                      # its status page (28 Dec 2026, conn_status.py)
+        import conn_status
+        return conn_status.page(customer, tenant_id, "bookings")
     bc = connection_for(tenant_id)
     if bc and bc["status"] == "disconnected":
         bc = None

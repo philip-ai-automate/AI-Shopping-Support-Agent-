@@ -50,6 +50,7 @@
   <div class="si-title">Channels › Website</div>
   <div class="si-sub">Your AI Sales Agent answers every visitor on your website, day and night, and moves each enquiry towards an order. Choose your website, then follow the steps.</div>
 </div>
+{% if seen or (shopify and shopify.seen_minutes_ago is not none) %}<div style="margin:0 0 14px"><a class="cb-btn line" href="{{ url_for('portal.settings_chatbox', status=1) }}" title="See when a visitor last loaded your chat box, and any errors">Chat box status</a></div>{% endif %}
 
 {% if ai_off %}
 <div class="cb-note soon" role="status">

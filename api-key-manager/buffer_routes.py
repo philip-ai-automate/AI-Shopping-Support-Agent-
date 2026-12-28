@@ -93,6 +93,9 @@ def connect():
     r, customer = _gate("channels.connect_buffer_view", "Buffer")
     if r:
         return r
+    if request.args.get("status"):                      # its status page (28 Dec 2026, conn_status.py)
+        import conn_status
+        return conn_status.page(customer, int(customer["tenant_id"]), "buffer")
     owner = _owner(customer)
     ba.refresh_channels_if_stale(owner)
     account = ba.get_account(owner)

@@ -159,6 +159,9 @@ def page():
     if r:
         return r
     tenant_id = int(customer["tenant_id"])
+    if request.args.get("status"):                      # its status page (28 Dec 2026, conn_status.py)
+        import conn_status
+        return conn_status.page(customer, tenant_id, "outlook")
     me_key = _current_actor(customer)["key"]
     mine = _my_mailbox(tenant_id, me_key)
     if mine and mine["status"] == "disconnected":

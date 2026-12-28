@@ -32,6 +32,11 @@ def create_app():
     # Excel sheet / Google Sheet needs reconnecting (27 Dec 2026): Dashboard, bar on the other pages
     import sheet_notices as _sheet_notices
     _sheet_notices.register(flask_app, _wa_health.logged_in_tenant)
+    # One connection status design for every connection, and every problem on the Dashboard (28 Dec 2026)
+    import conn_status as _conn_status
+    _conn_status.register(flask_app, _wa_health.logged_in_tenant)
+    flask_app.register_blueprint(_conn_status.conn_status_bp)
+    _conn_status.start()
     # Page templates go live as soon as the file is saved, no restart (16 Nov 2026).
     flask_app.config["TEMPLATES_AUTO_RELOAD"] = True
     flask_app.jinja_env.auto_reload = True

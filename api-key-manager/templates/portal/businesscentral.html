@@ -125,6 +125,7 @@
   {% if needs_consent %}<div class="hs-note warn">Your Microsoft admin needs to approve PhiXtra once. Send them this link: <a href="{{ consent_url }}" target="_blank" rel="noopener">Approve PhiXtra for Business Central</a></div>{% endif %}
   {% if problem %}<div class="hs-note warn">{{ problem }}</div>{% endif %}
   <div class="hs-acts">
+    {% if settings.products_from == 'bc' %}<a class="btn" href="{{ url_for('bc.page', status=1) }}" title="See when PhiXtra last checked Business Central, and any errors">Sync status</a>{% endif %}
     {% if configured and link.status != 'active' %}<a class="btn btn-primary" href="{{ url_for('bc.connect') }}">Connect Business Central again</a>{% endif %}
     {% if link.status == 'active' and settings.setup_done and not request.args.get('edit') %}<a class="btn" href="{{ url_for('bc.page', edit=1) }}#settings">Business Central settings</a>{% endif %}
     {% if open_url %}<a class="btn" href="{{ open_url }}" target="_blank" rel="noopener" title="Opens your Business Central company in a new tab">Open Business Central</a>{% endif %}

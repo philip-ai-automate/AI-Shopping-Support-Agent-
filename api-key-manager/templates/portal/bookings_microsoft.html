@@ -102,6 +102,7 @@
       {% endif %}
     {% endif %}
     {% if bc %}
+    {% if bc.status != 'choose' %}<a href="{{ url_for('bookings.page', status=1) }}" class="btn" title="See when PhiXtra last looked for demos, and any errors">Bookings status</a>{% endif %}
     <form method="POST" action="{{ url_for('bookings.disconnect') }}" onsubmit="return confirm('Disconnect Bookings? PhiXtra stops reading it. Demos already on leads stay there.');">
       <button type="submit" class="btn btn-danger">Disconnect</button>
     </form>

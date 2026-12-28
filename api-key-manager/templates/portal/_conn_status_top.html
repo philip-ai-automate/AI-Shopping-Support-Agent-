@@ -1,0 +1,2 @@
+{# The status on top of a page that keeps everything it had. v from conn_view(kind), or from an admin route. #}
+{% if v %}{% include "portal/_conn_status_css.html" %}<div class="hy-top">{% include "portal/_conn_status.html" %}</div>{% endif %}

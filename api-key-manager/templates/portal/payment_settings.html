@@ -78,7 +78,7 @@
       Add your bank account for customers who pay by transfer.</p>
   </div>
 </div>
-
+{% set v = conn_view("payments") if conn_view is defined else None %}{% include "portal/_conn_status_top.html" %}
 <!-- ═══════════════════════════════════════════════
      PAYSTACK
 ════════════════════════════════════════════════ -->

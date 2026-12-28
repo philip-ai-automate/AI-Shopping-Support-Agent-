@@ -106,6 +106,7 @@
   <div class="hs-acts">
     {% if configured and link.status != 'active' %}<a class="btn btn-primary" href="{{ url_for('gsheets.connect') }}">Connect Google Sheets again</a>{% endif %}
     {% if link.status == 'active' and settings.setup_done and not request.args.get('edit') %}<a class="btn" href="{{ url_for('gsheets.page', edit=1) }}#settings" title="Tab, columns and whether your products come from this sheet">Sheet settings</a>{% endif %}
+    {% if settings.setup_done and settings.products_from == 'gsheets' %}<a class="btn" href="{{ url_for('gsheets.page', status=1) }}" title="See when PhiXtra last checked your sheet, and any errors">Sync status</a>{% endif %}
     {% if settings.web_url %}<a class="btn" href="{{ settings.web_url }}" target="_blank" rel="noopener" title="Opens the sheet in Google Sheets in a new tab">Open in Google Sheets</a>{% endif %}
     {% if link.status == 'active' %}<a class="btn" href="{{ url_for('gsheets.page', change=1) }}" title="Pick another sheet. Its columns are set up again.">Change sheet</a>{% endif %}
     <form method="post" action="{{ url_for('gsheets.disconnect') }}"

@@ -327,6 +327,12 @@ def _save_fb_page_connection(tenant_id: int, page_id: str, page_name: str,
         """, (tenant_id, page_id, page_name, page_access_token, fb_user_id or None, subscribed))
         conn.commit()
         cur.close(); conn.close()
+        if subscribed:                                      # connected again: Messenger status forgets the old problem
+            try:
+                import conn_status
+                conn_status.save_check(tenant_id, "messenger", page_id)
+            except Exception as e:
+                print("⚠️ messenger status:", e)
         # The AI Agent needs the business's AI key to answer on Messenger
         # (7 Dec 2026); a Messenger-only business gets one, as email does.
         try:
@@ -366,6 +372,9 @@ def messenger_connect():
     tenant_id = int(customer["tenant_id"])
     meta_app_id = os.getenv("META_APP_ID", "")
     import messenger_settings as _ms
+    if request.args.get("status"):                      # its status page (28 Dec 2026, conn_status.py)
+        import conn_status
+        return conn_status.page(customer, tenant_id, "messenger")
     pages = _get_fb_pages(tenant_id)
     ask_page, ask_team = None, []
     _ask = session.get("fb_ask_team")

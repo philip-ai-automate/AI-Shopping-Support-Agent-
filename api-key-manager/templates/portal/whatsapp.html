@@ -160,6 +160,7 @@
   <div style="display:flex;gap:10px;flex-wrap:wrap">
     <a href="{{ url_for('portal.whatsapp_history_import') }}" class="btn" style="border:1px solid var(--line)">🗂️ Import Chat History</a>
     {% if connections %}
+    <a href="{{ url_for('portal.whatsapp_connect', status=1) }}" class="btn" style="border:1px solid var(--line)" title="See if your WhatsApp is working, when it was last checked with Meta, and any errors">WhatsApp status</a>
     <a href="{{ url_for('portal.my_inbox') }}" class="btn btn-primary">Open Inbox</a>
     {% endif %}
   </div>

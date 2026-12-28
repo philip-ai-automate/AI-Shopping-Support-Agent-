@@ -77,7 +77,7 @@
     <p class="muted" style="margin:2px 0 0">A full backup of the server runs every night at {{ uk(v.next, '%H:%M') }} (UK). {{ v.snaps|length }} backups kept ({{ v.keep }}). Only the owner can test or restore.</p>
   </div>
 </div>
-
+{% if cs %}{% with v = cs %}{% include "portal/_conn_status_top.html" %}{% endwith %}{% endif %}
 <div class="bk-cards">
   <div class="bk-card"><small>Last backup</small>
     {% if v.last_ok is none %}<b class="bk-bad">None yet</b>

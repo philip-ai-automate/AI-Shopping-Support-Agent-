@@ -43,6 +43,7 @@
   </div>
   {% endif %}
   <div class="hs-acts">
+    {% if used %}<a class="btn" href="{{ url_for(x.bp ~ '.page', status=1) }}" title="See when PhiXtra last checked your sheet, and any errors">Sync status</a>{% endif %}
     {% if configured and ended %}<a class="btn btn-primary" href="{{ url_for(x.bp ~ '.connect') }}" title="Opens the sign-in page. Your file is remembered.">Reconnect {{ x.app }}</a>{% endif %}
     {% if not ended and settings.setup_done and not edit %}<a class="btn" href="{{ url_for(x.bp ~ '.page', edit=1) }}#settings" title="Which sheet, and whether your products come from this sheet">{{ x.settings }}</a>{% endif %}
     {% if settings.web_url %}<a class="btn" href="{{ settings.web_url }}" target="_blank" rel="noopener" title="{{ x.open_tip }}">{{ x.open }}</a>{% endif %}

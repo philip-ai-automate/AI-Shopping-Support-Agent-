@@ -115,7 +115,8 @@
 
 {% if pages %}
 <div class="card" style="margin-bottom:20px">
-  <div style="font-weight:700;margin-bottom:4px">Connected Pages</div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:4px"><div style="font-weight:700">Connected Pages</div>
+    <a class="btn btn-sm" href="{{ url_for('facebook.messenger_connect', status=1) }}" title="See if your Messenger enquiries are arriving, when it was last checked, and any errors">Messenger status</a></div>
   <div class="muted" style="font-size:13px;margin-bottom:14px;line-height:1.5">New Messenger enquiries arrive in your Inbox.{% if plan_ai_on %} Choose who replies first on each Page.{% endif %}</div>
   {% set _can_edit = staff_can_open('facebook.messenger_page_settings') %}
   {% for p in pages %}

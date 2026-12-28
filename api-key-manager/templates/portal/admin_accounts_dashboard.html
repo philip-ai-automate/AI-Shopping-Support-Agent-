@@ -129,6 +129,9 @@
       {% if d.wa %}<a class="ad-act red" href="{{ url_for('portal_admin.am_accounts', view='wa') }}">
         <span class="l">WhatsApp problem</span><span class="n">{{ d.wa }}</span>
         <span class="s">Banned, locked, disconnected or warned by Meta · open list →</span></a>{% endif %}
+      {% if backup %}<a class="ad-act red" href="{{ url_for('portal_admin.backups') }}">
+        <span class="l">Backup problem</span><span class="n">1</span>
+        <span class="s">{{ backup.title }} · open →</span></a>{% endif %}
       <a class="ad-act {{ 'ok' if not d.replies else 'red' }}" href="{{ url_for('portal_admin.am_inbox', show='reply') }}">
         <span class="l">Replies waiting</span><span class="n">{{ d.replies }}</span>
         <span class="s">{% if d.replies %}Answer in Inbox →{% else %}All caught up{% endif %}</span></a>

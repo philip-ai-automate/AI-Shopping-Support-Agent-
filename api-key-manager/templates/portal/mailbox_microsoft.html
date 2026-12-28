@@ -118,6 +118,7 @@
       {% endif %}
     {% endif %}
     {% if mine %}
+    <a href="{{ url_for('mailbox.page', status=1) }}" class="btn" title="See when PhiXtra last looked for replies, and any errors">Mailbox status</a>
     <form method="POST" action="{{ url_for('mailbox.disconnect_mine') }}" onsubmit="return confirm('Disconnect your mailbox? PhiXtra stops reading it. Replies already on leads stay there.');">
       <button type="submit" class="btn btn-danger">Disconnect</button>
     </form>

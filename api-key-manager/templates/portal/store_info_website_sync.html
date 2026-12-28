@@ -8,7 +8,7 @@
   <div class="si-title">🔄 Sync Website</div>
   <div class="si-sub">The pages your AI has learned from your website.</div>
 </div>
-
+{% set v = conn_view("website") if conn_view is defined else None %}{% include "portal/_conn_status_top.html" %}
 {% if not source %}
 <div class="ws-card">
   No website connected yet. <a href="{{ url_for('portal.store_info_website_connect') }}">Connect your website</a> so your AI can learn from it.

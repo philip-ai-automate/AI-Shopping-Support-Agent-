@@ -1,0 +1,19 @@
+{% extends "portal/base.html" %}
+{% block title %}{{ v.h1 }} — PhiXtra Portal{% endblock %}
+{# Mock-up 9wGtUbJNk7XxjiddC47SDW, approved by the owner 28 Dec 2026. conn_status.page. #}
+{% block head %}{% include "portal/_conn_status_css.html" %}{% endblock %}
+{% block content %}
+<div class="hy-page"><a class="hy-back" href="{{ url_for(v.page) }}">← {{ v.back }}</a>
+<h1>{{ v.h1 }}</h1>
+<div id="hyPanel" data-part="{{ url_for(v.page, status=1, part=1) }}">{% include "portal/_conn_status.html" %}</div>
+</div>
+<script>
+(function(){
+  var box=document.getElementById('hyPanel'), sending=false;
+  box.addEventListener('submit',function(){sending=true;});
+  function refresh(){if(sending||document.hidden)return Promise.resolve();
+    return fetch(box.dataset.part,{credentials:'same-origin'}).then(function(r){return r.ok&&!r.redirected?r.text():null;}).then(function(h){if(h&&h.indexOf('class="hy"')>0&&!sending)box.innerHTML=h;}).catch(function(){});}
+  (function next(){setTimeout(function(){refresh().then(next);},box.querySelector('[data-busy="1"]')?2500:15000);})();
+})();
+</script>
+{% endblock %}

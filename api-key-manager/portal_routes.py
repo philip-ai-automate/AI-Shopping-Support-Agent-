@@ -7794,6 +7794,9 @@ def settings_chatbox():
     if r2: return r2
     r3 = _require_team_permission("store.info")
     if r3: return r3
+    if request.args.get("status"):                      # its status page (28 Dec 2026, conn_status.py)
+        import conn_status
+        return conn_status.page(customer, tenant_id, "chatbox")
     conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     cur.execute("SELECT name, domain, website_platform, chatbox_seen_at FROM tenants WHERE id=%s", (tenant_id,))
     t = cur.fetchone() or {}
@@ -7987,6 +7990,11 @@ def setup_check_chatbox():
         conn = get_db_connection(); cur = conn.cursor()
         cur.execute("UPDATE tenants SET chatbox_seen_at = COALESCE(chatbox_seen_at, NOW()) WHERE id=%s", (tenant_id,))
         conn.commit(); cur.close(); conn.close()
+        try:                                               # its status page counts from here (28 Dec 2026)
+            import conn_status
+            conn_status.save_check(tenant_id, "chatbox")
+        except Exception as e:
+            print("⚠️ chat box status:", e)
         insert_audit_log(action="chatbox_found_on_site", tenant_id=tenant_id, details={"domain": row[0]})
     flash(msg, "success" if found else "warning")
     if request.form.get("back") == "chatbox":
@@ -17426,6 +17434,9 @@ def whatsapp_connect():
     tenant_id = int(customer["tenant_id"])
     r2 = _require_plan_sub_feature(customer, "wa.connect_view", "WhatsApp Connect")
     if r2: return r2
+    if request.args.get("status"):                      # its status page (28 Dec 2026, conn_status.py)
+        import conn_status
+        return conn_status.page(customer, tenant_id, "whatsapp")
     connections = _get_wa_connections_all(tenant_id)
     connection  = connections[0] if connections else None  # primary (for backward-compat)
     templates   = _get_wa_templates(tenant_id)

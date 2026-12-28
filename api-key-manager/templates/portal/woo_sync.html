@@ -116,7 +116,7 @@
     Read-only view of the products your WooCommerce store sends through the PhiXtra AI Sales Agent plugin.
   </div>
 </div>
-
+{% set v = conn_view("woo") if conn_view is defined else None %}{% include "portal/_conn_status_top.html" %}
 {# ── Info banner ── #}
 <div class="ws-info-banner">
   <span style="font-size:16px">ℹ️</span>

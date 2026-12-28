@@ -368,7 +368,8 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
 </div>
 
 {# Notifications (27 Dec 2026, mock-up 6Cv8UCiw46CUCxm8w3g82C): what needs the business. sheet_notices.py. #}
-{% set _notes = sheet_notes() if sheet_notes is defined else [] %}
+{# Every connection's problems too (28 Dec 2026): conn_status.notes. #}
+{% set _notes = conn_notes() if conn_notes is defined else [] %}
 {% if _notes %}
 <style>
 .ntf{background:#fff;border:1px solid #E4E7EC;border-radius:14px;margin-bottom:18px}
@@ -377,7 +378,7 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
 .ntf .n{background:#F2F4F7;color:#344054;border-radius:99px;font-size:12.5px;font-weight:700;padding:2px 9px}
 .ntf .r{display:grid;grid-template-columns:82px minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 20px}
 .ntf .r+.r{border-top:1px solid #F2F4F7}
-.ntf .sv{font-size:13px;font-weight:700;border-radius:99px;padding:3px 0;text-align:center;background:#FEF0C7;color:#7A2E0E}
+.ntf .sv{font-size:13px;font-weight:700;border-radius:99px;padding:3px 0;text-align:center;background:#FEF0C7;color:#7A2E0E}.ntf .sv.c{background:#FEE4E2;color:#912018}
 .ntf .r b{color:#0B1D40}.ntf .r p{margin:3px 0 0;font-size:14px;line-height:1.5;color:#475467}
 .ntf .tp{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #CBD5E1;color:#64748B;font-size:10px;font-weight:700;cursor:help}
 .ntf .tp span{display:none;position:absolute;z-index:40;top:21px;left:-40px;width:230px;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px}
@@ -386,14 +387,14 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
 </style>
 <section class="ntf" id="notifications" aria-labelledby="ntfH">
   <header><h2 id="ntfH">Notifications</h2><i class="tp" style="font-style:normal" tabindex="0" aria-label="What needs you. Each one goes away by itself once it is fixed.">i<span role="tooltip">What needs you. Each one goes away by itself once it is fixed.</span></i><span class="n">{{ _notes|length }}</span></header>
-  {% for n in _notes %}<div class="r"><span class="sv">{{ n.level }}</span><div><b>{{ n.title }}</b><p>{{ n.text }}</p></div>
-    {% if staff_can_open(n.page) %}<a class="btn btn-primary btn-sm" href="{{ url_for(n.page) }}" title="{{ n.tip }}">{{ n.button }}</a>{% endif %}</div>{% endfor %}
+  {% for n in _notes %}<div class="r"><span class="sv{{ ' c' if n.level == 'Critical' }}">{{ n.level }}</span><div><b>{{ n.title }}</b><p>{{ n.text }}</p></div>
+    {% if staff_can_open(n.page) %}<a class="btn btn-primary btn-sm" href="{{ url_for(n.page, **n.args) }}" title="{{ n.tip }}">{{ n.button }}</a>{% endif %}</div>{% endfor %}
 </section>
 {% endif %}
 
 {# Your WhatsApp (24 Nov 2026): today's WhatsApp health, always shown once a number is connected and checked. #}
 {% set _whd = wa_health_ui() if wa_health_ui is defined else None %}
-{% if _whd %}
+{% if _whd and (_whd.state == 'green' or not (_notes|selectattr('page', 'equalto', 'portal.whatsapp_connect')|list)) %}{# a problem is in Notifications above #}
 {% set _whc = {'red': ('#FECDCA', '#B42318'), 'yellow': ('#FEDF89', '#B54708')}.get(_whd.state, ('#A6F4C5', '#067647')) %}
 <div style="background:#fff;border:1px solid {{ _whc[0] }};border-radius:14px;padding:16px 18px;margin-bottom:18px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between">
   <div style="display:flex;flex-direction:column;gap:3px;min-width:0">
@@ -421,7 +422,7 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
 {% endif %}
 
 {# Email stopped working (Custom Dashboards Phase 2, 6 Dec 2026, board 5): the same red banner as WhatsApp. #}
-{% if home_dash and dash_email.state == 'fix' %}
+{% if home_dash and dash_email.state == 'fix' and not (_notes|selectattr('page', 'equalto', 'email_channel.page')|list) %}{# in Notifications above #}
 <div style="background:#fff;border:1px solid #FECDCA;border-radius:14px;padding:16px 18px;margin-bottom:18px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between">
   <div style="display:flex;flex-direction:column;gap:3px;min-width:0">
     <div style="font-size:12px;font-weight:700;color:#475467;text-transform:uppercase;letter-spacing:.04em">Your Email{% if dash_email.address %} · {{ dash_email.address }}{% endif %}</div>

@@ -6340,7 +6340,25 @@ def wa_diagnostics():
 
         tenants.append(d)
 
-    return render_template("portal/admin_wa_diagnostics.html", tenants=tenants)
+    import conn_status                                  # the status on top (28 Dec 2026)
+    try:
+        cs = conn_status.admin_whatsapp(tenants)
+    except Exception as e:
+        print("⚠️ diagnostics status:", e)
+        cs = None
+    return render_template("portal/admin_wa_diagnostics.html", tenants=tenants, cs=cs)
+
+
+@portal_admin_bp.route("/wa-diagnostics/check", methods=["POST"])
+def wa_diagnostics_check():
+    """Check all now: asks Meta about every connected number (reads only), in the background."""
+    r = _require_admin("wa_diagnostics", "view")
+    if r: return r
+    import threading
+    import wa_health
+    threading.Thread(target=wa_health.check_all, kwargs={"why": "check from Admin"}, daemon=True).start()
+    flash("Asking Meta about every number. Refresh this page in a minute.", "success")
+    return redirect(url_for("portal_admin.wa_diagnostics"))
 
 
 # ── WhatsApp Templates (13 Nov 2026) ─────────────────────────────────────────
@@ -6570,7 +6588,14 @@ def backups():
     r = _require_owner()
     if r: return r
     import backups_status as bs
-    return render_template("portal/admin_backups.html", v=bs.view(),
+    import conn_status                                  # the status on top (28 Dec 2026)
+    v = bs.view()
+    try:
+        cs = conn_status.admin_backups(v)
+    except Exception as e:
+        print("⚠️ backups status:", e)
+        cs = None
+    return render_template("portal/admin_backups.html", v=v, cs=cs,
                            disks=bs.disk_view(), disk_limit=bs.DISK_LIMIT,
                            st=bs.jobs_state(), sites=bs.sites(), mailboxes=bs.mailboxes())
 

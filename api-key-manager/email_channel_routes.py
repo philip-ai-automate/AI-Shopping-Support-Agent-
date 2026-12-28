@@ -57,6 +57,9 @@ def page():
     customer, tenant_id, r = _guard(VIEW)
     if r:
         return r
+    if request.args.get("status"):                      # its status page (28 Dec 2026, conn_status.py)
+        import conn_status
+        return conn_status.page(customer, tenant_id, "email")
     ch = E.get_channel(tenant_id)
     if ch and ch["status"] == "disconnected":
         ch = None

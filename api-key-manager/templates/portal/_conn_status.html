@@ -1,0 +1,26 @@
+{# One connection's status. v = conn_status.view(...). The same design as HubSpot sync status. #}
+<div class="hy" style="--a:{{ v.colour }};--dot:{{ v.dot }};--t:{{ v.tile }};--tint:{{ v.tint }};--ink:{{ v.ink }}" data-state="{{ v.state }}" data-busy="{{ '1' if v.busy else '' }}">
+<section class="hy-hero"><div><span class="hy-chip">{{ v.label }}</span><h2>{{ v.title }}</h2><p{% if not v.button %} style="margin-bottom:0"{% endif %}>{{ v.text }}</p>
+  {% set b = v.button %}{% if b and (not b.need or staff_can(b.need)) %}
+  {% if b.clip %}<button class="hy-go" type="button" title="{{ b.tip }}" data-copy="{{ b.clip }}" onclick="var b=this;navigator.clipboard.writeText(b.dataset.copy).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='{{ b.label }}'},2000)})">{{ b.label }}</button>
+  {% elif b.post %}<form method="post" action="{{ b.url }}" onsubmit="var b=this.querySelector('button');setTimeout(function(){b.disabled=true;b.textContent='One moment…'},0)"><input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+    {% for k, x in b.fields.items() %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}<button class="hy-go" type="submit" title="{{ b.tip }}"{% if v.busy %} disabled{% endif %}>{{ 'Syncing…' if v.busy else b.label }}</button></form>
+  {% else %}<a class="hy-go" href="{{ b.url }}" title="{{ b.tip }}">{{ b.label }}</a>{% endif %}{% endif %}</div>
+  <div class="hy-link" role="img" aria-label="{{ v.name }} and {{ v.right }}: {{ v.label }}"><div class="hy-node{{ ' wd' if v.mark|length > 2 }}"><i>{{ v.mark }}</i>{{ v.name }}</div>
+  <div class="hy-wire"><svg viewBox="0 0 200 84" aria-hidden="true">
+  {% if v.state in ('ok', 'first') %}<line x1="8" y1="42" x2="192" y2="42" stroke="#fff" stroke-width="5" class="hy-flow"/>
+  {% elif v.state == 'late' %}<line x1="8" y1="42" x2="192" y2="42" stroke="#fff" stroke-width="5" stroke-dasharray="3 13" stroke-linecap="round" opacity=".6"/><circle cx="100" cy="42" r="21" fill="#fff"/><path d="M100 31v12l8 5" fill="none" stroke="#9A4B00" stroke-width="4" stroke-linecap="round"/>
+  {% elif v.state == 'old' %}<line x1="8" y1="42" x2="192" y2="42" stroke="#fff" stroke-width="5" opacity=".35"/><circle cx="100" cy="42" r="21" fill="#fff"/><path d="M100 31v13" stroke="#A3202B" stroke-width="5" stroke-linecap="round"/><circle cx="100" cy="53" r="3" fill="#A3202B"/>
+  {% else %}<path d="M8 42h62M130 42h62" stroke="#fff" stroke-width="5" opacity=".5" stroke-linecap="round"/><path d="M88 30l24 24M112 30 88 54" stroke="#FF9C82" stroke-width="6" stroke-linecap="round"/>{% endif %}
+  </svg></div><div class="hy-node px"><i>{{ 'PX' if v.right == 'PhiXtra' else '✓' }}</i>{{ v.right }}</div></div></section>
+<div class="hy-row"><section class="hy-card"><p class="hy-lab">{{ v.lab }}</p><p class="hy-big">{{ v.ago }}</p>
+  <div class="hy-scale">{% for i in range(3) %}<div class="{{ 'on' if v.part == i }}"></div>{% endfor %}{% if v.pin is not none %}<span class="hy-pin" style="left:{{ v.pin }}%"></span>{% endif %}</div>
+  <div class="hy-keys">{% for k in v["keys"] %}<div><b>{{ k.b }}</b><span>{{ k.t }}</span></div>{% endfor %}</div></section>
+<section class="hy-card hy-count cs"><svg viewBox="0 -8 120 78" width="120" height="70" aria-hidden="true"><path d="M34 6 60 0v34L34 41 8 34V0z" fill="var(--t)"/><path d="M8 0l26 7v34L8 34z" fill="var(--t)" opacity=".8"/><path d="M8 0 34 7 60 0 34-7z" fill="var(--t)" opacity=".45"/><path d="M86 34l26-7v34l-26 7-26-7V27z" fill="#0B1D40"/><path d="M60 27l26 7v34l-26-7z" fill="#071429"/><path d="M60 27l26 7 26-7-26-7z" fill="#38507F"/></svg><div><p class="hy-big">{{ '{:,}'.format(v.count) if v.count is number else v.count }}</p><p class="hy-lab">{{ v.count_word }}</p></div></section></div>
+{% if v.table %}<section class="hy-card" style="margin-top:18px"><h3>{{ v.table.title }}<i class="hy-tip" style="font-style:normal" tabindex="0" aria-label="{{ v.table.tip }}">?<span role="tooltip">{{ v.table.tip }}</span></i></h3>
+  <table class="hy-tb"><thead><tr>{% for c, t in v.table.cols %}<th scope="col" title="{{ t }}">{{ c }}</th>{% endfor %}</tr></thead><tbody>
+  {% for r in v.table.rows %}<tr>{% for c in r %}<td data-h="{{ v.table.cols[loop.index0][0] }}">{% if c.pill %}<span class="hy-pill{{ '' if c.ok else ' no' }}">{{ c.pill }}</span>{% elif c.b %}<b>{{ c.b }}</b>{% if c.s %}<small>{{ c.s }}</small>{% endif %}{% else %}{{ c.t or '—' }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></section>{% endif %}
+<section class="hy-card" style="margin-top:18px"><h3>Errors</h3>
+  {% if v.errors %}<ul class="hy-err">{% for e in v.errors %}<li><time>{{ e.at }}</time><b>{{ e.text }}</b></li>{% endfor %}</ul>
+  {% else %}<p class="hy-none"><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#E3EBFF"/><path d="M12 21l6 6 11-13" fill="none" stroke="#1746C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>No errors.</p>{% endif %}</section>
+</div>

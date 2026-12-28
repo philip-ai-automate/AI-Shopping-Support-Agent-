@@ -36,7 +36,8 @@
 {# Connected emails (8 Dec 2026, mock-up board 9): one per person; each person sees only their own emails. #}
 {% if all_channels %}
 <div class="em-card" style="margin-bottom:16px">
-  <div class="em-h" title="Every email connected for your business. Each one is used by the person who connected it.">Connected emails</div>
+  <div class="em-head"><div class="em-h" title="Every email connected for your business. Each one is used by the person who connected it.">Connected emails</div>
+  <a class="em-btn line" href="{{ url_for('email_channel.page', status=1) }}" title="See when PhiXtra last looked for new emails, and any errors">Email status</a></div>
   <table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:8px">
     <thead><tr>
       <th scope="col" style="text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)">Email</th>

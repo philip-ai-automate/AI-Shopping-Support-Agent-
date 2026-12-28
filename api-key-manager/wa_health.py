@@ -255,6 +255,15 @@ def sentence(row: dict) -> str:
     return s
 
 
+def _asked(n: dict, error=None):
+    """WhatsApp status (28 Dec 2026): when Meta last answered, kept when a later check fails."""
+    try:
+        import conn_status
+        conn_status.save_check(n["tenant_id"], "whatsapp", n["phone_number_id"], error)
+    except Exception as e:
+        print("⚠️ wa_health asked:", e)
+
+
 def check_and_save(n: dict, why: str = "daily check") -> dict | None:
     ensure_tables()
     res = check(n)
@@ -268,6 +277,7 @@ def check_and_save(n: dict, why: str = "daily check") -> dict | None:
                            DO UPDATE SET checked_at=NOW(), check_error=EXCLUDED.check_error""",
                         (n["phone_number_id"], n["tenant_id"], n["display_phone_number"], res["error"]))
             conn.commit()
+            _asked(n, res["error"])
             print(f"⚠️ wa_health {n['tenant_id']} {n['phone_number_id']}: could not ask Meta: {res['error']}")
             return None
         kind = res["kind"]
@@ -303,6 +313,7 @@ def check_and_save(n: dict, why: str = "daily check") -> dict | None:
         conn.commit()
     finally:
         cur.close(); conn.close()
+    _asked(n)
     if changed:
         old_state = prev["state"] if prev else "unknown"
         print(f"🩺 wa_health {n['tenant_id']} {n['display_phone_number']}: {old_state} → {state} ({kind})")

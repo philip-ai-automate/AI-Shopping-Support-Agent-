@@ -1636,8 +1636,16 @@ def register(bp, require_admin, admin_user):
             period = 30
         period = period if period in (7, 30, 90) else 30
         d = dashboard(me, who, period)
+        backup = None                                  # a backup that failed or is late (28 Dec 2026): owner only
+        if session.get("portal_admin_role", "owner") == "owner":
+            try:
+                import conn_status
+                b = conn_status.admin_backups()
+                backup = b if b["problem"] else None
+            except Exception as e:
+                print("⚠️ admin dashboard backup:", e)
         managers = sorted({x["assigned_admin"] for x in rows() if x["assigned_admin"]})
-        return render_template("portal/admin_accounts_dashboard.html", d=d, who=who, period=period, me=me,
+        return render_template("portal/admin_accounts_dashboard.html", d=d, backup=backup, who=who, period=period, me=me,
                                me_name=manager_name(me), managers=[(u, manager_name(u)) for u in managers],
                                today=date.today(), can_modify=(require_admin("accounts", "modify") is None))
 
