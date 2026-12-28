@@ -737,6 +737,12 @@ def _quote_from_quotation(tenant_id: int, q: dict, req: dict, link: dict, po: st
     amount_types, tax_type, problem = _tax_type(link, rate)
     if problem:
         return None, problem + " Nothing was sent."
+    own = {}                                    # products with their own VAT rate (27 Dec 2026)
+    for v in {qq.line_vat(d, ln) for ln in d.get("lines") or []} - {None, rate}:
+        _, own[v], problem = _tax_type(link, v)
+        if problem:
+            return None, problem + " Nothing was sent."
+        own[v] = own[v] or "NONE"
     lines = []
     for ln in d.get("lines") or []:
         if ln.get("price") is None or not ln.get("qty"):
@@ -745,6 +751,8 @@ def _quote_from_quotation(tenant_id: int, q: dict, req: dict, link: dict, po: st
               "Quantity": float(ln["qty"]), "UnitAmount": round(float(ln["price"]), 4)}
         if _num(ln.get("disc")):
             li["DiscountRate"] = round(_num(ln["disc"]), 2)
+        if qq.line_vat(d, ln) in own:
+            li["TaxType"] = own[qq.line_vat(d, ln)]
         lines.append(li)
     for c in d.get("charges") or []:
         amt = _num(c.get("price"))
@@ -757,7 +765,7 @@ def _quote_from_quotation(tenant_id: int, q: dict, req: dict, link: dict, po: st
         if acct:
             li["AccountCode"] = acct
         if tax_type:
-            li["TaxType"] = tax_type
+            li.setdefault("TaxType", tax_type)
     # What the buyer saw on the PhiXtra quotation, to check Xero's sum against.
     try:
         expect = float(qq.to_doc(tenant_id, q, qq.qd.get(tenant_id), req)["total"])

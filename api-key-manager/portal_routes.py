@@ -31875,14 +31875,14 @@ def products():
                     for p in product_list]
     wa_stats    = _get_wa_product_stats(tenant_id) if has_azure_index else {}
     total_pages = max(1, (total + 39) // 40)
-    # The business's own HubSpot fields are the table's columns (27 Dec 2026).
+    # The business's own HubSpot fields or sheet headings are the table's columns (27 Dec 2026).
     hs_table = None
-    if _app_src == "HubSpot":
+    if _app_src:
         try:
             import product_app
-            hs_table = product_app.hubspot_list(tenant_id, product_list)
+            hs_table = product_app.own_table(tenant_id, _app_src, product_list)
         except Exception as e:
-            print(f"⚠️ products page HubSpot columns {tenant_id}:", e)
+            print(f"⚠️ products page own columns {tenant_id}:", e)
 
     return render_template(
         "portal/products.html",
@@ -47403,6 +47403,7 @@ def _quote_products_json(products: dict) -> list:
              # HubSpot tiers: the price follows the quantity (25 Dec 2026). fixed: one price for the whole range
              "tiers": ([[a, b, float(v)] for a, b, v in p["tiers"]["tiers"]]
                        if (p.get("tiers") or {}).get("model") in ("volume", "stairstep") else None),
+             "vat": p.get("vat"),                    # the product's rate in the business's sheet (27 Dec 2026)
              "fixed": (p.get("tiers") or {}).get("model") == "stairstep"}
             for p in products.values()]
 
@@ -48404,7 +48405,8 @@ def rfq_setup():
             L, page = (_XL, "excel.page") if fields == "xl" else (_GS, "gsheets.page")
             st = (L.link_for(tenant_id) or {}).get("settings") or {}
             ctx["sheet"] = {"file": st.get("file_name") or "", "url": url_for(page, edit=1),
-                            "lines": [(lab, must, (st.get("column_map") or {}).get(k) or "") for k, lab, must in L.FIELDS]}
+                            "lines": [(lab, must, (st.get("column_map") or {}).get(k) or (
+                                ", ".join(t["price"] for t in (st.get("column_map") or {}).get("tiers") or []) if k == "price" else "")) for k, lab, must in L.FIELDS]}
     elif step == 3:
         ctx.update(_approval_context(tenant_id))
     else:
@@ -48842,6 +48844,7 @@ def _quotation_check_page(customer, tenant_id, q, req):
                            appr_to=[w["label"] for w in _qa.approvers(tenant_id, me.get("team_member_id"))] if not may else [],
                            version=q["version"] > 1, changed=changed, before_label=before, pics=_rpg.images(tenant_id, d.get("lines")),
                            hs_choice=hs, made_in="HubSpot" if hs and _qr.settings(tenant_id).get("draft_in") == "hubspot" else "PhiXtra",
+                           sheet_old=__import__("sheet_notices").for_quotation(tenant_id, d),
                            plan=_qrm.plan(tenant_id), talk=_rpg.talk(tenant_id, req), made=any(ln.get("mto") for ln in d.get("lines") or []))
 
 

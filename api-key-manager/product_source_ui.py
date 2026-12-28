@@ -101,7 +101,7 @@ def for_tenant(tenant_id: int) -> dict:
         try:
             import excel_link as _XL
             _XL.ensure_tables()
-            cur.execute("""SELECT settings FROM excel_links WHERE tenant_id=%s AND status='active'
+            cur.execute("""SELECT settings FROM excel_links WHERE tenant_id=%s AND status IN ('active','reconnect')
                              AND settings->>'item_id' IS NOT NULL""", (int(tenant_id),))
             xr = cur.fetchone()
             if xr:
@@ -109,7 +109,7 @@ def for_tenant(tenant_id: int) -> dict:
                 cur.execute("""SELECT id::text AS id FROM products WHERE tenant_id=%s AND is_active
                                  AND source_ref LIKE 'xl:%%'""", (int(tenant_id),))
                 xl = {"on": xs.get("products_from") == "excel", "items": {r["id"]: False for r in cur.fetchall()},
-                      "synced_at": xs.get("items_synced_at") or "", "url": xs.get("web_url") or "",
+                      "synced_at": xs.get("read_ok_at") or "", "url": xs.get("web_url") or "",
                       "file": xs.get("file_name") or ""}
         except Exception:
             conn.rollback()
@@ -119,7 +119,7 @@ def for_tenant(tenant_id: int) -> dict:
         try:
             import gsheets_link as _GS
             _GS.ensure_tables()
-            cur.execute("""SELECT settings FROM gsheet_links WHERE tenant_id=%s AND status='active'
+            cur.execute("""SELECT settings FROM gsheet_links WHERE tenant_id=%s AND status IN ('active','reconnect')
                              AND settings->>'file_id' IS NOT NULL""", (int(tenant_id),))
             gr = cur.fetchone()
             if gr:
@@ -127,7 +127,7 @@ def for_tenant(tenant_id: int) -> dict:
                 cur.execute("""SELECT id::text AS id FROM products WHERE tenant_id=%s AND is_active
                                  AND source_ref LIKE 'gs:%%'""", (int(tenant_id),))
                 gs = {"on": gss.get("products_from") == "gsheets", "items": {r["id"]: False for r in cur.fetchall()},
-                      "synced_at": gss.get("items_synced_at") or "", "url": gss.get("web_url") or "",
+                      "synced_at": gss.get("read_ok_at") or "", "url": gss.get("web_url") or "",
                       "file": gss.get("file_name") or ""}
         except Exception:
             conn.rollback()

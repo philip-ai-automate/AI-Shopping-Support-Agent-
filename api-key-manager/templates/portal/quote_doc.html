@@ -155,7 +155,8 @@ small.based{display:block;font-size:11px;font-style:italic;color:#475467;margin-
     </div>
     <table class="ttot">
       <tr><th>Subtotal</th><td>{{ plain(q.subtotal) }}</td></tr>
-      <tr><th>{{ q.tax.label }}{% if q.tax.reason %} ({{ q.tax.reason }}){% endif %}</th><td>{{ plain(q.tax_amount) }}</td></tr>
+      {% for t in q.taxes %}<tr><th>{{ t.label }}{% if q.tax.reason %} ({{ q.tax.reason }}){% endif %}</th><td>{{ plain(t.amount) }}</td></tr>
+      {% endfor %}
       <tr class="g"><th>Total {{ q.currency }}</th><td>{{ money(q.total) }}</td></tr>
     </table>
   </div>
@@ -209,7 +210,8 @@ small.based{display:block;font-size:11px;font-style:italic;color:#475467;margin-
     <div class="sum">
       <div><span>Products</span><span>{{ money(q.products_total) }}</span></div>
       {% for c in q.charges %}<div><span>{{ c.name }}{% if c.qty != 1 %} ({{ '%g'|format(c.qty) }} × {{ unit(c.price) }}){% endif %}</span><span>{{ money(c.amount) }}</span></div>{% endfor %}
-      <div><span>{{ q.tax.label }}{% if q.tax.reason %} · {{ q.tax.reason }}{% endif %}</span><span>{{ money(q.tax_amount) }}</span></div>
+      {% for t in q.taxes %}<div><span>{{ t.label }}{% if q.tax.reason %} · {{ q.tax.reason }}{% endif %}</span><span>{{ money(t.amount) }}</span></div>
+      {% endfor %}
       <div class="g"><span>Total ({{ q.currency }})</span><span>{{ money(q.total) }}</span></div>
     </div>
   </div>

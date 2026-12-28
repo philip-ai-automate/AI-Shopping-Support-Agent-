@@ -109,7 +109,7 @@ def table(tenant_id: int, doc: dict, data: dict) -> dict:
     net = doc["total"] - (doc.get("tax_amount") or 0)
     tot = ([("Products and charges" if doc["charges"] else "Products", qr.money(net, cur), "")] if doc.get("tax_amount") else [])
     if doc.get("tax_amount"):
-        tot.append((doc["tax"]["label"], qr.money(doc["tax_amount"], cur), ""))
+        tot += [(t["label"], qr.money(t["amount"], cur), "") for t in doc["taxes"]]
     tot.append(("Total", qr.money(doc["total"], cur), "x-b"))
     return {"rows": rows, "tot": tot}
 

@@ -566,10 +566,10 @@ def product_prefix(cur, tenant_id: int):
                        SELECT 'bc:' FROM bc_links WHERE tenant_id=%s AND status='active'
                          AND settings->>'products_from'='bc'
                        UNION ALL
-                       SELECT 'xl:' FROM excel_links WHERE tenant_id=%s AND status='active'
+                       SELECT 'xl:' FROM excel_links WHERE tenant_id=%s AND status IN ('active','reconnect')
                          AND settings->>'products_from'='excel' AND settings->>'item_id' IS NOT NULL
                        UNION ALL
-                       SELECT 'gs:' FROM gsheet_links WHERE tenant_id=%s AND status='active'
+                       SELECT 'gs:' FROM gsheet_links WHERE tenant_id=%s AND status IN ('active','reconnect')
                          AND settings->>'products_from'='gsheets' AND settings->>'file_id' IS NOT NULL
                        LIMIT 1""", (int(tenant_id), int(tenant_id), int(tenant_id), int(tenant_id), int(tenant_id)))
         r = cur.fetchone()
@@ -801,7 +801,7 @@ def _draft_sig(q: dict) -> str:
     """What the HubSpot draft shows of a quotation: the same = nothing to update there."""
     d = q.get("data") or {}
     return hashlib.sha1(json.dumps([
-        [[ln.get(k) for k in ("name", "code", "qty", "price", "disc", "option", "product_id")] for ln in d.get("lines") or []],
+        [[ln.get(k) for k in ("name", "code", "qty", "price", "disc", "option", "product_id") + (("vat",) if ln.get("vat") is not None else ())] for ln in d.get("lines") or []],
         [[c.get(k) for k in ("name", "qty", "price")] for c in d.get("charges") or []],
         d.get("tax"), d.get("valid_until"), q.get("currency"), str(q.get("total"))],
         sort_keys=True, default=str).encode()).hexdigest()
@@ -1071,10 +1071,11 @@ def _push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool
         doc = qq.to_doc(tenant_id, q, qq.qd.get(tenant_id), req)
         total, currency = float(doc["total"]), (doc.get("currency") or "").upper()
         tax_amount, tax_label = float(doc.get("tax_amount") or 0), doc["tax"]["label"]
+        tax_mixed = len(doc.get("taxes") or []) > 1
     except Exception as e:
         print("⚠️ hubspot quote total:", e)
         total, currency = None, (q.get("currency") or req.get("quote_currency") or "").upper()
-        tax_amount, tax_label = None, ""
+        tax_amount, tax_label, tax_mixed = None, "", False
     tax = d.get("tax") or {}
     tax_rate = float(tax.get("rate") or 0)
     made = []
@@ -1228,7 +1229,9 @@ def _push_quotation(tenant_id: int, q: dict, req: dict, actor: dict, draft: bool
                               "price": qr._unit_text(c["price"])})
         # Tax: HubSpot's own tax rate on every line, else its own line.
         tax_id, tax_why, tax_note = None, "", ""
-        if tax_rate and lines:
+        if tax_rate and lines and tax_mixed:
+            tax_why = "the products have different rates"
+        elif tax_rate and lines:
             tax_id, tax_why = _tax_rate_for(link, tax_rate, tax.get("name") or "VAT")
         for i, p in enumerate(lines):
             if tax_id:

@@ -17,7 +17,7 @@ import threading
 
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, session, url_for
 
-import excel_link as XL
+import gsheets_reader as XL
 import gsheets_link as GS
 import quote_requests as qr
 from feature_access import team_feature

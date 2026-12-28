@@ -97,7 +97,9 @@ def _token_error(data: dict) -> GraphError:
     if err == "consent_required" or 65001 in codes or "AADSTS65001" in desc or "AADSTS90094" in desc:
         return GraphError("consent", "Your organisation's IT admin needs to approve PhiXtra first.")
     if err in ("invalid_grant", "interaction_required"):
-        return GraphError("reconnect", "Microsoft no longer accepts this sign-in. Connect the mailbox again.")
+        e = GraphError("reconnect", "Microsoft no longer accepts this sign-in. Connect the mailbox again.")
+        e.reasons = [int(c) for c in codes] or [int(c) for c in re.findall(r"AADSTS(\d+)", desc)]     # why (27 Dec 2026)
+        return e
     return GraphError("temporary", f"Microsoft said: {desc.splitlines()[0][:200] if desc else err or 'unknown error'}")
 
 

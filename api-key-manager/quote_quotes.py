@@ -200,7 +200,7 @@ def first_data(cur, tenant_id: int, req: dict, s: dict, actor: dict, valid_until
                     ORDER BY sent_at DESC LIMIT 1""", (tenant_id,))
     last = cur.fetchone()
     import rfq_agent as _rfq
-    data = {"lines": lines, "charges": _rfq.rules_charges(req["lines"]), "tax": (last or {}).get("tax") or dict(TAX_DEFAULT),
+    data = {"lines": lines, "charges": _rfq.rules_charges(req["lines"]), "tax": dict((last or {}).get("tax") or TAX_DEFAULT, by="last"),
             "valid_until": (valid_until or date.today() + timedelta(days=s["valid_days"])).isoformat(),
             "deliver_place": req.get("deliver_to") or "", "deliver_terms": "",
             "note": "\n".join(waiting), "plan": [], "prepared_by": _person(cur, tenant_id, req.get("assigned_key"),
@@ -257,6 +257,7 @@ def start(tenant_id: int, req: dict, actor: dict, valid_until: date = None) -> i
         if not prev:
             # Shopify Part 5: a recognised trade customer's own site prices.
             currency = apply_shopify(tenant_id, data, req) or currency
+        settle_tax(data)
         cur.execute("""INSERT INTO quotations (tenant_id, request_id, number, version, status, data, currency,
                                                valid_until, created_by)
                        VALUES (%s,%s,%s,%s,'draft',%s,%s,%s,%s) RETURNING id""",
@@ -294,7 +295,57 @@ PHOTO_NOTE_START = ("Based on:", "Team to confirm", "On hold:", "Not found in th
                     "Option A:", "Option B:", "Quote both:")
 
 
+def settle_tax(d: dict):
+    """The quotation's tax from the VAT column of the business's sheet (27 Dec 2026). A line's "vat" is its product's
+    rate. tax "by": "sheet" = from those rates, "last" = as on the last quotation sent; gone once staff type a rate,
+    which then holds for every line. The rate for charges, and for a line without one, is the highest."""
+    t = d.get("tax") or {}
+    if t.get("by") not in ("sheet", "last"):
+        return
+    rates = [ln["vat"] for ln in d.get("lines") or [] if ln.get("vat") is not None]
+    if rates:
+        name = next((ln.get("vat_name") for ln in d["lines"] if ln.get("vat") is not None), "") or "VAT"
+        d["tax"] = {"name": name, "rate": max(rates), "reason": t.get("reason") or "" if t["by"] == "sheet" else "", "by": "sheet"}
+    elif t["by"] == "sheet":
+        d["tax"] = dict(t, by="last")
+
+
+def line_vat(d: dict, ln: dict):
+    """This line's own rate, or None (the quotation's rate)."""
+    return ln.get("vat") if (d.get("tax") or {}).get("by") == "sheet" else None
+
+
+def _put_vat(ln: dict, p) -> bool:
+    """The product's VAT rate on its line. True = it changed."""
+    import sheet_columns
+    v, name = (p["vat"], p.get("vat_name")) if "vat" in p else sheet_columns.vat_of(p)
+    was = ln.get("vat")
+    if v is None:
+        ln.pop("vat", None); ln.pop("vat_name", None)
+    else:
+        ln.update(vat=v, vat_name=name or "VAT")
+    return was != v
+
+
+def _fill_vat(tenant_id: int, d: dict):
+    """The lines as the editor sent them get their products' rates."""
+    ids = list({str(x["product_id"]) for x in d.get("lines") or [] if x.get("product_id")})
+    ps = qr.products_for(tenant_id, ids) if ids and (d.get("tax") or {}).get("by") else {}
+    for ln in d.get("lines") or []:
+        if ln.get("product_id") in ps:
+            _put_vat(ln, ps[ln["product_id"]])
+
+
 def priced(ln: dict, p) -> list:
+    """The line(s) with the business's price (_priced), and the VAT rate of a product from a sheet."""
+    out = _priced(ln, p)
+    if p:
+        for x in out:
+            _put_vat(x, p)
+    return out
+
+
+def _priced(ln: dict, p) -> list:
     """A new quotation line with the business's price. HubSpot price tiers (25 Dec 2026): the price is
     the one for the quantity; graduated becomes one line for each tier the quantity reaches.
     Stairstep (one fixed price for the whole range) is one line: the quantity in its name, 1 × the price."""
@@ -523,8 +574,12 @@ def _price_words(lines: list, cur) -> str:
     return m(lines[0])
 
 
-def _new_prices(d: dict, products: dict, cur) -> bool:
-    """Bring the HubSpot lines of a draft's data to the prices in products. True = a price changed."""
+# Where prices come from by themselves: HubSpot (25 Dec 2026), Excel and Google Sheets (27 Dec 2026).
+FOLLOWS = {"hubspot:": "HubSpot", "xl:": "your Excel sheet", "gs:": "your Google Sheet"}
+
+
+def _new_prices(d: dict, products: dict, cur, src: str = "HubSpot") -> bool:
+    """Bring the lines of a draft's data to the prices in products (src = where they come from). True = a price changed."""
     seen, notes, moved = dict(d.get("hs_prices") or {}), list(d.get("price_changes") or []), False
     for pid, p in products.items():
         mine = [x for x in d.get("lines") or [] if x.get("product_id") == pid and not x.get("mto") and not x.get("variant_id")]
@@ -574,7 +629,7 @@ def _new_prices(d: dict, products: dict, cur) -> bool:
             was = before["was"] if before else was
             if was != words:       # back at the price it had: nothing to say
                 notes.append({"pid": pid, "name": p["name"], "qty": _n10(qty), "was": was, "now": words, "tiered": bool(t),
-                              "kind": "own" if own else "new" if words else "none"})
+                              "kind": "own" if own else "new" if words else "none", "src": src})
     d["hs_prices"], d["price_changes"] = {k: v for k, v in seen.items() if any(x.get("product_id") == k for x in d.get("lines") or [])}, notes
     if not notes:
         d.pop("price_changes")
@@ -582,13 +637,14 @@ def _new_prices(d: dict, products: dict, cur) -> bool:
 
 
 def follow_prices(tenant_id: int, qid: int = None) -> int:
-    """The waiting drafts (or this one) get HubSpot's price of now. Returns how many changed."""
+    """The waiting drafts (or this one) get the price of now in HubSpot or in the sheet. Returns how many changed."""
     import hubspot_link as _H
     import price_tiers
     conn, cur = _db()
     n, changed = 0, []
     try:
-        if _H.product_prefix(cur, tenant_id) != "hubspot:":
+        ext = _H.product_prefix(cur, tenant_id)
+        if ext not in FOLLOWS:
             conn.commit()
             return 0
         cur.execute("SELECT id FROM quotations WHERE tenant_id=%s AND status='draft'" + (" AND id=%s" if qid else ""),
@@ -600,11 +656,13 @@ def follow_prices(tenant_id: int, qid: int = None) -> int:
             ids = list({x["product_id"] for x in (q or {"data": {}})["data"].get("lines") or [] if x.get("product_id")})
             if ids:
                 cur.execute("""SELECT id::text AS id, name, price, currency, price_on_request, attributes FROM products
-                                WHERE tenant_id=%s AND id::text = ANY(%s) AND is_active AND source_ref LIKE 'hubspot:%%'""",
-                            (tenant_id, ids))
+                                WHERE tenant_id=%s AND id::text = ANY(%s) AND is_active AND source_ref LIKE %s""",
+                            (tenant_id, ids, ext + "%"))
                 ps = {x["id"]: {**x, "tiers": price_tiers.of(x)} for x in cur.fetchall()}
                 d = json.loads(json.dumps(q["data"]))
-                moved = _new_prices(d, ps, q["currency"])
+                moved = _new_prices(d, ps, q["currency"], FOLLOWS[ext])
+                if (d.get("tax") or {}).get("by") and ext in ("xl:", "gs:"):       # the VAT rate in the sheet (27 Dec 2026)
+                    moved = any([_put_vat(x, ps[x["product_id"]]) for x in d["lines"] if x.get("product_id") in ps]) or moved
                 if moved:
                     if (d.get("ai_draft") or {}).get("cover"):
                         d["ai_draft"]["cover"] = None        # it may name the old total: the standard message is used
@@ -648,16 +706,20 @@ def last_check(tenant_id: int, qid: int) -> str:
         import hubspot_mirror
         if ids:
             hubspot_mirror.ask_now(tenant_id, ids)
+            import sheet_columns
+            sheet_columns.ask_now(tenant_id, ids)
     except Exception as e:
-        print(f"⚠️ quotation {qid} last HubSpot check:", e)
-    amounts = lambda x: [(_n10(ln.get("qty")), _n10(ln.get("price")), _n10(ln.get("disc"))) for ln in x["data"].get("lines") or []]   # noqa: E731
+        print(f"⚠️ quotation {qid} last price check:", e)
+    amounts = lambda x: [(_n10(ln.get("qty")), _n10(ln.get("price")), _n10(ln.get("disc")), line_vat(x["data"], ln)) for ln in x["data"].get("lines") or []]   # noqa: E731
     follow_prices(tenant_id, qid)
     seen, q = amounts(q), get(tenant_id, qid)
     off = not_available(tenant_id, q)
     if off:
         return "Not sent: " + "; ".join(f"{n} {w}" for n, w in off) + "."
     if amounts(q) != seen:                       # changed in these seconds: staff approved another total
-        return "Not sent: a price changed in HubSpot just now. The quotation has the new price. Check it and approve again."
+        src = next((e.get("src") for e in price_changes(q) if e.get("src")), "your sheet" if (q["data"].get("tax") or {}).get("by") == "sheet" else "HubSpot")
+        what = ("price", "price") if [a[:3] for a in amounts(q)] != [a[:3] for a in seen] else ("VAT rate", "total")
+        return f"Not sent: a {what[0]} changed in {src} just now. The quotation has the new {what[1]}. Check it and approve again."
     return ""
 
 
@@ -875,7 +937,8 @@ def clean_form(raw: dict) -> dict:
     t = raw.get("tax") if isinstance(raw.get("tax"), dict) else {}
     out["tax"] = {"name": re.sub(r"\s+", " ", str(t.get("name") or "VAT")).strip()[:20] or "VAT",
                   "rate": _num(t.get("rate"), 0, 100) or 0,
-                  "reason": re.sub(r"\s+", " ", str(t.get("reason") or "")).strip()[:120]}
+                  "reason": re.sub(r"\s+", " ", str(t.get("reason") or "")).strip()[:120],
+                  **({"by": t["by"]} if t.get("by") in ("sheet", "last") else {})}
     try:
         vu = datetime.strptime(str(raw.get("valid_until") or "")[:10], "%Y-%m-%d").date()
     except ValueError:
@@ -920,6 +983,7 @@ def save(tenant_id: int, qid: int, raw: dict, actor: dict) -> tuple:
     keep_shopify(q["data"], d)
     _fill_new_store_lines(tenant_id, d)
     _fill_new_shopify_lines(tenant_id, q, d)
+    _fill_vat(tenant_id, d)
     doc = to_doc(tenant_id, {**q, "data": d}, qd.get(tenant_id))
     conn, cur = _db()
     try:
@@ -1081,6 +1145,8 @@ def full_number(q) -> str:
 def to_doc(tenant_id: int, q: dict, s: dict, req: dict = None) -> dict:
     """The quotation as the document template wants it (with totals)."""
     d = q["data"]
+    if q.get("status") != "sent":
+        settle_tax(d)
     if req is None and q.get("request_id"):
         req = qr.get(tenant_id, q["request_id"])
     req = req or {}
@@ -1096,10 +1162,10 @@ def to_doc(tenant_id: int, q: dict, s: dict, req: dict = None) -> dict:
            "prepared_by": d.get("prepared_by") or {},
            "lines": [{"code": ln.get("code") or "", "name": (f"Option {ln['option']}: " if ln.get("option") in ("A", "B") else "")
                       + line_name(ln), "pack": "", "qty": ln["qty"], "option": ln.get("option") or "",
-                      "unit": ln.get("unit") or "", "price": ln["price"] or 0, "disc": ln.get("disc") or 0,
+                      "unit": ln.get("unit") or "", "price": ln["price"] or 0, "disc": ln.get("disc") or 0, "vat": line_vat(d, ln),
                       "note": ln.get("note") or ("Discount" if ln.get("disc") else "")} for ln in d["lines"]],
            "charges": [dict(c) for c in d.get("charges") or []],
-           "tax": {"rate": rate, "label": f"{tax.get('name') or 'VAT'} {('%g' % rate)}%", "reason": tax.get("reason") or ""},
+           "tax": {"rate": rate, "name": tax.get("name") or "VAT", "label": f"{tax.get('name') or 'VAT'} {('%g' % rate)}%", "reason": tax.get("reason") or ""},
            "note": note_text(d), "plan": d.get("plan") or [], "currency": q.get("currency") or "GBP"}
     return qd.totals(doc, s)
 
@@ -1191,6 +1257,14 @@ def _asked_key(ln: dict, asked: dict) -> str:
     return same[0] if len(same) == 1 else pid if not ln.get("variant_id") else k
 
 
+def _too_few(tenant_id: int, d: dict) -> dict:
+    """{line name: smallest order} of the lines without a price because fewer are asked for than the business takes."""
+    ls = [ln for ln in d.get("lines") or [] if ln.get("price") in (None, "") and ln.get("product_id")]
+    ps = qr.products_for(tenant_id, [ln["product_id"] for ln in ls]) if ls else {}
+    first = lambda ln: ((ps.get(ln["product_id"]) or {}).get("tiers") or {"tiers": [[1]]})["tiers"][0][0]     # noqa: E731
+    return {ln["name"]: first(ln) for ln in ls if 0 < float(ln.get("qty") or 0) < first(ln)}
+
+
 def checks(tenant_id: int, q: dict, req: dict) -> list:
     """What to look at before sending: [(level ok|warn|bad, text)]. Rules,
     not the AI's guesses: nothing here ever changes a price."""
@@ -1254,7 +1328,17 @@ def checks(tenant_id: int, q: dict, req: dict) -> list:
         out.append(("warn", "Quantity changed from the request: " + "; ".join(changed)))
     unpriced = [ln["name"] for ln in d["lines"] if ln.get("price") in (None, "")
                 and not (ln.get("ai_suggest") and not ln.get("product_id"))]   # "Choose a product" covers those
-    out.append(("bad", "No price yet: " + ", ".join(unpriced)) if unpriced else ("ok", "Every line has a price"))
+    few = _too_few(tenant_id, d) if unpriced and q.get("status") == "draft" else {}
+    if few:
+        out.append(("bad", "Below the smallest order: " + ", ".join(f"{n} ({a:,} or more)" for n, a in few.items())))
+        unpriced = [n for n in unpriced if n not in few]
+    novat = [ln["name"] for ln in d["lines"] if ln.get("vat") is None and ln.get("product_id")] if (d.get("tax") or {}).get("by") == "sheet" else []
+    if novat and q.get("status") == "draft":
+        out.append(("warn", f"No VAT rate in your sheet for {', '.join(novat)}: {d['tax']['rate']:g}% is used"))
+    if few and not unpriced:
+        pass
+    else:
+        out.append(("bad", "No price yet: " + ", ".join(unpriced)) if unpriced else ("ok", "Every line has a price"))
     zero = [ln["name"] for ln in d["lines"] if ln.get("price") == 0]
     if zero:
         out.append(("warn", "Price is 0: " + ", ".join(zero)))

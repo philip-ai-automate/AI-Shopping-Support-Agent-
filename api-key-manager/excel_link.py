@@ -12,8 +12,10 @@ Approved by the owner 21 Dec 2026 (mock-up 5Xj4GV3MvuMeXY2zo87kau), HubSpot layo
   · The person chooses the ONE file PhiXtra uses, from every Excel file they can
     open (own OneDrive + shared from SharePoint and Teams). Only that file is read
     (owner's decision 21 Dec 2026).
-  · Sheet, row with column names, and which column is which: the same six fields as
-    the Excel upload (name, price, category, description, stock, picture link).
+  · Every column and heading comes in as it is in the sheet (27 Dec 2026, sheet_columns.py).
+    PhiXtra finds the product name and the price by itself; the business can change them.
+  · When Microsoft ends the sign-in, the products and prices last read stay in use until
+    someone signs in again (27 Dec 2026, sheet_notices.py tells the business).
   · "Are your products and prices in this Excel sheet?" Yes → the rows are the
     products, other products switched off and kept (product_hold). Read again every
     5 minutes (only when the file changed) plus Sync products now with a bar.
@@ -22,9 +24,7 @@ Approved by the owner 21 Dec 2026 (mock-up 5Xj4GV3MvuMeXY2zo87kau), HubSpot layo
 Products: source_ref 'xl:<hash of the product name>'. Product names are unique per
 business, so a name already used (another row, or another product) gets " (row N)".
 """
-import hashlib
 import io
-import json
 import re
 import threading
 import time
@@ -35,6 +35,7 @@ import requests
 
 import data_crypto
 import outlook_mail as M
+import sheet_columns
 from db import get_db_connection
 
 GRAPH = "https://graph.microsoft.com/v1.0"
@@ -43,11 +44,12 @@ TIMEOUT = 30
 ITEMS_EVERY = timedelta(minutes=5)
 LOOP_SECONDS = 120
 PREFIX = "xl:"
-FIELDS = [("name", "Product name", True), ("price", "Price", True), ("category", "Category", False),
-          ("description", "Description", False), ("stock", "Stock", False), ("image_url", "Picture link", False)]
+# Every column comes in with its own heading (27 Dec 2026, sheet_columns.py); these two say which column is which.
+FIELDS = [("name", "Product name", False), ("price", "Price you quote", False)]
 MAX_ROWS = 10000
+READER = 5          # raise when cells are read differently: every sheet is then read once more by itself
 MAX_BYTES = 25 * 1024 * 1024
-LOCK_LOOP, LOCK_SYNC = 80301070, 80301071
+LOCK_LOOP, LOCK_SYNC = 80301090, 80301091          # own numbers: 80301070/71 are customer_sync's (27 Dec 2026)
 
 
 class XLError(Exception):
@@ -111,7 +113,9 @@ def admin_consent_url() -> str:
 
 
 def _as_xl(e) -> XLError:
-    return XLError(e.code, str(e).replace("Connect the mailbox again", "Connect Excel again"))
+    x = XLError(e.code, str(e).replace("Connect the mailbox again", "Reconnect Excel"))
+    x.reasons = getattr(e, "reasons", [])
+    return x
 
 
 def exchange_code(code: str) -> dict:
@@ -134,7 +138,8 @@ def save_link(tenant_id: int, tok: dict, by_label: str):
                        VALUES (%s,%s,%s,%s,%s,'active',NULL,%s,NOW(),NOW())
                        ON CONFLICT (tenant_id) DO UPDATE SET ms_user=EXCLUDED.ms_user, access_enc=EXCLUDED.access_enc,
                               refresh_enc=EXCLUDED.refresh_enc, expires_at=EXCLUDED.expires_at, status='active',
-                              last_error=NULL, connected_by=EXCLUDED.connected_by, connected_at=NOW(), updated_at=NOW()""",
+                              last_error=NULL, connected_by=EXCLUDED.connected_by, connected_at=NOW(), updated_at=NOW(),
+                              settings=excel_links.settings - ARRAY['ended_at','ended_told','last_problem','last_problem_at']""",
                     (int(tenant_id), (who.get("email") or who.get("name") or "")[:200],
                      data_crypto.enc(tok["access_token"]), data_crypto.enc(tok.get("refresh_token") or ""),
                      tok["expires_at"], (by_label or "")[:200]))
@@ -151,6 +156,20 @@ def link_for(tenant_id: int):
         return cur.fetchone()
     finally:
         cur.close(); conn.close()
+
+
+def used_link(tenant_id: int):
+    """A file is chosen, and the sign-in works or has only ended: its products stay in use."""
+    link = link_for(tenant_id)
+    return link if link and link["status"] in ("active", "reconnect") and (link.get("settings") or {}).get("item_id") else None
+
+
+def _ended(link: dict, codes=()):
+    """Microsoft ended the sign-in: why, and since when."""
+    import sheet_notices
+    _mark(link["tenant_id"], "reconnect", sheet_notices.why_microsoft(codes, link.get("connected_by")))
+    if link.get("status") != "reconnect":
+        save_settings(link["tenant_id"], {"ended_at": _now_iso()})
 
 
 def active_link(tenant_id: int):
@@ -186,8 +205,7 @@ def disconnect(tenant_id: int):
     conn, cur = _db()
     try:
         cur.execute("""UPDATE excel_links SET status='disconnected', access_enc=NULL, refresh_enc=NULL, updated_at=NOW(),
-                              settings = COALESCE(settings, '{}'::jsonb) - 'items_synced_at' - 'items_count' - 'sync' - 'ctag'
-                        WHERE tenant_id=%s""", (int(tenant_id),))
+                              settings = '{}'::jsonb WHERE tenant_id=%s""", (int(tenant_id),))
         conn.commit()
     finally:
         cur.close(); conn.close()
@@ -205,18 +223,19 @@ def disconnect(tenant_id: int):
 _refresh_lock = threading.Lock()
 
 
-def _access(link: dict) -> str:
-    if link.get("expires_at") and link["expires_at"] > datetime.now(timezone.utc) + timedelta(seconds=60):
+def _access(link: dict, again: bool = False) -> str:
+    """again = Microsoft refused the token we have: get a new one (or learn why there is none)."""
+    if not again and link.get("expires_at") and link["expires_at"] > datetime.now(timezone.utc) + timedelta(seconds=60):
         return data_crypto.dec(link["access_enc"] or "")
     with _refresh_lock:
         fresh = link_for(link["tenant_id"])
-        if fresh and fresh.get("expires_at") and fresh["expires_at"] > datetime.now(timezone.utc) + timedelta(seconds=60):
+        if fresh and not (again and fresh.get("access_enc") == link.get("access_enc")) and fresh.get("expires_at") and fresh["expires_at"] > datetime.now(timezone.utc) + timedelta(seconds=60):
             return data_crypto.dec(fresh["access_enc"] or "")
         try:
             tok = M.refresh(data_crypto.dec((fresh or {}).get("refresh_enc") or ""), SCOPES)
         except M.GraphError as e:
             if e.code in ("reconnect", "consent"):
-                _mark(link["tenant_id"], "reconnect", str(e))
+                _ended(fresh or link, getattr(e, "reasons", None) or ([65001] if e.code == "consent" else []))
             raise _as_xl(e)
         conn, cur = _db()
         try:
@@ -231,8 +250,8 @@ def _access(link: dict) -> str:
         return tok["access_token"]
 
 
-def _req(link, method: str, path: str, params=None, body=None, raw=False):
-    access = _access(link)
+def _req(link, method: str, path: str, params=None, body=None, raw=False, again=False):
+    access = _access(link, again)
     if not access:
         raise XLError("config", "PhiXtra couldn't read its Microsoft sign-in. Please connect Excel again.")
     try:
@@ -241,8 +260,10 @@ def _req(link, method: str, path: str, params=None, body=None, raw=False):
     except requests.RequestException:
         raise XLError("temporary", "Microsoft didn't answer. Please try again in a minute.")
     if r.status_code == 401:
-        _mark(link["tenant_id"], "reconnect", "Microsoft access was removed")
-        raise XLError("reconnect", "PhiXtra no longer has access to your files. Please connect Excel again.")
+        if not again:
+            return _req(link_for(link["tenant_id"]) or link, method, path, params, body, raw, again=True)
+        _ended(link)
+        raise XLError("reconnect", "PhiXtra no longer has access to your files. Please reconnect Excel.")
     if r.status_code == 403:
         raise XLError("permission", "Your Microsoft account can't open this file. Ask the file's owner to share it with you, "
                                     "or choose another file.")
@@ -266,19 +287,29 @@ def _row_file(res: dict) -> dict:
             "where": where or (p.get("name") or "")}
 
 
-def find_files(link, term: str = "") -> list:
-    """Excel files the person can open: own OneDrive and shared (SharePoint, Teams)."""
-    term = re.sub(r"[\"\\]", " ", (term or "").strip())[:80]
+FILES_PAGE = 10
+
+
+def find_files(link, term: str = "", page: int = 1) -> tuple:
+    """Excel files the person can open: own OneDrive and shared (SharePoint, Teams).
+    With a term: files whose name has every word typed, the start of a word is enough ("pric" finds Price list).
+    One page of FILES_PAGE files → (files, is there a next page)."""
+    start, more = (max(1, page) - 1) * FILES_PAGE, False
+    words = re.findall(r"\w+", (term or "")[:80])[:6]
+    term = " ".join(words)
+    in_name = lambda f: all(w.lower() in f["name"].lower() for w in words)     # noqa: E731
+    find = " AND ".join([f"filename:{w}*" for w in words] + ["filetype:xlsx"])
     out = []
     try:
         d = _req(link, "POST", "/search/query", body={"requests": [{
-            "entityTypes": ["driveItem"], "query": {"queryString": (term + " " if term else "") + "filetype:xlsx"},
-            "from": 0, "size": 25}]})
+            "entityTypes": ["driveItem"], "query": {"queryString": find},
+            "from": start, "size": FILES_PAGE}]})
         for v in d.get("value") or []:
             for c in v.get("hitsContainers") or []:
+                more = more or bool(c.get("moreResultsAvailable"))
                 for h in c.get("hits") or []:
                     f = _row_file(h.get("resource") or {})
-                    if f["item_id"] and f["drive_id"] and f["name"].lower().endswith(".xlsx"):
+                    if f["item_id"] and f["drive_id"] and f["name"].lower().endswith(".xlsx") and in_name(f):
                         out.append(f)
     except XLError as e:
         if e.code in ("reconnect", "config"):
@@ -287,13 +318,15 @@ def find_files(link, term: str = "") -> list:
     if not out:
         # Own OneDrive only, when Microsoft Search isn't available for the account.
         q = (term or ".xlsx").replace("'", "''")
-        d = _req(link, "GET", f"/me/drive/root/search(q='{q}')", params={"$top": 50})
+        d = _req(link, "GET", f"/me/drive/root/search(q='{q}')", params={"$top": 200})
         out = [_row_file(i) for i in d.get("value") or [] if (i.get("name") or "").lower().endswith(".xlsx")]
+        out = [f for f in out if in_name(f)]
+        more, out = len(out) > start + FILES_PAGE, out[start:start + FILES_PAGE]
     seen, uniq = set(), []
     for f in out:
         if f["item_id"] not in seen:
             seen.add(f["item_id"]); uniq.append(f)
-    return uniq
+    return uniq, more
 
 
 def file_info(link, drive_id: str, item_id: str) -> dict:
@@ -311,6 +344,16 @@ def _download(link, drive_id: str, item_id: str) -> bytes:
     return r.content
 
 
+def _cell(v) -> str:
+    """One cell as text. Numbers keep Excel's own 15 digits (24 Dec 2026: %g kept
+    only 6, so 12345.67 became 12345.7)."""
+    if v is None:
+        return ""
+    if isinstance(v, datetime):
+        return v.strftime("%Y-%m-%d" if not (v.hour or v.minute or v.second) else "%Y-%m-%d %H:%M")
+    return (("%.15g" % v) if isinstance(v, float) else str(v)).strip()
+
+
 def read_book(data: bytes) -> dict:
     """{sheet name: [rows as lists of text]} (first MAX_ROWS rows of each sheet)."""
     import openpyxl
@@ -325,55 +368,19 @@ def read_book(data: bytes) -> dict:
             for i, row in enumerate(ws.iter_rows(values_only=True)):
                 if i >= MAX_ROWS + 3:
                     break
-                rows.append(["" if v is None else (("%g" % v) if isinstance(v, float) else str(v)).strip() for v in row])
+                rows.append([_cell(v) for v in row])
+            while rows and not any(rows[-1]):
+                rows.pop()
             out[ws.title] = rows
     finally:
         wb.close()
     return out
 
 
-def headers_of(rows: list, header_row: int) -> list:
-    if len(rows) < header_row:
-        return []
-    return [h for h in rows[header_row - 1] if h]
-
-
-def records(rows: list, header_row: int) -> list:
-    """Rows under the column-names row as {column name: text}, blank rows left out."""
-    if len(rows) < header_row:
-        return []
-    heads = rows[header_row - 1]
-    out = []
-    for n, row in enumerate(rows[header_row:], start=header_row + 1):
-        rec = {heads[i]: row[i] for i in range(min(len(heads), len(row))) if heads[i]}
-        if any(v for v in rec.values()):
-            rec["__row"] = n
-            out.append(rec)
-    return out[:MAX_ROWS]
-
-
-def guess_map(heads: list) -> dict:
-    """A first guess of which column is which, from common column names."""
-    words = {"name": ("product name", "product", "name", "item name", "description", "item"),
-             "price": ("unit price", "price", "selling price", "rate", "amount", "cost"),
-             "category": ("category", "group", "type", "range"),
-             "description": ("details", "description", "notes", "specification", "spec"),
-             "stock": ("stock", "in stock", "qty", "quantity", "on hand", "available"),
-             "image_url": ("picture", "photo", "image", "picture link", "photo link", "image url", "image link")}
-    low = {h.lower().strip(): h for h in heads}
-    out, used = {}, set()
-    for field, cands in words.items():
-        for c in cands:
-            h = low.get(c)
-            if h and h not in used:
-                out[field] = h; used.add(h); break
-    return out
-
-
 # ── products ────────────────────────────────────────────────────────────────
 
 def products_in_excel(tenant_id: int) -> bool:
-    link = active_link(tenant_id)
+    link = used_link(tenant_id)
     s = (link or {}).get("settings") or {}
     return bool(link and s.get("products_from") == "excel" and (s.get("column_map") or {}).get("name"))
 
@@ -466,6 +473,7 @@ def start_sync(tenant_id: int) -> bool:
                 _sync_set(tenant_id, stage="error", finished_at=_now_iso(),
                           error="Excel products are switched off in your Excel settings.")
         except XLError as e:
+            note_problem(tenant_id, e)
             _sync_set(tenant_id, stage="error", finished_at=_now_iso(), error=str(e))
         except Exception as e:
             print(f"⚠️ excel sync {tenant_id}:", e)
@@ -475,101 +483,65 @@ def start_sync(tenant_id: int) -> bool:
     return True
 
 
+APP = {"prefix": PREFIX, "table": "excel_links", "lock": LOCK_SYNC, "reader": READER}
+
+
+def book_of(link) -> dict:
+    s = link.get("settings") or {}
+    return read_book(_download(link, s["drive_id"], s["item_id"]))
+
+
 def sync_items(tenant_id: int, progress: bool = False, force: bool = False) -> dict:
     """Read the chosen sheet into the business's products (only when the file changed, unless forced)."""
     tenant_id = int(tenant_id)
     if not products_in_excel(tenant_id):
         return {"skipped": True}
     link = active_link(tenant_id)
+    if not link:
+        raise XLError("reconnect", "Your Excel sheet needs reconnecting. Please reconnect Excel.")
     s = link.get("settings") or {}
+    if not s.get("setup_done"):                           # "Which price do you quote?" isn't answered yet
+        return {"skipped": True}
     info = file_info(link, s["drive_id"], s["item_id"])
-    if not force and info["ctag"] and info["ctag"] == s.get("ctag"):
-        save_settings(tenant_id, {"items_synced_at": _now_iso()})       # checked: nothing changed
+    if not force and s.get("reader") == READER and info["ctag"] and info["ctag"] == s.get("ctag"):
+        now = _now_iso()                                  # checked: nothing changed
+        save_settings(tenant_id, {"items_synced_at": now, "read_ok_at": now, "last_problem": None})
         return {"unchanged": True}
     if progress:
         _sync_set(tenant_id, stage="reading", read=0, total=None)
-    book = read_book(_download(link, s["drive_id"], s["item_id"]))
-    rows = book.get(s.get("sheet") or "")
-    if rows is None:
-        raise XLError("bad", f"The sheet \u201c{s.get('sheet')}\u201d isn't in the file any more. Choose the sheet again in Excel settings.")
-    recs = records(rows, int(s.get("header_row") or 1))
-    cmap = s.get("column_map") or {}
     try:
-        import selling_currency
-        currency = selling_currency.tenant_currency(tenant_id) or ""
-    except Exception:
-        currency = ""
+        got = sheet_columns.follow(book_of(link), s, "Excel settings", MAX_ROWS)
+    except sheet_columns.SheetProblem as e:
+        raise XLError("bad", str(e))
+    n = len(got["recs"])
     if progress:
-        _sync_set(tenant_id, stage="saving", read=len(recs), total=len(recs), saved=0)
-    conn, cur = _db()
-    try:
-        cur.execute("SELECT pg_try_advisory_xact_lock(%s, %s) AS ok", (LOCK_SYNC, tenant_id))
-        if not cur.fetchone()["ok"]:
-            conn.rollback()
-            return {"skipped": True, "busy": True}
-        cur.execute("""SELECT id::text AS id, source_ref, name, description, price, price_on_request, currency, is_active,
-                              category, stock_quantity, is_service, image_url
-                         FROM products WHERE tenant_id=%s AND source_ref LIKE 'xl:%%'""", (tenant_id,))
-        have = {r["source_ref"]: r for r in cur.fetchall()}
-        cur.execute("SELECT lower(name) AS n FROM products WHERE tenant_id=%s AND COALESCE(source_ref,'') NOT LIKE 'xl:%%'",
-                    (tenant_id,))
-        taken = {r["n"] for r in cur.fetchall()}            # names other products already use
-        added = changed = renamed = 0
-        seen = set()
-        for n, rec in enumerate(recs, 1):
-            if progress and n % 50 == 0:
-                _sync_set(tenant_id, saved=n)
-            want = _row_to_product(rec, cmap, currency)
-            if not want["name"]:
-                continue
-            base = want["name"].lower()
-            ref = PREFIX + hashlib.sha1(base.encode()).hexdigest()[:20]
-            if ref in seen or base in taken:
-                # The same name on another row, or used by another product: names must be unique.
-                want["name"] = f"{want['name']} (row {rec['__row']})"[:255]
-                ref = PREFIX + hashlib.sha1(want["name"].lower().encode()).hexdigest()[:20]
-                renamed += 1
-                if ref in seen:
-                    continue
-            seen.add(ref)
-            old = have.get(ref)
-            cols = list(want.keys())
-            if not old:
-                cur.execute(f"""INSERT INTO products (tenant_id, {', '.join(cols)}, source_ref)
-                                VALUES (%s, {', '.join(['%s'] * len(cols))}, %s)""",
-                            [tenant_id] + [want[c] for c in cols] + [ref])
-                added += 1
-            elif any((float(old[k] or 0) != float(v or 0)) if k == "price" else (old[k] != v) for k, v in want.items()):
-                cur.execute(f"UPDATE products SET {', '.join(c + '=%s' for c in cols)}, updated_at=NOW() WHERE id::text=%s",
-                            [want[c] for c in cols] + [old["id"]])
-                changed += 1
-        gone = [r["id"] for ref, r in have.items() if ref not in seen and r["is_active"]]
-        if gone:
-            # Row deleted in Excel: stops being offered; kept so a quote that used it still makes sense.
-            cur.execute("UPDATE products SET is_active=FALSE, updated_at=NOW() WHERE id::text = ANY(%s)", (gone,))
-        cur.execute("UPDATE excel_links SET settings = settings || %s WHERE tenant_id=%s",
-                    (psycopg2.extras.Json({"items_synced_at": _now_iso(), "items_count": len(seen),
-                                           "ctag": info["ctag"], "file_name": info["name"], "web_url": info["web_url"],
-                                           "where": info["where"], "renamed": renamed}), tenant_id))
-        conn.commit()
-    finally:
-        cur.close(); conn.close()
+        _sync_set(tenant_id, stage="saving", read=n, total=n, saved=0)
+    res = sheet_columns.save(APP, tenant_id, got, info, (lambda k: _sync_set(tenant_id, saved=k)) if progress else None)
+    if res.get("busy"):
+        return res
     if progress:
-        _sync_set(tenant_id, stage="learning", saved=len(recs))
-    try:
-        import own_products_ai
-        own_products_ai.sync(tenant_id)
-    except Exception as e:
-        print(f"⚠️ excel products → AI {tenant_id}:", e)
-    res = {"added": added, "changed": changed, "removed": len(gone), "total": len(seen), "renamed": renamed}
+        _sync_set(tenant_id, stage="learning", saved=n)
+    sheet_columns.after(tenant_id)
     if progress:
         _sync_set(tenant_id, stage="done", finished_at=_now_iso(), result=res, error=None)
     return res
 
 
+def note_problem(tenant_id: int, e):
+    """The sheet couldn't be read. The products stay as they were. Shown on the Dashboard and the Excel page."""
+    if e.code == "reconnect":
+        return                                            # _ended() said why
+    s = (link_for(tenant_id) or {}).get("settings") or {}
+    save_settings(tenant_id, {"items_synced_at": _now_iso(), "last_problem": str(e), "last_problem_code": e.code,
+                              "last_problem_at": (s.get("last_problem_at") if s.get("last_problem") else None) or _now_iso()})
+
+
 def remove_items(tenant_id: int) -> int:
     conn, cur = _db()
     try:
+        import photo_enquiries as _pe
+        _pe.drop_sheet_details(cur, tenant_id, PREFIX)
+        sheet_columns.drop(cur, tenant_id, PREFIX)
         cur.execute("DELETE FROM products WHERE tenant_id=%s AND source_ref LIKE 'xl:%%'", (int(tenant_id),))
         n = cur.rowcount
         conn.commit()
@@ -606,7 +578,7 @@ def _items_once():
         try:
             sync_items(tid)
         except XLError as e:
-            save_settings(tid, {"items_synced_at": _now_iso(), "last_problem": str(e)})
+            note_problem(tid, e)
             print(f"⚠️ excel products {tid}:", e)
         except Exception as e:
             print(f"⚠️ excel products {tid}:", e)
@@ -626,6 +598,8 @@ def _loop():
                 try:
                     if configured():
                         _items_once()
+                    import sheet_notices
+                    sheet_notices.email_once("xl:")
                 finally:
                     lc.execute("SELECT pg_advisory_unlock(%s)", (LOCK_LOOP,))
         except Exception as e:

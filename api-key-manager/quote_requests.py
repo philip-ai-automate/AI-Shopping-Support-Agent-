@@ -506,6 +506,19 @@ def products_for(tenant_id: int, ids=None) -> dict:
                 r["stock_quantity"] = None          # HubSpot keeps no stock count: available
                 r["not_counted"] = True
                 r["in_stock"] = True
+            elif ref.startswith(("xl:", "gs:")):    # Excel, Google Sheets (27 Dec 2026): SKU, prices by quantity, VAT
+                import price_tiers
+                import selling_currency
+                import sheet_columns
+                r["tiers"] = price_tiers.of({"attributes": attrs})
+                r["vat"], r["vat_name"] = sheet_columns.vat_of({"attributes": attrs})
+                try:
+                    sku = json.loads(attrs or "{}").get("sku") or ""
+                except (TypeError, ValueError):
+                    pass
+                mine = selling_currency.tenant_currency(tenant_id)
+                if r.get("currency") and mine and r["currency"].upper() != mine.upper():
+                    r.update(tiers=None, price_on_request=True)      # a price in another currency is never put on as if it were this one
             elif ref.startswith("bc:"):             # Business Central item number (21 Dec 2026)
                 try:
                     sku = json.loads(attrs or "{}").get("bc_number") or ""

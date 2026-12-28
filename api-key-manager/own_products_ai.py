@@ -108,13 +108,13 @@ def sync(tenant_id: int) -> tuple[int, int]:
                         WHERE tenant_id = %s AND id LIKE %s AND type IN ('product', 'product_off')
                           AND title IS NOT NULL""", (tenant_id, f"xls-{tenant_id}-%"))
         uploaded = {r["title"] for r in cur.fetchall()}
-        # Set to Inactive in HubSpot (25 Dec 2026): kept as 'product_inactive', so your AI Agent can say it
+        # Set to Inactive in HubSpot (25 Dec 2026) or Discontinued in the sheet (27 Dec 2026): kept as 'product_inactive', so your AI Agent can say it
         # isn't available. Nothing that reads type 'product' sees it, so it is never quoted.
         cur.execute("""SELECT p.is_active, p.id, p.name, p.description, p.price, p.stock_quantity, p.category,
                               p.image_url, p.currency, p.is_service, p.price_on_request, p.source_ref, p.attributes
                          FROM products p
                         WHERE p.tenant_id = %s
-                          AND (p.is_active OR (p.source_ref LIKE 'hubspot:%%' AND p.attributes LIKE '%%"inactive": true%%'))
+                          AND (p.is_active OR ((p.source_ref LIKE 'hubspot:%%' OR p.source_ref LIKE 'xl:%%' OR p.source_ref LIKE 'gs:%%') AND p.attributes LIKE '%%"inactive": true%%'))
                           AND """ + _H.product_filter_sql(ext).format(a="p."), (tenant_id,))
         rows = [r for r in cur.fetchall() if r["name"] not in uploaded]
         cur.execute("""SELECT id, type, title, content, price_min, in_stock, categories_text, image_url, currency

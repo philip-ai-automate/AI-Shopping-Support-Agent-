@@ -2,6 +2,7 @@
 excel_routes.py — Integrations › Excel on OneDrive and SharePoint (21 Dec 2026). See excel_link.py.
 
   GET  /integrations/excel                 the page: connect / choose your file / connected + settings
+  GET  /integrations/excel/files           files matching what is typed (JSON)
   GET  /integrations/excel/connect         off to Microsoft's sign-in (back at
                                            /integrations/microsoft/callback → finish_connect)
   POST /integrations/excel/file            use the chosen file (the only file PhiXtra reads)
@@ -17,6 +18,9 @@ import threading
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, session, url_for
 
 import excel_link as XL
+import sheet_notices as SN
+import sheet_setup as SS
+from sheet_columns import SheetProblem, tier_heads
 import quote_requests as qr
 from feature_access import team_feature
 from portal_routes import (
@@ -71,41 +75,56 @@ def page():
         link = None
     settings = dict((link or {}).get("settings") or {})
     choose = bool(link and link["status"] == "active" and (not settings.get("item_id") or request.args.get("change")))
-    files, sheets, heads, preview, problem = [], [], [], [], ""
-    q = (request.args.get("q") or "").strip()[:80]
-    sheet = request.args.get("sheet") or settings.get("sheet") or ""
-    try:
-        header_row = max(1, min(20, int(request.args.get("hr") or settings.get("header_row") or 1)))
-    except ValueError:
-        header_row = 1
-    cmap = dict(settings.get("column_map") or {})
+    problem, edit, notice = "", None, None
+    files, more, q = [], False, (request.args.get("q") or "").strip()[:80]
+    fpage = min(50, max(1, request.args.get("p", 1, type=int) or 1))
     if choose:
         try:
-            files = XL.find_files(link, q)
+            files, more = XL.find_files(link, q, fpage)
         except XL.XLError as e:
             problem = str(e)
     elif link and link["status"] == "active" and request.args.get("edit"):
-        # Settings open: read the file to show its sheets, columns and first rows.
+        # Change: the sheet's own tabs and columns, with what is used now.
         try:
-            book = XL.read_book(XL._download(link, settings["drive_id"], settings["item_id"]))
-            sheets = list(book.keys())
-            if sheet not in book:
-                sheet = sheets[0] if sheets else ""
-            rows = book.get(sheet) or []
-            heads = XL.headers_of(rows, header_row)
-            if request.args.get("sheet") or request.args.get("hr") or not cmap:
-                guess = XL.guess_map(heads)
-                cmap = {k: (cmap.get(k) if cmap.get(k) in heads else guess.get(k, "")) for k, _l, _r in XL.FIELDS}
-            recs = XL.records(rows, header_row)[:3]
-            preview = [XL._row_to_product(r, cmap, "") for r in recs]
-        except XL.XLError as e:
+            row = min(20, max(0, int(request.args.get("hr") or 0)))
+        except ValueError:
+            row = 0
+        other = bool(request.args.get("sheet") or row)
+        try:
+            edit = SS.look(XL, link, request.args.get("sheet") or settings.get("sheet") or "", row or (0 if other else int(settings.get("header_row") or 0)))
+            now = settings.get("column_map") or {}
+            if not other:
+                edit["map"] = {**edit["map"], **{k: (now.get(k) if now.get(k) in edit["heads"] else edit["map"][k]) for k in ("name", "price")}}
+                if settings.get("no_price") or edit["map"]["price"] in tier_heads(edit["map"]["tiers"]):
+                    edit["map"]["price"] = ""
+        except (XL.XLError, SheetProblem) as e:
             problem = str(e)
     others, shop_name = _others(tenant_id)
+    if link:
+        notice = SS.note(tenant_id, "xl:")
+    used = bool(link and settings.get("products_from") == "excel" and settings.get("setup_done"))
     return render_template("portal/excel.html", customer=customer, link=link, configured=XL.configured(),
-                           settings=settings, choose=choose, files=files, q=q, sheets=sheets, sheet=sheet,
-                           header_row=header_row, heads=heads, cmap=cmap, preview=preview, fields=XL.FIELDS,
-                           problem=problem, others=others, shop_name=shop_name,
-                           needs_consent=session.get("xl_needs_consent"), consent_url=XL.admin_consent_url())
+                           settings=settings, choose=choose, problem=problem, edit=edit, notice=notice, used=used,
+                           table=SS.table(tenant_id, "xl:") if used else None, sync=XL.sync_status(tenant_id) if used else {},
+                           kept=SS.kept_words(others, shop_name), read_at=SN._when(tenant_id, settings.get("read_ok_at")),
+                           files=files, more=more, fpage=fpage, q=q, needs_consent=session.get("xl_needs_consent"), consent_url=XL.admin_consent_url())
+
+
+@excel_bp.route("/integrations/excel/files", methods=["GET"])
+@team_feature("channels.page")
+def files():
+    """The files that match what is typed so far (JSON), for the suggestions under the search box."""
+    customer, tenant_id, err = _guard()
+    if err:
+        return jsonify({"ok": False}), 403
+    link, q = XL.link_for(tenant_id), (request.args.get("q") or "").strip()[:80]
+    if not link or link["status"] != "active":
+        return jsonify({"ok": False, "error": "Your Excel sheet needs reconnecting."})
+    try:
+        found = XL.find_files(link, q)[0][:8] if len(q) > 1 else []
+    except XL.XLError as e:
+        return jsonify({"ok": False, "error": str(e)})
+    return jsonify({"ok": True, "files": [{k: str(f.get(k) or "") for k in ("item_id", "drive_id", "name", "where", "modified")} for f in found]})
 
 
 @excel_bp.route("/integrations/excel/connect", methods=["GET"])
@@ -152,7 +171,14 @@ def finish_connect():
         flash(str(e), "danger")
         return redirect(url_for("excel.page"))
     session.pop("xl_needs_consent", None)
-    XL.save_link(tenant_id, tok, _current_actor(customer)["label"])
+    me, before = _current_actor(customer), XL.link_for(tenant_id) or {}
+    XL.save_link(tenant_id, tok, me["label"])
+    XL.save_settings(tenant_id, {"by_key": SS.by_key(me)})
+    if (before.get("settings") or {}).get("item_id"):         # signed in again: the file is remembered and read at once
+        if XL.start_sync(tenant_id):
+            return redirect(url_for("excel.page", back=1))
+        flash("Excel is connected again.", "success")
+        return redirect(url_for("excel.page"))
     flash("Connected to Microsoft 365. Now choose the Excel file with your products.", "success")
     return redirect(url_for("excel.page"))
 
@@ -182,10 +208,24 @@ def choose_file():
     s = {"drive_id": drive_id, "item_id": item_id, "file_name": info["name"], "web_url": info["web_url"],
          "where": info["where"], "chosen_by": _current_actor(customer)["label"]}
     if changed:
-        s.update(sheet="", header_row=1, column_map={}, ctag="", setup_done=False)
+        s.update(sheet="", header_row=1, column_map={}, columns=[], ask=[], ctag="", setup_done=False)
+        if old.get("products_from") == "excel":
+            s["last_problem"] = None
+    elif old.get("setup_done"):
+        XL.save_settings(tenant_id, s)
+        flash(f"Still using {info['name']}.", "success")
+        return redirect(url_for("excel.page"))
     XL.save_settings(tenant_id, s)
-    flash(f"Using {info['name']}. Now choose the sheet and tell PhiXtra which column is which.", "success")
-    return redirect(url_for("excel.page", edit=1) + "#settings")
+    try:
+        if SS.first(XL, tenant_id, "excel"):
+            return redirect(url_for("excel.page", new=1))
+        return redirect(url_for("excel.page") + "#price")
+    except (XL.XLError, SheetProblem) as e:
+        flash(str(e), "danger")
+    except Exception as e:
+        print("⚠️ excel first read:", e)
+        flash("Your products couldn't be switched to this sheet just now. Please try again.", "danger")
+    return redirect(url_for("excel.page", change=1))
 
 
 @excel_bp.route("/integrations/excel/settings", methods=["POST"])
@@ -199,57 +239,42 @@ def settings():
     if not link:
         return redirect(url_for("excel.page"))
     old = link.get("settings") or {}
-    cmap = {k: (f.get("col_" + k) or "").strip()[:200] for k, _l, _r in XL.FIELDS}
+    cmap = {k: (f.get("col_" + k) or "").strip()[:200] for k in ("name", "price")}
     try:
         header_row = max(1, min(20, int(f.get("header_row") or 1)))
     except ValueError:
         header_row = 1
     sheet = (f.get("sheet") or "").strip()[:200]
     want = f.get("products_from") == "excel"
-    if want and not (cmap["name"] and cmap["price"]):
-        flash("Choose the columns for Product name and Price.", "warning")
+    if want and not cmap["name"]:
+        flash("Choose the column with your product names.", "warning")
         return redirect(url_for("excel.page", edit=1, sheet=sheet, hr=header_row) + "#settings")
-    s = {"sheet": sheet, "header_row": header_row, "column_map": cmap, "setup_done": True}
-    layout_changed = (old.get("sheet"), int(old.get("header_row") or 1), old.get("column_map") or {}) != (sheet, header_row, cmap)
+    s = {"sheet": sheet, "header_row": header_row, "column_map": cmap, "no_price": not cmap["price"], "ask": [], "setup_done": True}
+    was_map = old.get("column_map") or {}
+    layout_changed = (old.get("sheet"), int(old.get("header_row") or 1), was_map.get("name"), was_map.get("price")) != (sheet, header_row, cmap["name"], cmap["price"])
     if layout_changed:
-        s["ctag"] = ""                                   # read again with the new columns
-    was = old.get("products_from") == "excel"
+        s["column_map"] = {**cmap, **({"key": was_map["key"]} if was_map.get("key") and old.get("sheet") == sheet else {})}
+    else:
+        s["column_map"] = {**was_map, **cmap}
+    if layout_changed or old.get("last_problem"):
+        s.update(ctag="", columns=[])                    # read again with these columns
+    was = old.get("products_from") == "excel" and bool(old.get("setup_done"))
     if want and not was:
         try:
-            import product_hold
-            product_hold.hold(tenant_id, "excel")
+            SS.use(tenant_id, "excel")
         except Exception as e:
             print("⚠️ excel settings hold other products:", e)
             flash("Couldn't switch your other products off just now. Please try again.", "danger")
             return redirect(url_for("excel.page", edit=1))
-        for mod, key, label in (("xero_link", "xero", "xero"), ("hubspot_link", "hubspot", "hubspot")):
-            try:
-                m = __import__(mod)
-                ol = m.link_for(tenant_id)
-                if ol and (ol.get("settings") or {}).get("products_from") == key:
-                    m.save_settings(tenant_id, {"products_from": ""})
-                    m.remove_items(tenant_id)
-            except Exception as e:
-                print(f"⚠️ excel settings stop {label} products:", e)
-        try:
-            import bc_link as _B
-            _B.stop_products(tenant_id)
-        except Exception as e:
-            print("⚠️ excel settings stop business central products:", e)
-        try:
-            import gsheets_link as _GS           # Google Sheets too (21 Dec 2026)
-            _GS.stop_products(tenant_id)
-        except Exception as e:
-            print("⚠️ excel settings stop google sheets products:", e)
     s["products_from"] = "excel" if want else ""
     XL.save_settings(tenant_id, s)
-    if want and (not was or layout_changed):
+    if want and (not was or layout_changed or old.get("last_problem")):
         XL.start_sync(tenant_id)
     elif was and not want:
         _kept_back(tenant_id)
         threading.Thread(target=XL.remove_items, args=(tenant_id,), daemon=True).start()
     flash("Excel settings saved.", "success")
-    return redirect(url_for("excel.page"))
+    return redirect(url_for("excel.page", new=1) if want and not was else url_for("excel.page"))
 
 
 @excel_bp.route("/integrations/excel/read-now", methods=["POST"])

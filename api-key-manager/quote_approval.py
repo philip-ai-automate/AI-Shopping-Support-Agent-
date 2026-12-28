@@ -40,7 +40,8 @@ def fingerprint(d: dict) -> str:
                for c in d.get("charges") or []]
     # the tax rate changes the total that was approved
     tax_rate = round(float((d.get("tax") or {}).get("rate") or 0), 4)
-    return hashlib.sha256(json.dumps([lines, charges, tax_rate], sort_keys=True).encode()).hexdigest()[:24]
+    own = [ln.get("vat") for ln in d.get("lines") or []] if (d.get("tax") or {}).get("by") == "sheet" else []
+    return hashlib.sha256(json.dumps([lines, charges, tax_rate] + ([own] if len(set(own)) > 1 else []), sort_keys=True).encode()).hexdigest()[:24]
 
 
 WHY = "every quotation is approved by your team"

@@ -389,13 +389,14 @@ def sample_quote(tenant_id: int, s: dict) -> dict:
 
 def totals(q: dict, s: dict) -> dict:
     """Line amounts, sums, tax, total and deposit (2 decimals each step)."""
-    prod = 0.0
+    prod, by_rate = 0.0, {}
     for ln in q["lines"]:
         unit = float(ln["price"]) * (1 - float(ln.get("disc") or 0) / 100)
         ln["amount"] = round(unit * float(ln["qty"]), 2)
         if ln.get("option") == "B":
             continue          # photo enquiries (phase 5): Option B is the alternative, not in the total
         prod += ln["amount"]
+        by_rate[ln.get("vat")] = by_rate.get(ln.get("vat"), 0) + ln["amount"]
     ch = 0.0
     for c in q.get("charges") or []:
         c["amount"] = round(float(c["price"]) * float(c.get("qty") or 1), 2)
@@ -404,7 +405,19 @@ def totals(q: dict, s: dict) -> dict:
     q["charges_total"] = round(ch, 2)
     q["subtotal"] = round(prod + ch, 2)
     rate = float((q.get("tax") or {}).get("rate") or 0)
-    q["tax_amount"] = round(q["subtotal"] * rate / 100, 2)
+    q["tax_amount"], q["taxes"] = round(q["subtotal"] * rate / 100, 2), []
+    # Products with their own VAT rate (a sheet with a VAT column, 27 Dec 2026): one line for each rate.
+    # Charges, and a product without a rate, have the quotation's rate.
+    by_rate[rate] = by_rate.get(rate, 0) + by_rate.pop(None, 0) + ch
+    by_rate = {k: v for k, v in by_rate.items() if v or k != rate}
+    if len(by_rate) > 1 or (by_rate and rate not in by_rate):
+        name = q["tax"].get("name") or "VAT"
+        q["taxes"] = [{"rate": k, "label": f"{name} {k:g}%", "on": round(v, 2), "amount": round(round(v, 2) * k / 100, 2)}
+                      for k, v in sorted(by_rate.items(), reverse=True)]
+        q["tax_amount"] = round(sum(t["amount"] for t in q["taxes"]), 2)
+        q["tax"] = dict(q["tax"], label=name if len(q["taxes"]) > 1 else q["taxes"][0]["label"])
+    elif q.get("tax"):
+        q["taxes"] = [{"rate": rate, "label": q["tax"].get("label") or "", "on": q["subtotal"], "amount": q["tax_amount"]}]
     q["total"] = round(q["subtotal"] + q["tax_amount"], 2)
     pct = int(s.get("deposit_pct") or 0)
     q["deposit"] = round(q["total"] * pct / 100, 2) if pct else 0

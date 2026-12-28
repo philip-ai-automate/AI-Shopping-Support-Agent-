@@ -23,9 +23,13 @@
   </div>
   {% if locked %}<p class="x-note"><b>Waiting for approval</b> from {{ (appr.approvers or [])|map(attribute='label')|join(', ') or 'the account owner' }}. Once approved, your AI Agent sends it.</p>{% endif %}
   {% if st == 'sent_back' %}<p class="x-warn"><b>Sent back by {{ appr.by_label }}.</b>{% if appr.note %} “{{ appr.note }}”{% endif %}</p>{% endif %}
+  {% if sheet_old %}<p class="x-warn"><b>Prices last read from your sheet{% if sheet_old.at %} on {{ sheet_old.at }}{% endif %}.</b> {{ sheet_old.button }} to get the latest, or check these prices before you approve.{% if staff_can_open(sheet_old.page) %} <a class="x-u" href="{{ url_for(sheet_old.page) }}" data-tip="{{ sheet_old.tip }}">{{ sheet_old.button }}</a>{% endif %}</p>{% endif %}
   {% for m in gone_msgs %}<p class="x-warn"><b>No longer available.</b> {{ m }}</p>{% endfor %}
+  {% set sheet_new = pc|selectattr('src', 'defined')|selectattr('src', 'ne', 'HubSpot')|selectattr('kind', 'equalto', 'new')|list %}
+  {% if sheet_new %}<p class="x-note"><b>Updated from {{ sheet_new[0].src }}.</b> {% for e in sheet_new %}{{ e.name }} is now {{ e.now }}. It was {{ e.was or 'without a price' }}. {% endfor %}</p>{% endif %}
+  {% set pc = pc|reject('in', sheet_new)|list %}
   {% if pc %}<div class="x-warn x-col" style="gap:8px"><b>Price changed</b>
-    {% for e in pc %}<span>{{ e.name }}{% if e.tiered %} ({{ '{:,.10g}'.format(e.qty or 0) }}){% endif %} was {{ e.was or 'without a price' }} and {% if e.now %}is now {{ e.now }} in HubSpot.{% else %}has no price in HubSpot now.{% endif %} {% if e.kind == 'new' %}The quotation shows the new price.{% elif e.kind == 'own' %}The price on this quotation stays as it is.{% else %}Press Edit to type your price.{% endif %}</span>{% endfor %}</div>{% endif %}
+    {% for e in pc %}<span>{{ e.name }}{% if e.tiered %} ({{ '{:,.10g}'.format(e.qty or 0) }}){% endif %} was {{ e.was or 'without a price' }} and {% if e.now %}is now {{ e.now }} in {{ e.src or 'HubSpot' }}.{% else %}has no price in {{ e.src or 'HubSpot' }} now.{% endif %} {% if e.kind == 'new' %}The quotation shows the new price.{% elif e.kind == 'own' %}The price on this quotation stays as it is.{% else %}Press Edit to type your price.{% endif %}</span>{% endfor %}</div>{% endif %}
   {% set ss = q.data.shopify_site %}{% if ss %}<div class="x-note x-row x-btw"><span><b>Shopify trade customer.</b>
     {% if ss.needs_site %}{{ ss.company }} buys for several sites. Choose which one on the <a class="x-u" href="{{ url_for('portal.quotes_request_detail', request_id=req.id) }}">request page</a>, then refresh the prices.
     {% elif ss.unreachable %}{{ ss.company }} ({{ ss.name }}): Shopify couldn’t be reached for their prices.

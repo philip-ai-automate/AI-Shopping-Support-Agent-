@@ -149,7 +149,7 @@
   {% if _pc %}
   <div class="qe-pc" id="qePrice" role="status">
     <b>Price changed</b>
-    {% for e in _pc %}<span>{{ e.name }}{% if e.tiered %} ({{ '{:,.10g}'.format(e.qty or 0) }}){% endif %} was {{ e.was or 'without a price' }} and {% if e.now %}is now {{ e.now }} in HubSpot.{% else %}has no price in HubSpot now.{% endif %}
+    {% for e in _pc %}<span>{{ e.name }}{% if e.tiered %} ({{ '{:,.10g}'.format(e.qty or 0) }}){% endif %} was {{ e.was or 'without a price' }} and {% if e.now %}is now {{ e.now }} in {{ e.src or 'HubSpot' }}.{% else %}has no price in {{ e.src or 'HubSpot' }} now.{% endif %}
       {% if e.kind == 'new' %}The quotation shows the new price.{% elif e.kind == 'own' %}The price on this quotation stays as it is.{% else %}Type your price on the line.{% endif %}</span>{% endfor %}
   </div>
   {% endif %}
@@ -221,7 +221,7 @@
           <h2>Terms{{ x.tip("Printed on the quotation.") }}</h2>
           <div class="qt-f">
             <label>Valid until <input type="date" id="vu" value="{{ q.data.valid_until }}"></label>
-            <label>Tax <span style="display:flex;gap:6px"><input id="taxName" value="{{ q.data.tax.name or 'VAT' }}" maxlength="20" style="width:70px" aria-label="Tax name"><input id="taxRate" type="number" min="0" max="100" step="any" value="{{ '%g'|format(q.data.tax.rate or 0) }}" style="width:70px" aria-label="Tax rate %"><span class="qt-small" style="align-self:center">%</span></span></label>
+            <label>Tax <span style="display:flex;gap:6px"><input id="taxName" value="{{ q.data.tax.name or 'VAT' }}" maxlength="20" style="width:70px" aria-label="Tax name"><input id="taxRate" type="number" min="0" max="100" step="any" value="{{ '%g'|format(q.data.tax.rate or 0) }}" style="width:70px" aria-label="Tax rate %"><span class="qt-small" style="align-self:center">%</span></span><span class="qt-small" id="taxFrom" hidden>From the VAT column in your sheet. Type a rate to use it for every product.</span></label>
             <label class="wide">Reason for the tax rate (shown on the quotation, e.g. "export of goods") <input id="taxReason" value="{{ q.data.tax.reason or '' }}" maxlength="120"></label>
             {% if q.data.shopify_site %}<label class="wide">Payment terms (this quotation{% if q.data.shopify_site.payment_terms %}; {{ q.data.shopify_site.company }}'s terms in Shopify: {{ q.data.shopify_site.payment_terms }}{% endif %}) <input id="payTerms" value="{{ q.data.payment_terms or '' }}" maxlength="300" placeholder="Your usual payment terms are used when empty"></label>{% endif %}
           </div>
@@ -273,12 +273,14 @@
   var NEWPICK = true;   // PhiXtra's own product + variant drop-downs (5 Nov 2026)
   var D = {{ q.data|tojson }};
   var PRODUCTS = {{ products_json|tojson }};
+  var D0TAX = {{ (q.data.tax or {})|tojson }};
   var CUR = {{ cur_sign(cur)|tojson }};
   var COSTS = {{ costs|tojson }};   // from HubSpot, for staff only; null = no Margin column
   var PREV = {{ (changes or {})|tojson }};
   var LOCKED = {{ 'true' if (appr or {}).get('status') == 'asked' and not may_approve_send else 'false' }};   // waiting for approval (the approver may still change lines)
   if (LOCKED) { DRAFT = false; }
-  var byName = {}, byId = {};
+  var byName = {}, byId = {}, TAXBY = (D0TAX || {}).by || '';
+  function vatOf(tr) { var p = tr._pid && byId[tr._pid]; return p && p.vat !== null && p.vat !== undefined ? +p.vat : (p ? null : tr._vat); }
   PRODUCTS.forEach(function (p) { byName[p.name.toLowerCase()] = p; byId[p.id] = p; });
   function unitPrice(v) { return CUR + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 10 }); }
   function money(v) { return CUR + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -380,7 +382,7 @@
     tr._undoPrice = function () { if (!tr._ai) { return; } var w = tr._ai.price.was; price.value = (w === null || w === undefined) ? '' : w; tr._ai = null; aiMark(price, false); describe(); total(); };
     // HubSpot tiers (25 Dec 2026): the price follows the quantity, unless someone typed their own price.
     // A fixed price for a range is 1 × the price, with how many it covers in the name (tr._fx).
-    tr._ti = ln.tier || null; tr._fx = ln.fixed || null; tr._due = false;
+    tr._vat = (ln.vat === undefined || ln.vat === null) ? null : +ln.vat; tr._ti = ln.tier || null; tr._fx = ln.fixed || null; tr._due = false;
     function fxTip() { qty.title = tr._fx ? 'One fixed price for all ' + Number(tr._fx.qty).toLocaleString('en-GB') + '. To change how many, type the new number here: the price follows.' : ''; }
     function settleFixed() {        // the number typed becomes how many the fixed price is for
       var p = tr._pid && byId[tr._pid], q = parseFloat(qty.value); if (!tr._due || !p || !(q > 0)) { return; }
@@ -636,11 +638,23 @@
     Array.prototype.forEach.call(charges.children, function (tr) { var a = tr._amount(); ch += a; tr._amt.textContent = money(a); });
     var sub = Math.round((prod + ch) * 100) / 100, rate = parseFloat(document.getElementById('taxRate').value) || 0;
     rulesNote(sub);
-    var tax = Math.round(sub * rate) / 100, tot = Math.round((sub + tax) * 100) / 100;
+    var tax = Math.round(sub * rate) / 100, taxRows = null;
+    if (TAXBY) {        // the VAT rates in the business's sheet, until someone types a rate
+      var own = [], by = {};
+      Array.prototype.forEach.call(lines.children, function (tr) { var v = vatOf(tr); if (v !== null) { own.push(v); } });
+      if (own.length) {
+        var top = Math.max.apply(null, own); document.getElementById('taxRate').value = rate = top; TAXBY = 'sheet'; by[top] = ch;
+        Array.prototype.forEach.call(lines.children, function (tr) { if (tr._opt === 'B') { return; } var v = vatOf(tr), k = v === null ? top : v; by[k] = (by[k] || 0) + tr._amount(); });
+        var ks = Object.keys(by).map(Number).filter(function (k) { return by[k] || k !== top; }).sort(function (a, b) { return b - a; });
+        if (ks.length) { taxRows = ks.map(function (k) { return [(document.getElementById('taxName').value || 'Tax') + ' ' + k + '%', Math.round(Math.round(by[k] * 100) / 100 * k) / 100]; }); tax = taxRows.reduce(function (s, r) { return s + r[1]; }, 0); }
+      }
+    }
+    document.getElementById('taxFrom').hidden = TAXBY !== 'sheet';
+    var tot = Math.round((sub + tax) * 100) / 100;
     var t = document.getElementById('qeTot'); t.innerHTML = '';
-    [['Products', prod], ['Charges', ch], [(document.getElementById('taxName').value || 'Tax') + ' ' + rate + '%', tax], ['Total', tot]].forEach(function (r, i) {
-      var k = el('span', { 'class': 'k' + (i === 3 ? ' g' : '') }); k.textContent = r[0];
-      var v = el('span', { 'class': 'v' + (i === 3 ? ' g' : '') }); v.textContent = money(r[1]);
+    [['Products', prod], ['Charges', ch]].concat(taxRows || [[(document.getElementById('taxName').value || 'Tax') + ' ' + rate + '%', tax]], [['Total', tot]]).forEach(function (r, i, all) {
+      var last = i === all.length - 1, k = el('span', { 'class': 'k' + (last ? ' g' : '') }); k.textContent = r[0];
+      var v = el('span', { 'class': 'v' + (last ? ' g' : '') }); v.textContent = money(r[1]);
       t.appendChild(k); t.appendChild(v);
     });
     if (COSTS) {
@@ -681,7 +695,7 @@
   }
   (D.lines || []).forEach(lineRow); (D.charges || []).forEach(chargeRow); (D.plan || []).forEach(planRow); (D.qa || []).forEach(qaRow);
   total();
-  ['taxRate', 'taxName'].forEach(function (id) { document.getElementById(id).addEventListener('input', total); });
+  ['taxRate', 'taxName'].forEach(function (id) { document.getElementById(id).addEventListener('input', function () { TAXBY = ''; total(); }); });
   if (!DRAFT) { document.querySelectorAll('#qeForm input, #qeForm textarea').forEach(function (i) { i.disabled = true; }); return; }
   document.getElementById('addLine').addEventListener('click', function () { lineRow({ qty: 1, disc: 0 }).querySelector('input').focus(); dirty = true; });
   document.getElementById('addCharge').addEventListener('click', function () { chargeRow({ name: 'Delivery', qty: 1 }).querySelector('input').focus(); dirty = true; });
@@ -699,7 +713,7 @@
     var get = function (box) { return box ? Array.prototype.filter.call(box.children, function (r) { return r._get; }).map(function (r) { return r._get(); }) : []; };
     document.getElementById('qeData').value = JSON.stringify({
       hs_prices: D.hs_prices || null, lines: get(lines), charges: get(charges), plan: get(plan), qa: get(qaBox),
-      tax: { name: document.getElementById('taxName').value, rate: document.getElementById('taxRate').value, reason: document.getElementById('taxReason').value },
+      tax: { name: document.getElementById('taxName').value, rate: document.getElementById('taxRate').value, reason: document.getElementById('taxReason').value, by: TAXBY },
       valid_until: document.getElementById('vu').value, deliver_place: document.getElementById('dPlace').value,
       deliver_terms: document.getElementById('dTerms').value, note: document.getElementById('note').value,
       payment_terms: document.getElementById('payTerms') ? document.getElementById('payTerms').value : (D.payment_terms || '') });

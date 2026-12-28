@@ -52,7 +52,7 @@ def _tip(f: dict, fmap: dict) -> str:
 
 def hubspot_list(tenant_id: int, products: list):
     """My Products & Services with the business's own HubSpot fields as its columns (27 Dec 2026): every field
-    that is filled in for at least one product. {"name", "price": labels, "cols": [(label, tip)], "rows": {id: [value]}}"""
+    that is filled in for at least one product. {"cols": [{"label", "tip", "kind": name | price | ""}], "rows": {id: [value]}}"""
     import crm_mirror as M
     import hubspot_mirror as HM
     tenant_id = int(tenant_id)
@@ -74,9 +74,21 @@ def hubspot_list(tenant_id: int, products: list):
     own.sort(key=lambda f: last.get(f["name"], 1))       # the code first, the long text last
     refs = {str(p["id"]): str(p.get("source_ref") or "")[8:] for p in products}
     recs = {r["external_id"]: r["data"] or {} for r in M.records(tenant_id, HM.OBJ, [x for x in refs.values() if x])}
-    return {"name": label.get(fmap["name"], "Name"), "price": label.get(fmap.get("price"), "Unit price"),
-            "cols": [(f["label"], _tip(f, fmap)) for f in own],
-            "rows": {i: [_value(HM, f, recs.get(ref) or {}, fmap, s) for f in own] for i, ref in refs.items()}}
+    return {"cols": [{"label": label.get(fmap["name"], "Name"), "tip": "The product name in HubSpot.", "kind": "name"},
+                     {"label": label.get(fmap.get("price"), "Unit price"), "tip": "The price your AI Agent quotes from.", "kind": "price"}]
+            + [{"label": f["label"], "tip": _tip(f, fmap), "kind": ""} for f in own],
+            "rows": {i: ["", ""] + [_value(HM, f, recs.get(ref) or {}, fmap, s) for f in own] for i, ref in refs.items()}}
+
+
+def own_table(tenant_id: int, app: str, products: list):
+    """The product list with the business's own headings: HubSpot, Excel or Google Sheets."""
+    if app == "HubSpot":
+        return hubspot_list(tenant_id, products)
+    prefix = {"Excel": "xl:", "Google Sheets": "gs:"}.get(app)
+    if not prefix:
+        return None
+    import sheet_columns
+    return sheet_columns.table(tenant_id, prefix, products)
 
 
 def view(tenant_id: int, product: dict) -> dict:
@@ -95,11 +107,20 @@ def view(tenant_id: int, product: dict) -> dict:
         except Exception as e:
             print("⚠️ product_app link:", e)
         link = link or ("https://go.xero.com/" if app == "xero" else "")
+        if app in ("xl", "gs"):                            # every column of the sheet (27 Dec 2026)
+            try:
+                import sheet_columns
+                own = sheet_columns.product_fields(tenant_id, product)
+            except Exception as e:
+                print("⚠️ product_app sheet:", e)
     read = f"Read from {name}."
     active = bool(product.get("is_active"))
     fields = [("Name", product["name"], read), ("SKU", sku(product), read),
               ("Status", "Active" if active else "Inactive", "An inactive product is never quoted."),
               ("Category", product.get("category") or "", read)] + own
+    if app in ("xl", "gs") and own:
+        mine = {str(h).strip().lower() for h, _v, _t in own}
+        fields, desc = own + ([] if mine & {"status", "product status", "item status", "state", "active"} else [fields[2]]), ""
     cur = product.get("currency") or RP.currency_for(tenant_id)
     t, prices, qty = PT.of(product), [], 10
     if t:

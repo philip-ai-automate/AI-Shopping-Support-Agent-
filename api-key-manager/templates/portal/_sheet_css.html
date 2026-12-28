@@ -1,0 +1,90 @@
+<style>
+  .hs-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;margin-bottom:16px;max-width:820px}
+  .hs-row{display:flex;align-items:center;gap:12px}
+  .hs-logo{width:44px;height:44px;border-radius:50%;background:#008575;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .hs-title{font-weight:800;color:var(--ink)} .hs-sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .hs-ok{color:#027A48;font-weight:700} .hs-warn{color:#B54708;font-weight:700}
+  .hs-note{font-size:13px;line-height:1.55;border-radius:12px;padding:12px 14px}
+  .hs-note.warn{background:#FFFAEB;border:1px solid #FEDF89;color:#7A2E0E} .hs-note.info{background:#F5F8FF;border:1px solid #D1E0FF;color:#1D2939}
+  .hs-acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center} .hs-acts form{margin:0}
+  .hs-how{margin:0;padding-left:20px;font-size:13.5px;line-height:1.75;color:#344054}
+  .hs-form{display:grid;gap:14px;margin:0}
+  /* Sync products now + progress bar (19 Dec 2026) */
+  .hs-sync{border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:grid;gap:10px}
+  .hs-bar{height:10px;background:#EEF2F6;border-radius:999px;overflow:hidden}
+  .hs-bar>div{height:100%;width:0;background:#1F4FD1;border-radius:999px;transition:width .5s}
+  .hs-bar.done>div{background:#12B76A} .hs-bar.err>div{background:#F04438}
+  .hs-sync-line{font-size:13px;color:#344054;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+
+  .hs-form label{font-size:12.5px;font-weight:700;display:block;margin-bottom:5px}
+  .hs-form select{max-width:360px;width:100%}
+  .hs-tip{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#EEF2F6;color:#475467;font-size:11px;font-weight:700;cursor:help;margin-left:4px;vertical-align:middle}
+  .hs-radio{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;font-weight:400 !important;line-height:1.5}
+  .hs-radio input{width:18px;height:18px;margin:2px 0 0}
+  .hs-i2q{background:#F0FDFA;border:1px solid #99F6E4;border-radius:16px;padding:18px 20px;margin:0 0 18px;max-width:1040px}
+  .hs-i2q .k{font-size:12px;font-weight:800;letter-spacing:.06em;color:#0F766E}
+  .hs-i2q .h{font-size:18px;font-weight:800;color:#0B1D40;margin:4px 0 12px}
+  .hs-steps{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+  .hs-step{flex:1;min-width:180px;background:#fff;border:1px solid #E4E7EC;border-radius:12px;padding:12px 14px}
+  .hs-step .n{font-size:11px;font-weight:800;letter-spacing:.06em;color:#0F766E}
+  .hs-step .t{font-weight:800;font-size:14px;margin-top:2px}
+  .hs-step .d{font-size:12.5px;color:#475467;margin-top:6px;line-height:1.45}
+  .hs-arrow{align-self:center;color:#0F766E;font-weight:800;font-size:20px}
+  .hs-tbl{width:100%;border-collapse:collapse;font-size:13px;border:1px solid #EAECF0;border-radius:10px;overflow:hidden}
+  .hs-tbl th{background:#F9FAFB;font-size:11.5px;font-weight:700;color:#475467;text-align:left;padding:9px 12px}
+  .hs-tbl td{padding:10px 12px;border-top:1px solid #EAECF0}
+  .hs-chip{font-size:11px;font-weight:700;color:#9A3412;background:#FFEDD5;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  /* ── Look (19 Dec 2026, user: "add a bit of design, improve the UX"). Same content and wording. ── */
+  .hs-page{max-width:1040px}
+  .hs-page .hs-card,.hs-page .hs-i2q{max-width:none}
+  .hs-head{display:flex;gap:16px;align-items:flex-start;margin:4px 0 20px}
+  .hs-logo.lg{width:52px;height:52px;font-size:22px;border-radius:14px;box-shadow:0 4px 12px rgba(0,133,117,.35)}
+  .hs-h1{font-size:26px;font-weight:800;color:#0B1D40;margin:0 0 4px;letter-spacing:-.01em}
+  .hs-lead{font-size:14px;color:#475467;line-height:1.55;max-width:760px}
+  .hs-card{box-shadow:0 1px 2px rgba(16,24,40,.05);padding:20px 22px}
+  .hs-ok{display:inline-flex;align-items:center;gap:6px;background:#ECFDF3;color:#027A48;border:1px solid #ABEFC6;border-radius:999px;padding:2px 10px;font-size:12px}
+  .hs-ok:before{content:"";width:7px;height:7px;border-radius:50%;background:#12B76A}
+  .hs-warn{display:inline-flex;background:#FFFAEB;border:1px solid #FEDF89;border-radius:999px;padding:2px 10px;font-size:12px}
+  .hs-cardhead{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid #F2F4F7}
+  .hs-form fieldset{opacity:1}
+  .hs-form fieldset > div + div,.hs-form fieldset > .hs-2col{border-top:1px solid #F2F4F7;padding-top:16px}
+  .hs-form fieldset > div > label:first-child,.hs-2col > div > label:first-child{font-size:14px;font-weight:800;color:#0B1D40;margin-bottom:10px}
+  .hs-radio{border:1px solid #E4E7EC;border-radius:12px;padding:12px 14px;margin-bottom:8px;cursor:pointer;background:#fff;color:#475467;transition:border-color .15s,background .15s}
+  .hs-radio:hover{border-color:#98A2B3}
+  .hs-radio b{color:#0B1D40}
+  .hs-radio input{accent-color:#1F4FD1}
+  .hs-radio:has(input:checked){border-color:#1F4FD1;background:#F5F8FF;box-shadow:0 0 0 1px #1F4FD1}
+  fieldset[disabled] .hs-radio{cursor:default}
+  fieldset[disabled] .hs-radio:hover{border-color:#E4E7EC}
+  fieldset[disabled] .hs-radio:has(input:checked):hover{border-color:#1F4FD1}
+  fieldset[disabled] select{color:#0B1D40;background:#F9FAFB;opacity:1}
+  .hs-2col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .hs-2col select{max-width:none}
+  @media (max-width:760px){.hs-2col{grid-template-columns:1fr}.hs-head{flex-direction:column}}
+  .hs-sync{background:#F9FAFB;border:1px solid #EAECF0;padding:16px 18px}
+  .hs-sync-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+  .hs-sync-head .c{font-size:13.5px;color:#344054}
+  .hs-sync-head .c b{font-size:15px;color:#0B1D40}
+  .hs-how{list-style:none;padding:0;counter-reset:hs;display:grid;gap:10px}
+  .hs-how li{counter-increment:hs;position:relative;padding-left:36px;line-height:1.55;min-height:24px}
+  .hs-how li:before{content:counter(hs);position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:#EEF4FF;color:#1F4FD1;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+  .hs-form .hs-radio{display:flex;gap:10px;align-items:flex-start}
+  .hs-form .hs-radio input{flex:none;margin:3px 0 0}
+  .hs-logo{background:#107C41} .hs-logo.gs{background:#188038}
+  .hs-logo.lg{box-shadow:0 4px 12px rgba(16,124,65,.3)}
+  .hs-note.ok{background:#ECFDF3;border:1px solid #ABEFC6;color:#054F31}
+  .xl-file{display:flex !important;gap:12px;align-items:center;border:1px solid #E4E7EC;border-radius:12px;padding:12px 14px;margin:0 !important;cursor:pointer;font-weight:400 !important}
+  .xl-file:has(input:checked){border-color:#1F4FD1;background:#F5F8FF;box-shadow:0 0 0 1px #1F4FD1}
+  .xl-file input{width:18px;height:18px;accent-color:#1F4FD1}
+  .xl-ic{width:36px;height:36px;border-radius:8px;background:#E8F5EE;color:#107C41;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .sh-own{overflow-x:auto} .sh-own table{border-collapse:collapse;font-size:13.5px;min-width:100%}
+  .sh-own th{background:#F9FAFB;font-size:12.5px;font-weight:700;color:#344054;text-align:left;padding:10px 14px;white-space:nowrap}
+  .sh-own td{padding:10px 14px;border-top:1px solid #EAECF0;white-space:nowrap;max-width:280px;overflow:hidden;text-overflow:ellipsis;color:#101828}
+  .sh-line{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;font-size:14px;color:#344054}
+  .hs-tip{position:relative} .hs-tip .b{display:none;position:absolute;z-index:40;top:21px;left:50%;transform:translateX(-50%);width:230px;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px;text-align:left;white-space:normal}
+  .hs-tip:hover .b,.hs-tip:focus .b{display:block}
+  .xl-ac{position:relative;flex:1;min-width:220px} .xl-ac input{width:100%;box-sizing:border-box}
+  .xl-sug{position:absolute;z-index:50;top:calc(100% + 4px);left:0;right:0;max-height:320px;overflow-y:auto;background:#fff;border:1px solid #D0D5DD;border-radius:12px;box-shadow:0 12px 28px rgba(16,24,40,.16);padding:6px}
+  .xl-sug[hidden]{display:none} .xl-sug .o{padding:9px 12px;border-radius:8px;cursor:pointer} .xl-sug .o:hover,.xl-sug .o[aria-selected=true]{background:#EEF4FF}
+  .xl-sug b{display:block;font-size:14px;color:#0B1D40;overflow-wrap:anywhere} .xl-sug span,.xl-sug .m{font-size:12.5px;color:#475467} .xl-sug .m{padding:9px 12px}
+</style>

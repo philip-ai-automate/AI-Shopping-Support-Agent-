@@ -29,6 +29,9 @@ def create_app():
     # WhatsApp account health in the business portal (24 Nov 2026): bar, popup, Dashboard, WhatsApp Connect
     import wa_health as _wa_health
     _wa_health.register_portal(flask_app)
+    # Excel sheet / Google Sheet needs reconnecting (27 Dec 2026): Dashboard, bar on the other pages
+    import sheet_notices as _sheet_notices
+    _sheet_notices.register(flask_app, _wa_health.logged_in_tenant)
     # Page templates go live as soon as the file is saved, no restart (16 Nov 2026).
     flask_app.config["TEMPLATES_AUTO_RELOAD"] = True
     flask_app.jinja_env.auto_reload = True

@@ -125,12 +125,13 @@ def gone(tenant_id: int, lines: list) -> list:
             elif not d and i.split("-")[0] in alive:      # nothing left at all = the shop was disconnected or is syncing
                 src = "shop"
         if src:
-            words = "is now Inactive in HubSpot" if src == "hubspot:" and p["off"] else GONE_WORDS[src]
+            words = {"hubspot:": "is now Inactive in HubSpot", "xl:": "is discontinued or inactive in your Excel sheet",
+                     "gs:": "is discontinued or inactive in your Google Sheet"}.get(src if p and p["off"] else "") or GONE_WORDS[src]
             nm = (p or docs.get(i) or {}).get("name") or (docs.get(i) or {}).get("title") or names[i]
             out.append({"pid": i, "name": nm, "source": src, "words": words})
     import customer_apps
     if not customer_apps.all_apps():             # released for HubSpot first (26 Dec 2026)
-        out = [x for x in out if x["source"] == "hubspot:"]
+        out = [x for x in out if x["source"] in ("hubspot:", "xl:", "gs:")]     # Excel and Google Sheets: 27 Dec 2026
     return sorted(out, key=lambda x: x["name"].lower())
 
 
@@ -521,13 +522,16 @@ def _one(tenant_id: int, q: dict, first_look: bool) -> int:
         cur.close(); conn.close()
     if not new or any(now - r["seen_at"] < WAIT.get(r["source"], timedelta(0)) for r in new):
         return 0
-    if any(r["source"] == "hubspot:" for r in new):       # asked once more, so a customer is never told by mistake
+    if any(r["source"] in ("hubspot:", "xl:", "gs:") for r in new):       # asked once more, so a customer is never told by mistake
         try:
             import hubspot_mirror
-            if not hubspot_mirror.ask_now(tenant_id, [r["product_id"] for r in new]):
+            import sheet_columns
+            pids = [r["product_id"] for r in new]
+            asked = hubspot_mirror.ask_now(tenant_id, pids) if any(r["source"] == "hubspot:" for r in new) else sheet_columns.ask_now(tenant_id, pids)
+            if not asked:
                 return 0                                   # no answer now: again in a minute
         except Exception as e:
-            print(f"⚠️ quote_unavailable HubSpot {tenant_id}:", e)
+            print(f"⚠️ quote_unavailable asked once more {tenant_id}:", e)
             return 0
         still = {g["pid"] for g in gone(tenant_id, q["data"].get("lines"))}
         new = [r for r in new if r["product_id"] in still]

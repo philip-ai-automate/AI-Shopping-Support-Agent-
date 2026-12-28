@@ -30,7 +30,7 @@ import psycopg2.extras
 import requests
 
 import data_crypto
-import excel_link as XL
+import gsheets_reader as XL
 from db import get_db_connection
 
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"

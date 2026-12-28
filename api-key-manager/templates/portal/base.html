@@ -1840,6 +1840,13 @@
       </div>
       {% endif %}
     {% endif %}
+    {# An Excel sheet or Google Sheet needs reconnecting (27 Dec 2026). Not on the Dashboard (Notifications) nor on its own page. #}
+    {% for _n in (sheet_notes() if (_logged_in and sheet_notes is defined) else []) if _n.kind == 'reconnect' and request.endpoint not in ('portal.dashboard', _n.page) %}
+    <div role="status" style="background:#FEF0C7;color:#7A2E0E;border:1px solid #FEC84B;padding:12px 18px;border-radius:10px;margin:0 0 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;font-size:14px;line-height:1.45">
+      <span style="flex:1;min-width:240px"><b>{{ _n.title }}.</b> {{ _n.text }}</span>
+      {% if staff_can_open(_n.page) %}<a href="{{ url_for(_n.page) }}" title="{{ _n.tip }}" style="background:#fff;color:#7A2E0E;border:1px solid #FEC84B;font-weight:700;text-decoration:none;padding:7px 14px;border-radius:8px;white-space:nowrap">{{ _n.button }}</a>{% endif %}
+    </div>
+    {% endfor %}
     {# AI message alerts (7 Dec 2026): the levels the owner chose on Buy Credits. #}
     {% set _aib = ai_alert_bar_data() %}
     {% if _aib %}

@@ -204,9 +204,7 @@
       <thead>
         {% if hs_table %}
         <tr>
-          <th style="min-width:240px">{{ hs_table.name }}{{ pp_tip("The product name in HubSpot.") }}</th>
-          <th>{{ hs_table.price }}{{ pp_tip("The price your AI Agent quotes from.") }}</th>
-          {% for l, t in hs_table.cols %}<th>{{ l }}{{ pp_tip(t) }}</th>{% endfor %}
+          {% for c in hs_table.cols %}<th{% if c.kind == 'name' %} style="min-width:240px"{% endif %}>{{ c.label }}{{ pp_tip(c.tip) }}</th>{% endfor %}
           <th>Action{{ pp_tip("Open the product.") }}</th>
         </tr>
         {% else %}
@@ -222,7 +220,7 @@
       <tbody>
         {% if not products %}
         <tr class="empty-row">
-          <td colspan="{{ (hs_table.cols|length + 3) if hs_table else 5 }}">
+          <td colspan="{{ (hs_table.cols|length + 1) if hs_table else 5 }}">
             <div style="font-size:32px;margin-bottom:10px;opacity:.25">📦</div>
             <div style="font-weight:700;margin-bottom:6px">
               {{ 'No products match your search' if (q or category) else 'No products yet' }}
@@ -249,7 +247,7 @@
         {% set _sz = own_sizes.get(p.id|string) %}
         {% set _tp = p|tier_prices %}
         <tr class="m-row{% if not p.is_active %} inactive{% endif %}{% if _xero_on and not _app %} pp-unused{% endif %}">
-          <td data-mrole="main">
+          {% set _name_cell %}<td data-mrole="main">
             <div class="prod-name-row">
               {% if p.image_url %}
               <img src="{{ p.image_url }}" alt="" class="prod-thumb" onerror="this.style.display='none'">
@@ -263,16 +261,16 @@
                 </div>{% endif %}
               </div>
             </div>
-          </td>
-          {% if not hs_table %}<td class="col-cat" data-m="Category">{% if p.category %}{{ p.category }}{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
-          <td data-m="{{ hs_table.price if hs_table else 'Price' }}"><div>
+          </td>{% endset %}
+          {% if not hs_table %}{{ _name_cell }}<td class="col-cat" data-m="Category">{% if p.category %}{{ p.category }}{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
+          {% set _price_cell %}<td data-m="{{ (hs_table.cols|selectattr('kind', 'equalto', 'price')|map(attribute='label')|first) if hs_table else 'Price' }}"><div>
             {%- if _sz and _sz|length > 1 %}<b>{{ _sz[0].price|unit_price(p.currency) }}</b><div class="muted" style="font-size:13px">{{ _sz|length }} order-size prices</div>
             {%- elif _sz and _sz[0].price %}<b>{{ _sz[0].price|unit_price(p.currency) }}</b>{% if _sz[0].from != '1' %}<div class="muted" style="font-size:13px">Smallest order {{ _sz[0].from }}</div>{% endif %}
             {%- elif _tp %}<b>{{ (p.attributes|tiers_first)|unit_price(p.currency) }}</b><div class="muted" style="font-size:13px">{{ _tp.list|length }} order-size prices</div>
             {%- elif p.price_on_request %}<span class="muted" title="A quotation with it waits until your team gives a price">No price yet</span>
-            {%- else %}<b>{{ p.price|unit_price(p.currency) }}</b>{% endif %}</div></td>
-          {% if hs_table %}{% for v in hs_table.rows.get(p.id|string, []) %}<td data-m="{{ hs_table.cols[loop.index0][0] }}">{% if v %}<div class="pp-hv" title="{{ v }}">{{ v }}</div>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
-          {% else %}<td data-m="Stock">
+            {%- else %}<b>{{ p.price|unit_price(p.currency) }}</b>{% endif %}</div></td>{% endset %}
+          {% if hs_table %}{% for v in hs_table.rows.get(p.id|string, []) %}{% set c = hs_table.cols[loop.index0] %}{% if c.kind == 'name' %}{{ _name_cell }}{% elif c.kind == 'price' %}{{ _price_cell }}{% else %}<td data-m="{{ c.label }}">{% if v %}<div class="pp-hv" title="{{ v }}">{{ v }}</div>{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}{% endfor %}
+          {% else %}{{ _price_cell }}<td data-m="Stock">
             {%- if _app and not _xero_items[p.id|string] %}Available
             {%- elif _m and _m.made %}Made to order
             {%- elif p.is_service %}Service

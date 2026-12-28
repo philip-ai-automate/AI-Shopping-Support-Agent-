@@ -632,28 +632,33 @@ def policy_ack(tenant_id, customer_id, team_member_id, by_staff=False):
 
 # ── Business portal: bar, popup, Dashboard card, WhatsApp Connect box ────
 
+def logged_in_tenant():
+    """The logged-in business, read once per page."""
+    from flask import g, session
+    if not session.get("portal_logged_in"):
+        return None
+    if hasattr(g, "_wa_health_tid"):
+        return g._wa_health_tid
+    tid = None
+    cid = session.get("impersonate_customer_id") or session.get("customer_id")
+    if cid:
+        try:
+            conn, cur = _db()
+            try:
+                cur.execute("SELECT tenant_id FROM customers WHERE id=%s", (int(cid),))
+                tid = (cur.fetchone() or {}).get("tenant_id")
+            finally:
+                cur.close(); conn.close()
+        except Exception:
+            tid = None
+    g._wa_health_tid = tid
+    return tid
+
+
 def register_portal(app):
     from flask import g, jsonify, request, session
 
-    def _tenant():
-        if not session.get("portal_logged_in"):
-            return None
-        if hasattr(g, "_wa_health_tid"):
-            return g._wa_health_tid
-        tid = None
-        cid = session.get("impersonate_customer_id") or session.get("customer_id")
-        if cid:
-            try:
-                conn, cur = _db()
-                try:
-                    cur.execute("SELECT tenant_id FROM customers WHERE id=%s", (int(cid),))
-                    tid = (cur.fetchone() or {}).get("tenant_id")
-                finally:
-                    cur.close(); conn.close()
-            except Exception:
-                tid = None
-        g._wa_health_tid = tid
-        return tid
+    _tenant = logged_in_tenant
 
     @app.context_processor
     def _wa_health_ctx():

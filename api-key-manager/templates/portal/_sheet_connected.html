@@ -1,0 +1,157 @@
+{# A connected Excel file or Google Sheet (27 Dec 2026, mock-up 6Cv8UCiw46CUCxm8w3g82C): every column, own headings.
+   x = {app, sheet, mark, cls, key, bp, who, open, open_tip, change, change_tip, stay, settings}. Data: excel_routes / gsheets_routes. #}
+{% macro tip(t) %}<span class="hs-tip" tabindex="0" aria-label="{{ t }}">?<span class="b" role="tooltip">{{ t }}</span></span>{% endmacro %}
+{% set csrf = csrf_token() if csrf_token is defined else '' %}
+{% set n = settings.items_count or 0 %}{% set ncol = (settings.columns or [])|select|list|length %}
+{% set running = used and link.status == 'active' and sync.stage in ('starting', 'reading', 'saving', 'learning') %}
+{% set done = used and settings.read_ok_at and (sync.stage in (none, 'done')) %}
+{% set ended = link.status != 'active' %}
+{% if done and not notice and request.args.get('new') %}<div class="hs-note ok" role="status" style="margin-bottom:16px"><b>Your sheet is connected.</b> All {{ '{:,}'.format(n) }} product{{ 's' if n != 1 }} and all {{ ncol }} column{{ 's' if ncol != 1 }} are in PhiXtra, with your own headings.{% if staff_can_open('agent_test.page') %} See how your AI Agent answers before your customers do. <a class="hs-btn" style="margin-left:8px" href="{{ url_for('agent_test.page') }}" title="Opens a test chat that looks like WhatsApp, your website chat, Messenger or email">Test your AI Agent</a>{% endif %}</div>
+{% elif done and not notice and request.args.get('back') %}<div class="hs-note ok" role="status" style="margin-bottom:16px"><b>{{ x.app }} is connected again.</b> Your sheet has been read and your AI Agent has the latest prices.</div>{% endif %}
+
+<div class="hs-card">
+  <div class="hs-row">
+    <div class="hs-logo {{ x.cls }}" aria-hidden="true">{{ x.mark }}</div>
+    <div>
+      <div class="hs-title" style="font-size:16px">{{ settings.file_name or 'Your ' ~ x.sheet }}</div>
+      <div class="hs-sub">
+        {% if not ended %}<span class="hs-ok">Connected</span> by {{ link.connected_by }} on {{ link.connected_at.strftime('%d %b %Y') }}{% if settings.where or x.who %} · {{ settings.where or x.who }}{% endif %}
+        {% else %}<span class="hs-warn">Needs reconnecting</span>{% endif %}
+      </div>
+    </div>
+  </div>
+  {% if x.consent %}<div class="hs-note warn">Your Microsoft admin needs to approve PhiXtra once. Send them this link: <a href="{{ x.consent }}" target="_blank" rel="noopener">Approve PhiXtra for Excel</a></div>{% endif %}
+  {% if notice %}<div class="hs-note warn"><b>Why:</b> {{ notice.why }}</div>
+  {% if notice.at %}<div>Your AI Agent is still using the {{ '{:,}'.format(n) }} product{{ 's' if n != 1 }} and prices from {{ notice.at }}. Changes in the sheet won’t arrive until {{ 'you reconnect' if ended else 'this is fixed' }}.</div>{% endif %}
+  {% elif ended %}<div class="hs-note warn"><b>Why:</b> {{ link.last_error }}</div>{% endif %}
+  {% if problem and not notice %}<div class="hs-note warn">{{ problem }}</div>{% endif %}
+  {% if used and not ended %}
+  <div class="hs-sync" id="sh-sync" data-status="{{ url_for(x.bp ~ '.sync_status') }}" data-running="{{ '1' if running else '' }}">
+    <div class="hs-sync-head">
+      <div class="c" id="hsCount" role="status">{% if running %}<b>Reading your {{ x.sheet }} now.</b> This page tells you when it has finished. You can also leave it: the reading goes on.
+        {% elif settings.read_ok_at %}<b>{{ '{:,}'.format(n) }} product{{ 's' if n != 1 }}</b> from your {{ x.sheet }}{% if settings.items_off %} ({{ '{:,}'.format(n - settings.items_off) }} active, {{ '{:,}'.format(settings.items_off) }} discontinued or inactive and never quoted){% endif %}, read again every 5 minutes.{% if read_at %} Last read {{ read_at }}.{% endif %}
+        {% else %}Your {{ x.sheet }} hasn’t been read yet.{% endif %}</div>
+      <form method="post" action="{{ url_for(x.bp ~ '.read_now') }}" style="margin:0" id="hsSyncForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="btn btn-primary" type="submit" id="hsSyncBtn" title="Read your {{ x.sheet }} again now"{% if running %} disabled{% endif %}>{{ 'Reading…' if running else 'Sync products now' }}</button>
+      </form>
+    </div>
+    {% if settings.renamed %}<div class="hs-sub">{{ settings.renamed }} row{{ 's' if settings.renamed != 1 }} had a product name already used, so {{ 'the ' ~ settings.column_map.key if settings.column_map.key else '“(row N)”' }} was added to {{ 'its' if settings.renamed == 1 else 'their' }} name.</div>{% endif %}
+    <div id="hsSyncBox"{% if not running %} hidden{% endif %}><div class="hs-bar" id="hsBar"><div{% if running %} style="width:5%"{% endif %}></div></div>
+      <div class="hs-sync-line" style="margin-top:8px"><span id="hsSyncText">{% if running %}Reading your products…{% endif %}</span><b id="hsSyncPct"></b></div></div>
+    <div class="hs-note ok" id="hsDone" role="status" hidden><b>Finished.</b> Your {{ x.sheet }} has been read.</div>
+  </div>
+  {% endif %}
+  <div class="hs-acts">
+    {% if configured and ended %}<a class="btn btn-primary" href="{{ url_for(x.bp ~ '.connect') }}" title="Opens the sign-in page. Your file is remembered.">Reconnect {{ x.app }}</a>{% endif %}
+    {% if not ended and settings.setup_done and not edit %}<a class="btn" href="{{ url_for(x.bp ~ '.page', edit=1) }}#settings" title="Which sheet, and whether your products come from this sheet">{{ x.settings }}</a>{% endif %}
+    {% if settings.web_url %}<a class="btn" href="{{ settings.web_url }}" target="_blank" rel="noopener" title="{{ x.open_tip }}">{{ x.open }}</a>{% endif %}
+    {% if not ended %}<a class="btn" href="{{ url_for(x.bp ~ '.page', change=1) }}" title="{{ x.change_tip }}">{{ x.change }}</a>{% endif %}
+    <form method="post" action="{{ url_for(x.bp ~ '.disconnect') }}" onsubmit="return confirm('Disconnect {{ x.app }}? Your AI Agent stops using the products from this sheet. {{ x.stay }}')">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button class="btn" type="submit" title="Your AI Agent stops using the products from this sheet. {{ x.stay }}">Disconnect</button></form>
+  </div>
+  {% if ended %}<div class="hs-sub">Reconnecting takes one sign-in. Your file is remembered.</div>{% endif %}
+</div>
+
+{% if used and settings.row_problems %}
+<div class="hs-card" id="rows">
+  <div class="hs-title" style="font-size:16px">Rows to correct in your sheet{{ tip('Correct them in your sheet. Each one goes away by itself when the sheet is read again.') }}</div>
+  <ul style="list-style:none;margin:0;padding:0">{% for p in settings.row_problems %}<li style="padding:12px 0;border-top:1px solid #EAECF0;font-size:14px;line-height:1.5;overflow-wrap:anywhere"><b>Row {{ p.row }}, {{ p.name }}</b><br>{{ p.text }}</li>{% endfor %}</ul>
+  {% if settings.row_problems_n > settings.row_problems|length %}<div class="hs-sub">And {{ settings.row_problems_n - settings.row_problems|length }} more.</div>{% endif %}
+</div>
+{% endif %}
+{% if not ended and settings.ask and not settings.setup_done and not edit %}
+{% set many = settings.ask|length > 1 %}
+<div class="hs-card" id="price">
+  <div class="hs-title" style="font-size:16px">Which price do you quote?{{ tip('Your AI Agent quotes this price to customers. Your staff still see the others. You can change it later.') }}</div>
+  <form method="post" action="{{ url_for(x.bp ~ '.settings') }}" class="hs-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="products_from" value="{{ x.key }}">
+    <input type="hidden" name="sheet" value="{{ settings.sheet }}"><input type="hidden" name="header_row" value="{{ settings.header_row }}">
+    <input type="hidden" name="col_name" value="{{ (settings.column_map or {}).name }}">
+    <div role="radiogroup" aria-label="Which price do you quote?">
+    {% for a in settings.ask %}<label class="hs-radio"><input type="radio" name="col_price" value="{{ a.col }}" required><span><b>{{ a.col }}</b>{% if a.example %}<br>{{ a.of }}: {{ a.example }}{% endif %}</span></label>{% endfor %}
+    <label class="hs-radio"><input type="radio" name="col_price" value="" required><span><b>None of these</b><br>A quotation waits until your team gives a price.</span></label>
+    </div>
+    <div class="hs-acts"><button class="btn btn-primary" type="submit" title="Every product and column comes in, with this price">Use this price</button></div>
+  </form>
+</div>
+{% endif %}
+
+{% if edit %}
+<div class="hs-card" id="settings">
+  <div class="hs-cardhead"><div class="hs-title" style="font-size:16px">{{ x.settings }}</div><a class="btn btn-sm" href="{{ url_for(x.bp ~ '.page') }}" title="Close without changing anything">Cancel</a></div>
+  <form method="post" action="{{ url_for(x.bp ~ '.settings') }}" class="hs-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="hs-2col">
+      <div><label for="shName">Product name{{ tip('The column your AI Agent uses as the product name.') }}</label>
+        <select id="shName" name="col_name">{% for h in edit.heads %}<option value="{{ h }}" {% if edit.map.name == h %}selected{% endif %}>{{ h }}</option>{% endfor %}</select></div>
+      {% if edit.map.tiers %}<div><label>Prices by quantity{{ tip('Found in your sheet. A quotation has the price for the quantity the customer orders.') }}</label>
+        <input type="hidden" name="col_price" value="{{ edit.map.price }}"><div class="hs-sub" style="font-size:14px;color:#101828">{% for t in edit.map.tiers %}{{ t.price }}{{ ', ' if not loop.last }}{% endfor %}</div></div>{% else %}
+      <div><label for="shPrice">Price you quote{{ tip('The column with the price your AI Agent quotes to customers.') }}</label>
+        <select id="shPrice" name="col_price"><option value="">No price in my sheet</option>{% for h in edit.heads %}<option value="{{ h }}" {% if edit.map.price == h %}selected{% endif %}>{{ h }}</option>{% endfor %}</select></div>{% endif %}
+    </div>
+    <div class="hs-2col">
+      <div><label for="shSheet">Sheet{{ tip('The sheet (tab) in the file that holds your products.') }}</label>
+        <select id="shSheet" name="sheet">{% for t in edit.sheets %}<option value="{{ t }}" {% if t == edit.sheet %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+      <div><label for="shRow">Row with your headings{{ tip('The row that names your columns. Your products start on the row under it.') }}</label>
+        <select id="shRow" name="header_row">{% for r in range(1, 21) %}<option value="{{ r }}" {% if r == edit.row %}selected{% endif %}>Row {{ r }}</option>{% endfor %}</select></div>
+    </div>
+    <div><label>Do your products come from this sheet?{{ tip('With Yes, only this sheet’s products are used. Your other products are switched off and kept, and come back if you choose No.') }}</label>
+      <label class="hs-radio"><input type="radio" name="products_from" value="{{ x.key }}" {% if used or not settings.setup_done %}checked{% endif %}><span><b>Yes</b></span></label>
+      <label class="hs-radio"><input type="radio" name="products_from" value="no" {% if not used and settings.setup_done %}checked{% endif %}><span><b>No</b></span></label>
+      {% if kept %}<div class="hs-sub">{{ 'Switched off and kept' if used else 'Yes switches these off and keeps them' }}: {{ kept }}.</div>{% endif %}</div>
+    <div class="hs-acts"><button class="btn btn-primary" type="submit" title="Save, and read the sheet again if something changed" {% if not edit.heads %}disabled{% endif %}>Save</button></div>
+  </form>
+  <script>(function(){var s=document.getElementById('shSheet'),r=document.getElementById('shRow'),b={{ url_for(x.bp ~ '.page', edit=1)|tojson }};
+    s.addEventListener('change',function(){location.href=b+'&sheet='+encodeURIComponent(s.value)+'#settings';});
+    r.addEventListener('change',function(){location.href=b+'&sheet='+encodeURIComponent(s.value)+'&hr='+r.value+'#settings';});})();</script>
+</div>
+{% elif table %}
+<div class="hs-card">
+  <div><div class="hs-title" style="font-size:16px">Your sheet{{ tip('Every column and heading comes in as it is in your sheet. Add, rename or remove a column and PhiXtra follows.') }}</div>
+    <div class="hs-sub">{{ settings.file_name }} · sheet “{{ settings.sheet }}” · {% if notice or ended %}not updating{% if read_at %}, last read {{ read_at }}{% endif %}{% else %}read again every 5 minutes{% endif %}</div></div>
+  <div class="sh-own" tabindex="0" role="region" aria-label="The first products of your sheet"><table><thead><tr>{% for c in table.cols %}<th scope="col" title="{{ c.tip }}">{{ c.label }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in table.rows %}<tr>{% for v in row %}<td title="{{ v }}">{{ v or '—' }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+  <div class="sh-line"><span>Your AI Agent uses <b>{{ settings.column_map.name }}</b> as the product name{% if settings.column_map.price %} and <b>{{ settings.column_map.price }}</b> as the price it quotes{% if settings.column_map.tiers %} below your prices by quantity{% endif %}{% elif settings.column_map.tiers %} and quotes your <b>prices by quantity</b>: {% for t in settings.column_map.tiers %}{{ t.price }}{{ ', ' if not loop.last }}{% endfor %}{% else %}. Your sheet has no price, so a quotation waits until your team gives one{% endif %}.</span>
+    {% if not ended %}<a class="btn btn-sm" href="{{ url_for(x.bp ~ '.page', edit=1) }}#settings" title="Only needed if your AI Agent picked the wrong column">Change</a>{% endif %}</div>
+  <div class="hs-acts"><a class="btn btn-primary" href="{{ url_for('portal.products') }}" title="Opens My Products &amp; Services">See your products</a></div>
+</div>
+{% endif %}
+
+{% if used and not ended %}
+<script>
+(function(){
+  var box=document.getElementById('sh-sync'); if(!box) return;
+  var url=box.dataset.status, btn=document.getElementById('hsSyncBtn'), form=document.getElementById('hsSyncForm');
+  var wrap=document.getElementById('hsSyncBox'), bar=document.getElementById('hsBar'), txt=document.getElementById('hsSyncText'),
+      pct=document.getElementById('hsSyncPct'), okb=document.getElementById('hsDone'), RUN=['starting','reading','saving','learning'], timer=null, KEY='sheetRead:'+url,
+      was=box.dataset.running==='1';        // reading when the page opened: it may have finished before the first question (27 Dec 2026)
+  function finished(){ try{ sessionStorage.setItem(KEY,'1'); }catch(e){} location.reload(); }
+  function watch(){ if(!timer) timer=setInterval(poll,1500); }
+  function draw(s){
+    var st=(s&&s.stage)||'', p=5, t='Reading your products…', running=RUN.indexOf(st)>=0;
+    if(!running&&was){ clearInterval(timer); if(st==='done') finished(); else location.reload(); return; }
+    if(!st||st==='done'){wrap.hidden=true;return;}
+    wrap.hidden=false;
+    if(running){ was=true; okb.hidden=true; watch(); }
+    if(st==='reading') p=20;
+    else if(st==='saving'){ p=45+Math.round(40*(s.saved||0)/Math.max(s.total||1,1)); if(s.total) t='Reading your products: '+Number(s.saved||0).toLocaleString('en-GB')+' of '+Number(s.total).toLocaleString('en-GB'); }
+    else if(st==='learning'){ p=90; t='Your AI Agent is learning your products…'; }
+    else if(st==='error'){p=100;t="The sheet wasn't read: "+(s.error||'please try again.');}
+    bar.className='hs-bar'+(st==='error'?' err':''); bar.firstElementChild.style.width=p+'%';
+    txt.textContent=t; pct.textContent=st==='error'?'':p+'%';
+    btn.disabled=running; btn.textContent=running?'Reading…':'Sync products now';
+  }
+  function poll(){fetch(url,{credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){return r.json();}).then(function(d){if(d&&d.ok)draw(d.sync);}).catch(function(){});}
+  try{ if(sessionStorage.getItem(KEY)&&!was){ sessionStorage.removeItem(KEY); if(!/[?&](new|back)=1/.test(location.search)) okb.hidden=false; } }catch(e){}
+  if(was) watch();
+  form.addEventListener('submit',function(e){
+    e.preventDefault(); draw({stage:'starting'});
+    fetch(form.action,{method:'POST',body:new FormData(form),credentials:'same-origin',headers:{'X-Requested-With':'fetch','Accept':'application/json'}})
+      .then(function(r){return r.json();}).then(function(d){ if(d&&d.sync) draw(d.sync); }).catch(function(){ form.submit(); });
+  });
+  poll();
+})();
+</script>
+{% endif %}
