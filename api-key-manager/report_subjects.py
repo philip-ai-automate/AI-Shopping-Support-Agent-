@@ -39,7 +39,7 @@ RB.LABEL_MAPS.update({
                 "recovery_popup_shown": "Reminder shown", "recovery_popup_clicked": "Reminder clicked",
                 "recovery_popup_closed": "Reminder closed"},
     "lm_dckind": {"percentage": "Percent off", "fixed_amount": "Amount off", "free_shipping": "Free delivery"},
-    "lm_plan": {"paid": "Paid plan", "trial": "Free trial"},
+    "lm_plan": {"paid": "Paid plan", "trial": "Free trial", "whatsapp": "WhatsApp sign-up"},
     # 10 Dec 2026 follow-up reports
     "lm_fuby": {"ai": "Your AI Agent", "team": "Your team"},
     "lm_fukind": {"message": "Follow-up message", "question": "Question to the customer", "call": "Call to make",
