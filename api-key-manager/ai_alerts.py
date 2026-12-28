@@ -163,7 +163,16 @@ def dismiss(tenant_id: int) -> None:
 
 
 # ── The check ────────────────────────────────────────────────────────────────
-def _wording(kind: str, used: int, limit: int, extra: int, renew: date, level: int = 0) -> dict:
+def _wording(kind: str, used: int, limit: int, extra: int, renew: date, level: int = 0, trial: bool = False) -> dict:
+    if trial and kind == "level":       # the free trial's own replies (28 Dec 2026)
+        return {"title": f"{level}% of your free trial's AI Agent replies used",
+                "body": f"{used:,} of {limit:,}. Choose a plan to keep your AI Agent answering."}
+    if trial and kind == "using_extra":
+        return {"title": "Your free trial's AI Agent replies are all used",
+                "body": f"Your AI Agent is now using your extra replies: {extra:,} left."}
+    if trial and kind == "stopped":
+        return {"title": "Your free trial's AI Agent replies are all used",
+                "body": "Your AI Agent has stopped. Choose a plan and it starts again straight away."}
     if kind == "level":
         return {"title": f"{level}% of this month's AI Agent replies used",
                 "body": f"{used:,} of {limit:,}. Top up so your AI Agent keeps answering every enquiry."}
@@ -186,6 +195,7 @@ def decide(r: dict) -> tuple:
     sent = _split(r["sent"]) if r.get("alert_period") == period else set()
     chosen = {int(p) for p in _split(r["levels"]) if p.isdigit()}
     renew = _next_period(period)
+    trial = bool(r.get("on_trial"))
     alert = None
     if limit <= 0:            # no AI (Connect) or unlimited: nothing to count
         return None, sent
@@ -195,15 +205,15 @@ def decide(r: dict) -> tuple:
         sent |= {str(l) for l in crossed}
         if top == 100:
             if extra > 0:
-                alert = _wording("using_extra", used, limit, extra, renew)
+                alert = _wording("using_extra", used, limit, extra, renew, trial=trial)
             else:
-                alert = _wording("stopped", used, limit, extra, renew)
+                alert = _wording("stopped", used, limit, extra, renew, trial=trial)
                 sent.add("s")
         else:
-            alert = _wording("level", used, limit, extra, renew, top)
+            alert = _wording("level", used, limit, extra, renew, top, trial=trial)
     over = used >= limit
     if not alert and over and 100 in chosen and extra <= 0 and "s" not in sent:
-        alert = _wording("stopped", used, limit, extra, renew)
+        alert = _wording("stopped", used, limit, extra, renew, trial=trial)
         sent.add("s")
     below = r.get("extra_below")
     if not alert and over and below is not None and 0 < extra < int(below) and "x" not in sent:
@@ -215,8 +225,9 @@ def decide(r: dict) -> tuple:
 def _due() -> list:
     conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
-        cur.execute("""
-            SELECT t.id AS tenant_id, COALESCE(p.ai_messages_limit, 100) AS lim,
+        from plan_set import ON_TRIAL_SQL, REPLY_LIMIT_SQL
+        cur.execute(f"""
+            SELECT t.id AS tenant_id, {REPLY_LIMIT_SQL} AS lim, {ON_TRIAL_SQL} AS on_trial,
                    COALESCE(t.plan_period_start, date_trunc('month', now())::date) AS period_start,
                    COALESCE(t.extra_ai_messages, 0) AS extra,
                    t.ai_alert_levels AS levels, t.ai_alert_extra_below AS extra_below,

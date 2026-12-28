@@ -62,7 +62,7 @@
   {# AI messages this month (6 Dec 2026): replaces the old Credit Balance box. #}
   <div class="card" style="padding:20px;">
     <div style="font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;
-                letter-spacing:0.07em;margin-bottom:8px;">AI Agent replies this month</div>
+                letter-spacing:0.07em;margin-bottom:8px;">AI Agent replies {{ "in your free trial" if plan_now.is_wa_ai_trial else "this month" }}</div>
     <div style="font-size:38px;font-weight:900;letter-spacing:-1.5px;color:var(--ink);line-height:1;">
       {{ "{:,}".format(plan_now.messages_used or 0) }}<span style="font-size:16px;color:var(--muted);font-weight:600;letter-spacing:0">
       / {% if plan_now.ai_messages_limit == -1 %}Unlimited{% else %}{{ "{:,}".format(plan_now.ai_messages_limit or 0) }}{% endif %}</span>
@@ -70,7 +70,7 @@
     <div class="muted" style="margin-top:4px;font-size:13px;">on your {{ plan_now.plan_name or 'plan' }} plan</div>
     <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);">
       Extra AI Agent replies: <b style="color:var(--ink)">{{ "{:,}".format(extra_ai_messages) }}</b>
-      · used only after your plan's monthly replies run out. They never expire.
+      · used only after your {{ "free trial's" if plan_now.is_wa_ai_trial else "plan's monthly" }} replies run out. They never expire.
     </div>
   </div>
 

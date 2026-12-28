@@ -345,7 +345,7 @@ def test_chat():
         out = {}
     reply = (out.get("reply") or "").strip()
     if out.get("quota_exceeded"):
-        return jsonify({"ok": False, "error": "Your AI Agent has used this month's messages, so it can't answer the test."})
+        return jsonify({"ok": False, "error": "Your AI Agent has used all its replies, so it can't answer the test."})
     if not reply:
         return jsonify({"ok": False, "error": "Your AI Agent didn't answer. Please try again in a moment."})
     src = out.get("sources") if isinstance(out.get("sources"), dict) else {}

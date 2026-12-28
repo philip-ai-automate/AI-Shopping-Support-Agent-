@@ -202,20 +202,21 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
             background:#E8EEF8;border:1px solid #C9D3E6;">
   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
     <div>
-      <div style="font-size:15px;font-weight:800;color:#030C18">Let AI answer {{ plan_info.ai_customers_words }} for 2 weeks, free</div>
-      <div style="font-size:13px;color:#475467;margin-top:2px">Full {{ plan_info.trial_plan_name }} features for 14 days. No card needed. You can only start this once.</div>
+      <div style="font-size:15px;font-weight:800;color:#030C18">Let your AI Agent answer your customers for 14 days, free</div>
+      <div style="font-size:13px;color:#475467;margin-top:2px">Full {{ plan_info.trial_plan_name }} features{% if plan_info.trial_replies %}, with {{ '{:,}'.format(plan_info.trial_replies) }} AI Agent replies{% endif %}. No card needed. You can only start this once.</div>
     </div>
     <button type="button" onclick="document.getElementById('aiTrialConfirm').hidden=false;this.hidden=true"
             style="background:#0B1D40;color:#fff;border:0;padding:10px 16px;border-radius:10px;font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap">
-      Start my 2-week AI trial
+      Start my free trial
     </button>
   </div>
   <div id="aiTrialConfirm" hidden style="margin-top:14px;padding:14px 16px;background:#fff;border:1px solid #E4E7EC;border-radius:12px;max-width:520px">
-    <div style="font-weight:800;color:#030C18;margin-bottom:6px">Start your 2-week AI trial?</div>
+    <div style="font-weight:800;color:#030C18;margin-bottom:6px">Start your free trial?</div>
     <ul style="margin:0 0 12px;padding-left:18px;color:#475467;font-size:13.5px;line-height:1.6">
-      <li>Your plan becomes {{ plan_info.trial_plan_name }} for 14 days.</li>
-      <li>The AI starts answering {{ plan_info.ai_customers_words }} straight away.</li>
-      <li>After 14 days you go back to {{ plan_info.free_plan_name }} unless you choose a plan. We'll email you before it ends.</li>
+      <li>Your plan becomes {{ plan_info.trial_plan_name }} for 14 days{% if plan_info.trial_replies %}, with {{ '{:,}'.format(plan_info.trial_replies) }} AI Agent replies{% endif %}.</li>
+      <li>Your AI Agent starts answering your customers straight away.</li>
+      <li>The trial ends after 14 days.{% if plan_info.trial_replies %} If the {{ '{:,}'.format(plan_info.trial_replies) }} replies are used first, your AI Agent stops and your team answers from the Inbox.{% endif %}</li>
+      <li>To keep your AI Agent answering, choose a plan any time.</li>
     </ul>
     <form method="POST" action="{{ url_for('portal.billing_start_ai_trial') }}" style="display:flex;gap:8px;flex-wrap:wrap">
       <button type="submit" style="background:#0B1D40;color:#fff;border:0;padding:9px 16px;border-radius:10px;font-weight:700;cursor:pointer">Start trial</button>
@@ -238,20 +239,53 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
   <a href="{{ url_for('portal.billing_plans') }}" style="display:inline-block;background:#0B1D40;color:#fff;padding:9px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">Upgrade to unlock →</a>
 </div>
 {% elif plan_info.is_wa_ai_trial %}
-{# During the 2-week AI trial — countdown always visible #}
+{# During the free trial — days and replies left always visible; the business is told when its replies
+   run low and when they are used (28 Dec 2026, mock-up 5zg6qEH2pzQnVs5UwryJFW) #}
 {% set _dl = plan_info.trial_days_left | default(0) %}
+{% set _tl = plan_info.ai_messages_limit | default(0) %}
+{% set _tu = plan_info.messages_used | default(0) %}
+{% set _left = [_tl - _tu, 0] | max %}
+{% set _xtra = plan_info.extra_ai_messages | default(0) %}
+{% if plan_info.is_over_quota %}
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+            padding:14px 18px;margin-bottom:18px;border-radius:14px;
+            background:rgba(220,38,38,0.07);border:1px solid rgba(220,38,38,0.35);">
+  <div style="display:flex;align-items:center;gap:10px">
+    <span style="font-size:18px">🔴</span>
+    <div>
+      <div style="font-size:14px;font-weight:700;color:#b91c1c">Your {{ '{:,}'.format(_tl) }} free trial replies are used. Your AI Agent has stopped.</div>
+      <div style="font-size:13px;color:#475467">Customers' messages still come to your Inbox for your team to answer. Choose a plan and your AI Agent starts again straight away.</div>
+    </div>
+  </div>
+  <a href="{{ url_for('portal.billing_plans') }}" style="display:inline-block;background:#b91c1c;color:#fff;padding:9px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">Choose a plan →</a>
+</div>
+{% elif _tl > 0 and _xtra == 0 and _tu >= _tl * 0.8 %}
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+            padding:14px 18px;margin-bottom:18px;border-radius:14px;
+            background:rgba(247,144,9,0.08);border:1px solid rgba(247,144,9,0.35);">
+  <div style="display:flex;align-items:center;gap:10px">
+    <span style="font-size:18px">⚠️</span>
+    <div>
+      <div style="font-size:14px;font-weight:700;color:#93370D">{{ '{:,}'.format(_left) }} AI Agent repl{{ 'y' if _left == 1 else 'ies' }} left in your free trial</div>
+      <div style="font-size:13px;color:#475467">{{ '{:,}'.format(_tu) }} of {{ '{:,}'.format(_tl) }} used. When they are all used, your AI Agent stops and your team answers from the Inbox.</div>
+    </div>
+  </div>
+  <a href="{{ url_for('portal.billing_plans') }}" style="display:inline-block;background:#0B1D40;color:#fff;padding:9px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">Choose a plan →</a>
+</div>
+{% else %}
 <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
             padding:14px 18px;margin-bottom:18px;border-radius:14px;
             background:rgba(247,144,9,0.08);border:1px solid rgba(247,144,9,0.35);">
   <div style="display:flex;align-items:center;gap:10px">
     <span style="font-size:18px">⏳</span>
     <div>
-      <div style="font-size:14px;font-weight:700;color:#93370D">Your free trial of {{ plan_info.trial_plan_name or plan_info.plan_name }} is on: {{ _dl }} day{{ '' if _dl == 1 else 's' }} left (ends {{ plan_info.trial_last_day.strftime('%-d %b %Y') }})</div>
-      <div style="font-size:13px;color:#475467">Every enquiry answered and followed up to the sale while you finish setting up. Choose a plan any time to keep going. If you don't, you go back to {{ plan_info.free_plan_name }} when the trial ends.</div>
+      <div style="font-size:14px;font-weight:700;color:#93370D">Your free trial of {{ plan_info.trial_plan_name or plan_info.plan_name }} is on: {{ _dl }} day{{ '' if _dl == 1 else 's' }}{% if _tl > 0 %} and {{ '{:,}'.format(_left + _xtra) }} AI Agent replies{% endif %} left</div>
+      <div style="font-size:13px;color:#475467">Ends {{ plan_info.trial_last_day.strftime('%-d %b %Y') }}{% if _tl > 0 %}, or when the {{ '{:,}'.format(_tl + _xtra) if not _left else '{:,}'.format(_tl) }} replies are used{% endif %}. Choose a plan any time to keep your AI Agent answering.</div>
     </div>
   </div>
   <a href="{{ url_for('portal.billing_plans') }}" style="display:inline-block;background:#0B1D40;color:#fff;padding:9px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap">Choose a plan →</a>
 </div>
+{% endif %}
 {% else %}
 {% set _pct = plan_info.usage_pct | default(0) %}
 {% set _used = plan_info.messages_used | default(0) %}

@@ -140,7 +140,7 @@
         <div class="sw-acts"><a class="sw-btn" href="{{ st.url }}">{{ st.action }}</a>
           <button type="button" class="sw-how" data-sw-open="1">{{ how_icon }}Show me how</button></div>{% endif %}
       {% else %}
-        <p>{{ 'Your free trial has started.' if st.done else 'Your AI Agent answers WhatsApp customers for 14 days, free. Until then your team answers from the Inbox.' }}</p>
+        <p>{{ 'Your free trial has started.' if st.done else st.text }}</p>
         {% if not st.done %}<div class="sw-acts">
           {% if st.trial %}<form method="POST" action="{{ url_for('portal.billing_start_ai_trial') }}"><button type="submit" class="sw-btn">Start free trial</button></form>{% endif %}
           <button type="button" class="sw-how" data-sw-open="2">{{ how_icon }}Show me how</button></div>{% endif %}
@@ -233,8 +233,8 @@
       </div>
 
       {# Page 3 — Trial #}
-      <div class="swp-pg" data-pg="2" data-title="Start your free trial" data-chips="14 days|No card" hidden>
-        <p>Your AI Agent answers your WhatsApp customers in their language, day and night, for 14 days. Free, and no card needed.</p>
+      <div class="swp-pg" data-pg="2" data-title="Start your free trial" data-chips="14 days{% if plan_info.trial_replies %}|{{ '{:,}'.format(plan_info.trial_replies) }} replies{% endif %}|No card" hidden>
+        <p>Your AI Agent answers your WhatsApp customers in their language, day and night, for 14 days{% if plan_info.trial_replies %}, with {{ '{:,}'.format(plan_info.trial_replies) }} AI Agent replies{% endif %}. Free, and no card needed.</p>
         <div class="swp-ready"><span class="swp-l">Best done first</span>
           <label><input type="checkbox"{% if s1.done %} checked{% endif %}><span>Step 1: your WhatsApp number is connected</span></label>
           <label><input type="checkbox"{% if s2.done %} checked{% endif %}><span>Step 2: your AI Agent knows about your business</span></label></div>
@@ -244,7 +244,7 @@
             <li><span>Your AI Agent answers customers on WhatsApp.</span></li>
             <li><span>When a person is needed, it hands the chat to your team in the <b>Inbox</b>.</span></li>
           </ol></div>
-        <div class="swp-hint">After 14 days, choose a plan to keep the AI Agent answering. Your settings are kept, and your team can still answer from the Inbox.</div>
+        <div class="swp-hint">After 14 days{% if plan_info.trial_replies %}, or when the replies are used{% endif %}, choose a plan to keep the AI Agent answering. Your settings are kept, and your team can still answer from the Inbox.</div>
       </div>
     </div>
 

@@ -19,6 +19,7 @@ from flask import (Blueprint, render_template, request, redirect,
                    current_app, jsonify)
 
 from db import get_db_connection, insert_audit_log
+from plan_set import REPLY_LIMIT_SQL as _reply_limit_sql  # plan limit, or the free trial's own (28 Dec 2026)
 from feature_access import check_feature_access, PLAN_LOCK_CODE_PATHS
 from meta_business_agent import sync_all_to_meta, check_eligibility, go_live_with_meta, revert_to_phixtra_ai
 from lead_pipeline import record_stage_change
@@ -1263,13 +1264,13 @@ def customer_detail(customer_id: int):
     # Fetching it here caused the 500 error because the `features` column
     # may not exist in the database yet (migration may not have run).
     # We fetch it separately below with a safe try/except instead.
-    cur.execute("""
+    cur.execute(f"""
         SELECT c.*, t.name AS tenant_name, t.domain,
                COALESCE(tb.token_balance,0) AS token_balance,
                t.plan_id, t.billing_cycle, t.plan_period_start,
                COALESCE(p.slug,'free') AS plan_slug,
                COALESCE(p.name,'Free') AS plan_name,
-               COALESCE(p.ai_messages_limit,100) AS ai_messages_limit,
+               {_reply_limit_sql} AS ai_messages_limit,
                COALESCE(t.ai_enabled, TRUE) AS ai_enabled,
                COALESCE(t.crm_enabled, FALSE) AS crm_enabled,
                COALESCE(t.meta_ai_enabled, FALSE) AS meta_ai_enabled,
@@ -5417,7 +5418,7 @@ def admin_plans():
         p["features_enabled_count"] = _grant_counts.get(p["id"], 0) + legacy_on
         p["features_total_count"] = _total_catalog_items
 
-    cur.execute("""
+    cur.execute(f"""
         SELECT t.id AS tenant_id, t.name AS business_name,
                t.billing_cycle, t.plan_period_start, t.dual_agent_grandfathered,
                COALESCE(p.slug, 'free') AS plan_slug,
@@ -5425,7 +5426,7 @@ def admin_plans():
                (SELECT COUNT(*) FROM usage_events ue
                 WHERE ue.tenant_id=t.id AND ue.created_at >= COALESCE(t.plan_period_start, CURRENT_DATE - 30))
                     AS msgs_used,
-               COALESCE(p.ai_messages_limit, 100) AS msgs_limit
+               {_reply_limit_sql} AS msgs_limit
         FROM tenants t
         LEFT JOIN plans p ON p.id = t.plan_id
         WHERE t.status != 'cancelled'

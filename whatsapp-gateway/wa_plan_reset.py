@@ -362,6 +362,9 @@ def run_plan_resets() -> dict:
             WHERE billing_cycle = 'monthly'
               AND plan_id IS NOT NULL
               AND plan_period_start < DATE_TRUNC('month', NOW())::DATE
+              -- the free trial has one number of replies for its 14 days, not one per month (28 Dec 2026)
+              AND NOT (trial_ends_at IS NOT NULL AND trial_ends_at > CURRENT_DATE
+                       AND (source_type = 'whatsapp' OR signup_channel IS NOT NULL))
         """)
         results["monthly_reset"] = cur.rowcount
 

@@ -2979,7 +2979,7 @@ AI_OFF_FREE_PLAN_SLUGS = ("connect", "web_free")
 NEW_WEBSITE_SIGNUP = os.getenv("NEW_WEBSITE_SIGNUP", "0") == "1"
 TRIAL_PLAN_NAMES = {"pro": "Retail Scale · WhatsApp", "web_enterprise": "Retail Scale · Website",
                     "enterprise_dual": "Retail Scale · Website + WhatsApp", "b2b": "B2B Growth",
-                    _plan_set.TRIAL_PLAN_SLUG: "Scale with Quotes & RFQ"}
+                    _plan_set.TRIAL_PLAN_SLUG: "Scale"}
 
 # AI Sales Agent for B2B (2026-10-29): a business that signed up from the B2B
 # sign-up has company_profiles.is_b2b; its 2-week trial runs on the 'b2b'
@@ -3088,6 +3088,12 @@ def _new_temp_password(length: int = 12) -> str:
     pw = [secrets.choice(alphabet) for _ in range(length - 1)]
     pw.insert(secrets.randbelow(length), secrets.choice("!@#$%&*?"))
     return "".join(pw)
+
+
+def _trial_words() -> str:
+    """', with 500 AI Agent replies' for the set-up steps ('' = no own number)."""
+    n = _plan_set.trial_replies()
+    return f", with {n:,} AI Agent replies" if n else ""
 
 
 def _start_wa_ai_trial(tenant_id: int) -> bool:
@@ -3463,6 +3469,8 @@ def _send_account_ready_email(
         steps.append(("Your prices.", "They come from your WooCommerce shop through the PhiXtra plugin, or from your website's "
                                       "product pages. Nothing to prepare."))
     plan_box_name = "PhiXtra Connect (Free)"
+    _tr = _plan_set.trial_replies()
+    _with = f", with {_tr:,} AI Agent replies included" if _tr else ""
     trial_btn = "Start my free 2-week trial"
     if trial_ends:
         # 13 Nov 2026: the trial started with the account.
@@ -3471,8 +3479,7 @@ def _send_account_ready_email(
         plan_box_name = f"14-day free trial: {_h.escape(trial_plan_name or trial_plan)}"
         team_line = f"Free until {_ends_txt}. No card needed."
         trial_head = "Your 14-day free trial has started"
-        trial_text = (f"{product} answers {who} straight away, day and night, "
-                      f"and follows them up to the sale.")
+        trial_text = (f"{product} answers {who} straight away, day and night{_with}.")
         trial_small = (f"Choose a plan any time to keep going. If you don't, after 14 days you go back "
                        f"to PhiXtra Connect (free, without the AI Agent).")
         trial_btn = "Open my dashboard"
@@ -3480,7 +3487,7 @@ def _send_account_ready_email(
         steps.append(("Start your 2-week AI trial when you're ready.", ""))
         trial_head = "Increase your revenue and customer satisfaction"
         trial_text = (f"Start your free 2-week trial of {product}. It answers {who} straight away, "
-                      f"day and night, and helps them buy.")
+                      f"day and night{_with}.")
         trial_small = (f"Full {trial_plan} for 14 days. No card needed. One trial per business. "
                        f"After 14 days you go back to PhiXtra Connect unless you choose a plan.")
 
@@ -7351,7 +7358,7 @@ def _wa_setup_checklist(t, wa_on: bool, prod: dict, about: dict | None = None):
                    "Everything needed is in. Try the test chat, then press Turn on AI Agent."),
              action="Tell your AI Agent about your business", url=url_for("about.page")),
         dict(key="trial", title="Start your free trial", done=bool(t["trial_granted_at"]) or paid,
-             text="Your AI Agent answers WhatsApp customers for 14 days, free, no card needed. Until then your team answers from the Inbox.",
+             text=f"Your AI Agent answers WhatsApp customers for 14 days, free{_trial_words()}, no card needed. Until then your team answers from the Inbox.",
              trial=not t["trial_granted_at"] and not paid),
     ]
     _howto = {"whatsapp": "set-whatsapp", "about": "set-list", "trial": "set-trial"}
@@ -7591,8 +7598,8 @@ def _setup_checklist(tenant_id: int):
     if not (t["trial_granted_at"] or paid):
       steps.append(dict(key="trial", title="Start your free B2B trial" if b2b else "Start your free trial",
                       done=bool(t["trial_granted_at"]) or paid,
-                      text=("The AI Sales Agent for B2B for 14 days, no card needed. Until then your team answers chats from the Inbox."
-                            if b2b else "Full features for 14 days, no card needed. Until then your team answers website chats from the Inbox."),
+                      text=(f"The AI Sales Agent for B2B for 14 days{_trial_words()}, no card needed. Until then your team answers chats from the Inbox."
+                            if b2b else f"Full features for 14 days{_trial_words()}, no card needed. Until then your team answers website chats from the Inbox."),
                       trial=not t["trial_granted_at"] and not paid))
 
     # "How to" links into the Website Set-up guide (2026-10-18).
@@ -37934,7 +37941,7 @@ def _get_tenant_plan(tenant_id: int) -> dict:
     try:
         conn = get_db_connection()
         cur  = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute("""
+        cur.execute(f"""
             SELECT t.id AS tenant_id, t.plan_period_start, t.billing_cycle, t.quota_notified_at,
                    t.trial_ends_at, t.trial_granted_at, t.source_type, t.signup_channel,
                    COALESCE(p.id,                1)       AS plan_id,
@@ -37942,7 +37949,7 @@ def _get_tenant_plan(tenant_id: int) -> dict:
                    COALESCE(p.name,          'Free')      AS plan_name,
                    COALESCE(p.price_ngn,         0)       AS price_ngn,
                    COALESCE(p.price_usd,         0)       AS price_usd,
-                   COALESCE(p.ai_messages_limit, 100)     AS ai_messages_limit,
+                   {_plan_set.REPLY_LIMIT_SQL}            AS ai_messages_limit,
                    COALESCE(p.ai_agents_limit,     1)     AS ai_agents_limit,
                    COALESCE(p.broadcasts_limit,    0)     AS broadcasts_limit,
                    COALESCE(p.feat_crm,        FALSE)     AS feat_crm,
@@ -38029,6 +38036,9 @@ def _get_tenant_plan(tenant_id: int) -> dict:
                 _tcur.close(); _tc.close()
             except Exception:
                 pass
+        # AI Agent replies in the free trial (28 Dec 2026)
+        row["trial_replies"]      = (limit if row["is_wa_ai_trial"] else
+                                     _plan_set.trial_replies() if row["ai_trial_available"] else None)
         row["ai_customers_words"] = ("your WhatsApp customers and website visitors" if channel == "both"
                                      else "your WhatsApp customers" if is_wa else "your website visitors")
         # The daily check switches the trial off early on trial_ends_at, so

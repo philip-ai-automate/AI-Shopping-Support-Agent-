@@ -148,13 +148,13 @@
         {% if current.is_trial %}
         <span style="background:#7C3AED;color:#fff;font-size:12px;font-weight:700;
                      padding:3px 10px;border-radius:999px;margin-left:8px;vertical-align:middle">
-          Trial — {{ current.trial_days_left }} day{{ 's' if current.trial_days_left != 1 }} left
+          Trial: {{ current.trial_days_left }} day{{ 's' if current.trial_days_left != 1 }} left
         </span>
         {% endif %}
       </div>
       <div class="usage-cycle">
         {% if current.is_trial %}
-          {% if current.is_wa_ai_trial %}2-week free AI trial
+          {% if current.is_wa_ai_trial %}14-day free trial
           &nbsp;·&nbsp; Last day {{ current.trial_last_day.strftime('%-d %b %Y') if current.trial_last_day }}
           {% else %}Free 30-day Scale trial
           &nbsp;·&nbsp; Ends {{ current.trial_ends_at.strftime('%-d %b %Y') if current.trial_ends_at }}{% endif %}
@@ -172,11 +172,11 @@
   <div style="background:rgba(18,183,106,0.08);border:1px solid rgba(18,183,106,0.35);border-radius:10px;
               padding:14px 16px;font-size:13.5px;color:#030C18;margin-top:14px;display:flex;
               justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-    <div><strong>Let AI answer {{ current.ai_customers_words }} for 2 weeks, free.</strong><br>
-      Full {{ current.trial_plan_name }} features for 14 days. No card needed. You can only start this once.</div>
+    <div><strong>Let your AI Agent answer your customers for 14 days, free.</strong><br>
+      Full {{ current.trial_plan_name }} features{% if current.trial_replies %}, with {{ '{:,}'.format(current.trial_replies) }} AI Agent replies{% endif %}. No card needed. You can only start this once.</div>
     <form method="POST" action="{{ url_for('portal.billing_start_ai_trial') }}" style="margin:0"
-          onsubmit="return confirm('Start your 2-week AI trial now? Your plan becomes {{ current.trial_plan_name }} for 14 days and the AI starts answering {{ current.ai_customers_words }}. You can only do this once.')">
-      <button type="submit" style="background:#12B76A;color:#fff;border:0;padding:10px 16px;border-radius:10px;font-weight:700;cursor:pointer">Start my 2-week AI trial</button>
+          onsubmit="return confirm('Start your free trial now? Your plan becomes {{ current.trial_plan_name }} for 14 days{% if current.trial_replies %}, with {{ current.trial_replies }} AI Agent replies{% endif %}, and your AI Agent starts answering your customers. You can only do this once.')">
+      <button type="submit" style="background:#12B76A;color:#fff;border:0;padding:10px 16px;border-radius:10px;font-weight:700;cursor:pointer">Start my free trial</button>
     </form>
   </div>
   {% else %}
@@ -225,7 +225,13 @@
   </div>
   {% endif %}
 
-  {% if current.is_over_quota %}
+  {% if current.is_over_quota and current.is_wa_ai_trial %}
+  <div class="quota-alert">
+    <span>🔴</span>
+    <div><strong>Your {{ '{:,}'.format(current.ai_messages_limit) }} free trial replies are used. Your AI Agent has stopped.</strong>
+      Customers' messages still come to your Inbox for your team to answer. Choose a plan and your AI Agent starts again straight away.</div>
+  </div>
+  {% elif current.is_over_quota %}
   <div class="quota-alert">
     <span>🚫</span>
     <div>
@@ -239,7 +245,7 @@
   {% elif pct >= 80 %}
   <div style="background:#FFFAEB;border:1px solid #FEC84B;border-radius:10px;
               padding:10px 14px;font-size:13px;color:#B54708;margin-top:14px">
-    ⚠️ You've used {{ pct }}% of your monthly AI Agent replies. Consider upgrading before you run out.
+    ⚠️ You've used {{ pct }}% of your {{ "free trial" if current.is_wa_ai_trial else "monthly" }} AI Agent replies. Consider upgrading before you run out.
   </div>
   {% endif %}
 </div>

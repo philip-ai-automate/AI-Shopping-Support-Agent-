@@ -200,6 +200,13 @@ class ChatRequest(BaseModel):
     photo_confirmed: list | None = None        # phase 4: products confirmed from the photos (the rest are options)
 
 
+# AI Agent replies a business has: its plan's monthly number, or the free trial's own number while the
+# 14-day trial is on (28 Dec 2026). Same words as api-key-manager/plan_set.py REPLY_LIMIT_SQL.
+_REPLY_LIMIT_SQL = """(CASE WHEN p.trial_ai_messages_limit IS NOT NULL AND t.trial_ends_at IS NOT NULL
+    AND t.trial_ends_at > CURRENT_DATE AND (t.source_type = 'whatsapp' OR t.signup_channel IS NOT NULL)
+    THEN p.trial_ai_messages_limit ELSE COALESCE(p.ai_messages_limit, 100) END)"""
+
+
 def record_usage_event(
     tenant_id: int,
     api_key_id: int,
@@ -232,15 +239,15 @@ def record_usage_event(
     # uses one bought extra message. Own statement, so a missing column on an
     # older database can never stop the usage row above.
     try:
-        cur.execute("""
+        cur.execute(f"""
             UPDATE tenants t SET extra_ai_messages = t.extra_ai_messages - 1
               FROM plans p
              WHERE t.id = %s AND p.id = t.plan_id AND t.extra_ai_messages > 0
-               AND COALESCE(p.ai_messages_limit, 100) > 0
+               AND {_REPLY_LIMIT_SQL} > 0
                AND (SELECT COUNT(*) FROM usage_events u
                      WHERE u.tenant_id = t.id
                        AND u.created_at >= COALESCE(t.plan_period_start, date_trunc('month', NOW())))
-                   > COALESCE(p.ai_messages_limit, 100)
+                   > {_REPLY_LIMIT_SQL}
         """, (tenant_id,))
         conn.commit()
     except Exception as e:
@@ -634,10 +641,10 @@ def _check_quota(tenant_id: int) -> dict:
                 "is_overage": False, "plan_slug": "free", "overage_rate_ngn": 10.0}
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     try:
-        cur.execute("""
+        cur.execute(f"""
             SELECT t.plan_period_start, t.quota_notified_at,
                    COALESCE(p.slug, 'free')              AS plan_slug,
-                   COALESCE(p.ai_messages_limit, 100)    AS ai_messages_limit,
+                   {_REPLY_LIMIT_SQL}    AS ai_messages_limit,
                    COALESCE(p.overage_per_msg_ngn, 10)   AS overage_rate_ngn
             FROM tenants t
             LEFT JOIN plans p ON p.id = t.plan_id

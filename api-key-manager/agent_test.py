@@ -125,7 +125,7 @@ def ask(tenant_id: int, ch: str, sid: str, text: str, files: list, subject: str 
         print("⚠️ agent_test ask:", str(e)[:200])
         out = {}
     if out.get("quota_exceeded"):
-        return {"ok": False, "error": "Your AI Agent has used this month's AI Agent replies, so it can't answer the test."}
+        return {"ok": False, "error": "Your AI Agent has used all its replies, so it can't answer the test."}
     reply, held = (out.get("reply") or "").strip(), bool(out.get("guardrail_held"))
     if not reply and not held:
         return {"ok": False, "error": "Your AI Agent didn't answer. Please try again in a moment."}
