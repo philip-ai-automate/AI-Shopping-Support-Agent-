@@ -267,7 +267,7 @@
             {%- if _sz and _sz|length > 1 %}<b>{{ _sz[0].price|unit_price(p.currency) }}</b><div class="muted" style="font-size:13px">{{ _sz|length }} order-size prices</div>
             {%- elif _sz and _sz[0].price %}<b>{{ _sz[0].price|unit_price(p.currency) }}</b>{% if _sz[0].from != '1' %}<div class="muted" style="font-size:13px">Smallest order {{ _sz[0].from }}</div>{% endif %}
             {%- elif _tp %}<b>{{ (p.attributes|tiers_first)|unit_price(p.currency) }}</b><div class="muted" style="font-size:13px">{{ _tp.list|length }} order-size prices</div>
-            {%- elif p.price_on_request %}<span class="muted" title="A quotation with it waits until your team gives a price">No price yet</span>
+            {%- elif p.price_on_request %}<span class="muted" title="A quotation with it waits until your team gives a price">Price on request</span>
             {%- else %}<b>{{ p.price|unit_price(p.currency) }}</b>{% endif %}</div></td>{% endset %}
           {% if hs_table %}{% for v in hs_table.rows.get(p.id|string, []) %}{% set c = hs_table.cols[loop.index0] %}{% if c.kind == 'name' %}{{ _name_cell }}{% elif c.kind == 'price' %}{{ _price_cell }}{% else %}<td data-m="{{ c.label }}">{% if v %}<div class="pp-hv" title="{{ v }}">{{ v }}</div>{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}{% endfor %}
           {% else %}{{ _price_cell }}<td data-m="Stock">
