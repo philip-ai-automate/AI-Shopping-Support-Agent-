@@ -464,6 +464,26 @@ def estimate(lines: list):
     return round(tot, 2) if any_price else None
 
 
+def in_own_currency(tenant_id: int, r: dict) -> None:
+    """A HubSpot price in another currency (29 Dec 2026): on a quotation it is the converted price the
+    AI Agent tells the customer (same rate, same rounding). No rate known: price on request, never the
+    other currency's number as if it were this one. r["src_price"] = HubSpot's own price(s)."""
+    import selling_currency
+    mine = selling_currency.tenant_currency(tenant_id)
+    if not r.get("currency") or not mine or r["currency"].upper() == mine.upper():
+        return
+    to = lambda v: selling_currency.convert_for_tenant(tenant_id, v, r["currency"])   # noqa: E731
+    r["src_price"] = {"p": None if r.get("price") is None else str(float(r["price"])), "t": r.get("tiers"), "cur": r["currency"]}
+    if r.get("price") is not None and not r.get("price_on_request"):
+        c = to(r["price"])
+        r.update({"price": c["amount"]} if c else {"price_on_request": True})
+    if r.get("tiers"):
+        ts = [[a, b, to(p)] for a, b, p in r["tiers"]["tiers"]]
+        r["tiers"] = (dict(r["tiers"], tiers=[[a, b, format(c["amount"], "f")] for a, b, c in ts])
+                      if all(c for _a, _b, c in ts) else None)
+    r["currency"] = mine
+
+
 def products_for(tenant_id: int, ids=None) -> dict:
     """The business's products for quotations: My Products, plus the
     products its website sends (WordPress plugin sync, 31 Oct 2026), which
@@ -494,6 +514,7 @@ def products_for(tenant_id: int, ids=None) -> dict:
             if ref.startswith("hubspot:"):
                 import price_tiers
                 r["tiers"] = price_tiers.of({"attributes": attrs})
+                in_own_currency(tenant_id, r)
             sku = ""
             if not ref:                             # added by hand: its own SKU and order-size prices (26 Dec 2026)
                 import price_tiers, product_hand

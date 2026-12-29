@@ -36101,7 +36101,7 @@ def _get_inbox_conversations(tenant_id: int, allowed_number_ids=None) -> list:
                 GROUP BY m.customer_phone, wc.display_name, cu.first_name, cu.last_name
             ) base
             LEFT JOIN LATERAL (
-                SELECT session_id, resolved_at
+                SELECT session_id, resolved_at, takeover
                 FROM wa_handoff_state
                 WHERE tenant_id = %s AND customer_phone = base.customer_phone
                 ORDER BY escalated_at DESC

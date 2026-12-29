@@ -587,6 +587,8 @@ def _new_prices(d: dict, products: dict, cur, src: str = "HubSpot") -> bool:
             continue
         t = p.get("tiers")
         now = {"p": None if p.get("price_on_request") or p.get("price") is None else str(_n10(p["price"])), "t": t}
+        if p.get("src_price"):      # converted (29 Dec 2026): only a new price in HubSpot counts, not the day's rate
+            now = {"p": None if p.get("price_on_request") else p["src_price"]["p"], "t": p["src_price"]["t"], "cur": p["src_price"]["cur"]}
         old, seen[pid] = seen.get(pid), now
         if old == now:
             continue

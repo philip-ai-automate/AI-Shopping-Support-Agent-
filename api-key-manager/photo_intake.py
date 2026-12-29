@@ -587,6 +587,7 @@ def answer(tenant_id, channel: str, conv_key: str, text: str, channel_words: str
     if outcome == "finished":
         full = _with_earlier(enquiry(eid))
         full["asked_done"] = True          # they confirmed that's all
+        full["_text"] = text               # "that's all, I need 200": read with the photos (29 Dec 2026)
         return {"awaiting": True, "outcome": outcome, "enquiry_id": eid,
                 "count": full["photo_count"], "note": ai_note(full, channel_words), **extras(eid)}
     if outcome == "more":
@@ -784,7 +785,8 @@ def reading(enq: dict):
     import requests
     try:
         r = requests.post(os.getenv("AI_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/") + "/internal/photo-read",
-                          json={"tenant_id": int(enq["tenant_id"]), "enquiry_id": int(enq["id"])},
+                          json={"tenant_id": int(enq["tenant_id"]), "enquiry_id": int(enq["id"]),
+                                "text": enq.get("_text") or None},
                           headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")}, timeout=140)
         if r.status_code != 200:
             print(f"⚠️ photo_intake.reading: ai-backend {r.status_code}")
@@ -869,11 +871,12 @@ def ai_note(enq: dict, channel_words: str = None) -> str:
 FOLLOWED_DAYS = 3        # after the next-day follow-up, answers are followed this long, then left with the team
 
 
-def _fit_call(tenant_id, op: str, fit=None, reading=None, text=None, timeout=60):
+def _fit_call(tenant_id, op: str, fit=None, reading=None, text=None, timeout=60, enquiry_id=None):
     import os
     import requests
     r = requests.post(os.getenv("AI_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/") + "/internal/photo-fit",
-                      json={"tenant_id": int(tenant_id), "op": op, "fit": fit, "reading": reading, "text": text},
+                      json={"tenant_id": int(tenant_id), "op": op, "fit": fit, "reading": reading, "text": text,
+                            "enquiry_id": enquiry_id},
                       headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")}, timeout=timeout)
     r.raise_for_status()
     return r.json() or {}
@@ -974,7 +977,7 @@ def fit_answer(tenant_id, channel: str, conv_key: str, text: str) -> dict:
                            or enq.get("hold_state") in ("active", "later", "stopped", "handed")):
             return {"awaiting": False}
         try:
-            res = _fit_call(tenant_id, "answer", fit=enq["fit"], text=text, timeout=60)
+            res = _fit_call(tenant_id, "answer", fit=enq["fit"], text=text, timeout=60, enquiry_id=eid)
         except Exception as e:
             print("⚠️ photo_intake.fit_answer:", str(e)[:150])
             return {"awaiting": False}

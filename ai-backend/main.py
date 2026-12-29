@@ -3747,6 +3747,7 @@ class PhotoStateRequest(BaseModel):
 class PhotoReadRequest(BaseModel):
     tenant_id: int
     enquiry_id: int
+    text: str | None = None                  # the customer's message being answered (29 Dec 2026)
 
 
 @app.post("/internal/photo-read")
@@ -3760,7 +3761,7 @@ def internal_photo_read(req: PhotoReadRequest, authorization: str | None = Heade
         raise HTTPException(status_code=401, detail="unauthorised")
     import photo_read
     try:
-        return photo_read.read_set(req.tenant_id, req.enquiry_id)
+        return photo_read.read_set(req.tenant_id, req.enquiry_id, text=(req.text or "")[:2000])
     except Exception as e:
         print(f"⚠️ photo read tenant={req.tenant_id} enquiry={req.enquiry_id}: {e}")
         raise HTTPException(status_code=500, detail="could not read the photos")
@@ -3772,6 +3773,7 @@ class PhotoFitRequest(BaseModel):
     fit: dict | None = None
     reading: dict | None = None
     text: str | None = None
+    enquiry_id: int | None = None            # answer: what the customer wrote earlier in this chat is read too
 
 
 @app.post("/internal/photo-fit")
@@ -3791,7 +3793,8 @@ def internal_photo_fit(req: PhotoFitRequest, authorization: str | None = Header(
         if req.op == "start":
             fit, note, touched = PF.start(req.reading or {}), "", False
         elif req.op == "answer":
-            r = PF.answer(req.tenant_id, req.fit or {}, (req.text or "")[:2000])
+            r = PF.answer(req.tenant_id, req.fit or {}, (req.text or "")[:2000],
+                          said=PR.words_of(req.tenant_id, req.enquiry_id))
             fit, note, touched = r["fit"], r["note"], r["touched"]
             later = bool(r.get("later"))     # "not ready yet" (22 Dec 2026): portal photo_hold schedules 2 weeks
         elif req.op == "nudge":
