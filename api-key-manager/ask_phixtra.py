@@ -754,7 +754,7 @@ def _page_url(pg: dict, granted: set):
 def _tidy_names(answer: str, cands: list) -> str:
     """**First name \*** → **First name**; **Business details: Address, country…** → **Business details**."""
     text = re.sub(r"[\x00-\x08\x0b-\x1f]", "", answer or "")
-    text = text.replace("\\*", "")                          # the star of a required field, written as \\*
+    text = re.sub(r"\\\*(?=\*\*)|\\(?=\*)", "", text)       # a required field's star, written \*** or \**
     text = re.sub(r"\*\*([^*\n]+?)\s*\*{2,3}(?!\*)", r"**\1**", text)
 
     def short(m):
