@@ -86,7 +86,7 @@ def guardrail_check(req: _CheckReq, authorization: str = Header(default="")):
     about = _m._ab_block(int(req.tenant_id))
     docs, currency = _products_and_currency(int(req.tenant_id))
     facts = G.Facts(about, "WHAT THE BUSINESS ALREADY TOLD THIS CUSTOMER:\n" + (req.business_said or "")[:6000],
-                    docs, currency)
+                    docs, currency, int(req.tenant_id))
     # Follow-ups may say a member of staff will confirm something (their own rule).
     probs = G.code_check(req.text, facts, False, False, req.customer_said or "", True)
     ai_probs, usage, err = G.ai_check(req.text, (req.customer_said or "")[-3000:], facts, [], True)
@@ -133,8 +133,7 @@ def guardrail_test_reply(req: _TestReq, authorization: str = Header(default=""))
         own = (_one.compose(tid, "") or {}).get("own_rules") or ""
     except Exception as e:
         print("⚠️ test reply rules:", e)
-    facts = G.Facts(_m._ab_block(tid) or "", own, docs, currency)
-    facts.tenant_id = tid
+    facts = G.Facts(_m._ab_block(tid) or "", own, docs, currency, tid)
     out = []
     for s in ss:
         probs = FC.second(G.code_check(s, facts, False), s, facts)
@@ -230,7 +229,7 @@ def _check_facts(tenant_id: int):
     own = (t.get("web_system_prompt") or "").strip() or (t.get("system_prompt") or "").strip()
     if own and own == default_instruction(t.get("name"), t.get("selling_currency")).strip():
         own = ""
-    return G.Facts(_m._ab_block(tenant_id), own, docs + pages, currency), docs + pages
+    return G.Facts(_m._ab_block(tenant_id), own, docs + pages, currency, int(tenant_id)), docs + pages
 
 
 @router.post("/guardrail/items")

@@ -982,14 +982,8 @@ def _ai_answer(cur, ch, thread: dict, in_row: int, body: str, subject: str, name
     if thread.get("ai_stopped"):
         return
     tenant_id = ch["tenant_id"]
-    # Decision 5 (guardrail, 10 Dec 2026): after a hand-over the AI Agent stays
-    # quiet on this thread until someone replies; the team gets the new email.
-    cur.execute("SELECT handover_at FROM email_threads WHERE id=%s", (thread["id"],))
-    _ho = cur.fetchone()
-    if _ho and _ho.get("handover_at"):
-        import email_guard_alerts as _ega
-        _ega.alert(tenant_id, ch["id"], thread["id"], "handover", name or thread.get("customer_email") or "")
-        return
+    # After a hand-over the AI Agent keeps answering (29 Dec 2026); the email stays
+    # "Needs your reply" until someone in the team answers (send_reply).
     _st = _ai_state(tenant_id)
     if _st != "on":
         if _st == "plan":

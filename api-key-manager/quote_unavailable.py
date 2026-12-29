@@ -279,8 +279,8 @@ def _renamed(tenant_id: int, row: dict, products: dict) -> bool:
 # ── reaching the customer ───────────────────────────────────────────────────
 
 def taken_over(cur, tenant_id: int, lead: dict, sessions: list, phone: str) -> bool:
-    """Staff are talking to this customer (or were handed the chat): your AI Agent stays quiet."""
-    cur.execute("SELECT 1 FROM wa_handoff_state WHERE tenant_id=%s AND resolved_at IS NULL AND (session_id = ANY(%s) OR (%s <> '' AND customer_phone=%s))",
+    """Staff took this customer's chat over: your AI Agent stays quiet (not after its own hand-over, 29 Dec 2026)."""
+    cur.execute("SELECT 1 FROM wa_handoff_state WHERE tenant_id=%s AND resolved_at IS NULL AND takeover IS TRUE AND (session_id = ANY(%s) OR (%s <> '' AND customer_phone=%s))",
                 (tenant_id, sessions, phone or "", phone or ""))
     if cur.fetchone():
         return True
@@ -289,10 +289,11 @@ def taken_over(cur, tenant_id: int, lead: dict, sessions: list, phone: str) -> b
                               + ["fb:" + s[3:].replace("-", ":", 1) for s in sessions if s.startswith("fb-")])):
         cur.execute("SELECT to_regclass(%s) AS t", (table,))
         if vals and cur.fetchone()["t"]:
-            cur.execute(f"SELECT 1 FROM {table} WHERE tenant_id=%s AND {col} = ANY(%s)", (tenant_id, vals))
+            cur.execute(f"SELECT 1 FROM {table} WHERE tenant_id=%s AND {col} = ANY(%s)"
+                        + (" AND reason='staff'" if table == "fb_chat_handover" else ""), (tenant_id, vals))
             if cur.fetchone():
                 return True
-    cur.execute("""SELECT ai_stopped OR handover_at IS NOT NULL AS quiet FROM email_threads WHERE tenant_id=%s AND lead_id=%s
+    cur.execute("""SELECT ai_stopped AS quiet FROM email_threads WHERE tenant_id=%s AND lead_id=%s
                     ORDER BY last_at DESC LIMIT 1""", (tenant_id, lead["id"]))
     r = cur.fetchone()
     return bool(r and r["quiet"])

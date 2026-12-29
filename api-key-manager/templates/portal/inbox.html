@@ -1225,13 +1225,14 @@ html, body { overflow: hidden; height: 100%; }
         {% if active_handoff_session %}
         <form method="POST"
               action="{{ url_for('portal.inbox_resolve', session_id=active_handoff_session) }}"
-              onsubmit="return confirm('Mark resolved? The AI assistant will resume this conversation.')">
+              onsubmit="return confirm('{{ 'Mark resolved? The AI assistant will resume this conversation.' if active_took_over else 'Mark resolved?' }}')">
           <button type="submit" class="btn btn-sm"
                   style="background:#FEF3F2;color:#B42318;border:1px solid #FDA29B;white-space:nowrap">
             🔴 Mark Resolved
           </button>
         </form>
-        {% else %}
+        {% endif %}
+        {% if not active_took_over %}
         <form method="POST"
               action="{{ url_for('portal.inbox_takeover') }}"
               onsubmit="return confirm('Take over this conversation? The AI assistant will pause and stop replying until you mark it resolved.')">
@@ -1521,11 +1522,12 @@ html, body { overflow: hidden; height: 100%; }
           <div class="chat-actions" style="display:flex;align-items:center;gap:8px;flex-shrink:0">
             {% if msngr_ai.handover %}
             <form method="POST" action="{{ url_for('portal.inbox_fb_handback') }}"
-                  onsubmit="return confirm('Hand this chat back to the AI Agent? It will answer the customer\'s next message.')">
+                  onsubmit="return confirm('{{ 'Hand this chat back to the AI Agent? It will answer the customer\\\'s next message.' if msngr_ai.handover.reason == 'staff' else 'Mark resolved?' }}')">
               <input type="hidden" name="customer_phone" value="{{ active_phone }}">
-              <button type="submit" class="btn btn-sm" style="background:#FEF3F2;color:#B42318;border:1px solid #FDA29B;white-space:nowrap">Hand back to AI Agent</button>
+              <button type="submit" class="btn btn-sm" style="background:#FEF3F2;color:#B42318;border:1px solid #FDA29B;white-space:nowrap">{{ 'Hand back to AI Agent' if msngr_ai.handover.reason == 'staff' else '🔴 Mark Resolved' }}</button>
             </form>
-            {% else %}
+            {% endif %}
+            {% if not msngr_ai.handover or msngr_ai.handover.reason != 'staff' %}
             <form method="POST" action="{{ url_for('portal.inbox_takeover') }}"
                   onsubmit="return confirm('Take over this chat? The AI Agent will stop replying to this customer until you hand it back.')">
               <input type="hidden" name="customer_phone" value="{{ active_phone }}">
@@ -1537,7 +1539,7 @@ html, body { overflow: hidden; height: 100%; }
           {% if active_msngr_conv %}<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">{% with md_key=active_phone, md_waiting=active_msngr_conv.needs_reply %}{% include "portal/_mark_done.html" %}{% endwith %}</div>{% endif %}
         </div>
         {% if msngr_ai and msngr_ai.handover %}
-        <div class="fb-ai-strip paused">{% if msngr_ai.handover.reason == 'staff' %}{% if msngr_ai.handover.taken_by_key == current_actor_key %}You took over{% else %}{{ (msngr_ai.handover.taken_by_label|who(msngr_ai.handover.taken_by_key)) if msngr_ai.handover.taken_by_label else 'Your team' }} took over{% endif %}. Your AI Agent is paused for this chat.{% else %}Your AI Agent handed this chat to your staff. It stays paused until you hand it back.{% endif %}</div>
+        <div class="fb-ai-strip{{ ' paused' if msngr_ai.handover.reason == 'staff' }}">{% if msngr_ai.handover.reason == 'staff' %}{% if msngr_ai.handover.taken_by_key == current_actor_key %}You took over{% else %}{{ (msngr_ai.handover.taken_by_label|who(msngr_ai.handover.taken_by_key)) if msngr_ai.handover.taken_by_label else 'Your team' }} took over{% endif %}. Your AI Agent is paused for this chat.{% else %}Your AI Agent handed a question to your staff. It keeps replying to this chat. Take over at any time.{% endif %}</div>
         {% elif msngr_ai and msngr_ai.on %}
         <div class="fb-ai-strip">Your AI Agent is replying to this chat. Take over at any time.</div>
         {% endif %}

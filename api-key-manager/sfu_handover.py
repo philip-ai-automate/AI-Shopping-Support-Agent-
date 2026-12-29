@@ -195,7 +195,8 @@ def hand_over(cur, tenant_id: int, lead: dict, stage: str, sit: dict, rule: str,
             cur.execute("""INSERT INTO handoff_requests (tenant_id, session_id, visitor_message, status)
                            VALUES (%s,%s,%s,'pending')""", (tenant_id, key[4:], data_crypto.enc(words)))
         elif channel == "whatsapp" and key:
-            cur.execute("""UPDATE wa_handoff_state SET resolved_at=NULL, escalated_at=NOW(), takeover=FALSE
+            cur.execute("""UPDATE wa_handoff_state SET resolved_at=NULL, escalated_at=NOW(),
+                                  takeover=(takeover IS TRUE AND resolved_at IS NULL)
                             WHERE tenant_id=%s AND customer_phone=%s""", (tenant_id, key))
             if not cur.rowcount:
                 cur.execute("SELECT phone_number_id FROM wa_tenants WHERE tenant_id=%s ORDER BY id LIMIT 1", (tenant_id,))
@@ -203,7 +204,8 @@ def hand_over(cur, tenant_id: int, lead: dict, stage: str, sit: dict, rule: str,
                 if pn:
                     cur.execute("""INSERT INTO wa_handoff_state (session_id, tenant_id, customer_phone)
                                    VALUES (%s,%s,%s) ON CONFLICT (session_id) DO UPDATE
-                                   SET resolved_at=NULL, escalated_at=NOW(), takeover=FALSE""",
+                                   SET resolved_at=NULL, escalated_at=NOW(),
+                                       takeover=(wa_handoff_state.takeover IS TRUE AND wa_handoff_state.resolved_at IS NULL)""",
                                 (f"wa-meta-{pn}-{key}", tenant_id, key))
         elif channel == "messenger" and key:
             cur.execute("""INSERT INTO fb_chat_handover (tenant_id, chat_key, reason) VALUES (%s,%s,'ai')

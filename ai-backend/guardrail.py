@@ -175,14 +175,37 @@ def lookup_products(tenant_id: int, names: list) -> list:
     return out
 
 
+def in_selling_currency(d: dict, tenant_id) -> dict:
+    """The product with its price as the customer is shown it (29 Dec 2026): a price saved in
+    another currency is converted the same way as in search.py, so the check knows it."""
+    if not tenant_id or not d.get("currency") or (d.get("price_min") is None and d.get("price_max") is None):
+        return d
+    try:
+        import selling_currency as SC
+        if SC.is_naira(tenant_id):      # shown as saved, as in search.py
+            return d
+        new = {}
+        for k in ("price_min", "price_max"):
+            if d.get(k) is not None:
+                c = SC.convert_for_tenant(tenant_id, d[k], d["currency"])
+                if not c or not c["converted"]:
+                    return d
+                new[k], new["currency"] = float(c["amount"]), c["currency"]
+        return {**d, **new}
+    except Exception as e:
+        print("⚠️ guardrail price currency:", e)
+        return d
+
+
 class Facts:
     """The evidence pack: list, about, instruction, website. Ranked in that order."""
 
-    def __init__(self, about: str, instruction: str, docs: list, currency: str = ""):
+    def __init__(self, about: str, instruction: str, docs: list, currency: str = "", tenant_id: int = 0):
+        self.tenant_id = int(tenant_id or 0)
         self.about = about or ""
         self.instruction = instruction or ""
         from search import with_price_note      # store products with no price (27 Dec 2026)
-        self.products = [with_price_note(d) for d in (docs or []) if _is_product(d)]
+        self.products = [in_selling_currency(with_price_note(d), self.tenant_id) for d in (docs or []) if _is_product(d)]
         self.website = [d for d in (docs or []) if not _is_product(d)]
         self.currency = (currency or "").upper()
 
@@ -191,7 +214,7 @@ class Facts:
         have = {d.get("id") for d in self.products}
         for d in docs or []:
             if d.get("id") not in have:
-                self.products.append(with_price_note(d))
+                self.products.append(in_selling_currency(with_price_note(d), self.tenant_id))
 
     def source_text(self, src: str) -> str:
         if src == "list":
@@ -319,7 +342,7 @@ def understand(message: str, history: list, docs: list, facts: Facts, ask_about:
     def one(a):
         p, own = a
         text = "\n".join(p)
-        f = Facts(facts.about, facts.instruction, own, facts.currency)
+        f = Facts(facts.about, facts.instruction, own, facts.currency, facts.tenant_id)
         return _understand(_about_these(message, p) if ask_about else text, history, own, f, p if ask_about else None)
     ctx = [contextvars.copy_context() for _ in parts]
     with ThreadPoolExecutor(max_workers=6) as ex:
@@ -637,8 +660,41 @@ RULES = (
     "- Ask quote or qualifying questions (how many, where, when) only about things marked OFFERED or COULD FIT, "
     "never about things marked OUTSIDE WHAT THIS BUSINESS DOES.\n"
     "- Before handing over, ask the customer (one short question per reply) for anything they can tell you that "
-    "the team will need: which kind, how many, where, by when. Hand over for the one thing only the business knows."
+    "the team will need: which kind, how many, where, by when. Hand over for the one thing only the business knows.\n"
+    "- Decide needs_handoff from the customer's LATEST message. A greeting, thanks or small talk is answered as just "
+    "that, with needs_handoff false, whatever was asked before it. An earlier message is never a reason to hand over, "
+    "unless the latest message asks about it again or adds a detail to it."
 )
+
+
+# -- a message that is only a greeting (29 Dec 2026): never a hand-over ----------------------
+_GREETINGS = {
+    "en": (("hi", "hii", "hiya", "hello", "helo", "hallo there", "hey", "heya", "yo", "good morning", "good afternoon", "good evening",
+            "good day", "morning", "afternoon", "evening", "greetings", "how are you", "how are you doing", "how are you today"),
+           "Hello! How can I help you?"),
+    "fr": (("bonjour", "bonsoir", "salut", "coucou"), "Bonjour ! Comment puis-je vous aider ?"),
+    "es": (("hola", "buenos días", "buenos dias", "buenas tardes", "buenas noches", "buenas"), "¡Hola! ¿En qué puedo ayudarle?"),
+    "pt": (("olá", "ola", "oi", "bom dia", "boa tarde", "boa noite"), "Olá! Como posso ajudar?"),
+    "de": (("hallo", "guten morgen", "guten tag", "guten abend", "moin", "servus"), "Hallo! Wie kann ich Ihnen helfen?"),
+    "it": (("ciao", "buongiorno", "buonasera", "salve"), "Buongiorno! Come posso aiutarla?"),
+    "nl": (("goedemorgen", "goedemiddag", "goedenavond", "goedendag", "hoi"), "Hallo! Waarmee kan ik u helpen?"),
+    "ar": (("مرحبا", "مرحباً", "أهلا", "اهلا", "السلام عليكم", "السلام عليكم ورحمة الله وبركاته", "صباح الخير", "مساء الخير"),
+           "مرحبًا! كيف يمكنني مساعدتك؟"),
+}
+_GREET_WORDS = {p: lang for lang, (ps, _r) in _GREETINGS.items() for p in ps}
+_GREET_ONE = "|".join(re.escape(p) for p in sorted(_GREET_WORDS, key=len, reverse=True))
+_GREET_RE = re.compile(rf"(?P<g>{_GREET_ONE})(?: (?:{_GREET_ONE}|there|again|all|everyone|team|sir|madam|and))*")
+
+
+def greeting_lang(text: str) -> str:
+    """The language of a message that is only a greeting, else ''."""
+    t = " ".join(re.sub(r"[^\w\s]|_", " ", (text or "").lower()).split())
+    m = _GREET_RE.fullmatch(t) if len(t) <= 80 else None
+    return _GREET_WORDS[m.group("g")] if m else ""
+
+
+def greeting_reply(text: str) -> str:
+    return _GREETINGS[greeting_lang(text) or "en"][1]
 
 
 # Hand-over message (23 Dec 2026, David's tests 3.11 + 5.17): when the AI Agent hands
@@ -926,6 +982,8 @@ def ai_check(reply: str, message: str, facts: Facts, statuses: list, needs_hando
             also.append("because the business reviews this customer's request first: saying the team will review their request, that the "
                         "quotation will be sent here once it is ready, or that there is no date or news for it yet (a date or a length "
                         "of time still is a problem)")
+        if getattr(facts, "passed", False):       # an earlier question is with the team (29 Dec 2026)
+            also.append("saying that the team already has something this customer asked earlier and will answer it")
         if getattr(facts, "verify_ok", False):    # quote_process.NO_PRICE, 26 Dec 2026: the owner's own wording
             also.append("saying that something they want quoted must be verified with the team first, asking for a little time and saying "
                         "we will come back to them (a price for it still is a problem)")
@@ -1146,7 +1204,8 @@ def _gap_reply(message: str, history: list, facts: Facts, statuses: list, proble
     prompt = (
         "A customer's question needs one fact only the business's team knows. Prepare it for the team.\n"
         "Fill in from the conversation only (empty string when not said): item, quantity, place, when (by when "
-        "they need it), and question (the exact thing the team must answer, one short sentence in English).\n"
+        "they need it), and question (the exact thing the team must answer, one short sentence in English). The question comes from the customer's LAST message; earlier messages only "
+        "explain what it means. When they ask for a person, the question is 'The customer asks to speak to a person.'\n"
         "reply_with_gap: the answer the team sends, written AS the team giving the answer (never 'we'll check' "
         "or 'we'll confirm': the team is the one answering), in the CUSTOMER'S language. Use the business's "
         "information below for everything it does say, and put ___ in place of each fact only the team knows, "
@@ -1185,12 +1244,29 @@ def record_handover(tenant_id: int, session_id: str, reason: str, message: str, 
             if not conn:
                 return
             cur = conn.cursor()
+            # The chat goes on after a hand-over (29 Dec 2026): an earlier question still waiting is kept.
+            cur.execute("""SELECT details, gap_reply_enc FROM guardrail_handover WHERE tenant_id=%s AND session_id=%s
+                             AND status='open' ORDER BY id DESC LIMIT 1""", (tenant_id, session_id[:120]))
+            was = cur.fetchone()
+            gap = (g.get("reply_with_gap") or "").strip()
+            mine = details["question"] or details["item"] or (message or "").strip()[:300]
+            details["questions"] = [mine] if mine else []
+            if was and passed_to_team(tenant_id, session_id) is not None:
+                from data_crypto import dec
+                old = was[0] if isinstance(was[0], dict) else json.loads(was[0] or "{}")
+                before = [q for q in (old.get("questions") or [old.get("question") or old.get("item")]) if q]
+                same = lambda a: re.sub(r"\W+", " ", a.lower()).strip()
+                kept = [q for q in before if same(q) != same(mine)]
+                if kept:
+                    details["questions"] = (kept + details["questions"])[-10:]
+                    details["question"] = " · ".join(details["questions"])
+                    gap = "\n\n".join(x for x in ((dec(was[1]) or "").strip(), gap) if x)
             cur.execute("""UPDATE guardrail_handover SET status='replaced', closed_at=NOW()
                             WHERE tenant_id=%s AND session_id=%s AND status='open'""", (tenant_id, session_id[:120]))
             cur.execute("""INSERT INTO guardrail_handover (tenant_id, session_id, reason, details, gap_reply_enc)
                            VALUES (%s,%s,%s,%s,%s)""",
                         (tenant_id, session_id[:120], reason, json.dumps(details),
-                         enc((g.get("reply_with_gap") or "")[:3000])))
+                         enc(gap[:3000])))
             conn.commit()
             cur.close(); conn.close()
         except Exception as e:
@@ -1299,7 +1375,8 @@ def check_and_fix(*, reply: str, needs_handoff: bool, message: str, facts: Facts
     # RFQ Agent (17 Dec 2026): for a made-to-order product the team always checks the
     # quotation before it is sent, so saying so is right (approved wording)
     pend = pend or (_rfq_on(facts) and "PRODUCT NOTE — " in (facts.instruction or ""))
-    pend = pend or getattr(facts, "on_hold", False) or getattr(facts, "verify_ok", False)
+    pend = pend or getattr(facts, "on_hold", False) or getattr(facts, "verify_ok", False) \
+        or getattr(facts, "passed", False)
     import fact_code as FC
     probs = code_check(reply, facts, needs_handoff, discount_made, message, pend, history, statuses)
     ai_p, u, err = ai_check(reply, message, facts, statuses, needs_handoff, photo, earlier)
@@ -1329,26 +1406,56 @@ def check_and_fix(*, reply: str, needs_handoff: bool, message: str, facts: Facts
             "retry": r2, "retry_problems": probs2, "usage": usage, "calls": calls, "error": err}
 
 
-# ── Website chat: the hand-over sticks (decision 5) ──────────────────────────
+# ── After a hand-over the AI Agent keeps answering (29 Dec 2026) ─────────────
 
-def web_handover_open(tenant_id: int, session_id: str) -> bool:
-    """A website chat the AI handed to the team in the last 4 hours that the
-    team hasn't closed (the same 4 hours as WhatsApp hand-overs)."""
-    if not session_id:
-        return False
+def passed_to_team(tenant_id: int, session_id: str) -> list | None:
+    """What this chat already passed to the team and is still waiting for: a list of
+    questions ([] when they weren't written down), or None when nothing is waiting."""
+    s = str(session_id or "")
+    if not s:
+        return None
     conn = get_db_connection()
     if not conn:
-        return False
+        return None
     try:
         cur = conn.cursor()
-        cur.execute("""SELECT 1 FROM handoff_requests WHERE tenant_id=%s AND session_id=%s AND status='pending'
-                         AND created_at > NOW() - INTERVAL '4 hours' LIMIT 1""", (tenant_id, session_id[:64]))
-        return cur.fetchone() is not None
-    except Exception:
+        if s.startswith("wa-"):
+            cur.execute("SELECT 1 FROM wa_handoff_state WHERE tenant_id=%s AND session_id=%s AND resolved_at IS NULL", (tenant_id, s))
+        elif s.startswith("fb-"):
+            cur.execute("SELECT 1 FROM fb_chat_handover WHERE tenant_id=%s AND chat_key=%s",
+                        (tenant_id, "fb:" + s[3:].replace("-", ":", 1)))
+        elif s.startswith("em-"):
+            cur.execute("SELECT 1 FROM email_threads WHERE tenant_id=%s AND id=%s AND handover_at IS NOT NULL",
+                        (tenant_id, int(s.rsplit("-", 1)[-1])))
+        else:
+            cur.execute("SELECT 1 FROM handoff_requests WHERE tenant_id=%s AND session_id=%s AND status='pending' LIMIT 1",
+                        (tenant_id, s[:64]))
+        if not cur.fetchone():
+            return None
+        cur.execute("""SELECT details FROM guardrail_handover WHERE tenant_id=%s AND session_id=%s AND status='open'
+                        ORDER BY id DESC LIMIT 1""", (tenant_id, s[:120]))
+        r = cur.fetchone()
+        d = (r[0] if r else None) or {}
+        d = json.loads(d) if isinstance(d, str) else d
+        return [q for q in (d.get("questions") or [d.get("question") or d.get("item")]) if q]
+    except Exception as e:
         conn.rollback()
-        return False
+        print("⚠️ guardrail passed to team:", e)
+        return None
     finally:
         conn.close()
+
+
+def passed_block(questions: list) -> str:
+    return ("\n\n[ALREADY WITH THE TEAM]\n"
+            + ("The team already has this from this customer and will answer it in this chat:\n"
+               + "\n".join(f'- "{q[:300]}"' for q in questions) if questions else
+               "Something this customer asked earlier is already with the team, who will answer it in this chat.")
+            + "\nYou keep answering this customer. Answer everything else they ask, as you always do. Don't bring up what is "
+              "with the team unless the customer asks about it. If they ask about it again, say in one short sentence that the "
+              f"team already has it, with needs_handoff false, without {TEAM_MARK} and without saying when they will reply. "
+              "Set needs_handoff to true only for something new that only the team can answer, or when the customer asks for a "
+              "person and that isn't in the list above.")
 
 
 # ── Shadow run: the whole new pipeline, logged only ─────────────────────────
@@ -1363,7 +1470,7 @@ def shadow_run(*, tenant_id: int, session_id: str, channel: str, prompt: str, me
         calls = 0
         try:
             from llm import ask_llm
-            facts = Facts(about, instruction, raw_docs, currency)
+            facts = Facts(about, instruction, raw_docs, currency, tenant_id)
             _req, rel, items, _u = understand(message, history, raw_docs, facts)
             calls += 1
             statuses = verify(items, facts, tenant_id, rel)

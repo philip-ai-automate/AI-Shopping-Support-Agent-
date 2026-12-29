@@ -278,11 +278,13 @@ def still_there(problems: list, second_reply: str) -> list:
     """Doubted sentences that are still in the rewritten reply."""
     ss = [R.norm(s).strip(" .") for s in sentences(second_reply)]
     whole, out = R.norm(second_reply), []
+    figures = lambda t: sorted(re.findall(r"\d+(?:[.,]\d+)*", t))
     for p in problems:
         if not (p.get("key") or "").startswith("ai:"):
             continue                 # code problems are found again by the code itself
         q = R.norm(p.get("quote")).strip(" .\"'")
-        if len(q) >= 8 and (q in whole or any(difflib.SequenceMatcher(None, q, s).ratio() >= 0.88 for s in ss)):
+        if len(q) >= 8 and (q in whole or any(figures(q) == figures(s)      # another price = another sentence (29 Dec 2026)
+                                            and difflib.SequenceMatcher(None, q, s).ratio() >= 0.88 for s in ss)):
             out.append(_p(p.get("quote"), "Still in the second draft. " + (p.get("why") or ""), p.get("key")))
     return out
 
@@ -391,8 +393,8 @@ def proof_facts(reply: str, message: str, facts, statuses: list):
             site.append({**d, "content": part})
     ins = facts.instruction or ""
     small = G.Facts(_best(facts.about, about, 2500), ins if any(k in ins for k in KEEP_WHOLE) else _best(ins, about, 2500),
-                    prods + site, facts.currency)
-    for k in ("on_hold", "verify_ok"):
+                    prods + site, facts.currency, getattr(facts, "tenant_id", 0))
+    for k in ("on_hold", "verify_ok", "passed"):
         if getattr(facts, k, False):
             setattr(small, k, True)
     return small

@@ -8,8 +8,9 @@ Same rules as the other channels:
     turned on (ai_agent_ready). Then the team answers from the Inbox.
   * Each Page: fb_pages.ai_mode 'ai' (AI Agent replies first) or 'staff'
     (staff reply only), and an optional AI Agent Profile (fb_pages.agent_id).
-  * A row in fb_chat_handover = the AI Agent stays quiet in that chat (staff
-    took over, or the AI Agent handed it to the team). Hand back = row gone.
+  * A row in fb_chat_handover = the AI Agent handed the chat to the team, or
+    staff took it over (reason 'staff'). Only a take-over makes the AI Agent quiet
+    (29 Dec 2026); after its own hand-over it keeps answering. Hand back = row gone.
   * AI replies use the plan's AI messages (ai-backend /chat counts them).
 Session ids start 'fb-' so the AI backend treats them like email: website
 instruction (or the Page's profile), no website-only extras.
@@ -77,7 +78,7 @@ def handed_over(tenant_id: int, chat_key: str) -> bool:
         return False
     cur = conn.cursor()
     try:
-        cur.execute("SELECT 1 FROM fb_chat_handover WHERE tenant_id=%s AND chat_key=%s", (tenant_id, chat_key))
+        cur.execute("SELECT 1 FROM fb_chat_handover WHERE tenant_id=%s AND chat_key=%s AND reason='staff'", (tenant_id, chat_key))
         return cur.fetchone() is not None
     except Exception:
         return False

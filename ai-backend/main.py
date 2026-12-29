@@ -843,9 +843,9 @@ def _chat(req: ChatRequest):
                                     no_ai=__import__("no_ai_notice").plan_has_no_ai(int(tenant_id)), quiet_ok=bool(req.quiet_ok))
         # Staff took this chat over in the Inbox (2026-11-12): no AI answer.
         from web_team_chat import taken_over as _tc_taken, taken_over_reply as _tc_taken_reply
-        if _sid0 and (_tc_taken(int(tenant_id), _sid0) or (
-                __import__("guardrail").mode() == "on" and not _sid0.startswith("playground-")
-                and __import__("guardrail").web_handover_open(int(tenant_id), _sid0))):
+        # Only a person taking the chat over does that: after its own hand-over the AI
+        # Agent keeps answering (29 Dec 2026, was quiet for 4 hours).
+        if _sid0 and _tc_taken(int(tenant_id), _sid0):
             _tc_msg = (req.message or "").strip()
             if not _tc_msg:
                 raise HTTPException(status_code=400, detail="Please type a message")
@@ -1225,8 +1225,7 @@ def _chat(req: ChatRequest):
         # RFQ Agent (17 Dec 2026): the business's made-to-order details (choices, sizes, logo…) are its own facts.
         _gr_facts = _gr.Facts(_gr_about, _gr_biz_instruction + (("\n\n" + _gr_lq) if _gr_lq else "")
                               + (("\n\n" + _gr_rfq) if _gr_rfq else "") + _tier_note,
-                              raw_docs, tenant.get("selling_currency") or "")
-        _gr_facts.tenant_id = int(tenant_id)
+                              raw_docs, tenant.get("selling_currency") or "", int(tenant_id))
         if _gr_rfq:
             # RFQ Agent: the made-to-order product this chat is about, even when search missed it
             _gr_facts.add_products(_rfqn.docs(int(tenant_id), str(session_id), req.message or ""))
@@ -1306,6 +1305,10 @@ def _chat(req: ChatRequest):
             else:
                 gen_chunks = [c for c, d in zip(context_chunks, raw_docs) if d.get("id") in _gr_rel]
         system_prompt += _gr.status_block(_gr_statuses)
+        _passed = _gr.passed_to_team(int(tenant_id), str(session_id))
+        if _passed is not None:
+            system_prompt += _gr.passed_block(_passed)
+            _gr_facts.passed = True      # "the team already has that" is true: not a new hand-over
         if _gr_rfq:
             # Autonomous RFQ Agent (17 Dec 2026): the narrow exception to the rules just added
             system_prompt += _rfqn.AFTER_RULES
@@ -1432,6 +1435,13 @@ def _chat(req: ChatRequest):
                   else reply_language.text("blank_answer", req.message))
         needs_handoff = True
 
+    # A greeting is never a hand-over, whatever was asked before it (29 Dec 2026).
+    _greet = not _photo_mode and bool(__import__("guardrail").greeting_lang(req.message or ""))
+    if _greet and needs_handoff:
+        print(f"   👋 greeting only, no hand-over session={session_id}")
+        needs_handoff = False
+        answer = __import__("guardrail").greeting_reply(req.message)      # its own words were about the hand-over
+
     # Discounts in Chat: the AI wrote <<<PHIXTRA_DISCOUNT>>> → make the real code.
     _disc = None
     if "<<<PHIXTRA_DISCOUNT" in (answer or ""):
@@ -1478,11 +1488,15 @@ def _chat(req: ChatRequest):
             classify_usage = _gr.add_usage(classify_usage, _gr_res["usage"])
             if _gr_res["outcome"] == "rewritten":
                 answer, needs_handoff = (_gr_raw.get("r") or _gr_res["reply"]).strip(), _gr_res["needs_handoff"]
+            elif _gr_res["held"] and _greet:
+                answer, needs_handoff = _gr.greeting_reply(req.message), False
             elif _gr_res["held"]:
                 _gr_held, needs_handoff = True, True
                 # Email: the customer gets nothing yet; the team answers (Inbox).
                 answer = "" if str(session_id).startswith("em-") else _gr.holding_message(
                     req.message, _cb_settings(int(tenant_id)), tenant_id=int(tenant_id))
+            if _greet and needs_handoff:
+                answer, needs_handoff = _gr.greeting_reply(req.message), False
             _gr_ms = int((_gr_time.time() - _gr_t0) * 1000)
             print(f"   🛡️ guardrail {_gr_res['outcome']} in {_gr_ms} ms, {_gr_res['calls']} call(s)"
                   + (f", problems: {[p.get('why') for p in _gr_res['problems']]}" if _gr_res["problems"] else ""))

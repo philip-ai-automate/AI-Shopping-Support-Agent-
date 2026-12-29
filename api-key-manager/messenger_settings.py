@@ -4,8 +4,9 @@ messenger_settings.py — the AI Agent on Facebook Messenger (7 Dec 2026).
 * fb_pages.ai_mode: 'ai' = your AI Agent replies first (default), 'staff' =
   staff reply only. fb_pages.agent_id: the AI Agent Profile for that Page
   (NULL = the business's default instruction).
-* fb_chat_handover: one row = the AI Agent stays quiet in that Messenger chat
-  (staff took it over, or the AI Agent handed it to the team). Hand back to
+* fb_chat_handover: one row = staff took the Messenger chat over (reason 'staff':
+  the AI Agent stays quiet) or the AI Agent handed it to the team and keeps
+  answering (29 Dec 2026). Hand back to
   the AI Agent = row removed. Read by the gateway (messenger_ai.py).
 * Channels are never plan-gated (7 Dec 2026): every plan, the free one too,
   may connect Messenger. The AI Agent answers on paid plans only; that is the

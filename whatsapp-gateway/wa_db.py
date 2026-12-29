@@ -687,7 +687,8 @@ def get_visitor_handoff_keywords(tenant_id: int) -> list:
 
 
 def is_handoff_active(session_id: str) -> bool:
-    """Return True if this session has an unresolved human handoff within the last 4 hours."""
+    """True while a person has this chat (Take over, or a reply from the phone app): the AI Agent
+    stays quiet. After its own hand-over the AI Agent keeps answering (29 Dec 2026)."""
     conn = get_db_connection()
     if not conn:
         return False
@@ -698,7 +699,7 @@ def is_handoff_active(session_id: str) -> bool:
             SELECT id FROM wa_handoff_state
             WHERE session_id = %s
               AND resolved_at IS NULL
-              AND escalated_at > NOW() - INTERVAL '4 hours'
+              AND takeover IS TRUE
             """,
             (session_id,),
         )
@@ -712,7 +713,8 @@ def is_handoff_active(session_id: str) -> bool:
 
 
 def create_handoff(session_id: str, tenant_id: int, customer_phone: str):
-    """Record a new human handoff. ON CONFLICT DO NOTHING is safe if already exists."""
+    """Record a new human handoff. One already open stays as it is; a finished one opens again
+    (29 Dec 2026: a second hand-over in the same chat never reached the Inbox before)."""
     conn = get_db_connection()
     if not conn:
         return
@@ -722,7 +724,9 @@ def create_handoff(session_id: str, tenant_id: int, customer_phone: str):
             """
             INSERT INTO wa_handoff_state (session_id, tenant_id, customer_phone)
             VALUES (%s, %s, %s)
-            ON CONFLICT (session_id) DO NOTHING
+            ON CONFLICT (session_id) DO UPDATE
+              SET resolved_at = NULL, escalated_at = NOW(), takeover = FALSE
+              WHERE wa_handoff_state.resolved_at IS NOT NULL
             """,
             (session_id, tenant_id, customer_phone),
         )

@@ -18863,10 +18863,10 @@ def inbox_takeover():
             INSERT INTO wa_handoff_state (session_id, tenant_id, customer_phone, takeover)
             VALUES (%s, %s, %s, TRUE)
             ON CONFLICT (session_id) DO UPDATE
-              SET resolved_at = NULL,
-                  escalated_at = NOW(),
+              SET escalated_at = CASE WHEN wa_handoff_state.resolved_at IS NULL
+                                      THEN wa_handoff_state.escalated_at ELSE NOW() END,
+                  resolved_at = NULL,
                   takeover = TRUE
-              WHERE wa_handoff_state.resolved_at IS NOT NULL
         """, (session_id, tenant_id, customer_phone))
         conn.commit()
         cur.close(); cur2.close(); conn.close()
@@ -36041,6 +36041,7 @@ def _get_inbox_conversations(tenant_id: int, allowed_number_ids=None) -> list:
             SELECT
                 base.*,
                 h.session_id AS handoff_session_id,
+                (h.takeover IS TRUE AND h.resolved_at IS NULL) AS staff_took_over,
                 CASE
                     WHEN h.session_id IS NOT NULL AND h.resolved_at IS NULL THEN 'needs_agent'
                     WHEN h.session_id IS NOT NULL AND h.resolved_at IS NOT NULL THEN 'resolved'
@@ -37100,10 +37101,12 @@ def my_inbox():
                 g.access_inbox_key = active_phone     # access log (item 15, 7 Nov 2026)
 
     active_handoff_session = None
+    active_took_over = False      # only then the AI Agent is paused (29 Dec 2026)
     if active_phone and not is_messenger_active and not is_webchat_active and not is_email_active and conversations:
         _ac = next((c for c in conversations if c["customer_phone"] == active_phone), None)
         if _ac and _ac.get("handoff_status") == "needs_agent":
             active_handoff_session = _ac.get("handoff_session_id")
+            active_took_over = bool(_ac.get("staff_took_over"))
 
     # Messenger — omnichannel Phase 1+2 (2026-09-11): real conversations now,
     # not just a connected/not-connected flag. Queried directly here rather
@@ -37227,6 +37230,7 @@ def my_inbox():
         messages=messages,
         active_phone=active_phone,
         active_handoff_session=active_handoff_session,
+        active_took_over=active_took_over,
         multi_number=multi_number,
         agent_tabs=agent_tabs,
         has_team=has_team,
