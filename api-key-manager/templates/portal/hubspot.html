@@ -252,22 +252,21 @@
   {% if not settings.setup_done %}
   <div class="hs-note info"><b>Finish setting up HubSpot.</b> Answer each question once and press Save. You can change them here later; a change applies to the next quote, never to one already sent.</div>
   {% endif %}
-  <form method="post" action="{{ url_for('hubspot.settings') }}" class="hs-form">
+  <form method="post" action="{{ url_for('hubspot.settings') }}" class="hs-form" data-unsaved {% if not settings.xero_on %}data-must="1"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
     <fieldset {% if not _editing %}disabled{% endif %} style="border:0;margin:0;padding:0;display:grid;gap:14px;min-width:0">
     {# Core flow (user design 22 Dec 2026): your AI Agent drafts, staff approve in PhiXtra, your AI Agent sends. #}
     <div><label>Where does your AI Agent make the draft quote? <span class="hs-tip" title="You approve in PhiXtra either way. Your AI Agent sends it once approved.">?</span></label>
-      <label class="hs-radio"><input type="radio" name="draft_in" value="phixtra" required {% if settings.draft_in != 'hubspot' %}checked{% endif %}>
+      <label class="hs-radio"><input type="radio" name="draft_in" value="phixtra" {% if settings.draft_in == 'phixtra' %}checked{% endif %}>
         <span><b>Quote prepared in PhiXtra</b> <span class="hs-tip" title="Your AI Agent prepares the quote in PhiXtra">?</span></span></label>
-      <label class="hs-radio"><input type="radio" name="draft_in" value="hubspot" required {% if settings.draft_in == 'hubspot' %}checked{% endif %}>
-        <span><b>Quote prepared in HubSpot</b> <span class="hs-tip" title="Your AI Agent prepares the draft quote in HubSpot and, once approved, sends the HubSpot quote to the customer">?</span></span></label></div>
+      <label class="hs-radio"><input type="radio" name="draft_in" value="hubspot" {% if settings.draft_in == 'hubspot' and tpl.saved %}checked{% endif %}>
+        <span><b>Quote prepared in HubSpot</b> <span class="hs-tip" title="Your AI Agent prepares the draft quote in HubSpot and, once approved, sends the HubSpot quote to the customer">?</span></span></label>
+      {% if settings.xero_on %}<div class="hs-sub">Quotations are prepared in Xero now. Choose one of these only if you want to change it.</div>{% endif %}
+      <div id="draftLater" class="hs-sub" {% if settings.draft_in %}hidden{% endif %}>Not chosen yet. Until you choose, quotations are prepared in PhiXtra.</div></div>
 
-    {% if quote_templates %}
-    {% set _qt = settings.quote_template or quote_templates[0].id %}
     <div id="hsTplRow" {% if settings.draft_in != 'hubspot' %}hidden{% endif %}><label for="hsTpl">HubSpot quote template <span class="hs-tip" title="The look of the HubSpot quote your customer gets, from your HubSpot quote templates">?</span></label>
-      <select id="hsTpl" name="quote_template">{% for t in quote_templates %}<option value="{{ t.id }}" {% if t.id == _qt %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></div>
-    <script>document.querySelectorAll('input[name=draft_in]').forEach(function(r){r.addEventListener('change',function(){var x=document.getElementById('hsTplRow');if(x)x.hidden=!(document.querySelector('input[name=draft_in]:checked')||{}).value||document.querySelector('input[name=draft_in]:checked').value!=='hubspot';});});</script>
-    {% endif %}
+      <select id="hsTpl" name="quote_template" data-none="{{ '' if tpl.list else 1 }}"><option value="">{{ 'Choose a template' if tpl.list else ('HubSpot didn’t answer' if tpl.failed else 'No templates found in HubSpot') }}</option>{% for t in tpl.list %}<option value="{{ t.id }}" {{ 'selected' if t.id == tpl.saved }}>{{ t.name }}</option>{% endfor %}</select>
+      <div id="hsTplHint" class="hs-sub" hidden>Not set up yet. Choose a template to use it.</div><div id="hsTplErr" role="alert" class="hs-sub" style="color:#B42318;font-weight:600" hidden>{{ 'Choose a template to use “Quote prepared in HubSpot”.' if tpl.list else ('HubSpot didn’t send your templates. Open this page again in a minute.' if tpl.failed else 'Add a quote template in HubSpot, then open this page again.') }}</div></div>
 
     {% if pipelines %}
     {% set _dp = settings.deal_pipeline or pipelines[0].id %}
@@ -320,6 +319,7 @@
   </form>
 </div>
 
+{% include "portal/_draft_in_js.html" %}{% if _editing %}{% include "portal/_unsaved_js.html" %}{% endif %}
 {% if settings.products_from == 'hubspot' and products %}
 <div class="hs-card">
   <div class="hs-row" style="justify-content:space-between">

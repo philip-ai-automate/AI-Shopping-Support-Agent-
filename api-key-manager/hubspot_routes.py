@@ -219,7 +219,7 @@ def page():
     if link and link["status"] == "disconnected":
         link = None
     settings = dict((link or {}).get("settings") or {})
-    pipelines, quote_templates = [], []
+    pipelines, tpl = [], {"list": [], "saved": "", "failed": False}
     if link and link["status"] == "active":
         try:
             pipelines = H.deal_pipelines(link)
@@ -228,8 +228,10 @@ def page():
         try:
             qs = qr.settings(tenant_id)
             settings["quotes_in"] = "phixtra"
-            settings["draft_in"] = qs.get("draft_in") or "phixtra"
-            quote_templates = H.quote_templates(link)
+            settings["draft_in"] = (qs.get("draft_in") or "phixtra") if qs.get("draft_in_chosen") else ""
+            tpl = H.template_choice(link)
+            import xero_link as X
+            settings["xero_on"] = X.sends_xero_quote(tenant_id)
         except Exception as e:
             print("⚠️ hubspot page quotation settings:", e)
             settings["quotes_in"] = ""
@@ -251,7 +253,7 @@ def page():
     except Exception as e:
         print("⚠️ hubspot page product sources:", e)
     return render_template("portal/hubspot.html", customer=customer, link=link, configured=H.configured(),
-                           settings=settings, setup=_setup(tenant_id, link), pipelines=pipelines, quote_templates=quote_templates, has_shop=has_shop, lists=lists, others=others, shop_name=shop_name,
+                           settings=settings, setup=_setup(tenant_id, link), pipelines=pipelines, tpl=tpl, has_shop=has_shop, lists=lists, others=others, shop_name=shop_name,
                            leads=bool(link and H.has_leads(link)),
                            products=H.recent_products(tenant_id) if link else [],
                            sent=H.quotes_this_month(tenant_id) if link else {"count": 0, "last": None},
@@ -380,13 +382,16 @@ def settings():
         return redirect(url_for("hubspot.page"))
     who = _current_actor(customer)["label"]
     s = {}
+    if f.get("draft_in") == "hubspot" and not re.sub(r"[^0-9A-Za-z_-]", "", f.get("quote_template") or ""):
+        flash("Nothing was saved yet. Choose your HubSpot quote template first.", "warning")
+        return redirect(url_for("hubspot.page", edit=1) + "#settings")
     # Core flow (22 Dec 2026): where your AI Agent prepares the draft (Quotation settings has the same choice).
     if f.get("draft_in") in ("phixtra", "hubspot"):
         _qs = qr.settings(tenant_id)
-        if _qs.get("draft_in") != f["draft_in"]:
-            qr.save_settings(tenant_id, dict(_qs, draft_in=f["draft_in"]), who)
+        if _qs.get("draft_in") != f["draft_in"] or not _qs.get("draft_in_chosen"):
+            qr.save_settings(tenant_id, dict(_qs, draft_in=f["draft_in"], draft_in_chosen=True), who)
     # 22 Dec 2026: the template HubSpot publishes "Quote prepared in HubSpot" quotes with.
-    if f.get("quote_template") is not None:
+    if f.get("quote_template"):
         s["quote_template"] = re.sub(r"[^0-9A-Za-z_-]", "", f.get("quote_template") or "")[:40]
     # Gap 1 (19 Dec 2026): where new deals go, and the stage a won deal moves to.
     try:

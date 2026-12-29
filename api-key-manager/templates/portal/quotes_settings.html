@@ -5,20 +5,27 @@
 {% block head %}{% include "portal/_rx_css.html" %}{% endblock %}
 {% block content %}
 {# RFQ Agent merge, 26 Dec 2026 (mock-up VZKJdNtoNSPKM3gGzSdVKB, Settings). One page per tab. #}
-<div class="rx"><form method="post">
+<div class="rx"><form method="post" data-unsaved>
 <input type="hidden" name="tab" value="{{ tab }}">
 <div class="x-ph"><div class="x-pt"><h1>Quotation settings</h1><p class="x-sub">The same settings for standard and made-to-order products.</p></div>
 <div class="x-row x-act">{% if can_edit %}<button class="x-btn x-pri" data-tip="Used from the next quotation.">Save changes</button>{% else %}<span class="x-sub">Only people who can see all leads can change these.</span>{% endif %}</div></div>
 <nav class="x-tabs" aria-label="Quotation settings">{% for k, l, t in [('general', 'General', 'Where quotations are made.'), ('approval', 'Approval', 'How long your team needs, and who approves.'), ('website', 'Website', 'Add to quote on your website.'), ('online', 'Online quotations', 'The page where a buyer can accept.')] %}<a class="x-tab" href="{{ url_for('portal.quotes_settings', tab=k) }}" {{ 'aria-current=page' if k == tab }} data-tip="{{ t }}">{{ l }}</a>{% endfor %}</nav>
 <fieldset {{ 'disabled' if not can_edit }}>
 {% if tab == 'general' %}
+<div id="hsTplTop" role="alert" class="x-card x-p" style="background:#FEF3F2;border-color:#FECDCA;color:#912018;font-weight:600" hidden>Nothing was saved yet. {{ 'Your HubSpot has no quote template.' if tpl and not tpl.list and not tpl.failed else 'Choose your HubSpot quote template first.' }}</div>
 {% call x.sec('Where products come from', 'One place for products and prices.') %}<p><b>{{ source }}</b></p><div class="x-row"><a class="x-btn" href="{{ url_for('portal.products') }}" data-tip="Opens the product list.">See your products</a></div>{% endcall %}
 {% call x.sec('Where the quotation is prepared', 'You approve it in PhiXtra either way.') %}
-{{ x.rad('draft_in', 'phixtra', 'Quote prepared in PhiXtra', 'The buyer gets the PhiXtra document with your design.', s.draft_in != 'hubspot' or not hs_connected) }}
-{% if hs_connected %}{{ x.rad('draft_in', 'hubspot', 'Quote prepared in HubSpot', 'Your AI Agent makes the quote in HubSpot, and the buyer gets that one.', s.draft_in == 'hubspot') }}{% endif %}{% endcall %}
+{% set _hs = hs_connected and tpl and s.draft_in == 'hubspot' and tpl.saved %}
+{{ x.rad('draft_in', 'phixtra', 'Quote prepared in PhiXtra', 'The buyer gets the PhiXtra document with your design.', s.draft_in_chosen and not xero_on and (s.draft_in != 'hubspot' or not hs_connected)) }}
+{% if xero_on %}{{ x.rad('draft_in', 'xero', 'Quote prepared in Xero', 'Your AI Agent makes the quote in Xero, and the buyer gets that one.', true) }}{% endif %}
+{% if hs_connected and tpl %}{{ x.rad('draft_in', 'hubspot', 'Quote prepared in HubSpot', 'Your AI Agent makes the quote in HubSpot, and the buyer gets that one.', _hs) }}
+<div id="hsTplRow" style="margin-left:28px;max-width:440px" {{ 'hidden' if s.draft_in != 'hubspot' }}><div class="x-fl"><label for="hsTpl">HubSpot quote template</label>{{ x.tip('The look of the quote your buyer gets. These are the templates in your HubSpot.') }}
+<select id="hsTpl" name="quote_template" class="x-f" data-none="{{ '' if tpl.list else 1 }}"><option value="">{{ 'Choose a template' if tpl.list else ('HubSpot didn’t answer' if tpl.failed else 'No templates found in HubSpot') }}</option>{% for t in tpl.list %}<option value="{{ t.id }}" {{ 'selected' if t.id == tpl.saved }}>{{ t.name }}</option>{% endfor %}</select></div>
+<p id="hsTplHint" class="x-sub" style="margin-top:6px" hidden>Not set up yet. Choose a template to use it.</p><p id="hsTplErr" role="alert" style="margin-top:6px;color:#B42318;font-weight:600" hidden>{{ 'Choose a template to use “Quote prepared in HubSpot”.' if tpl.list else ('HubSpot didn’t send your templates. Open this page again in a minute.' if tpl.failed else 'Add a quote template in HubSpot, then open this page again.') }}</p></div>{% endif %}
+<p id="draftLater" class="x-sub" {{ 'hidden' if s.draft_in_chosen }}>Not chosen yet. Until you choose, quotations are prepared in PhiXtra.</p>{% endcall %}
 {% call x.sec('If the buyer can’t say which one they need', 'For example, two bolts fit the photo and the buyer doesn’t know the length.') %}
-{{ x.rad('if_unknown', 'wait', 'Wait for the answer', 'No quotation for that item until the buyer answers.', s.if_unknown == 'wait' or not s.if_unknown) }}
-{{ x.rad('if_unknown', 'both', 'Quote both options', 'The quotation shows both, and the buyer picks one.', s.if_unknown == 'both') }}{% endcall %}
+{{ x.rad('if_unknown', 'wait', 'Wait for the answer', 'No quotation for that item until the buyer answers.', s.if_unknown == 'wait') }}
+{{ x.rad('if_unknown', 'both', 'Quote both options', 'The quotation shows both, and the buyer picks one.', s.if_unknown == 'both') }}{% if not s.if_unknown %}<p class="x-sub" id="unkLater">Not chosen yet. Until you choose, {{ 'each category keeps the choice you made for it' if pe_rows|selectattr('if_unknown', 'equalto', 'both')|list else 'your AI Agent waits for the answer' }}.</p>{% endif %}{% endcall %}
 {% if pe_rows %}
 {% call x.sec('Details to confirm before quoting', 'The details you chose for each category. Your AI Agent confirms them before the item goes on a quotation.', 'Separate details with a comma, for example Size, Length.') %}
 {% for r in pe_rows %}<input type="hidden" name="pe_cat_{{ loop.index0 }}" value="{{ r.category }}"><input type="hidden" name="pe_unknown_{{ loop.index0 }}" value="{{ r.if_unknown }}">{{ x.fld(r.category, 'pe_must_' ~ loop.index0, r.must|join(', '), 'Leave it empty if nothing needs confirming.') }}{% endfor %}{% endcall %}
@@ -37,5 +44,6 @@
 {{ x.chk('online_open_alert', 'Email the salesperson the first time a buyer opens it', 'A good moment to call.', s.online_open_alert) }}{% endcall %}
 {% endif %}
 </fieldset></form></div>
-{{ x.js() }}
+{{ x.js() }}{% if tab == 'general' %}{% include "portal/_draft_in_js.html" %}{% endif %}{% include "portal/_unsaved_js.html" %}
+<script>document.querySelectorAll('input[name=if_unknown]').forEach(function(r){r.addEventListener('change',function(){var x=document.getElementById('unkLater');if(x)x.hidden=true})})</script>
 {% endblock %}

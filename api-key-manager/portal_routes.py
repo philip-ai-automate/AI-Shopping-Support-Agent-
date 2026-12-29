@@ -48181,7 +48181,22 @@ def quotes_settings():
         f, new = request.form, dict(s)
         actor = _current_actor(customer)["label"]
         if tab == "general":
+            if f.get("draft_in") == "hubspot":      # only with a template (29 Dec 2026)
+                import hubspot_link as _H
+                _tpl = _re.sub(r"[^0-9A-Za-z_-]", "", f.get("quote_template") or "")[:40]
+                if not _tpl:
+                    flash("Nothing was saved yet. Choose your HubSpot quote template first.", "warning")
+                    return back
+                if _H.active_link(tenant_id):
+                    _H.save_settings(tenant_id, {"quote_template": _tpl})
+            elif not f.get("draft_in") and not f.get("if_unknown") and "pe_cat_0" not in f:
+                flash("Nothing to save yet. Choose an option first.", "warning")
+                return back
             new.update({k: f.get(k) for k in ("draft_in", "if_unknown") if f.get(k)})
+            if f.get("draft_in") == "xero" and s.get("draft_in") != "xero":      # chosen on the Xero page only
+                new["draft_in"] = s.get("draft_in")
+            elif f.get("draft_in"):
+                new["draft_in_chosen"] = True
             if "pe_cat_0" in f and _pe.enabled(tenant_id):
                 if _pe.save_rules_from_form(tenant_id, f, actor) < 0:
                     flash("The details to confirm weren't saved. Please try again.", "danger")
@@ -48201,11 +48216,18 @@ def quotes_settings():
         return back
     try:
         import hubspot_link as _H
-        _hs_on = _H.active_link(tenant_id) is not None
+        _hs_link = _H.active_link(tenant_id)
+        _hs_on = _hs_link is not None
+        _tpl = _H.template_choice(_hs_link) if _hs_on and tab == "general" else None
     except Exception:
-        _hs_on = False
+        _hs_on, _tpl = False, None
+    try:                                   # "Quote prepared in Xero" is shown while it is the choice (29 Dec 2026)
+        import xero_link as _X
+        _xero_on = tab == "general" and _X.sends_xero_quote(tenant_id)
+    except Exception:
+        _xero_on = False
     must = [r for r in _pe.settings_rows(tenant_id)] if tab == "general" and _pe.enabled(tenant_id) else []
-    return render_template("portal/quotes_settings.html", s=s, qr=_qr, can_edit=can_edit, tab=tab, hs_connected=_hs_on,
+    return render_template("portal/quotes_settings.html", s=s, qr=_qr, can_edit=can_edit, tab=tab, hs_connected=_hs_on, tpl=_tpl, xero_on=_xero_on,
                            pe_rows=must if any(r["must"] for r in must) else [],
                            source=_rfq.source(tenant_id)["name"], **(_approval_context(tenant_id) if tab == "approval" else {}))
 

@@ -1,0 +1,16 @@
+{# Leaving with changes that weren't saved: the browser asks first (29 Dec 2026). The form has data-unsaved. #}
+<script>
+window.addEventListener('load', function () { setTimeout(function () {
+  document.querySelectorAll('form[data-unsaved]').forEach(function (f) {
+    var touched = false, saving = false;
+    function snap() { var d = new FormData(f); d.delete('csrf_token'); return new URLSearchParams(d).toString() }
+    var first = snap();
+    ['input', 'change', 'click', 'keydown'].forEach(function (n) { f.addEventListener(n, function () { touched = true }, true) });
+    f.addEventListener('submit', function (e) { if (!e.defaultPrevented) saving = true });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) saving = false });
+    window.addEventListener('beforeunload', function (e) {
+      if (!saving && touched && (f.dataset.opened || snap() !== first)) { e.preventDefault(); e.returnValue = '' }
+    });
+  });
+}, 0) });
+</script>

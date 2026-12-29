@@ -1028,6 +1028,14 @@ def notes(tenant_id) -> list:
         out += [h] if h else []
     except Exception as e:
         print(f"⚠️ conn_status hubspot {tenant_id}:", e)
+    try:
+        import hubspot_link as H
+        if H.template_missing(tenant_id):
+            out.append(_note("portal.quotes_settings", "Choose your HubSpot quote template",
+                             "Quotations are prepared in HubSpot, but no template is chosen, so they can’t be sent yet.",
+                             "Warning", "Choose template", "Opens Quotation settings, where you choose it."))
+    except Exception as e:
+        print(f"⚠️ conn_status hubspot template {tenant_id}:", e)
     out += _other_apps(tenant_id) + [dict(n, args={}) for n in sheets]
     return sorted(out, key=lambda n: n["level"] != "Critical")
 

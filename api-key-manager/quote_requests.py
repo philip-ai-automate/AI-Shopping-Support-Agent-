@@ -82,6 +82,7 @@ DEFAULTS = {
     "maker": "phixtra",
     # Where your AI Agent prepares the draft: "phixtra" or "hubspot" (HubSpot connected).
     "draft_in": "phixtra",
+    "draft_in_chosen": False,    # the business picked it itself; until then PhiXtra is used (29 Dec 2026)
     # Phase 4: "Add to quote" + quote list on the business's website.
     "website_on": False,
     "website_prices": "list_estimate",   # list_estimate | estimate | none
@@ -254,6 +255,8 @@ def _clean_settings(raw: dict) -> dict:
     # maker stays "phixtra" whatever was saved before 22 Dec 2026 (see DEFAULTS).
     if raw.get("draft_in") in ("phixtra", "hubspot", "xero"):
         s["draft_in"] = raw["draft_in"]
+        # Saved before 29 Dec 2026 has no mark, so it counts as chosen.
+        s["draft_in_chosen"] = raw["draft_in"] != "phixtra" or raw.get("draft_in_chosen", True) is True
     if raw.get("if_unknown") in ("wait", "both"):
         s["if_unknown"] = raw["if_unknown"]
     if raw.get("website_prices") in dict(WEBSITE_PRICES):
@@ -2069,6 +2072,30 @@ def _parse_day(v):
         return None
 
 
+def photos_open(tenant_id: int, source_key: str) -> bool:
+    """Is your AI Agent still asking this customer about photos sent in this chat?"""
+    sess = (source_key or "").partition(":")[2] if (source_key or "").startswith("chat:") else ""
+    if not sess:
+        return False
+    keys = ["wc:" + sess]                       # the same names as photo_intake uses
+    if sess.startswith("wa-meta-"):
+        keys = ["wa:" + sess[8:].replace("-", ":", 1)]
+    elif sess.startswith("fb-"):
+        keys = ["fb:" + sess[3:].replace("-", ":", 1)]
+    conn, cur = _db()
+    try:
+        cur.execute("""SELECT 1 FROM photo_enquiries WHERE tenant_id=%s AND conv_key = ANY(%s)
+                          AND (status='open' OR fit_status='asking') AND created_at > NOW() - INTERVAL '2 days' LIMIT 1""",
+                    (tenant_id, keys))
+        return bool(cur.fetchone())
+    except Exception as e:
+        conn.rollback()
+        print(f"⚠️ quote photos open tenant={tenant_id}:", e)
+        return False
+    finally:
+        cur.close(); conn.close()
+
+
 def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str, buyer_words: str = ""):
     """After the AI read an enquiry: a request for the products the buyer
     asked prices for. Returns {"id", "ref", "action"} or None."""
@@ -2087,6 +2114,10 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
     items, kept = quote_unavailable.keep(tenant_id, lead_id, quote_questions.keep_out(tenant_id, lead_id, r["items"]), products,
                                          bool(r.get("new_requirement")), source_key)
     lines = lines_from_items(items, products)
+    if any(not ln.get("product_id") for ln in lines) and photos_open(tenant_id, source_key):
+        # The questions about the photos come first: "the bolt in the photo" is not a line of its own (29 Dec 2026).
+        pairs = [(it, ln) for it, ln in zip(items, lines) if ln.get("product_id")]
+        items, lines = [p[0] for p in pairs], [p[1] for p in pairs]
     have = {ln.get("product_id") for ln in lines}
     kept = [dict(ln) for ln in kept if ln["product_id"] not in have]
     if not lines and not kept:
@@ -2158,6 +2189,10 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
             for ln in lines:
                 if _line_id(ln) in said:
                     ln["qty_said"] = said[_line_id(ln)]
+            # Items settled from the customer's photos stay, also when this reading of the words leaves them out (29 Dec 2026).
+            now_ids = {_line_id(ln) for ln in lines} | {ln.get("product_id") for ln in lines if ln.get("product_id")}
+            lines = (lines + [x for x in same["lines"] if x.get("photos") and _line_id(x) not in now_ids
+                              and x.get("product_id") not in now_ids])[:MAX_LINES]
             if same["lines"] == lines and (same["deliver_to"] or None) == deliver_to and same["needed_by"] == needed_by:
                 conn.commit()
                 return {"id": same["id"], "ref": f"R-{same['ref_no']}", "action": "same"}

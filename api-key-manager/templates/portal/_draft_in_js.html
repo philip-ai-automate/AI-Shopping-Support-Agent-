@@ -1,0 +1,37 @@
+{# "Quote prepared in HubSpot" + its template, on Quotation settings and the HubSpot page (29 Dec 2026, mock-up
+   XjtBsFQpwtBdfNmqgiHZb9). The HubSpot circle is only filled once a template is chosen. #}
+<script>
+(function () {
+  var hub = document.querySelector('input[name=draft_in][value=hubspot]'), phi = document.querySelector('input[name=draft_in][value=phixtra]');
+  var row = document.getElementById('hsTplRow'), tpl = document.getElementById('hsTpl');
+  if (!hub || !phi || !row || !tpl) return;
+  var form = hub.form, err = document.getElementById('hsTplErr'), hint = document.getElementById('hsTplHint'), top = document.getElementById('hsTplTop'), later = document.getElementById('draftLater');
+  var none = tpl.dataset.none === '1', was = document.querySelector('input[name=draft_in]:checked');
+  if (was === hub) was = null;
+  function picked() { return !!form.querySelector('input[name=draft_in]:checked') }
+  function draw(bad) {
+    var open = !row.hidden;
+    if (err) err.hidden = !(open && !hub.checked && (bad || none));
+    if (hint) hint.hidden = !(open && !hub.checked && !bad && !none);
+    if (top) top.hidden = !bad;
+    if (later) later.hidden = open || picked() || !form.dataset.must && !form.querySelector('.x-ck');
+    tpl.style.borderColor = open && !hub.checked && (bad || none) ? '#D92D20' : '';
+    if (open && !hub.checked && row.dataset.asked) form.dataset.opened = '1'; else delete form.dataset.opened;
+  }
+  hub.addEventListener('click', function (e) {
+    row.hidden = false; row.dataset.asked = '1';
+    if (!tpl.value) { e.preventDefault(); setTimeout(function () { draw(false); if (!none) tpl.focus() }, 0); return }
+    draw(false);
+  });
+  document.querySelectorAll('input[name=draft_in]').forEach(function (r) { if (r !== hub) r.addEventListener('change', function () { row.hidden = true; delete row.dataset.asked; draw(false) }) });
+  tpl.addEventListener('change', function () {
+    if (tpl.value) hub.checked = true; else { hub.checked = false; if (was) was.checked = true; row.dataset.asked = '1' }
+    draw(false);
+  });
+  form.addEventListener('submit', function (e) {
+    if (!row.hidden && !hub.checked && (row.dataset.asked || !picked())) { e.preventDefault(); e.stopImmediatePropagation(); draw(true); (none ? hub : tpl).focus() }
+    else if (form.dataset.must && !picked()) { e.preventDefault(); e.stopImmediatePropagation(); if (later) { later.hidden = false; later.style.color = '#B42318' } phi.focus() }
+  });
+  draw(false);
+})();
+</script>

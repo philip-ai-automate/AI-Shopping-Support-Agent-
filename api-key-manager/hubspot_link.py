@@ -1346,15 +1346,33 @@ def _try_domains(link: dict, quote_id, tries: list, saved) -> str:
     return ""
 
 
-def quote_templates(link: dict) -> list:
-    """The account's quote templates HubSpot can publish with (customizable ones)."""
+def quote_templates(link: dict, unknown=None):
+    """The account's quote templates HubSpot can publish with (customizable ones).
+    unknown: what to give back when HubSpot didn't answer (else an empty list)."""
     try:
         d = _call(link, "GET", "/crm/v3/objects/quote_template", params={"properties": "hs_name", "limit": 100})
     except HubSpotError as e:
         print(f"⚠️ hubspot quote templates {link.get('tenant_id')}:", e)
-        return []
+        return [] if unknown is None else unknown
     return [{"id": str(t["id"]), "name": (t.get("properties") or {}).get("hs_name") or f"Template {t['id']}"}
             for t in d.get("results") or []]
+
+
+def template_choice(link: dict) -> dict:
+    """The template list on Quotation settings and the HubSpot page: {"list", "saved", "failed"}.
+    saved is "" when none is chosen, or the chosen one is no longer in HubSpot (29 Dec 2026)."""
+    got = quote_templates(link, unknown=False)
+    saved = str((link.get("settings") or {}).get("quote_template") or "")
+    if got is False:
+        return {"list": [{"id": saved, "name": "The template you chose"}] if saved else [], "saved": saved, "failed": True}
+    return {"list": got, "saved": saved if any(t["id"] == saved for t in got) else "", "failed": False}
+
+
+def template_missing(tenant_id: int) -> bool:
+    """"Quote prepared in HubSpot" chosen, but no template: the quote can't be sent (Dashboard, 29 Dec 2026)."""
+    link = active_link(tenant_id)
+    return bool(link and qr.settings(tenant_id).get("draft_in") == "hubspot"
+                and not (link.get("settings") or {}).get("quote_template"))
 
 
 def sends_hubspot_quote(tenant_id: int) -> bool:

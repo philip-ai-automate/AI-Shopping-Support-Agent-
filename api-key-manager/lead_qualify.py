@@ -556,6 +556,11 @@ Reply with JSON only:
  "is_enquiry": true/false,       // a potential customer asking to buy / about products or services
  "intent": "full_rfq" | "wants_talk" | "price_request" | "question" | "not_now" | "not_interested" | "auto_reply" | "not_enquiry",
    // full_rfq = gives the product, quantity and where/when in one go; wants_talk = asks for a call/meeting/WhatsApp;
+   // price_request = asks for a price or a quotation, OR says they want, need, order or would like to buy a product and
+   //   how many ("i want 500 padlocks", "send me 20 rolls", "add 100 of the M8"), even when they never say "price" or
+   //   "quote". In a chat this also holds when the product and the number came in different messages, or when they only
+   //   answered the AGENT's questions about that order, and it stays so after a last "yes", "thanks" or "5 days".
+   // question = only asks something (is it in stock, what size, do you deliver) and has not said they want to buy it;
    // not_now = interested later; not_interested = says no / already has a supplier
  "company": string|null, "contact_person": string|null, "job_title": string|null,
  "email": string|null, "phones": [strings written in the text, with + and country code if given],
@@ -582,12 +587,14 @@ Reply with JSON only:
  "new_requirement": true/false,        // known buyer asking for something different from what the business already has on them
  "answers": {{ "<question id>": {{"answer": "their answer in a few words" | null, "met": true/false/null}} }},  // the business's own questions only
  "items": [ {{"product": string, "qty": number|null, "unit": string|null, "note": string|null}} ],
-   // ONLY when they ask for prices / a quotation for specific products: one entry per product they named.
+   // ONLY when they ask for prices / a quotation for specific products, or say they want to buy or order them: one entry
+   //   per product they named. Not a product they only asked a general question about, and not one they no longer want.
+   //   A product from the customer's photo: only once the AGENT and the BUYER have settled which product it is.
    // product = the exact name from the business's product list when it is clearly that product, else what they asked for
    //   TRANSLATED INTO ENGLISH (e.g. "kompostierbare Strohhalme" → "compostable straws").
    // An extra they want on a product that isn't one of that product's own details (e.g. a logo stamped on it) = an entry of its own.
    // qty = the number they gave for it; unit = the unit in English ("cases", "boxes", "packs", "kg"); note = size/colour/spec they added, in English.
-   // In a chat, list everything they asked a price for in the WHOLE conversation (latest quantities win). Otherwise [].{(chr(10) + '''   // These products come in options. Add "option" to their entry: the option the buyer chose, copied exactly from the
+   // In a chat, list everything they asked a price for or want to buy in the WHOLE conversation (latest quantities win). Otherwise [].{(chr(10) + '''   // These products come in options. Add "option" to their entry: the option the buyer chose, copied exactly from the
    // product's list below; null when they didn't say which, or when what they said fits more than one. Never guess, never
    // take the cheapest. Two options of one product = two entries. In a chat, their latest choice wins.
 ''' + opt_txt) if opt_txt else ''}{'''
