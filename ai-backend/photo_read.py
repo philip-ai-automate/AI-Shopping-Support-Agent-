@@ -622,6 +622,49 @@ def customer_words(cur, tenant_id, enq, text="") -> str:
     return "\n".join(out)[-3000:]
 
 
+def already(cur, tenant_id, enq) -> dict:
+    """{product name: quantity} this customer already asked for, on their open request (29 Dec 2026). What these same
+    photos put there is left out, so nothing is counted twice. A sent quotation counts only from this conversation."""
+    tid, key = int(tenant_id), enq.get("conv_key") or ""
+    src = "chat:" + (_session(tenant_id, key) or "")
+    lead = None
+    if key.startswith("em:") and key[3:].isdigit():
+        cur.execute("SELECT lead_id FROM email_threads WHERE id=%s AND tenant_id=%s", (int(key[3:]), tid))
+        lead = (cur.fetchone() or {}).get("lead_id")
+    else:
+        cur.execute("SELECT lead_id FROM lead_qual_sources WHERE tenant_id=%s AND source_key=%s", (tid, src))
+        lead = (cur.fetchone() or {}).get("lead_id")
+    cur.execute("""SELECT lines FROM quote_requests WHERE tenant_id=%s AND ((lead_id=%s AND status='to_quote')
+                      OR (status IN ('to_quote','quote_sent') AND (source_key=%s OR source_key IN (
+                          SELECT 'photo:' || id FROM photo_enquiries WHERE tenant_id=%s AND conv_key=%s))))
+                    ORDER BY id DESC LIMIT 1""", (tid, lead, src, tid, key))
+    out = {}
+    for ln in (cur.fetchone() or {}).get("lines") or []:
+        q = ln.get("qty_before") if ln.get("enquiry_id") == enq["id"] else ln.get("qty")
+        if q and ln.get("name") and not ln.get("option") and ln.get("fit") in (None, "", "confirmed"):
+            k = ln["name"].strip().lower()
+            out[k] = out.get(k, 0) + float(q)
+    return out
+
+
+def already_of(tenant_id, enquiry_id) -> dict:
+    if not enquiry_id:
+        return {}
+    conn = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SELECT * FROM photo_enquiries WHERE id=%s AND tenant_id=%s", (int(enquiry_id), int(tenant_id)))
+        enq = cur.fetchone()
+        return already(cur, tenant_id, enq) if enq else {}
+    except Exception as e:
+        print("⚠️ photo_read already_of:", e)
+        return {}
+    finally:
+        if conn:
+            conn.close()
+
+
 def words_of(tenant_id, enquiry_id) -> str:
     """customer_words of one set; '' when they can't be read (the answer is read without them)."""
     if not enquiry_id:
@@ -721,7 +764,13 @@ def read_set(tenant_id, enquiry_id, client=None, text="") -> dict:
             conn.rollback()
             print("⚠️ photo_read words:", e)
             said = words
-        out = photo_fit.from_words(tenant_id, out, said, client=client)      # never ask what they already said
+        try:
+            have = already(cur, tenant_id, enq)
+        except Exception as e:
+            conn.rollback()
+            print("⚠️ photo_read already:", e)
+            have = {}
+        out = photo_fit.from_words(tenant_id, out, said, client=client, have=have)      # never ask what they already said
         cards = _cards(out, cur, tenant_id)      # B2B: kept for account prices, never shown
         return {"items": out, "note": _note(out, len(photos), b2b), "cards": cards,
                 "text_only": bool(b2b or not cards), "b2b": b2b}
@@ -823,11 +872,15 @@ def _note(items, n_photos, b2b):
         num += 1
         if it["status"] == "confirmed":
             p, q = it["product"], it.get("qty")
+            if it.get("more_or"):
+                import photo_fit
+                lines.append(f"- Item {num} {where}: confirmed by {it['how']}: \"{p['name']}\". " + photo_fit.more_words(it))
+                continue
             if q is not None:
                 import photo_fit
                 lines.append(f"- Item {num} {where}: confirmed by {it['how']}: \"{p['name']}\"{photo_fit._price(p, it)}"
                              + ("" if p["in_stock"] else ", out of stock") + f". They already said how many: {q:g}. Name it with "
-                             "that quantity" + (" and its price for one" if photo_fit._price(p, it) else "") + "; don't ask how many.")
+                             "that quantity" + (" and its price for one" if photo_fit._price(p, it) else "") + "; don't ask how many." + photo_fit.total_words(it))
                 continue
             lines.append(f"- Item {num} {where}: confirmed by {it['how']}: \"{p['name']}\""
                          + (f", {p['price']}" if p["price"] else "") + ("" if p["in_stock"] else ", out of stock")
@@ -840,7 +893,11 @@ def _note(items, n_photos, b2b):
             lines.append(f"- Item {num} {where}: looks like {json.dumps(it['what']) if it['what'] else 'one of these'}, but nothing printed on "
                          f"it confirms which. Options: {opts}. Ask which {miss} they need, naming the real options"
                          " and their prices. If it helps, say where that detail is usually printed."
-                         + (f" They already said how many: {it['qty']:g}. Don't ask that." if it.get("qty") is not None else ""))
+                         + (f" They already said how many: {it['qty']:g}. Don't ask that." if it.get("qty") is not None and not it.get("more_or")
+                            else ""))
+            if it.get("more_or"):
+                import photo_fit
+                lines.append("  " + photo_fit.more_words(it))
         elif it["status"] == "many":
             lines.append(f"- Item {num} {where}: looks like {json.dumps(it['what'])}. {many_words(it)}")
         elif it["status"] == "inactive":
@@ -854,7 +911,7 @@ def _note(items, n_photos, b2b):
                          "it used for? I'll check if we have something that fits.\" When they answer, search the "
                          "products and services with their words and suggest what fits.")
     real = [it for it in items if it["status"] != "not_product"]
-    if real and all(it["status"] == "confirmed" and it.get("qty") is not None for it in real):
+    if real and all(it["status"] == "confirmed" and it.get("qty") is not None and not it.get("more_or") for it in real):
         import photo_fit
         lines.append("Every item is clear. " + photo_fit.END_NOTE + " This is the normal process for photo enquiries, NOT "
                      "a hand-over: keep needs_handoff false.")
@@ -866,6 +923,9 @@ def _note(items, n_photos, b2b):
 def _list_note(it, num):
     k, line, q = it.get("line_no"), json.dumps(it.get("line") or ""), it.get("qty")
     qs = f": {q:g}" if q is not None else ""
+    if it["status"] == "confirmed" and it.get("more_or"):
+        import photo_fit
+        return f"- Item {num} (line {k} of the list: {line}): \"{it['product']['name']}\". " + photo_fit.more_words(it)
     if it["status"] == "confirmed":
         return (f"- Item {num} (line {k} of the list: {line}): \"{it['product']['name']}\"{qs}"
                 + ("" if it["product"]["in_stock"] else ", out of stock")

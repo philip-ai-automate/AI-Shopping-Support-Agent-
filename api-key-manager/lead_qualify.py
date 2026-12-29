@@ -594,7 +594,9 @@ Reply with JSON only:
    //   TRANSLATED INTO ENGLISH (e.g. "kompostierbare Strohhalme" → "compostable straws").
    // An extra they want on a product that isn't one of that product's own details (e.g. a logo stamped on it) = an entry of its own.
    // qty = the number they gave for it; unit = the unit in English ("cases", "boxes", "packs", "kg"); note = size/colour/spec they added, in English.
-   // In a chat, list everything they asked a price for or want to buy in the WHOLE conversation (latest quantities win). Otherwise [].{(chr(10) + '''   // These products come in options. Add "option" to their entry: the option the buyer chose, copied exactly from the
+   // In a chat, list everything they asked a price for or want to buy in the WHOLE conversation. One entry per product:
+   // when they change a quantity, the latest wins; when they ask for more on top, give the total (500, then "300 more" = 800);
+   // when the AGENT is still asking whether they want more or instead, keep the earlier quantity. Otherwise [].{(chr(10) + '''   // These products come in options. Add "option" to their entry: the option the buyer chose, copied exactly from the
    // product's list below; null when they didn't say which, or when what they said fits more than one. Never guess, never
    // take the cheapest. Two options of one product = two entries. In a chat, their latest choice wins.
 ''' + opt_txt) if opt_txt else ''}{'''
@@ -611,7 +613,8 @@ Reply with JSON only:
    // ("add 100 more" to 600 = 700); words = the buyer's EXACT words that say it (copied, not translated).
    // sure = true only when it is clear which product, and the new total, and that they want it. false when any of these
    // is not clear (e.g. "maybe 300", "can we do less?", a number that could be for more than one product): qty = the
-   // likely total, or null. Only asking what another quantity would cost, or a separate new order = no entry. Else [].
+   // likely total, or null. Only asking what another quantity would cost, or a separate new order = no entry.
+   // A change the AGENT has already confirmed with the new total = no entry. Else [].
  "swap_answers": [ {{"product": string, "answer": "swap"|"remove"|"unclear", "qty": number|null, "sure": true/false, "words": string}} ],
    // ONLY when "no_longer_available" is in what the business already has and the buyer answers it in their LATEST
    // messages, one entry for each product they answer about: product = the unavailable product's name copied exactly
@@ -1919,7 +1922,7 @@ def _quote_hook_inner(tenant_id, channel, r, done, source_key, buyer_words):
             if (done["swap"] or left_out) and not r.get("qty_changes") and not r.get("items"):
                 return
         # The customer changed how many they want (25 Dec 2026): your AI Agent updates the quotation.
-        qc = quote_requests.read_qty_changes(tenant_id, done["lead_id"], r)
+        qc = quote_requests.read_qty_changes(tenant_id, done["lead_id"], r, source_key)
         if qc:
             done["qty_change"] = quote_requests.apply_qty_changes(tenant_id, done["lead_id"], channel, r, qc, source_key)
             if done["qty_change"].get("done"):

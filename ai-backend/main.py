@@ -3794,7 +3794,8 @@ def internal_photo_fit(req: PhotoFitRequest, authorization: str | None = Header(
             fit, note, touched = PF.start(req.reading or {}), "", False
         elif req.op == "answer":
             r = PF.answer(req.tenant_id, req.fit or {}, (req.text or "")[:2000],
-                          said=PR.words_of(req.tenant_id, req.enquiry_id))
+                          said=PR.words_of(req.tenant_id, req.enquiry_id),
+                          have=PR.already_of(req.tenant_id, req.enquiry_id))
             fit, note, touched = r["fit"], r["note"], r["touched"]
             later = bool(r.get("later"))     # "not ready yet" (22 Dec 2026): portal photo_hold schedules 2 weeks
         elif req.op == "nudge":

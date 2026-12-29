@@ -388,6 +388,8 @@ def photo_keys(ln: dict) -> dict:
             out["option"] = ln["option"]
         if str(ln.get("n") or "").isdigit():
             out["photo_n"] = int(ln["n"])
+            if str(ln.get("enquiry_id") or "").isdigit():
+                out["photo_set"] = int(ln["enquiry_id"])     # each set of photos numbers its items from 1
     return out
 
 
@@ -764,6 +766,21 @@ def _photo_quote_line(ln: dict, products: dict) -> list:
                  "variant_id": ln.get("variant_id"), "disc": 0, "note": quotation_note(ln)}, **photo_keys(ln)), p)
 
 
+def _this_photo(ln: dict, req_lines: list):
+    """Is a quotation line this photo item? By its set of photos and its number in it. A quotation from before
+    29 Dec 2026 has no set on its lines: then the number, unless another set has an item with that number."""
+    n, s = str(ln.get("n") or ""), str(ln.get("enquiry_id") or "")
+    twins = any(str(r.get("n") or "") == n and str(r.get("enquiry_id") or "") != s for r in req_lines if r.get("fit"))
+
+    def of(x):
+        if not n.isdigit() or str(x.get("photo_n") or "") != n:
+            return False
+        if x.get("photo_set") and s:
+            return str(x["photo_set"]) == s
+        return not twins or qr._same_item(x, ln)
+    return of
+
+
 def _apply_photo_lines(d: dict, req_lines: list, products: dict) -> dict:
     """The quotation data with the photo items as the request now has them: an item
     the customer settled replaces what stood for it (its Option A/B lines), an item
@@ -783,10 +800,24 @@ def _apply_photo_lines(d: dict, req_lines: list, products: dict) -> dict:
             continue                          # not from the photos: the draft already has it as made
         news = _photo_quote_line(ln, products)
         new = news[0]
+        of = _this_photo(ln, req_lines)
+        if n is not None and not new.get("option") and not any(of(x) for x in lines):
+            # The same product is already there, from the customer's words or an earlier photo: that line is used,
+            # not a second one (29 Dec 2026, Q-1004).
+            there = [x for x in lines if qr._same_item(x, ln) and not x.get("option")]
+            if there and (len(there) == 1 or any(x.get("tier") for x in there)) and sum(
+                    1 for r in req_lines if qr._same_item(r, ln)) == 1:
+                for x in there:
+                    x.update(photo_keys(ln), note=x.get("note") or new.get("note") or "")
+        mine = [x for x in lines if of(x)]
+        if ln.get("qty_was") and mine and round(sum(float(x.get("qty") or 0) for x in mine), 6) == round(float(ln["qty_was"]), 6):
+            d["lines"] = lines                 # the request's new total, unless your team changed the quantity
+            d = _new_quantity(d, [ln], products)[0]
+            lines = list(d["lines"])
         if n is not None and new.get("option"):   # Option A / B: both lines stand for one item
-            same = lambda x: x.get("photo_n") == n and x.get("option") in (new["option"], None)   # noqa: E731
+            same = lambda x: of(x) and x.get("option") in (new["option"], None)   # noqa: E731
         elif n is not None:                   # one photo item = its own line(s), even if two items are one product
-            same = lambda x: x.get("photo_n") == n   # noqa: E731
+            same = of
         else:
             same = lambda x: ((x.get("product_id") and x.get("product_id") == new.get("product_id"))   # noqa: E731
                               or (not x.get("product_id") and (x.get("name") or "").strip().lower() == new["name"].strip().lower()))
@@ -796,9 +827,9 @@ def _apply_photo_lines(d: dict, req_lines: list, products: dict) -> dict:
                 and (old[0].get("option") or "") == (new.get("option") or "")):
             continue                          # already there: keep the approver's own changes (qty, price, discount)
         if not new.get("option") and n is not None:
-            old += [x for x in lines if x.get("photo_n") == n and x.get("option") and x not in old]   # its A/B lines go
+            old += [x for x in lines if of(x) and x.get("option") and x not in old]   # its A/B lines go
             same_n = same
-            same = lambda x: same_n(x) or (x.get("photo_n") == n and x.get("option"))   # noqa: E731
+            same = lambda x: same_n(x) or (of(x) and x.get("option"))   # noqa: E731
         first = lines.index(old[0]) if old else len(lines)
         lines = [x for x in lines if not same(x)]
         at = min(first, len(lines))
@@ -932,6 +963,8 @@ def clean_form(raw: dict) -> dict:
             out["lines"][-1]["note"] = re.sub(r"\s+", " ", str(ln.get("note") or "")).strip()[:600]
         if str(ln.get("photo_n") or "").isdigit() and int(ln["photo_n"]) < 100:
             out["lines"][-1]["photo_n"] = int(ln["photo_n"])
+            if str(ln.get("photo_set") or "").isdigit():
+                out["lines"][-1]["photo_set"] = int(ln["photo_set"])
         else:
             out["lines"][-1].pop("photo_n", None)
     for c in (raw.get("charges") or [])[:20]:

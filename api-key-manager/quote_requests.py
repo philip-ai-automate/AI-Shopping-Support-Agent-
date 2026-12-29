@@ -1641,7 +1641,7 @@ def items_for_lead(tenant_id: int, lead_id: int) -> list:
         cur.close(); conn.close()
 
 
-def read_qty_changes(tenant_id: int, lead_id: int, r: dict):
+def read_qty_changes(tenant_id: int, lead_id: int, r: dict, source_key: str = ""):
     """The reading's quantity changes against what the buyer asked for: {"req", "sure": [..], "unsure": [..]}
     or None. Each: {"i": line numbers, "name", "old", "qty", "words"}. A change already dealt with is left out."""
     if not r.get("qty_changes") or not lead_id or not allowed(tenant_id):
@@ -1651,13 +1651,16 @@ def read_qty_changes(tenant_id: int, lead_id: int, r: dict):
         reqs = _open_requests(cur, tenant_id, lead_id)
     finally:
         cur.close(); conn.close()
-    out = {}
+    out, photo = {}, photo_counts(tenant_id, source_key)
     for c in r["qty_changes"]:
+        w = " ".join(c["words"].lower().split())
+        if any(w == t or (" " in w and w in t) or (" " in t and t in w) for t in photo["words"]):
+            continue                          # the photo step already counted these words
         want = c["product"].strip().lower()
         want = re.sub(r"^[\d.,]+(e\+\d+)? × ", "", want)
         hits = [(q, i) for q in reqs for i, ln in enumerate(q["lines"])
                 if (ln.get("name") or "").strip().lower() == want and ln.get("fit") != "held"]
-        if not hits:
+        if not hits or want in photo["asking"]:
             continue
         q, i = hits[0]
         ln = q["lines"][i]
@@ -1870,6 +1873,9 @@ def photo_rows(lines_in: list, products: dict) -> list:
             for k in ("n", "what", "based_on", "option", "missing", "enquiry_id", "list_line", "line_no"):
                 if ln.get(k) not in (None, ""):
                     row[k] = ln[k] if k in ("n", "enquiry_id", "line_no") else str(ln[k])[:300]
+            for k in ("qty_before", "qty_add"):
+                if _num(ln.get(k), 0, 1e9):
+                    row[k] = _num(ln[k], 0, 1e9)
             if ln.get("photos"):
                 row["photos"] = [int(x) for x in ln["photos"] if str(x).isdigit()][:10]
             if ln.get("options"):
@@ -1911,10 +1917,18 @@ def from_photos(tenant_id: int, lead_id: int, channel: str, lines_in: list, sour
                 conn.commit()
                 return {"id": act_r["id"], "ref": ref, "action": "kept", "keys": None}
             new_keys = {key(ln) for ln in lines}
-            kept = [ln for ln in act_r["lines"] if key(ln) not in new_keys and key(ln) not in gone]
+            kept = [ln for ln in act_r["lines"] if not (key(ln) in new_keys and any(_same_item(ln, x) for x in lines))
+                    and not (key(ln) in gone and ln.get("fit"))]
             # a quantity the customer changed later is not put back by the photo's own number (25 Dec 2026)
             later = {_line_id(x): x for x in act_r["lines"] if x.get("qty_said")}
+            for x in kept:
+                x.pop("qty_was", None)
             for ln in lines:
+                was = [x for x in act_r["lines"] if _same_item(x, ln) and x.get("fit") in (None, "", "confirmed")]
+                if len(was) == 1 and was[0].get("qty") and ln.get("qty") and was[0]["qty"] != ln["qty"]:
+                    ln["qty_was"] = was[0]["qty"]        # so the quotation's line follows, unless your team changed it
+                if ln.get("qty_before") and was and was[0].get("enquiry_id") != ln.get("enquiry_id"):
+                    continue                  # more, or instead of, what was there: already worked out
                 if key(ln) in later:
                     ln.update(qty=later[key(ln)]["qty"], qty_said=later[key(ln)]["qty_said"], price=later[key(ln)].get("price"))
                     ln.pop("amount", None)
@@ -2072,16 +2086,76 @@ def _parse_day(v):
         return None
 
 
-def photos_open(tenant_id: int, source_key: str) -> bool:
-    """Is your AI Agent still asking this customer about photos sent in this chat?"""
+def _photo_convs(source_key: str) -> list:
+    """This chat's names in photo_intake."""
     sess = (source_key or "").partition(":")[2] if (source_key or "").startswith("chat:") else ""
     if not sess:
-        return False
-    keys = ["wc:" + sess]                       # the same names as photo_intake uses
+        return []
     if sess.startswith("wa-meta-"):
-        keys = ["wa:" + sess[8:].replace("-", ":", 1)]
-    elif sess.startswith("fb-"):
-        keys = ["fb:" + sess[3:].replace("-", ":", 1)]
+        return ["wa:" + sess[8:].replace("-", ":", 1)]
+    if sess.startswith("fb-"):
+        return ["fb:" + sess[3:].replace("-", ":", 1)]
+    return ["wc:" + sess]
+
+
+def photo_counts(tenant_id: int, source_key: str) -> dict:
+    """{"words": the messages whose quantity the photo step already counted, "asking": the products your AI Agent is
+    asking "more or instead?" about}, so no quantity is counted twice (29 Dec 2026)."""
+    out, keys = {"words": [], "asking": set()}, _photo_convs(source_key)
+    if not keys:
+        return out
+    conn, cur = _db()
+    try:
+        cur.execute("""SELECT fit FROM photo_enquiries WHERE tenant_id=%s AND conv_key = ANY(%s) AND fit IS NOT NULL
+                          AND created_at > NOW() - INTERVAL '7 days'""", (tenant_id, keys))
+        for r in cur.fetchall():
+            for it in (r["fit"] or {}).get("items") or []:
+                out["words"] += [" ".join(str(t).lower().split()) for t in it.get("qty_texts") or [] if t]
+                if it.get("more_or") and it.get("product"):
+                    out["asking"].add(str(it["product"].get("name") or "").strip().lower())
+    except Exception as e:
+        conn.rollback()
+        print(f"⚠️ quote photo counts tenant={tenant_id}:", e)
+    finally:
+        cur.close(); conn.close()
+    return out
+
+
+def _same_item(a: dict, b: dict) -> bool:
+    """The same product, and the same option of it (or one of the two doesn't say which option yet)."""
+    if a.get("product_id") or b.get("product_id"):
+        return a.get("product_id") == b.get("product_id") and (
+            not a.get("variant_id") or not b.get("variant_id") or a["variant_id"] == b["variant_id"])
+    return (a.get("name") or "").strip().lower() == (b.get("name") or "").strip().lower()
+
+
+def _keep_photo_facts(new: list, old: list, asking: set) -> list:
+    """Lines read from the words, with what the customer's photos settled: a photo line stays the photo's line (its
+    "Based on"), and only its quantity follows the words. Not when the words' number is the part that was added, or
+    while your AI Agent is still asking "more or instead?"."""
+    out = []
+    for ln in new:
+        was = next((x for x in old if _same_item(x, ln)), None)
+        if was and (was.get("name") or "").strip().lower() in asking:
+            out.append(was)
+        elif was and was.get("fit") == "confirmed":
+            q = ln.get("qty")
+            if not q or q == was.get("qty") or q == was.get("qty_add"):
+                out.append(was)
+            else:
+                drop = ("qty_add", "qty_before", "amount")
+                out.append({**{k: v for k, v in was.items() if k not in drop},
+                            **{k: ln[k] for k in ("qty", "price", "amount") if ln.get(k) is not None}})
+        else:
+            out.append(ln)
+    return out
+
+
+def photos_open(tenant_id: int, source_key: str) -> bool:
+    """Is your AI Agent still asking this customer about photos sent in this chat?"""
+    keys = _photo_convs(source_key)
+    if not keys:
+        return False
     conn, cur = _db()
     try:
         cur.execute("""SELECT 1 FROM photo_enquiries WHERE tenant_id=%s AND conv_key = ANY(%s)
@@ -2190,6 +2264,7 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
                 if _line_id(ln) in said:
                     ln["qty_said"] = said[_line_id(ln)]
             # Items settled from the customer's photos stay, also when this reading of the words leaves them out (29 Dec 2026).
+            lines = _keep_photo_facts(lines, same["lines"], photo_counts(tenant_id, source_key)["asking"])
             now_ids = {_line_id(ln) for ln in lines} | {ln.get("product_id") for ln in lines if ln.get("product_id")}
             lines = (lines + [x for x in same["lines"] if x.get("photos") and _line_id(x) not in now_ids
                               and x.get("product_id") not in now_ids])[:MAX_LINES]
