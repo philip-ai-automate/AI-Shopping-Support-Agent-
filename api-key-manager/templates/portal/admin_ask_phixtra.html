@@ -36,9 +36,10 @@
   <div class="apa-intro">Ask PhiXtra answers businesses by <b>reading the live portal</b>: menus, pages, buttons, settings and plans, always up to date after every change ({{ map_size }} pages mapped now). The Unanswered tab lists the questions it <b>could not answer</b>, or that the person marked <b>Not helpful</b>, so you can see where the portal is unclear. For things outside the portal, such as Meta's rules, it also uses the <b>Knowledge</b> written by the PhiXtra owner.</div>
 
   <div class="apa-tabs">
-    <a class="apa-tab {% if show not in ('dismissed', 'knowledge') %}on{% endif %}" href="{{ url_for('askphx.admin_page') }}">Unanswered ({{ n_open }})</a>
+    <a class="apa-tab {% if show not in ('dismissed', 'knowledge', 'check') %}on{% endif %}" href="{{ url_for('askphx.admin_page') }}">Unanswered ({{ n_open }})</a>
     <a class="apa-tab {% if show == 'dismissed' %}on{% endif %}" href="{{ url_for('askphx.admin_page', show='dismissed') }}">Dismissed</a>
     {% if is_owner %}<a class="apa-tab {% if show == 'knowledge' %}on{% endif %}" href="{{ url_for('askphx.admin_knowledge') }}">Knowledge{% if kb is defined %} ({{ kb|length }}){% endif %}</a>{% endif %}
+    <a class="apa-tab {% if show == 'check' %}on{% endif %}" href="{{ url_for('askphx.admin_page', show='check') }}">Page check</a>
   </div>
   {% if show == 'knowledge' %}
   <div class="apa-head">
@@ -66,6 +67,27 @@
     {% endif %}
   </div>
   <div class="apa-foot">PhiXtra owner only. Businesses never see this page. "Off" keeps the entry, but Ask PhiXtra stops using it. Every save is recorded with who and when.</div>
+  {% elif show == 'check' %}
+  {# 29 Dec 2026, mock-up B9ysN5BzfhVk9PhYrW94Ag #}
+  {% if check.last %}
+  <div style="font-size:15px"><b>Last check: {{ check.when }}.</b> {{ check.last.pages }} pages read. {{ check.found }} of {{ check.last.checked }} fields, sections and buttons found.</div>
+  {% endif %}
+  {% if check.bad or not check.last %}<div class="apa-why bad" role="status">{{ check.problem }}. It tries again every 5 minutes.</div>{% endif %}
+  <div class="apa-box">
+    {% if check.rows %}
+    <table>
+      <thead><tr><th style="width:34%">What</th><th>Result</th><th>Where</th></tr></thead>
+      <tbody>
+      {% for r in check.rows[:200] %}
+        <tr><td>{{ r.what }}</td><td>{% if r.result == "Can't be found" %}<span class="apa-why bad">{{ r.result }}</span>{% else %}{{ r.result }}{% endif %}</td><td>{{ r.where }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <div class="apa-empty">Everything can be found, and no field or section changed in the last 7 days.</div>
+    {% endif %}
+  </div>
+  <div class="apa-foot">When a page changes, Ask PhiXtra reads the portal again by itself. This list shows what changed in the last 7 days and anything it can't find.</div>
   {% else %}
 
   <div class="apa-box">

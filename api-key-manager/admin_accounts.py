@@ -1644,8 +1644,15 @@ def register(bp, require_admin, admin_user):
                 backup = b if b["problem"] else None
             except Exception as e:
                 print("⚠️ admin dashboard backup:", e)
+        page_check = None                              # Ask PhiXtra's page check failed (29 Dec 2026)
+        if require_admin("customers", "view") is None:
+            try:
+                import ask_phixtra
+                page_check = ask_phixtra.check_status()
+            except Exception as e:
+                print("⚠️ admin dashboard page check:", e)
         managers = sorted({x["assigned_admin"] for x in rows() if x["assigned_admin"]})
-        return render_template("portal/admin_accounts_dashboard.html", d=d, backup=backup, who=who, period=period, me=me,
+        return render_template("portal/admin_accounts_dashboard.html", d=d, backup=backup, page_check=page_check, who=who, period=period, me=me,
                                me_name=manager_name(me), managers=[(u, manager_name(u)) for u in managers],
                                today=date.today(), can_modify=(require_admin("accounts", "modify") is None))
 

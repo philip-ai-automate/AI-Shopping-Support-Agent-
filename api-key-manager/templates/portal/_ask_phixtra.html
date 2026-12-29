@@ -31,8 +31,13 @@
   .apx-chips{display:flex; flex-direction:column; gap:8px}
   .apx-chip{border:1px solid #CBD5E1; background:#fff; border-radius:10px; padding:10px 12px; font:inherit; font-size:14px; text-align:left; cursor:pointer; color:#0B1A33}
   .apx-chip:hover{border-color:#0B1A33}
-  .apx-go{font-weight:700; font-size:14px; color:#1D4ED8; text-decoration:none}
-  .apx-go:hover{color:#1E3A8A; text-decoration:underline}
+  /* Links to the exact place (29 Dec 2026, mock-up B9ysN5BzfhVk9PhYrW94Ag) */
+  .apx-bot a.apx-in{color:#1D4ED8; font-weight:700; text-decoration:underline; text-underline-offset:3px}
+  .apx-bot a.apx-in:hover{color:#1E3A8A}
+  .apx-bot a.apx-go{display:flex; align-items:center; justify-content:center; text-align:center; min-height:44px; margin-top:4px; padding:6px 12px; box-sizing:border-box;
+    background:#0B1A33; color:#fff; border-radius:8px; font-weight:700; font-size:14.5px; text-decoration:none}
+  .apx-bot a.apx-go:hover{background:#13294D; color:#fff}
+  .apx-hit{outline:3px solid #1D4ED8 !important; outline-offset:4px; border-radius:6px; scroll-margin:90px 0 40px}
   .apx-fb{display:flex; align-items:center; gap:8px; border-top:1px solid #F1F5F9; padding-top:8px; font-size:12.5px; color:#475569}
   .apx-fb button{border:1px solid #E2E8F0; background:#fff; border-radius:8px; width:32px; height:32px; cursor:pointer; color:#0B1A33; display:flex; align-items:center; justify-content:center}
   .apx-fb button.on{background:#0B1A33; color:#fff; border-color:#0B1A33}
@@ -104,16 +109,25 @@
   var busy = false;
 
   function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-  function inline(s){ return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
+  function place(cls, l, text){
+    return '<a class="' + cls + '" href="' + esc(l.url) + '" data-spot="' + esc(l.spot || '') + '" data-alt="' + esc(l.alt || '') + '">' + esc(text) + '</a>';
+  }
+  function inline(s, links){
+    return String(s).split(/\*\*(.+?)\*\*/g).map(function(t, i){
+      if (i % 2 === 0) return esc(t);
+      var l = links && Object.prototype.hasOwnProperty.call(links, t) ? links[t] : null;
+      return l ? place('apx-in', l, t) : '<b>' + esc(t) + '</b>';
+    }).join('');
+  }
   // Answer text → paragraphs + one numbered list (lines starting "1.", "2." …)
-  function format(text){
+  function format(text, links){
     var out = [], list = [];
     String(text || '').split(/\n+/).forEach(function(line){
       line = line.trim(); if (!line) return;
       var m = line.match(/^\d+[.)]\s+(.*)$/);
-      if (m){ list.push('<li>' + inline(m[1]) + '</li>'); return; }
+      if (m){ list.push('<li>' + inline(m[1], links) + '</li>'); return; }
       if (list.length){ out.push('<ol>' + list.join('') + '</ol>'); list = []; }
-      out.push('<p>' + inline(line.replace(/^[-•]\s+/, '')) + '</p>');
+      out.push('<p>' + inline(line.replace(/^[-•]\s+/, ''), links) + '</p>');
     });
     if (list.length) out.push('<ol>' + list.join('') + '</ol>');
     return out.join('');
@@ -133,6 +147,22 @@
       b.onclick = function(){ ask(s); }; chips.appendChild(b);
     });
     body.appendChild(chips);
+  }
+
+  // The conversation stays while the person moves from page to page (this browser tab only, this person only).
+  var WHO = {{ ((session.get('customer_id') or '')|string ~ '-' ~ (session.get('team_member_id') or '')|string)|tojson }}, LOG = [];
+  function remember(m){
+    LOG.push(m); LOG = LOG.slice(-20);
+    try { sessionStorage.setItem('apxLog', JSON.stringify({who: WHO, log: LOG})); } catch(e){}
+  }
+  function forget(){ LOG = []; try { sessionStorage.removeItem('apxLog'); } catch(e){} }
+  function bringBack(){
+    try {
+      var s = JSON.parse(sessionStorage.getItem('apxLog') || 'null');
+      if (!s || s.who !== WHO || !Array.isArray(s.log)) { forget(); return; }
+      LOG = s.log;
+      LOG.forEach(function(m){ if (m.q) add(esc(m.q), 'apx-me'); else if (m.r) reply(m.r); });
+    } catch(e){ forget(); }
   }
 
   // Talk to a person (23 Nov 2026): one request per business; the team sees the whole conversation.
@@ -187,20 +217,25 @@
     text = (text || '').trim();
     if (!text || busy) return;
     busy = true; send.disabled = true;
-    add(esc(text), 'apx-me');
+    add(esc(text), 'apx-me'); remember({q: text});
     q.value = ''; q.style.height = '';
     var wait = add('<span class="apx-typing">Looking through your portal…</span>', 'apx-bot');
     post('{{ url_for("askphx.ask") }}', {question: text, endpoint: ENDPOINT, page: PAGE}).then(function(r){
       wait.remove();
       if (!r.ok){ add('<p>' + esc(r.error || 'Something went wrong. Please try again.') + '</p>', 'apx-bot'); return; }
+      remember({r: r}); reply(r);
+    }).catch(function(){
+      wait.remove(); add('<p>Something went wrong. Please try again.</p>', 'apx-bot');
+    }).then(function(){ busy = false; send.disabled = false; });
+  }
+  function reply(r){
       lastId = r.id;
-      var d = add(format(r.answer), 'apx-bot');
+      var d = add(format(r.answer, r.links), 'apx-bot');
       if (r.person){ personBox(d, r.id, r.handover); return; }
       if (r.offer_person && r.answered){ talkButton(d, r.id, r.handover); return; }
       if (r.answered){
         if (r.link){
-          var a = document.createElement('a'); a.className = 'apx-go'; a.href = r.link.url; a.textContent = 'Take me there ›';
-          d.appendChild(a);
+          d.insertAdjacentHTML('beforeend', place('apx-go', r.link, 'Take me to ' + r.link.label));
         }
         var fb = document.createElement('div'); fb.className = 'apx-fb';
         fb.innerHTML = 'Was this helpful?'
@@ -221,15 +256,114 @@
       } else {
         talkButton(d, r.id, r.handover);
       }
-    }).catch(function(){
-      wait.remove(); add('<p>Something went wrong. Please try again.</p>', 'apx-bot');
-    }).then(function(){ busy = false; send.disabled = false; });
+      body.scrollTop = body.scrollHeight;
+  }
+
+  /* ── Going to the exact place ─────────────────────────────────────────────
+     A link opens the page; the box is then found by the words shown on it, its
+     section is opened if it is closed, and it gets the blue outline. It only
+     opens sections: it never presses a button that does something. */
+  function same(s){ return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}%&]+/gu, ' ').trim(); }
+  function words(el){                       // the words shown, without the choices inside a list
+    var out = '', w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()){ if (!w.currentNode.parentElement.closest('select,script,style,textarea,svg')) out += ' ' + w.currentNode.nodeValue; if (out.length > 400) break; }
+    return same(out);
+  }
+  var SPOTS = ['label', 'legend,h1,h2,h3,h4,h5,summary', 'button,th', 'a', 'span,b,strong,div,p'];
+  function opener(box){                     // the button that opens a closed part of the page
+    var id = box.id && window.CSS ? CSS.escape(box.id) : ''; if (!id) return null;
+    var b = document.querySelector('[data-tog="' + id + '"],[aria-controls="' + id + '"],[data-bs-target="#' + id + '"],[data-target="#' + id + '"],a[href="#' + id + '"]');
+    var tab = box.id.match(/^(?:tab|panel|pane|tabpane)[-_](.+)$/i);      // tabs: the panel tab-plan is opened by #plan
+    if (!b && tab) b = document.querySelector('a[href="#' + CSS.escape(tab[1]) + '"],[data-tab="' + CSS.escape(tab[1]) + '"]');
+    return b && !mine(b) && !(b.tagName === 'BUTTON' && b.type === 'submit') ? b : null;
+  }
+  function openUp(el){
+    var chain = [];
+    for (var p = el; p && p !== document.body; p = p.parentElement){
+      if (p.tagName === 'DETAILS' && !p.open) chain.unshift(p);
+      else if (getComputedStyle(p).display === 'none') chain.unshift(p);
+    }
+    if (chain.some(function(p){ return p.closest('dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"]'); })) return false;
+    for (var i = 0; i < chain.length; i++){
+      if (chain[i].tagName === 'DETAILS'){ chain[i].open = true; continue; }
+      if (getComputedStyle(chain[i]).display !== 'none') continue;
+      var b = opener(chain[i]); if (!b) return false;
+      b.click();
+    }
+    return !!shown(el);
+  }
+  function find(name){
+    var want = same(name); if (!want) return null;
+    var hits = [];
+    SPOTS.forEach(function(sel, rank){
+      document.querySelectorAll(sel).forEach(function(el){
+        if (panel.contains(el) || el.closest('.sidebar,nav,[role="tooltip"]')) return;
+        if (rank === 4 && el.children.length) return;
+        if (el.textContent.length > 4000) return;
+        var t = words(el); if (!t) return;
+        var near = t === want ? 0 : (want.length >= 5 && t.indexOf(want + ' ') === 0 && t.length <= want.length + (rank < 2 ? 300 : 25) ? 1 : 2);
+        if (near < 2) hits.push({el: el, k: near * 10 + (shown(el) ? 0 : 5) + rank});
+      });
+    });
+    hits.sort(function(a, b){ return a.k - b.k; });
+    for (var i = 0; i < hits.length; i++) if (shown(hits[i].el) || openUp(hits[i].el)) return hits[i].el;
+    return null;
+  }
+  function around(el){                      // what gets the outline: the field with its label, or the section's card
+    if (el.tagName === 'LABEL'){
+      var c = el.control, p = el.parentElement;
+      if (!c || el.contains(c)) return el;
+      return p.contains(c) && p.querySelectorAll('input:not([type=hidden]),select,textarea').length <= 2 ? p : c;
+    }
+    if (/^(BUTTON|A|TH|SUMMARY)$/.test(el.tagName)) return el;
+    for (var x = el.parentElement, n = 0; x && x !== document.body && n < 5; x = x.parentElement, n++){
+      var cs = getComputedStyle(x);
+      if (parseFloat(cs.borderTopWidth) > 0 && parseFloat(cs.borderTopLeftRadius) > 0 && x.offsetWidth > 200) return x;
+    }
+    return el;
+  }
+  function outline(name){
+    var el = find(name); if (!el) return false;
+    var box = around(el), t = el.closest('button[aria-expanded="false"]');
+    if (t && t !== el && box !== t && box.contains(t) && (t.dataset.tog || t.getAttribute('aria-controls'))) t.click();   // the section itself: show what is in it
+    document.querySelectorAll('.apx-hit').forEach(function(x){ x.classList.remove('apx-hit'); });
+    box.classList.add('apx-hit');
+    box.scrollIntoView({block: box.offsetHeight > innerHeight * 0.6 ? 'start' : 'center'});
+    return true;
+  }
+  function goTo(spot, alt){
+    if (!spot) return;
+    var tries = 0;
+    (function look(){
+      if (outline(spot)) return;
+      if (++tries < 16) setTimeout(look, 250);     // a page that fills in after it opens
+      else if (alt) outline(alt);
+    })();
+  }
+  body.addEventListener('click', function(e){
+    var a = e.target.closest('a.apx-in, a.apx-go');
+    if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (innerWidth < 1100) close(true);            // small screens: the panel would cover the page
+    var u = new URL(a.href, location.href);
+    if (u.pathname === location.pathname && u.search === location.search){   // already there: keep what they typed
+      e.preventDefault();
+      if (a.dataset.spot) goTo(a.dataset.spot, a.dataset.alt); else scrollTo(0, 0);
+      return;
+    }
+    try { sessionStorage.setItem('apxGoto', JSON.stringify({spot: a.dataset.spot, alt: a.dataset.alt, at: Date.now()})); } catch(err){}
+  });
+  function arrive(){
+    if (window !== window.top) return;             // a page shown inside a pop-up
+    try {
+      var g = JSON.parse(sessionStorage.getItem('apxGoto') || 'null'); sessionStorage.removeItem('apxGoto');
+      if (g && Date.now() - g.at < 30000) goTo(g.spot, g.alt);
+    } catch(e){}
   }
 
   function open(){
     panel.classList.add('open'); document.body.classList.add('apx-on'); btn.setAttribute('aria-expanded', 'true'); if (fab) fab.setAttribute('aria-expanded', 'true');
     var sbc = document.getElementById('sbClose'), sbo = document.querySelector('.sidebar.sb-open'); if (sbo && sbc) sbc.click();   // phone: close the menu
-    if (!body.children.length) welcome();
+    if (!body.children.length){ welcome(); bringBack(); }
     try { sessionStorage.setItem('apxOpen', '1'); } catch(e){}
     setTimeout(function(){ q.focus(); }, 50);
     watchPopups();
@@ -297,11 +431,12 @@
   }
   document.getElementById('apxClose').onclick = close;
   document.getElementById('apxPerson').onclick = askForPerson;
-  document.getElementById('apxNew').onclick = function(){ welcome(); q.focus(); };
+  document.getElementById('apxNew').onclick = function(){ forget(); welcome(); q.focus(); };
   panel.addEventListener('keydown', function(e){ if (e.key === 'Escape') close(); });
   form.onsubmit = function(e){ e.preventDefault(); ask(q.value); };
   q.addEventListener('keydown', function(e){ if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); ask(q.value); } });
   q.addEventListener('input', function(){ q.style.height = ''; q.style.height = Math.min(q.scrollHeight, 120) + 'px'; });
   try { if (sessionStorage.getItem('apxOpen') === '1') open(); } catch(e){}
+  if (document.readyState === 'complete') arrive(); else addEventListener('load', arrive);
 })();
 </script>
