@@ -1,42 +1,87 @@
-{# Your WhatsApp health: full details at the top of Settings › WhatsApp Connect (24 Nov 2026).
-   Facts from wa_health.py (checked with Meta daily, at once when Meta sends a warning). #}
+{# Your WhatsApp health: full details at the top of Channels › WhatsApp (24 Nov 2026).
+   Facts from wa_health.py (checked with Meta daily, at once when Meta sends a warning).
+   30 Dec 2026: red = blocked, amber = needs the business, green = working, blue = being switched on (wa_register.py). #}
 {% set _wb = wa_health_ui() if wa_health_ui is defined else None %}
 {% if _wb %}
-{% set _wbc = {'red': ('#FECDCA', '#B42318'), 'yellow': ('#FEDF89', '#B54708')}.get(_wb.state, ('#A6F4C5', '#067647')) %}
-<section id="wa-health" aria-label="Your WhatsApp health" style="background:#fff;border:1px solid {{ _wbc[0] }};border-radius:12px;padding:20px;margin:0 0 20px;display:flex;flex-direction:column;gap:12px;font-size:14.5px;line-height:1.5;color:#101828">
-  <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center">
-    <div style="font-size:16px;font-weight:700;color:{{ _wbc[1] }}">{% if _wb.state == 'green' %}WhatsApp is working: customers can reach you{% else %}{{ _wb.head }}{% endif %}</div>
-    <span style="font-size:12px;color:#667085">{% if _wb.number %}{{ _wb.number }} · {% endif %}Checked with Meta {{ _wb.checked }}</span>
-  </div>
+<style>
+.whb{--s:#067647;--t:#ECFDF3;--on:#fff;--ic:"✓";--icc:#067647;background:var(--t);border:2px solid var(--s);border-radius:12px;margin:0 0 20px;overflow:hidden;font-size:15px;line-height:1.5;color:#344054}
+.whb.yellow{--s:#FDB022;--t:#FFF8E6;--on:#3B1F00;--ic:"!";--icc:#FDB022}.whb.red{--s:#B42318;--t:#FEF1F0;--ic:"✕";--icc:#B42318}.whb.blue{--s:#1746C7;--t:#EFF4FF;--ic:"…";--icc:#1746C7}
+.whb>header{background:var(--s);color:var(--on);padding:13px 20px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between}
+.whb h2{margin:0;font-size:17px;font-weight:700;color:inherit;display:flex;gap:10px;align-items:center}
+.whb h2::before{content:var(--ic);width:26px;height:26px;border-radius:50%;background:var(--on);color:var(--icc);display:grid;place-items:center;font-size:15px;font-weight:800;flex:none}
+.whb>header span{font-size:13px}.whb>div{padding:14px 20px 20px;display:flex;flex-direction:column;gap:12px}
+.whb p,.whb ol,.whb ul{margin:0}.whb ol,.whb ul{padding-left:20px;display:grid;gap:4px}
+.whb .bs{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.whb form{margin:0}
+.whb .b1,.whb .b2{font:inherit;font-weight:600;border-radius:8px;padding:10px 16px;min-height:44px;box-sizing:border-box;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.whb .b1{background:#0B2545;color:#fff;border:1px solid #0B2545}.whb .b2{background:#fff;color:#0B2545;border:1px solid #D0D5DD}.whb [hidden]{display:none}
+.whb label{font-weight:600;font-size:14px}.whb input[name=pin]{display:block;width:180px;height:44px;margin-top:6px;font-size:20px;letter-spacing:.3em;padding:0 12px;border:1px solid #98A2B3;border-radius:8px;box-sizing:border-box;background:#fff}
+.whb input[aria-invalid]{border-color:#B42318}.whb .er{color:#B42318;font-weight:600}
+.whb ol.st{list-style:none;padding:0;gap:6px}.whb .st li{display:flex;gap:10px;align-items:center}.whb .st li::before{content:"✓";width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#D1FADF;color:#067647;font-size:13px;font-weight:700;flex:none;box-sizing:border-box}
+.whb .st .now{font-weight:700}.whb .st .now::before{content:"";background:none;border:3px solid #B2CCFF;border-top-color:#1746C7;animation:whb .9s linear infinite}@keyframes whb{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.whb .st .now::before{animation:none}}
+</style>
+{% set _can = staff_can_open('wa_register.switch_on') %}
+{% macro person() %}<button type="button" class="whTalk b2" hidden title="Ask the PhiXtra team for help" onclick="document.getElementById('apxPerson').click()">Talk to a person</button>{% endmacro %}
+{% macro switch_btn(label) %}{% if _can %}<form method="post" action="{{ url_for('wa_register.switch_on') }}"><input type="hidden" name="phone_number_id" value="{{ _wb.id }}"><button type="submit" class="b1" title="Asks Meta to switch this number on">{{ label }}</button></form>{% endif %}{% endmacro %}
+{% macro check_btn(label) %}<form method="post" action="{{ url_for('conn_status.check_whatsapp') }}"><input type="hidden" name="on_page" value="1"><button type="submit" class="b2" title="Asks Meta now">{{ label }}</button></form>{% endmacro %}
+<section id="wa-health" class="whb {{ _wb.state }}" aria-label="Your WhatsApp health">
+  <header><h2>{% if _wb.state == 'green' %}WhatsApp is working: customers can reach you{% else %}{{ _wb.head }}{% endif %}</h2>
+    <span>{% if _wb.number %}{{ _wb.number }}{% endif %}{% if _wb.kind not in ('reg_going', 'reg_wait', 'reg_pin', 'reg_used') %} · Checked with Meta {{ _wb.checked }}{% endif %}</span></header>
+  <div>
   {% if _wb.state == 'green' %}
-    <div style="color:#344054">Message quality: {{ (_wb.quality|capitalize) if _wb.quality not in ('', 'UNKNOWN') else 'not rated yet' }}. We check with Meta every day and tell you at once if anything changes.</div>
+    <p>Message quality: {{ (_wb.quality|capitalize) if _wb.quality not in ('', 'UNKNOWN') else 'not rated yet' }}. We check with Meta every day and tell you at once if anything changes.</p>
+  {% elif _wb.kind == 'reg_going' %}
+    <ol class="st"><li>You connected your number</li><li>Meta checked it is yours</li><li class="now">PhiXtra is switching it on</li></ol>
+    <p>{{ _wb.text }}</p>
+  {% elif _wb.kind == 'reg_wait' %}
+    <p>{{ _wb.text }}</p>
+  {% elif _wb.kind == 'reg_pin' %}
+    <p>{{ _wb.text }}</p>
+    {% if _can %}
+    <form method="post" action="{{ url_for('wa_register.switch_on') }}" class="bs"><input type="hidden" name="phone_number_id" value="{{ _wb.id }}">
+      <div><label for="waPin" title="The two-step verification PIN set on this WhatsApp number before">6-digit PIN</label>
+      <input id="waPin" name="pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required title="The two-step verification PIN set on this WhatsApp number before"{% if _wb.note == 'wrong' %} aria-invalid="true"{% endif %}></div>
+      <button type="submit" class="b1" title="Sends your PIN to Meta and switches the number on">Switch on my number</button></form>
+    {% if _wb.note == 'wrong' %}<p class="er">Meta didn't accept that PIN. Check it and try again.</p>{% elif _wb.note == 'many' %}<p class="er">Meta has had too many PIN tries for this number. Wait a while, then try again.</p>{% endif %}
+    <p>Forgotten it? In <a href="https://business.facebook.com/latest/whatsapp-manager" target="_blank" rel="noopener">WhatsApp Manager</a>, open your number › Two-step verification and turn it off. Then type any new 6-digit PIN here.</p>
+    {% else %}<p>Ask your account owner to enter it.</p>{% endif %}
+  {% elif _wb.kind == 'reg_used' %}
+    <p>{{ _wb.text }}</p>
+    <ol><li>On the phone that uses this number, back up any chats you want to keep. You lose the chat history in the next step.</li>
+      <li>In WhatsApp, open Settings › Account › Delete my account.</li><li>Wait 3 minutes, then press the button below.</li></ol>
+    <div class="bs">{{ switch_btn("I've removed it, try again") }}{% if _can %}<a class="b2" href="#waAdd" title="Connect another number instead">Use a different number</a>{% endif %}{{ person() }}</div>
+  {% elif _wb.kind == 'reg_start' %}
+    <p>{{ _wb.text }}</p>
+    <div class="bs">{{ switch_btn("Switch on my number") }}{{ person() }}</div>
+  {% elif _wb.kind == 'payment' %}
+    <p>{{ _wb.text }}</p>
+    <p>You pay Meta directly. PhiXtra does not charge for WhatsApp messages.</p>
+    <div class="bs"><a class="b1" href="https://business.facebook.com/billing_hub/payment_settings" target="_blank" rel="noopener" title="Opens your payment settings in Meta">Open Meta billing</a>{{ check_btn("Check again") }}</div>
   {% elif _wb.kind in ('banned', 'locked', 'blocked') %}
-    <div style="color:#344054">{{ _wb.text }} First found {{ _wb.since }}. PhiXtra can't change Meta's decision. Your chats and customers are safe in PhiXtra.</div>
-    <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;color:#344054">
+    <p>{{ _wb.text }} First found {{ _wb.since }}. PhiXtra can't change Meta's decision. Your chats and customers are safe in PhiXtra.</p>
+    <ol>
       <li>Open Meta Business Suite › Account Quality, with the Facebook login that owns your business, to see Meta's reason.</li>
       <li>If you think Meta got it wrong, choose the WhatsApp account and press "Request review". Meta's answer shows in the same place.</li>
       <li>Meanwhile, call or email customers who were waiting. Your website chat box keeps working.</li>
     </ol>
-    <div style="display:flex;flex-wrap:wrap;gap:10px">
-      <a href="https://business.facebook.com/accountquality" target="_blank" rel="noopener" style="background:#0B2545;color:#fff;font-weight:600;text-decoration:none;padding:10px 16px;border-radius:8px">Open Meta Account Quality</a>
-      <button type="button" class="whTalk" hidden onclick="document.getElementById('apxPerson').click()" style="font:inherit;background:#fff;color:#0B2545;border:1px solid #D0D5DD;font-weight:600;padding:10px 16px;border-radius:8px;cursor:pointer">Talk to a person</button>
-    </div>
+    <div class="bs"><a class="b1" href="https://business.facebook.com/accountquality" target="_blank" rel="noopener" title="See Meta's reason and ask for a review">Open Meta Account Quality</a>{{ person() }}</div>
   {% elif _wb.kind in ('lost_access', 'disconnected') %}
-    <div style="color:#344054">{{ _wb.text }} First found {{ _wb.since }}. Chats you received before stay in PhiXtra.</div>
-    <div style="display:flex;flex-wrap:wrap;gap:10px">
-      <a href="#waRules" style="background:#0B2545;color:#fff;font-weight:600;text-decoration:none;padding:10px 16px;border-radius:8px">Connect WhatsApp again</a>
-      <button type="button" class="whTalk" hidden onclick="document.getElementById('apxPerson').click()" style="font:inherit;background:#fff;color:#0B2545;border:1px solid #D0D5DD;font-weight:600;padding:10px 16px;border-radius:8px;cursor:pointer">Talk to a person</button>
-    </div>
+    <p>{{ _wb.text }} First found {{ _wb.since }}. Chats you received before stay in PhiXtra.</p>
+    <div class="bs"><a class="b1" href="#waRules" title="Goes to Add a Number, where you connect again">Connect WhatsApp again</a>{{ person() }}</div>
   {% else %}
-    <div style="color:#344054">{{ _wb.text }} First found {{ _wb.since }}.</div>
-    <ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;color:#344054">
+    <p>{{ _wb.text }} First found {{ _wb.since }}.</p>
+    <ul>
       <li>Only message customers who contacted you or agreed to hear from you.</li>
       <li>Send fewer promotions, and make each one useful to the person getting it.</li>
       <li>Make it easy to say no: your AI Agent already stops messaging a customer who replies STOP.</li>
     </ul>
-    <div style="color:#475467;font-size:13px">It goes back to Green as fewer people block or report your messages.</div>
-    <div><button type="button" class="whTalk" hidden onclick="document.getElementById('apxPerson').click()" style="font:inherit;background:#fff;color:#0B2545;border:1px solid #D0D5DD;font-weight:600;padding:10px 16px;border-radius:8px;cursor:pointer">Talk to a person</button></div>
+    <p>It goes back to Green as fewer people block or report your messages.</p>
+    <div class="bs">{{ person() }}</div>
   {% endif %}
+  </div>
 </section>
+{% if _wb.kind == 'reg_going' %}<script>
+(function(){var n=0,t=setInterval(function(){if(++n>60)return clearInterval(t);
+fetch('{{ url_for("wa_register.switch_on_state", id=_wb.id) }}').then(function(r){return r.json()}).then(function(d){if(d.kind&&d.kind!=='reg_going'){clearInterval(t);location.reload()}}).catch(function(){})},3000)})();
+</script>{% endif %}
 <script>document.addEventListener('DOMContentLoaded',function(){if(document.getElementById('apxPerson'))document.querySelectorAll('.whTalk').forEach(function(b){b.hidden=false;});});</script>
 {% endif %}

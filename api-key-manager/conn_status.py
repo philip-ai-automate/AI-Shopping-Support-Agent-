@@ -508,10 +508,10 @@ def _whatsapp(tenant_id):
         """SELECT phone_number_id, max(created_at) AS t FROM wa_message_log WHERE tenant_id=%s AND direction='inbound'
               AND NOT COALESCE(is_historical, FALSE) GROUP BY 1""", (int(tenant_id),))}
     asked = _checks(tenant_id, "whatsapp")                 # the last check Meta answered
-    rows, errs, bad, warn, ats, extra = [], [], [], [], [], []
+    rows, errs, bad, warn, ats, extra, going = [], [], [], [], [], [], []
     for x in nums:
         h, num = health.get(x["phone_number_id"]) or {}, x["display_phone_number"] or x["phone_number_id"]
-        exp, known = _t(x.get("token_expires_at")), h.get("state") in ("green", "yellow", "red")
+        exp, known = _t(x.get("token_expires_at")), h.get("state") in ("green", "yellow", "red", "blue")
         if exp and exp < _now() and known and not h.get("check_error") and _t(h.get("checked_at")) and _t(h["checked_at"]) > exp:
             exp = None                                     # Meta still accepted it after that date
         ok_at = h.get("checked_at") if not h.get("check_error") else (asked.get(x["phone_number_id"]) or {}).get("ok_at")
@@ -523,6 +523,9 @@ def _whatsapp(tenant_id):
             word, ok = h["label"], False
             (bad if h["state"] == "red" else warn).append((num, h))
             errs.append((h["since"], f"{num}: {h['head']}."))
+        elif h.get("state") == "blue":
+            word, ok = h["label"], False
+            going.append((num, h))
         elif exp and exp < _now():
             word, ok = "Sign-in ended", False
             bad.append((num, {"kind": "disconnected", "head": "The Meta sign-in has ended", "text": "Connect WhatsApp again to carry on.", "since": exp}))
@@ -538,8 +541,8 @@ def _whatsapp(tenant_id):
     table = {"title": "Your numbers", "tip": "Every WhatsApp number you connected.",
              "cols": [("Number", "The number customers message."), ("Message quality", "Meta’s rating: Green, Yellow or Red."),
                       ("Last message in", "The last customer message received."), ("Status", "What Meta said at the last check.")], "rows": rows}
-    at, good = (min(ats) if ats else None), len(nums) - len(bad)
-    count = good if not bad else f"{good} of {len(nums)}"
+    at, good = (min(ats) if ats else None), len(nums) - len(bad) - len(going) - sum(1 for _, h in warn if h["kind"] in WH.NOT_ON)
+    count = good if good == len(nums) else f"{good} of {len(nums)}"
     kw = dict(tz=tz, lab="Checked with Meta", table=table, extra=extra)
     word = f"Number{'s' if len(nums) != 1 else ''} working"
     now_b = btn("Check now", "Asks Meta now", _url("conn_status.check_whatsapp"), {})
@@ -551,10 +554,19 @@ def _whatsapp(tenant_id):
         return _make("whatsapp", "off" if gone else "old", "Not connected" if gone else h.get("label", "Needs you"),
                      h["head"], (f"{num}: " if len(nums) > 1 else "") + h["text"], b, at, DAILY, count, word, errs, level="Critical", **kw)
     if warn:
-        num, h = warn[0]
+        num, h = min(warn, key=lambda x: x[1]["kind"] not in WH.SETUP)
+        if h["kind"] in WH.SETUP:                         # a new number to switch on, or a payment method to add
+            do = "Enter PIN" if h["kind"] == "reg_pin" else "Show me what to do"
+            return dict(_make("whatsapp", "late", h["label"], h["head"], (f"{num}: " if len(nums) > 1 else "") + h["text"],
+                              btn(do, "Opens the WhatsApp page with the steps", _url("portal.whatsapp_connect") + "#wa-health"),
+                              at, DAILY, count, word, errs, **kw), direct=True, do=do)
         return _make("whatsapp", "late", h["label"], h["head"], (f"{num}: " if len(nums) > 1 else "") + h["text"],
                      btn("What to change", "Opens the WhatsApp page with the steps", _url("portal.whatsapp_connect") + "#wa-health"),
                      at, DAILY, count, word, errs, **kw)
+    if going:
+        num, h = going[0]
+        return dict(_make("whatsapp", "late" if h["kind"] == "reg_wait" else "first", h["label"], h["head"],
+                          (f"{num}: " if len(nums) > 1 else "") + h["text"], now_b, at, DAILY, count, word, errs, **kw), direct=True)
     state = _age_state(_mins(at), DAILY)
     if state == "first" and any(h.get("check_error") for h in health.values()):
         state = "late"
@@ -1021,7 +1033,7 @@ def notes(tenant_id) -> list:
         own = {"status": 1} if v["h1"] else {}
         name = v["back"] or {"woo": "WooCommerce Sync", "shopify": "Shopify Store", "website": "Sync Website", "payments": "Payment Gateways"}.get(kind, "")
         if v["problem"]:
-            out.append(_note(v["page"], v["note"], v["text"], v["level"], "Show me", f"Opens {name}.", own))
+            out.append(_note(v["page"], v["note"], v["text"], v["level"], v.get("do") or "Show me", f"Opens {name}.", {} if v.get("direct") else own))
         out += [_note(v["page"], a, b, "Warning", "Show me", f"Opens {name}.", own) for a, b in v["extra"]]
     try:
         h = _hubspot_note(tenant_id)
@@ -1229,7 +1241,7 @@ def _checked(key, kind, work):
     tid = int(_get_customer(_customer_id())["tenant_id"])
     if not view(tid, kind):                                # not connected (any more)
         return redirect(url_for(KINDS[kind][0]))
-    back = redirect(url_for(KINDS[kind][0], **({"status": 1} if KINDS[kind][6] else {})))
+    back = redirect(url_for(KINDS[kind][0], **({"status": 1} if KINDS[kind][6] and not request.form.get("on_page") else {})))
     last = session.get("conn_status_at") or {}
     if time.time() - float(last.get(kind) or 0) < 20:
         flash("Checked just now.", "success")

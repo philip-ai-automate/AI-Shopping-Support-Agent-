@@ -919,6 +919,10 @@ def next_best(a: dict, window: bool, replied: bool, tpl_ready: bool, support=Non
                 "why": why, "primary": primary, "label": label, "tone": "support"}
     if wa:
         reach_ = ("call", "WhatsApp call") if phone and not unreach else (("email", "Write an email") if a.get("email") else ("logcall", "Log a call"))
+        if wa["kind"] in ("reg_pin", "reg_used", "reg_start", "payment"):     # 30 Dec 2026, wa_register.py
+            return {"title": f"Help {first} with WhatsApp: {wa['phrase']}",
+                    "why": wa["text"] + " They see what to do on Channels › WhatsApp.",
+                    "primary": reach_[0], "label": reach_[1], "tone": "warn"}
         if wa["state"] == "yellow":
             return {"title": f"Meta has warned {first} about WhatsApp message quality",
                     "why": "WhatsApp still works. More customers have blocked or reported their messages lately. Ask what they've been sending (promotions? people who never asked?) and send the ready text on what to change before it drops to Red.",
@@ -2024,7 +2028,7 @@ def support_ready_texts(a: dict, me: str, probs: list) -> list:
         import wa_health as WH
         h = health[0]["health"]
         key = "wa_banned" if h in ("banned", "locked", "blocked") else "wa_reconnect" if h in ("lost_access", "disconnected") else "wa_quality"
-        for k, label, body in WH.ready_texts([key]):
+        for k, label, body in (WH.ready_texts([key]) if h not in WH.SETUP else []):
             out.append((label, body.replace("{first}", first).replace("{name}", name)
                         .replace("{number}", health[0].get("number") or "your WhatsApp number")))
     elif probs and ("locked" in probs[0]["title"] or "restricted" in probs[0]["title"]):

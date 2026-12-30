@@ -18559,11 +18559,15 @@ def whatsapp_embedded_callback():
                                   "mode": signup_mode, "meta_event": meta_event})
         coexist = (_coexist_after_connect(tenant_id, pn["phone_number_id"], token, want_contacts)
                    if is_coexist else None)
+        # Meta keeps a new number off until it is registered (30 Dec 2026, wa_register.py)
+        import wa_register
+        switching = False if is_coexist else wa_register.start(tenant_id, pn["phone_number_id"])
         return jsonify({
             "status": "connected",
             "display_phone": pn["display_phone_number"],
             "verified_name": pn["verified_name"],
             "coexist": coexist,
+            "switching": switching,
         })
 
     # Multiple phones — let the user pick
@@ -18627,7 +18631,9 @@ def whatsapp_embedded_complete():
                                   "waba_id": waba_id, "via": "embedded_signup"})
         if pending_cx.get("on"):
             _coexist_after_connect(tenant_id, phone_number_id, token, pending_cx.get("want_contacts", True))
-        flash(f"WhatsApp connected! ✅  {display_phone or phone_number_id}", "success")
+        import wa_register
+        if pending_cx.get("on") or not wa_register.start(tenant_id, phone_number_id):   # else the page shows it being switched on
+            flash(f"WhatsApp connected! ✅  {display_phone or phone_number_id}", "success")
     else:
         flash("Could not save connection. Please try again.", "danger")
 

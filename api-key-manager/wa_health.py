@@ -75,13 +75,32 @@ KINDS = {
                        "message, or lock the account."),
     "limited": ("yellow", "Limited by Meta", "Meta has limited your WhatsApp messages",
                 "WhatsApp still works, but Meta has limited what your number can send."),
+    # A new number that is not switched on yet (30 Dec 2026, wa_register.py), and a payment problem at Meta.
+    "reg_going": ("blue", "Switching on", "Switching your number on",
+                  "This usually takes a few seconds. You don't need to do anything."),
+    "reg_wait": ("blue", "Switching on", "Meta is taking longer than usual to switch your number on",
+                 "PhiXtra is trying again by itself. You don't need to do anything."),
+    "reg_pin": ("yellow", "Not switched on yet", "Enter your WhatsApp PIN to finish",
+                "This number already has a PIN from before. Meta needs it to switch the number on."),
+    "reg_used": ("yellow", "Not switched on yet", "This number is still used on another WhatsApp account",
+                 "Meta can't switch it on for PhiXtra until it is removed from there."),
+    "reg_start": ("yellow", "Not switched on yet", "Your WhatsApp number is not switched on yet",
+                  "Customers can't reach you on this number until it is switched on."),
+    "payment": ("yellow", "Payment method needed", "Add a payment method in Meta",
+                "Your number is switched on. Meta says there is a problem with your payment method, so you can't "
+                "start chats with customers until you fix it."),
     "ok": ("green", "Working", "Your WhatsApp is working", "Customers can reach you on WhatsApp."),
 }
 # kind → how staff read it in a sentence ("WhatsApp banned by Meta")
 PHRASE = {"banned": "banned by Meta", "locked": "locked by Meta", "blocked": "blocked by Meta", "disconnected": "number disconnected",
           "lost_access": "disconnected from PhiXtra", "quality_red": "quality Red", "quality_yellow": "quality warning",
-          "limited": "limited by Meta", "ok": "working"}
-RANK = {"red": 3, "yellow": 2, "green": 1, "unknown": 0}
+          "limited": "limited by Meta", "ok": "working", "reg_going": "being switched on", "reg_wait": "being switched on, Meta is slow",
+          "reg_pin": "waiting for their WhatsApp PIN", "reg_used": "number still used on another WhatsApp account",
+          "reg_start": "number not switched on yet", "payment": "payment method needed in Meta"}
+NOT_ON = ("reg_going", "reg_wait", "reg_pin", "reg_used", "reg_start")
+SETUP = NOT_ON + ("payment",)        # not about message quality
+PAYMENT_CODE = 141006                # "This will block business initiated conversations"
+RANK = {"red": 4, "yellow": 3, "blue": 2, "green": 1, "unknown": 0}
 FIELD_LABEL = {"account_update": "Account update", "account_alerts": "Account alert",
                "account_review_update": "Account review", "phone_number_quality_update": "Quality update",
                "phone_number_name_update": "Display name", "business_capability_update": "Messaging limit",
@@ -208,10 +227,17 @@ def check(n: dict) -> dict:
                          "code": x.get("error_code"), "words": x.get("error_description") or ""})
     real = [e for e in errs if e["code"] not in IGNORE_CODES and e["can_send"] in ("BLOCKED", "LIMITED")]
     codes = {e["code"] for e in errs}
+    stops = {e["code"] for e in real if e["can_send"] == "BLOCKED"}
+    said = ""
     if status == "BANNED" or 141014 in codes:
         kind = "banned"
     elif status == "RESTRICTED":
         kind = "locked"
+    elif status == "PENDING":                             # connected, but not switched on (registered) yet
+        import wa_register
+        kind, said = wa_register.health_kind(n["phone_number_id"])
+    elif overall == "BLOCKED" and stops == {PAYMENT_CODE} and quality != "RED":
+        kind = "payment"        # customers can still write to them
     elif overall == "BLOCKED":
         kind = "blocked"        # Meta stopped sending for another reason (e.g. payment); Meta's words say why
     elif status in ("DISCONNECTED", "DELETED"):
@@ -229,7 +255,7 @@ def check(n: dict) -> dict:
                "limit": ph.get("messaging_limit_tier") or "", "review": wb.get("account_review_status") or "",
                "verified": wb.get("business_verification_status") or "", "access": True,
                "errors": [e for e in errs if e["code"] not in IGNORE_CODES][:6]}
-    words = (real[0]["words"] if real else "")[:300]
+    words = (said if kind in NOT_ON else real[0]["words"] if real else "")[:300]
     return {"kind": kind, "details": details, "meta_words": words}
 
 
@@ -249,7 +275,11 @@ def sentence(row: dict) -> str:
     if row["kind"] in ("lost_access", "disconnected"):
         s += " New customer enquiries on WhatsApp don't arrive in their PhiXtra Inbox, so nobody replies to them."
     else:
-        s += {"red": " Customers can't reach them on WhatsApp.", "yellow": " WhatsApp still works, but Meta has warned them."}.get(st, "")
+        s += {"payment": " Customers can write to them, but they can't start chats until they fix their payment method in Meta.",
+              "reg_pin": " They have to type the number's own PIN on Channels › WhatsApp.",
+              "reg_used": " They have to delete the number's old WhatsApp account first."}.get(row["kind"]) or (
+             " Customers can't reach them on this number yet." if row["kind"] in NOT_ON else "") or \
+             {"red": " Customers can't reach them on WhatsApp.", "yellow": " WhatsApp still works, but Meta has warned them."}.get(st, "")
     if row.get("meta_words"):
         s += f" Meta's words: \"{row['meta_words']}\""
     return s
@@ -264,9 +294,10 @@ def _asked(n: dict, error=None):
         print("⚠️ wa_health asked:", e)
 
 
-def check_and_save(n: dict, why: str = "daily check") -> dict | None:
+def check_and_save(n: dict, why: str = "daily check", res: dict | None = None) -> dict | None:
+    """res = already known (a number being switched on); without it Meta is asked."""
     ensure_tables()
-    res = check(n)
+    res = res or check(n)
     conn, cur = _db()
     try:
         cur.execute("SELECT * FROM wa_health WHERE phone_number_id=%s", (n["phone_number_id"],))
@@ -306,7 +337,7 @@ def check_and_save(n: dict, why: str = "daily check") -> dict | None:
             if state in ("red", "yellow"):
                 _log(cur, n["tenant_id"], f"WhatsApp problem: {KINDS[kind][1]}",
                      f"Found by the {why}. " + sentence(row))
-            elif prev and prev["state"] in ("red", "yellow"):
+            elif state == "green" and prev and prev["state"] in ("red", "yellow"):
                 _log(cur, n["tenant_id"], "WhatsApp working again",
                      f"Found by the {why}: WhatsApp {n['display_phone_number'] or ''} is working again "
                      f"(was: {KINDS.get(prev['kind'], KINDS['ok'])[1]}).")
@@ -339,7 +370,7 @@ def _on_change(row: dict, old_state: str):
             except Exception as e:
                 print("⚠️ wa_health alerts:", e)
         _email(row, req)
-    elif new == "yellow" and old_state in ("green", "unknown"):
+    elif new == "yellow" and old_state in ("green", "unknown", "blue"):
         if DRY:
             print(f"   DRY: would alert the Account Manager for tenant {row['tenant_id']}")
             return
@@ -481,6 +512,11 @@ def tick():
     hourly checks for high-risk businesses."""
     ensure_tables()
     process_events()
+    try:
+        import wa_register
+        wa_register.tick()
+    except Exception as e:
+        print("⚠️ wa_register tick:", e)
     now_uk = datetime.now(_UK)
     today = now_uk.strftime("%Y-%m-%d")
     if now_uk.hour >= DAILY_HOUR_UK and _meta_get("daily_run") != today:
@@ -558,12 +594,16 @@ def business_view(tenant_id: int) -> dict | None:
     if not w:
         return None
     v = {"state": w["state"], "kind": w["kind"], "head": w["head"], "text": w["text"], "label": w["label"],
+         "id": w["phone_number_id"], "setup": w["kind"] in SETUP, "note": "",
          "since": uk_day_time(w["since"]), "number": w["display_number"] or "",
          "quality": (w["details"] or {}).get("quality") or "", "checked": uk_day_time(w["checked_at"]),
          "key": f"{w['phone_number_id']}:{w['kind']}:{int(w['since'].timestamp())}", "green_recent": False}
     if w["state"] == "green" and w["cleared_at"] and datetime.now(timezone.utc) - w["cleared_at"] < timedelta(days=1):
         v["green_recent"] = True
         v["key"] = f"{w['phone_number_id']}:green:{int(w['cleared_at'].timestamp())}"
+    if w["kind"] == "reg_pin":
+        import wa_register
+        v["note"] = (wa_register.row(w["phone_number_id"]) or {}).get("note") or ""
     return v
 
 
@@ -689,7 +729,12 @@ def register_portal(app):
                 return False
             session["wa_health_popup"] = v["key"]
             return True
-        return {"wa_health_ui": wa_health_ui, "wa_health_popup": wa_health_popup}
+
+        def wa_health_numbers():
+            """{phone_number_id: health row} for the number cards on Channels › WhatsApp."""
+            tid = _tenant()
+            return {r["phone_number_id"]: r for r in for_tenant(tid)} if tid else {}
+        return {"wa_health_ui": wa_health_ui, "wa_health_popup": wa_health_popup, "wa_health_numbers": wa_health_numbers}
 
     @app.route("/whatsapp/meta-rules-ack", methods=["POST"])
     def wa_meta_rules_ack():

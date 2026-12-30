@@ -377,8 +377,8 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
 .ntf h2{margin:0;font-size:17px;font-weight:800;color:#0B1D40}
 .ntf .n{background:#F2F4F7;color:#344054;border-radius:99px;font-size:12.5px;font-weight:700;padding:2px 9px}
 .ntf .r{display:grid;grid-template-columns:82px minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 20px}
-.ntf .r+.r{border-top:1px solid #F2F4F7}
-.ntf .sv{font-size:13px;font-weight:700;border-radius:99px;padding:3px 0;text-align:center;background:#FEF0C7;color:#7A2E0E}.ntf .sv.c{background:#FEE4E2;color:#912018}
+.ntf .r{border:1px solid #FDB022;border-left-width:4px;background:#FFF8E6;border-radius:10px;margin:12px 16px}.ntf .r.c{border-color:#B42318;background:#FEF1F0}
+.ntf .sv{font-size:13px;font-weight:700;border-radius:99px;padding:3px 0;text-align:center;background:#FDB022;color:#3B1F00}.ntf .sv.c{background:#B42318;color:#fff}
 .ntf .r b{color:#0B1D40}.ntf .r p{margin:3px 0 0;font-size:14px;line-height:1.5;color:#475467}
 .ntf .tp{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #CBD5E1;color:#64748B;font-size:10px;font-weight:700;cursor:help}
 .ntf .tp span{display:none;position:absolute;z-index:40;top:21px;left:-40px;width:230px;background:#0F172A;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:8px 10px;border-radius:8px}
@@ -387,7 +387,7 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
 </style>
 <section class="ntf" id="notifications" aria-labelledby="ntfH">
   <header><h2 id="ntfH">Notifications</h2><i class="tp" style="font-style:normal" tabindex="0" aria-label="What needs you. Each one goes away by itself once it is fixed.">i<span role="tooltip">What needs you. Each one goes away by itself once it is fixed.</span></i><span class="n">{{ _notes|length }}</span></header>
-  {% for n in _notes %}<div class="r"><span class="sv{{ ' c' if n.level == 'Critical' }}">{{ n.level }}</span><div><b>{{ n.title }}</b><p>{{ n.text }}</p></div>
+  {% for n in _notes %}<div class="r{{ ' c' if n.level == 'Critical' }}"><span class="sv{{ ' c' if n.level == 'Critical' }}">{{ n.level }}</span><div><b>{{ n.title }}</b><p>{{ n.text }}</p></div>
     {% if staff_can_open(n.page) %}<a class="btn btn-primary btn-sm" href="{{ url_for(n.page, **n.args) }}" title="{{ n.tip }}">{{ n.button }}</a>{% endif %}</div>{% endfor %}
 </section>
 {% endif %}
@@ -395,14 +395,14 @@ document.getElementById('scqForm').addEventListener('submit', function(e){
 {# Your WhatsApp (24 Nov 2026): today's WhatsApp health, always shown once a number is connected and checked. #}
 {% set _whd = wa_health_ui() if wa_health_ui is defined else None %}
 {% if _whd and (_whd.state == 'green' or not (_notes|selectattr('page', 'equalto', 'portal.whatsapp_connect')|list)) %}{# a problem is in Notifications above #}
-{% set _whc = {'red': ('#FECDCA', '#B42318'), 'yellow': ('#FEDF89', '#B54708')}.get(_whd.state, ('#A6F4C5', '#067647')) %}
+{% set _whc = {'red': ('#FECDCA', '#B42318'), 'yellow': ('#FEDF89', '#B54708'), 'blue': ('#B2CCFF', '#1746C7')}.get(_whd.state, ('#A6F4C5', '#067647')) %}
 <div style="background:#fff;border:1px solid {{ _whc[0] }};border-radius:14px;padding:16px 18px;margin-bottom:18px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between">
   <div style="display:flex;flex-direction:column;gap:3px;min-width:0">
     <div style="font-size:12px;font-weight:700;color:#475467;text-transform:uppercase;letter-spacing:.04em">Your WhatsApp{% if _whd.number %} · {{ _whd.number }}{% endif %}</div>
-    <div style="font-weight:700;color:{{ _whc[1] }}">{% if _whd.state == 'green' %}Working · quality {{ (_whd.quality or 'GREEN')|capitalize if _whd.quality != 'UNKNOWN' else 'not rated yet' }}{% elif _whd.state == 'yellow' %}Working · {{ _whd.label|lower }}{% else %}{{ _whd.label }}{% endif %}</div>
-    <div style="color:#344054;font-size:14px">{% if _whd.state == 'green' %}Customers can reach you. Checked with Meta {{ _whd.checked }}.{% elif _whd.state == 'yellow' %}More customers have blocked or reported your messages lately.{% else %}{{ _whd.text }} First found {{ _whd.since }}.{% endif %}</div>
+    <div style="font-weight:700;color:{{ _whc[1] }}">{% if _whd.state == 'green' %}Working · quality {{ (_whd.quality or 'GREEN')|capitalize if _whd.quality != 'UNKNOWN' else 'not rated yet' }}{% elif _whd.state == 'yellow' and not _whd.setup %}Working · {{ _whd.label|lower }}{% else %}{{ _whd.label }}{% endif %}</div>
+    <div style="color:#344054;font-size:14px">{% if _whd.state == 'green' %}Customers can reach you. Checked with Meta {{ _whd.checked }}.{% elif _whd.state == 'yellow' and not _whd.setup %}More customers have blocked or reported your messages lately.{% else %}{{ _whd.text }} First found {{ _whd.since }}.{% endif %}</div>
   </div>
-  {% if _whd.state != 'green' %}<a href="{{ url_for('portal.whatsapp_connect') }}#wa-health" style="font-weight:700;white-space:nowrap">{{ 'Show me what to do' if _whd.state == 'red' else 'What to change' }} →</a>{% endif %}
+  {% if _whd.state != 'green' %}<a href="{{ url_for('portal.whatsapp_connect') }}#wa-health" style="font-weight:700;white-space:nowrap">{{ 'Show me what to do' if _whd.state == 'red' or _whd.setup else 'What to change' }} →</a>{% endif %}
 </div>
 {% endif %}
 

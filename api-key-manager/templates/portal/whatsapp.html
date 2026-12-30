@@ -140,6 +140,14 @@
   .wa-conn-card { border-radius:14px; padding:16px 18px; margin-bottom:12px; transition:.15s; border:1.5px solid var(--line); border-left-width:4px }
   .wa-conn-card:hover { box-shadow:0 4px 14px rgba(3,12,24,.05) }
   .wa-conn-card.is-active { border-left-color:#25D366 }
+  /* What Meta says about the number: green, amber, red (blue while it is switched on). 30 Dec 2026 */
+  .wa-conn-card.h-green  { --c:#067647; --o:#fff; background:#ECFDF3 }
+  .wa-conn-card.h-yellow { --c:#FDB022; --o:#3B1F00; background:#FFF8E6 }
+  .wa-conn-card.h-red    { --c:#B42318; --o:#fff; background:#FEF1F0 }
+  .wa-conn-card.h-blue   { --c:#1746C7; --o:#fff; background:#EFF4FF }
+  .wa-conn-card[class*=" h-"] { border-color:var(--c) }
+  .wa-conn-card .hs { background:var(--c); color:var(--o); border-radius:99px; padding:4px 11px; font-size:13px; font-weight:700 }
+  .wa-conn-card[class*=" h-"] .dot { background:var(--c) }
   .wa-conn-card.is-inactive { border-left-color:#d1d5db; opacity:.7 }
 
   /* ── Webhook step cards (reuses existing .setup-step/.step-num look) ── */
@@ -148,13 +156,14 @@
 {% endblock %}
 
 {% block content %}
+{% set _whn = wa_health_numbers() if wa_health_numbers is defined else {} %}
 {% include "portal/_wa_health_box.html" %}
 <div class="wai-hero">
   <div class="wai-hero-left">
     <div class="wai-hero-icon">💬</div>
     <div>
       <h1>Channels › WhatsApp</h1>
-      <p>Connect your Meta WhatsApp Business account so your AI assistant can reply on WhatsApp.</p>
+      <p>Connect your Meta WhatsApp Business account so your AI Agent can reply on WhatsApp.</p>
     </div>
   </div>
   <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -181,7 +190,8 @@
 
   {% if connections %}
     {% for cn in connections %}
-    <div class="wa-conn-card {{ 'is-active' if cn.active else 'is-inactive' }}">
+    {% set _h = _whn.get(cn.phone_number_id) if cn.active else None %}{% set _h = _h if _h and _h.state != 'unknown' else None %}
+    <div class="wa-conn-card {{ 'is-active' if cn.active else 'is-inactive' }}{{ ' h-' ~ _h.state if _h }}">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div style="flex:1;min-width:0">
           <!-- Status + number -->
@@ -196,6 +206,7 @@
             {% if cn.verified_name %}
               <span style="font-size:12px;color:var(--muted)">· {{ cn.verified_name }}</span>
             {% endif %}
+            {% if _h %}<span class="hs" title="{{ _h.text }}">{{ 'Connected' if _h.kind == 'ok' else _h.label }}</span>{% endif %}
             {% if cn.signup_method == 'embedded' %}
               <span class="pill pill-green" style="font-size:10px">Embedded</span>
             {% else %}
@@ -252,7 +263,7 @@
         </div>
 
         <!-- Actions -->
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           {% if staff_can_open('portal.whatsapp_save_connection') %}<a href="{{ url_for('portal.whatsapp_connect', edit_wa_id=cn.id) }}#manual-connect" class="btn btn-sm">✏️ Edit</a>{% endif %}
           {% if cn.active %}
           <button onclick="document.getElementById('qrModal_{{ cn.id }}').classList.add('open')"
@@ -335,7 +346,7 @@
 
 {% if staff_can_open('portal.whatsapp_save_connection') %}
 <!-- ── Connect Section ───────────────────────────────────────────────────── -->
-<div class="section-hd"><span>➕</span><span class="section-hd-title">Add a Number</span><span class="section-hd-line"></span></div>
+<div class="section-hd" id="waAdd"><span>➕</span><span class="section-hd-title">Add a Number</span><span class="section-hd-line"></span></div>
 {% if embedded_enabled %}
 <!-- ════════════════════════════════════════════════════════════
      EMBEDDED SIGNUP (Tech Provider mode — Meta approved)
@@ -505,7 +516,7 @@
         return;
       }
       if (data.status === 'connected') {
-        setStatus('connecting', 'Connected! Reloading...');
+        setStatus('connecting', data.switching ? 'Connected. Switching your number on...' : 'Connected! Reloading...');
         window.location.reload();
       } else if (data.status === 'select_phone') {
         setStatus('idle');

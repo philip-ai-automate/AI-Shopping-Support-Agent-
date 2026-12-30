@@ -29,6 +29,9 @@ def create_app():
     # WhatsApp account health in the business portal (24 Nov 2026): bar, popup, Dashboard, WhatsApp Connect
     import wa_health as _wa_health
     _wa_health.register_portal(flask_app)
+    # Switching a newly connected WhatsApp number on with Meta (30 Dec 2026)
+    import wa_register as _wa_register
+    flask_app.register_blueprint(_wa_register.wa_register_bp)
     # Excel sheet / Google Sheet needs reconnecting (27 Dec 2026): Dashboard, bar on the other pages
     import sheet_notices as _sheet_notices
     _sheet_notices.register(flask_app, _wa_health.logged_in_tenant)
