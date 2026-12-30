@@ -2979,7 +2979,7 @@ AI_OFF_FREE_PLAN_SLUGS = ("connect", "web_free")
 NEW_WEBSITE_SIGNUP = os.getenv("NEW_WEBSITE_SIGNUP", "0") == "1"
 TRIAL_PLAN_NAMES = {"pro": "Retail Scale · WhatsApp", "web_enterprise": "Retail Scale · Website",
                     "enterprise_dual": "Retail Scale · Website + WhatsApp", "b2b": "B2B Growth",
-                    _plan_set.TRIAL_PLAN_SLUG: "Scale"}
+                    "one_growth": "Growth", "one_scale": "Scale"}
 
 # AI Sales Agent for B2B (2026-10-29): a business that signed up from the B2B
 # sign-up has company_profiles.is_b2b; its 2-week trial runs on the 'b2b'
@@ -3114,8 +3114,8 @@ def _start_wa_ai_trial(tenant_id: int) -> bool:
     trial_slug = _trial_plan_slug(t[0], t[1])
     if _is_b2b_tenant(tenant_id, cur):
         trial_slug = "b2b"
-    # One plan set (6 Dec 2026): every trial is Scale with the Quotes & RFQ
-    # add-on, except Shopify stores, which keep their plans until the Shopify
+    # One plan set (6 Dec 2026): every trial is Growth (Scale until 30 Dec 2026),
+    # except Shopify stores, which keep their plans until the Shopify
     # App Store review is approved.
     cur.execute("""SELECT 1 FROM plans WHERE slug=%s AND is_active
                     AND NOT EXISTS (SELECT 1 FROM shopify_shops s
@@ -38041,7 +38041,7 @@ def _get_tenant_plan(tenant_id: int) -> dict:
         # Words for the trial banners and emails
         row["free_plan_name"]     = "PhiXtra Connect"
         row["trial_plan_name"]    = TRIAL_PLAN_NAMES[_trial_plan_slug(row.get("source_type"), channel)]
-        # One plan set (6 Dec 2026): the trial is Scale with Quotes & RFQ
+        # One plan set (6 Dec 2026): the trial is Growth (Scale until 30 Dec 2026)
         # (not for Shopify stores until their review is approved).
         if row["is_trial"] and row.get("plan_slug") in TRIAL_PLAN_NAMES:
             row["trial_plan_name"] = TRIAL_PLAN_NAMES[row["plan_slug"]]

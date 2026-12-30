@@ -30,11 +30,11 @@ NEW_PLANS = (
     ("one_scale", "Scale", "enterprise_dual", "web_enterprise", 499, 663, 593000, 30, False),
 )
 NEW_PLAN_SLUGS = tuple(p[0] for p in NEW_PLANS)
-TRIAL_PLAN_SLUG = "one_scale"
+TRIAL_PLAN_SLUG = "one_growth"      # Growth since 30 Dec 2026 (was Scale); trials already on Scale finish on Scale
 # The free 14-day trial has its own number of AI Agent replies (28 Dec 2026, user: 500):
 # plans.trial_ai_messages_limit. Empty = the plan's own monthly limit.
 # The same words are in ai-backend/main.py and whatsapp-gateway/wa_plan_reset.py. t = tenants, p = plans.
-TRIAL_PLAN_SLUGS = (TRIAL_PLAN_SLUG, "pro", "web_enterprise", "enterprise_dual", "b2b")
+TRIAL_PLAN_SLUGS = (TRIAL_PLAN_SLUG, "one_scale", "pro", "web_enterprise", "enterprise_dual", "b2b")
 TRIAL_REPLIES_SEED = 500
 ON_TRIAL_SQL = ("(t.trial_ends_at IS NOT NULL AND t.trial_ends_at > CURRENT_DATE"
                 " AND (t.source_type = 'whatsapp' OR t.signup_channel IS NOT NULL))")
@@ -98,6 +98,10 @@ def ensure_tables():
         # 500 AI Agent replies in the free trial (28 Dec 2026); running trials too.
         if _once(cur, "trial_replies_500_20261228"):
             cur.execute("UPDATE plans SET trial_ai_messages_limit=%s WHERE slug IN %s", (TRIAL_REPLIES_SEED, TRIAL_PLAN_SLUGS))
+        # The free trial is Growth (30 Dec 2026): same 500 AI Agent replies.
+        if _once(cur, "trial_growth_20261230"):
+            cur.execute("UPDATE plans SET trial_ai_messages_limit=%s WHERE slug=%s AND trial_ai_messages_limit IS NULL",
+                        (TRIAL_REPLIES_SEED, TRIAL_PLAN_SLUG))
         # Email channel on every plan (7 Dec 2026): its old plan ticks go.
         if _once(cur, "email_channel_every_plan_20261207"):
             cur.execute("DELETE FROM plan_feature_grants WHERE feature_key LIKE %s", ("channels.email_%",))

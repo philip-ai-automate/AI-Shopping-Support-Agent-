@@ -447,7 +447,8 @@
   {% endif %}
 
   <div class="plan-cta">
-    {% if is_current %}
+    {# On the free trial the plan in use can still be bought (30 Dec 2026) #}
+    {% if is_current and not (current.is_wa_ai_trial and plan.my_price and not plan.is_legacy and not shop_bill) %}
     <span class="btn-upgrade btn-current">Current plan</span>
     {% elif plan.is_custom %}
     <a href="https://outlook.office.com/book/TalktoUs1@phixtra.com/?ismsaljsauthenabled" target="_blank" rel="noopener" class="btn-upgrade btn-upgrade-outline">Talk to us</a>
