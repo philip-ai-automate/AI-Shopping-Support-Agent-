@@ -61,10 +61,10 @@ PLACES = {
     "wa_failed": "Meta window closed", "wa_settings": "Settings › WhatsApp",
     "manage": "Change link",
 }
-STATUSES = [("new", "New"), ("called", "Called"), ("no_answer", "No answer"),
+STATUSES = [("new", "New"), ("emailed", "Emailed"), ("called", "Called"), ("no_answer", "No answer"),
             ("done", "Set up done"), ("not_interested", "Not interested"), ("cancelled", "Cancelled by them")]
 STATUS_LABEL = dict(STATUSES)
-OPEN = ("new", "called", "no_answer")
+OPEN = ("new", "emailed", "called", "no_answer")
 
 TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS setup_requests (
