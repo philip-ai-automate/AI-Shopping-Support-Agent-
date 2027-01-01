@@ -528,7 +528,7 @@ def _confirm(tenant_id: int, r: dict, cfg: dict, lang):
 
 
 # ── WooCommerce orders from accepted quotations (2026-11-10, plugin 3.10.0) ──
-# Calls from the shop's PhiXtra plugin, signed with its own key (woo_orders.verify).
+# Calls from the shop's PhiXtra plugin, signed with its private key (woo_orders.verify).
 
 @quote_public_bp.route("/public/woo/hello", methods=["POST"])
 @public_route

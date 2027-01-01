@@ -12,3 +12,4 @@ pypdf
 python-docx
 phonenumbers==9.0.40
 cryptography==48.0.0
+xlrd==2.0.1

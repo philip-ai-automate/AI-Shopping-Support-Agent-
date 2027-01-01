@@ -500,17 +500,19 @@ def _photo_enquiry(tenant_id: int, thread_id: int, msg_row: int, sender: str, pi
     import hashlib
     import photo_intake as _pi
     st = _pi.settings()
-    eid, tokens, handled = None, [], set()
+    import customer_files as CF
+    eid, tokens, handled, refused = None, [], set(), None
     for name, data in pictures:
         sha = hashlib.sha256(data or b"").hexdigest()
-        try:
-            name, data, _conv = _pi.to_jpeg_if_heic(name, data)
-        except ValueError as e:
-            print("⚠️ email photo:", e)
-            continue
-        if _pi.is_signature_logo(tenant_id, sender, data, st):
-            handled.add(sha)
-            continue
+        if not (CF.is_doc(name) or CF.is_refused(name)):
+            try:
+                name, data, _conv = _pi.to_jpeg_if_heic(name, data)
+            except ValueError as e:
+                print("⚠️ email photo:", e)
+                continue
+            if _pi.is_signature_logo(tenant_id, sender, data, st):
+                handled.add(sha)
+                continue
         added = _pi.add_photo(tenant_id, "email", f"{KEY_PREFIX}{thread_id}", name, data, customer_ref=sender,
                               source_ref=f"em:{msg_row}")
         if added.get("ok") and added.get("kept"):
@@ -521,10 +523,15 @@ def _photo_enquiry(tenant_id: int, thread_id: int, msg_row: int, sender: str, pi
         elif added.get("ok"):
             handled.add(sha)        # over the 10-photo limit: counted, not kept
             eid = added["enquiry_id"]
+        elif added.get("refuse"):
+            refused = refused or name
     if not eid:
-        return tokens, None, handled
+        return tokens, (CF.refuse_note(refused) if refused else None), handled
     enq = _pi.close(eid)
-    return tokens, (_pi.ai_note(enq, "email") if enq else None), handled
+    note = _pi.ai_note(enq, "email") if enq else None
+    if note and refused:
+        note += "\n\n" + CF.refuse_note(refused)
+    return tokens, note, handled
 
 
 # ── reading the mailbox ─────────────────────────────────────────────────────
@@ -751,7 +758,8 @@ def _read_inbox(cur, ch, token: str) -> int:
         try:
             import photo_intake as _pi
             if _pi.on_for(ch["tenant_id"]):
-                pics = _pictures(token, base, msg["id"])
+                import customer_files as _cf      # Excel, Word, CSV and PDF files too (31 Dec 2026)
+                pics = _pictures(token, base, msg["id"]) + [f for f in files if _cf.is_doc(f[0]) or _cf.is_refused(f[0])]
                 if pics:
                     photo_tokens, photo_note, handled = _photo_enquiry(ch["tenant_id"], thread["id"], msg_row,
                                                                        sender, pics)
@@ -998,7 +1006,8 @@ def _ai_answer(cur, ch, thread: dict, in_row: int, body: str, subject: str, name
     if photo_note:
         payload["system_addon"] = (payload["system_addon"] or "") + "\n\n" + photo_note
     try:
-        r = requests.post(f"{AI_URL}/chat", json=payload, timeout=120)
+        r = requests.post(f"{AI_URL}/chat", json=payload, timeout=120,
+                          headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
         out = r.json() if r.ok else {}
         if not r.ok:
             print(f"⚠️ email AI reply tenant={tenant_id}: AI Agent answered {r.status_code}; the team answers this email")
@@ -1034,12 +1043,14 @@ def _ai_answer(cur, ch, thread: dict, in_row: int, body: str, subject: str, name
         _ega.alert(tenant_id, ch["id"], thread["id"], "approve", _who)
     elif _handed:
         _ega.alert(tenant_id, ch["id"], thread["id"], "handover", _who)
+    elif out.get("team_chased"):     # they ask again about what the team has: a reminder (31 Dec 2026)
+        _ega.alert(tenant_id, ch["id"], thread["id"], "chased", _who)
     if auto:
         try:
             # Handed over to the team: the reply says a colleague will follow up,
             # and the email stays "Needs your reply".
             send_reply(cur, ch, thread, reply_id, reply, token, by="AI Agent",
-                       keep_waiting=bool(out.get("handoff_triggered")))
+                       keep_waiting=bool(out.get("handoff_triggered") or out.get("team_chased")))
         except Exception as e:
             print(f"⚠️ email AI auto-send tenant={tenant_id}:", e)
             try:

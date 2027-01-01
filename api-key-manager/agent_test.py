@@ -64,14 +64,19 @@ def _photos(tenant_id: int, ch: str, sess: str, files: list, text: str) -> tuple
     import photo_intake as PI
     if not PI.on_for(tenant_id):
         return None, "Your plan doesn't include photo enquiries, so your AI Agent can't read photos."
-    eid, problems, over = None, [], 0
+    import customer_files as CF
+    eid, problems, over, refused = None, [], 0, None
     for name, data in files:
         r = PI.add_photo(tenant_id, "test", sess, name, data, customer_ref="Test", caption=text)
         if r.get("ok"):
             eid = r["enquiry_id"]
             over += 0 if r.get("kept") else 1
+        elif r.get("refuse"):
+            refused = name
         else:
             problems.append(f"{name}: {r.get('problem') or 'this file could not be sent'}")
+    if not eid and refused:                 # your AI Agent answers politely, as it does for a customer
+        return {"note": CF.refuse_note(refused), "cards": [], "text_only": False}, " ".join(problems)
     if not eid:
         return None, " ".join(problems) or "This photo couldn't be sent. Use a JPG, PNG or iPhone photo."
     if ch == "em":                      # an email brings all its photos at once
@@ -102,7 +107,7 @@ def ask(tenant_id: int, ch: str, sid: str, text: str, files: list, subject: str 
         a = (PI.fit_answer(tenant_id, "test", sess, text) if ch == "em"
              else PI.answer(tenant_id, "test", sess, text, _WORDS[ch]))
         d = a if a.get("awaiting") else None
-    msg = text or "(The customer sent photos, with no words.)"
+    msg = text or "(The customer sent photos or a file, with no words.)"
     payload = {"api_key": EC._api_key(tenant_id), "session_id": sess, "message": msg}
     note = (d or {}).get("note") or ""
     if ch == "em":
@@ -117,7 +122,8 @@ def ask(tenant_id: int, ch: str, sid: str, text: str, files: list, subject: str 
         payload.update(photo_cards=d.get("cards") or None, photo_text_only=bool(d.get("text_only")),
                        photo_unmatched=d.get("unmatched") or None, photo_confirmed=d.get("confirmed") or None)
     try:
-        r = requests.post(f"{_AI_URL}/chat", json=payload, timeout=150)
+        r = requests.post(f"{_AI_URL}/chat", json=payload, timeout=150,
+                          headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
         if r.status_code == 401 and "credits" in r.text:       # auth.py: no AI credits left on this account
             return {"ok": False, "error": "Your AI credits are used up, so your AI Agent can't answer customers or this test."}
         out = r.json() if r.ok else {}

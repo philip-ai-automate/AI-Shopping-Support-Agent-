@@ -184,6 +184,8 @@ def normalize(payload: dict) -> Optional[dict]:
             "text": text,
             "media_url": media_url,
             "media_caption": media_caption,
+            "media_filename": ((msg.get("document") or {}).get("filename") or "") if msg_type == "document" else "",
+            "media_mime": ((msg.get("document") or {}).get("mime_type") or "") if msg_type == "document" else "",
             "message_type": msg_type,
             "meta_message_id": msg_id,
             "action_type": action_type,

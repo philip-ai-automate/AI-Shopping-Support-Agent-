@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import os
 import html as _html
 from urllib.parse import unquote
@@ -12,7 +14,7 @@ import psycopg2.extras
 import bcrypt
 import requests
 from openai import OpenAI
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
@@ -131,6 +133,53 @@ def validate_bearer(authorization: Optional[str], x_phixtra_tenant: Optional[str
             continue
 
     raise HTTPException(status_code=401, detail="Invalid or inactive API key")
+
+
+# ── Changing a shop's products (31 Dec 2026, security) ───────────────────────
+# The plugin's API key can be read in the web page. Once a shop has shown it holds its private key
+# (given on Connect to PhiXtra), its products only change with calls signed by that key. A shop whose
+# plugin can't sign yet works as before. The portal's Shopify sync sends PhiXtra's own password.
+
+async def _raw_body(request: Request) -> bytes:
+    return await request.body()
+
+
+def _may_change_products(tenant_id: int, body: bytes, internal: Optional[str], ts: Optional[str], sig: Optional[str]) -> None:
+    want = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
+    if want and internal and hmac.compare_digest(internal.encode(), want.encode()):
+        return
+    rows = []
+    try:
+        conn = _pg()
+        try:
+            cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            cur.execute("SELECT to_regclass('shop_secrets') IS NOT NULL AS there")
+            if cur.fetchone()["there"]:
+                cur.execute("""SELECT s.api_key_id, s.secret, s.confirmed_at FROM shop_secrets s JOIN api_keys k ON k.id = s.api_key_id
+                                WHERE s.tenant_id = %s AND k.is_active""", (tenant_id,))
+                rows = cur.fetchall()
+            if not rows:
+                return
+            if ts and sig and re.fullmatch(r"[0-9]{1,12}", ts) and abs(time.time() - int(ts)) <= 300:
+                import data_crypto
+                for row in rows:
+                    secret = data_crypto.dec(row["secret"]) or ""
+                    good = hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+                    if secret and hmac.compare_digest(good.encode(), sig.strip().lower().encode()):
+                        if not row["confirmed_at"]:
+                            cur.execute("UPDATE shop_secrets SET confirmed_at = NOW() WHERE api_key_id = %s AND confirmed_at IS NULL", (row["api_key_id"],))
+                            conn.commit()
+                        return
+        finally:
+            conn.close()
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[SYNC] private key check tenant_id={tenant_id}: {e}")
+        raise HTTPException(status_code=503, detail="Please try again in a moment")
+    if any(row["confirmed_at"] for row in rows):
+        print(f"[SYNC] refused: products of tenant_id={tenant_id} without the shop's private key")
+        raise HTTPException(status_code=401, detail="private_key_needed")
 
 
 def make_safe_doc_key(original_id: str, doc_type: str, wp_id: int) -> str:
@@ -739,11 +788,38 @@ def _uses_product_list(tenant_id: int) -> bool:
         return False
 
 
+def _back_in_stock(tenant_id: int) -> None:
+    """After a shop's product update: when someone waits for a product that is in stock again, PhiXtra's AI service
+    sends the emails (31 Dec 2026). In the background; never stops the update. Missed once = done at the next update."""
+    def go():
+        try:
+            conn = _pg()
+            try:
+                cur = conn.cursor()
+                cur.execute("""SELECT 1 FROM stock_notifications n JOIN documents d ON d.tenant_id = n.tenant_id AND d.id = 'product-' || n.product_id
+                                WHERE n.tenant_id = %s AND n.status = 'pending' AND d.type = 'product' AND d.in_stock IS TRUE LIMIT 1""", (tenant_id,))
+                due = cur.fetchone()
+            finally:
+                conn.close()
+            if due:
+                r = requests.post(os.getenv("AI_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/") + "/internal/stock-back-in",
+                                  json={"tenant_id": tenant_id}, timeout=600,
+                                  headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
+                r.raise_for_status()
+        except Exception as e:
+            print(f"[SYNC] back in stock tenant_id={tenant_id}: {e}")
+    threading.Thread(target=go, daemon=True).start()
+
+
 @app.post("/sync/batch")
 def sync_batch(
     req: BatchRequest,
     authorization: Optional[str] = Header(default=None),
     x_phixtra_tenant: Optional[str] = Header(default=None),
+    x_phixtra_internal: Optional[str] = Header(default=None),
+    x_phixtra_ts: Optional[str] = Header(default=None),
+    x_phixtra_sig: Optional[str] = Header(default=None),
+    body: bytes = Depends(_raw_body),
 ):
     auth = validate_bearer(authorization, x_phixtra_tenant)
 
@@ -752,6 +828,7 @@ def sync_batch(
         raise HTTPException(status_code=403, detail="tenant_id mismatch")
 
     tenant_id = int(auth.get("tenant_id") or 0)
+    _may_change_products(tenant_id, body, x_phixtra_internal, x_phixtra_ts, x_phixtra_sig)
 
     if req.mode not in ("upsert", "delete"):
         raise HTTPException(status_code=400, detail="mode must be upsert or delete")
@@ -845,6 +922,9 @@ def sync_batch(
         _last_sync_error[tenant_domain] = str(e.detail)[:600]
         raise
 
+    if any(x["type"] == "product" and x["in_stock"] for x in pg_docs):
+        _back_in_stock(tenant_id)
+
     queue_has_more = (req.mode == "upsert" and len(pg_docs) >= SYNC_BATCH_SIZE)
 
     if not queue_has_more:
@@ -865,6 +945,10 @@ def sync_batch(
 def sync_clear(
     authorization: Optional[str] = Header(default=None),
     x_phixtra_tenant: Optional[str] = Header(default=None),
+    x_phixtra_internal: Optional[str] = Header(default=None),
+    x_phixtra_ts: Optional[str] = Header(default=None),
+    x_phixtra_sig: Optional[str] = Header(default=None),
+    body: bytes = Depends(_raw_body),
 ):
     """
     Delete all product/content documents for this tenant (keeps verified_spec rows).
@@ -873,6 +957,7 @@ def sync_clear(
     """
     auth = validate_bearer(authorization, x_phixtra_tenant)
     tenant_id = int(auth.get("tenant_id") or 0)
+    _may_change_products(tenant_id, body, x_phixtra_internal, x_phixtra_ts, x_phixtra_sig)
     tenant_domain = clean_domain(auth.get("domain") or "")
 
     conn = _pg()

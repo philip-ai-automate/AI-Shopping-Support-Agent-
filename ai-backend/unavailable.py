@@ -60,10 +60,67 @@ def find(tenant_id: int, query: str, q_vec=None, k: int = 3) -> list:
 def asked_for(name: str, message: str, listed, products: list):
     """The inactive product the customer means, or None. It must fit their words better than every
     active product: "M12 bolts" is not the 60 mm one when a 50 mm one is on the list."""
-    off = [d for d in products if d.get("type") == TYPE]
+    return _means(name, message, listed, [d for d in products if d.get("type") == TYPE],
+                  [d for d in products if d.get("type") != TYPE])
+
+
+def out_of_stock(tenant_id: int, name: str, message: str, listed, products: list) -> str:
+    """The name to use for an out-of-stock product the customer means ("" = none). As strict as
+    asked_for: a product in stock that fits their words as well wins."""
+    off = [d for d in products if d.get("type") == "product" and d.get("in_stock") is False]
+    off = _stock_counted(tenant_id, off)
+    if not off:
+        return ""
+    ids = {d.get("id") for d in off}
+    on = [d for d in products if d.get("type") == "product" and d.get("id") not in ids]
+    first = _means(name, message, listed, off, on)
+    if not first:
+        return ""
+    # several sizes fit and all are out: the customer's own words, not one size
+    more = _means(name, message, None, [d for d in off if d is not first], on)
+    return str(name if more else first.get("title") or name)[:120]
+
+
+def _stock_counted(tenant_id: int, docs: list) -> list:
+    """Without the Business Central items that have no stock count there: 0 only means "not counted"."""
+    ids = {str(d["id"]).rsplit("-", 1)[-1]: d for d in docs if str(d.get("id") or "").startswith(f"man-{int(tenant_id)}-")}
+    if not ids:
+        return docs
+    try:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("""SELECT id::text FROM products WHERE tenant_id=%s AND id::text = ANY(%s) AND source_ref LIKE 'bc:%%'
+                              AND COALESCE(attributes,'') NOT LIKE '%%"bc_counted": true%%'""", (int(tenant_id), list(ids)))
+            skip = {ids[x[0]].get("id") for x in cur.fetchall()}
+        finally:
+            conn.close()
+    except Exception as e:
+        print("⚠️ unavailable stock count:", e)
+        return []
+    return [d for d in docs if d.get("id") not in skip]
+
+
+def stock_reply(tenant_id: int) -> str:
+    """The business's own reply for an item that is out of stock (Set up your AI Agent). "" = not written yet."""
+    try:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT data->>'stock_reply' FROM ai_business_profile WHERE tenant_id=%s", (int(tenant_id),))
+            x = cur.fetchone()
+        finally:
+            conn.close()
+        return ((x[0] if x else "") or "").strip()[:300]
+    except Exception as e:
+        print("⚠️ unavailable stock reply:", e)
+        return ""
+
+
+def _means(name: str, message: str, listed, off: list, active: list):
     if not off:
         return None
-    on = [tokens(f"{d.get('title')} {d.get('content')}") for d in products if d.get("type") != TYPE]
+    on = [tokens(f"{d.get('title')} {d.get('content')}") for d in active]
 
     def fits(want, d):
         if not want:
@@ -78,7 +135,7 @@ def asked_for(name: str, message: str, listed, products: list):
     for d in first:
         if fits(want, d):
             return d
-    if listed and listed.get("type") == TYPE:           # the size is in their message, not in the short name
+    if listed and any(d is listed for d in off):        # the size is in their message, not in the short name
         have = tokens(f"{listed.get('title')} {listed.get('content')}")
         more = {t for t in tokens(message) if t[0].isdigit() and t in have}
         if more and fits(want | more, listed):
@@ -152,7 +209,7 @@ def price_note(tenant_id: int, message: str, history: list, docs: list) -> str:
         cur.close()
     finally:
         conn.close()
-    return ("\n\n[PRICE BY QUANTITY] The price of some products depends on how many the customer wants (the store data "
+    return ("\n\n[PRICE BY QUANTITY] The price of some products depends on how many the customer wants (the business data "
             "says \"Price by quantity\"). When the customer asks the price of one: if they have said how many, give the "
             "price for that quantity, exactly as worked out below. If they haven't said how many, don't give a price "
             "yet: ask how many they need."

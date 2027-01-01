@@ -132,6 +132,8 @@ def ensure_tables():
         cur.execute("ALTER TABLE photo_enquiries ADD COLUMN IF NOT EXISTS carried_on BOOLEAN NOT NULL DEFAULT FALSE")
         cur.execute("ALTER TABLE photo_enquiries ADD COLUMN IF NOT EXISTS more_words TEXT")
         cur.execute("ALTER TABLE photo_enquiries ADD COLUMN IF NOT EXISTS photos_at_more INTEGER NOT NULL DEFAULT 0")
+        # Excel, Word, CSV and PDF files (31 Dec 2026, customer_files.py): the rows or lines taken out of the file
+        cur.execute("ALTER TABLE enquiry_photos ADD COLUMN IF NOT EXISTS file_text JSONB")
         # Items on hold: your AI Agent's reminders (22 Dec 2026, photo_hold.py)
         for col, typ in (("hold_state", "VARCHAR(10)"), ("hold_step", "SMALLINT NOT NULL DEFAULT 0"),
                          ("hold_since", "TIMESTAMPTZ"), ("hold_next_at", "TIMESTAMPTZ"), ("hold_last_at", "TIMESTAMPTZ")):
@@ -259,6 +261,17 @@ def _open_enquiry(cur, tenant_id, channel, conv_key):
     return cur.fetchone()
 
 
+def _page(tenant_id, conv_key, channel, data: bytes) -> str:
+    """A page of a scanned PDF, kept as a picture for the reading."""
+    import inbox_attach
+    try:
+        info, data, problem = inbox_attach.prepare("page.jpg", data)
+        return inbox_attach.save(int(tenant_id), conv_key, channel, info, data, sent_by="Customer") if info and not problem else ""
+    except Exception as e:
+        print("⚠️ photo_intake page:", e)
+        return ""
+
+
 def add_photo(tenant_id, channel: str, conv_key: str, filename: str, data: bytes,
               customer_ref: str = None, source_ref: str = None, caption: str = None, **_ignored) -> dict:
     """Keep one customer photo and add it to this conversation's open photo
@@ -270,15 +283,25 @@ def add_photo(tenant_id, channel: str, conv_key: str, filename: str, data: bytes
         return {"ok": False, "problem": "unknown channel"}
     st = settings()
     conv_key = (conv_key or "")[:200]
-    try:
-        filename, data, converted = to_jpeg_if_heic(filename or "photo", data or b"")
-    except ValueError as e:
-        return {"ok": False, "problem": str(e)}
-    info, data, problem = inbox_attach.prepare(filename, data)
-    if problem or not info:
-        return {"ok": False, "problem": problem or "not a photo"}
-    if info["kind"] != "image":
-        return {"ok": False, "problem": "not a photo"}
+    import customer_files as CF
+    doc, converted = None, None
+    if CF.is_refused(filename):
+        return {"ok": False, "refuse": True, "problem": "this kind of file can't be read"}
+    if CF.is_doc(filename):                  # Excel, Word, CSV, PDF (31 Dec 2026)
+        info, data, problem = inbox_attach.prepare(filename, data or b"")
+        if problem or not info:
+            return {"ok": False, "refuse": True, "problem": problem or "this file can't be read"}
+        doc = CF.open_file(info["ext"], data)
+    else:
+        try:
+            filename, data, converted = to_jpeg_if_heic(filename or "photo", data or b"")
+        except ValueError as e:
+            return {"ok": False, "problem": str(e)}
+        info, data, problem = inbox_attach.prepare(filename, data)
+        if problem or not info:
+            return {"ok": False, "problem": problem or "not a photo"}
+        if info["kind"] != "image":
+            return {"ok": False, "problem": "not a photo"}
     caption = (caption or "").strip()[:1000]
 
     conn = get_db_connection(); cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
@@ -319,17 +342,20 @@ def add_photo(tenant_id, channel: str, conv_key: str, filename: str, data: bytes
             return {"ok": True, "kept": False, "enquiry_id": enq["id"], "seq": enq["last_seq"],
                     "count": enq["photo_count"], "round_count": in_round, "over_limit": enq["round_over"],
                     "ask": ask, "problem": None}
+        if doc is not None:              # after the limit check: a file that isn't kept leaves no pictures behind
+            doc["pics"] = [_page(tenant_id, conv_key, channel, b) for b in doc.get("pics") or []]
         token = inbox_attach.save(int(tenant_id), conv_key, channel, info, data, sent_by="Customer")
-        w, h = size_of(data)
+        w, h = size_of(data) if doc is None else (None, None)
         cur.execute("""UPDATE photo_enquiries SET photo_count = photo_count + 1, last_seq = last_seq + 1,
                               last_photo_at = NOW(), captions=%s
                         WHERE id=%s RETURNING *""", (caps, enq["id"]))
         enq = cur.fetchone()
         cur.execute("""INSERT INTO enquiry_photos (enquiry_id, tenant_id, file_token, source_ref, original_name,
-                                                   converted_from, width, height, sha256, seq)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                                                   converted_from, width, height, sha256, seq, file_text)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (enq["id"], int(tenant_id), token, (source_ref or "")[:200] or None, info["name"],
-                     converted, w, h, hashlib.sha256(data).hexdigest(), enq["last_seq"]))
+                     converted, w, h, hashlib.sha256(data).hexdigest(), enq["last_seq"],
+                     None if doc is None else json.dumps(doc)))
         ask = False      # the AI Agent decides (decide_photo)
         conn.commit()
         if source_ref:
@@ -470,8 +496,11 @@ def decide_photo(enquiry_id, channel_words: str = None, client=None, always_repl
             import i2q_billing
             return {"action": "go_ahead", "note": i2q_billing.unread_note(enq, channel_words), "cards": [],
                     "text_only": True, "unmatched": [], "confirmed": []}
+        cur.execute("SELECT 1 FROM enquiry_photos WHERE enquiry_id=%s AND file_text IS NOT NULL AND seq > %s LIMIT 1",
+                    (int(enquiry_id), int(enq["replied_seq"] or 0)))
+        has_file = cur.fetchone() is not None       # a file is read straight away: no "have you sent them all?"
         try:
-            action = _read_json(PHOTO_PROMPT.format(
+            action = "go_ahead" if has_file else _read_json(PHOTO_PROMPT.format(
                 channel=channel_words or "chat", count=enq["photo_count"] + int(enq.get("round_over") or 0),
                 caps=json.dumps((enq.get("captions") or "")[-800:] or "(none)"),
                 asked="yes" if enq["asked_done"] else "no",
@@ -759,7 +788,8 @@ def enquiry(enquiry_id, tenant_id=None) -> dict:
         enq = cur.fetchone()
         if not enq:
             return None
-        cur.execute("""SELECT p.id, p.seq, p.file_token, p.original_name, p.converted_from, p.width, p.height, i.ext
+        cur.execute("""SELECT p.id, p.seq, p.file_token, p.original_name, p.converted_from, p.width, p.height, i.ext,
+                              (p.file_text IS NOT NULL) AS is_file
                          FROM enquiry_photos p LEFT JOIN inbox_files i ON i.token = p.file_token
                         WHERE p.enquiry_id=%s ORDER BY p.id""", (enq["id"],))
         enq = dict(enq)
@@ -817,8 +847,10 @@ def extras(enquiry_id) -> dict:
     unmatched = [it.get("what") or "an item" for it in (r.get("items") or []) if it.get("status") == "not_found"]
     confirmed = [it["product"]["id"] for it in (r.get("items") or [])
                  if it.get("status") == "confirmed" and (it.get("product") or {}).get("id")]
+    # a logo, a design or a refused file, with nothing to quote in it: their words are answered as any message
+    only_files = bool(r.get("items")) and all(it.get("status") == "not_product" and it.get("file_kind") for it in r["items"])
     # text only when the business is B2B, or nothing was read / matched (no stray product cards)
-    return {"cards": cards, "text_only": bool(r.get("text_only") or not cards), "unmatched": unmatched[:10],
+    return {"cards": cards, "text_only": bool(r.get("text_only") or not cards) and not only_files, "unmatched": unmatched[:10],
             "confirmed": confirmed}
 
 
@@ -832,7 +864,10 @@ def ai_note(enq: dict, channel_words: str = None) -> str:
     st = settings()
     n = int(enq.get("photo_count") or 0)
     caps = (enq.get("captions") or "").strip()
-    parts = [f"[System note: The customer has sent {n} photo{'' if n == 1 else 's'}"
+    files = sum(1 for p in enq.get("photos") or [] if p.get("is_file"))
+    pics = max(0, n - files)
+    parts = ["[System note: The customer has sent " + " and ".join(
+                 f"{k} {w}{'' if k == 1 else 's'}" for k, w in ((pics, "photo"), (files, "file")) if k or (w == "photo" and not files))
              + (f" on {channel_words}" if channel_words else "")
              + (" and confirmed that's all." if enq.get("asked_done") and not enq.get("carried_on") else ".")]
     if enq.get("carried_on"):
@@ -853,7 +888,9 @@ def ai_note(enq: dict, channel_words: str = None) -> str:
     if r and r.get("note"):
         parts.append(r["note"])
     else:   # the photos couldn't be read just now
-        parts.append("You couldn't look at the photos just now. Ask ONE short question: what the item is "
+        parts.append("You couldn't open the file just now. Say so, and ask them to type the products and quantities they "
+                     "need. Never guess what is in it." if files else
+                     "You couldn't look at the photos just now. Ask ONE short question: what the item is "
                      "(its name, size, or the label or part number). Never guess which product it is.")
     if int(enq.get("over_limit") or 0) > 0:
         parts.append(f"They sent more than {st['max_photos']} photos; only {st['max_photos']} were kept. "
@@ -1100,6 +1137,8 @@ def settle(enquiry_id, res: dict = None) -> dict:
     finally:
         cur.close(); conn.close()
     if qr.get("id"):
+        import customer_files
+        customer_files.attach(enq["tenant_id"], qr["id"], [enq["conv_key"]])     # the files go with the request (31 Dec 2026)
         import i2q_billing
         i2q_billing.count(enq["id"])     # the quotation is drafted: one enquiry counts (14 Dec 2026)
     if manual and not enq.get("manual_alerted"):
@@ -1335,7 +1374,7 @@ def request_photos(tenant_id, request_id) -> list:
         sets = cur.fetchall()
         out = []
         for e in sets:
-            cur.execute("SELECT file_token FROM enquiry_photos WHERE enquiry_id=%s ORDER BY id", (e["id"],))
+            cur.execute("SELECT file_token, (file_text IS NOT NULL) AS is_file FROM enquiry_photos WHERE enquiry_id=%s ORDER BY id", (e["id"],))
             items, lists = {}, set()
             for it in (e["fit"] or {}).get("items") or []:
                 for p in it.get("photos") or []:
@@ -1343,6 +1382,8 @@ def request_photos(tenant_id, request_id) -> list:
                     if it.get("list"):
                         lists.add(int(p))
             for i, r in enumerate(cur.fetchall(), 1):
+                if r["is_file"]:
+                    continue            # shown with the request's files
                 out.append({"token": r["file_token"], "num": i, "items": items.get(i, []), "enquiry_id": e["id"],
                             "list": i in lists})
         return out[:20]
@@ -1400,17 +1441,19 @@ def inbox_card(tenant_id, key: str, photo_url, quote_url) -> dict:
         e = cur.fetchone()
         if not e:
             return {}
-        cur.execute("SELECT file_token FROM enquiry_photos WHERE enquiry_id=%s ORDER BY id LIMIT 10", (e["id"],))
+        cur.execute("SELECT file_token FROM enquiry_photos WHERE enquiry_id=%s AND file_text IS NULL ORDER BY id LIMIT 10", (e["id"],))
         toks = [r["file_token"] for r in cur.fetchall()]
     finally:
         cur.close(); conn.close()
     reading = {}
     for it in (e["reading"] or {}).get("items") or []:
-        reading[tuple(it.get("photos") or [])] = it
+        if it.get("status") != "not_product":                 # as in photo_fit.start: the same items, in the same order
+            reading.setdefault(tuple(it.get("photos") or []), []).append(it)
     items = []
     for it in (e["fit"] or {}).get("items") or []:
         p = it.get("product") or {}
-        rd = reading.get(tuple(it.get("photos") or []), {})
+        rds = reading.get(tuple(it.get("photos") or [])) or []
+        rd = rds.pop(0) if rds else {}
         items.append({"n": it["n"], "what": it.get("what") or "an item", "photos": it.get("photos") or [],
                       "state": _STATE_WORDS.get(it["state"], it["state"]), "product": p.get("name") or "",
                       "based_on": it.get("based_on") or "", "qty": it.get("qty"),

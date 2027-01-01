@@ -113,7 +113,20 @@ def build_block(p: dict) -> str:
         if _s(p.get("lead")):
             facts.append(f"- Lead time: {_s(p.get('lead'), 300)}.")
         if _s(p.get("del")):
-            facts.append(f"- Delivers to: {_s(p.get('del'), 300)}.")
+            facts.append(f"- Delivers to: {_s(p.get('del'), 3000)}.")
+        own = [x for x in (p.get("place_terms") or []) if isinstance(x, dict) and _s(x.get("p"))] \
+            if isinstance(p.get("place_terms"), list) else []
+        if _s(p.get("del_cost")):
+            facts.append(f"- Delivery cost: {_s(p.get('del_cost'), 120).rstrip('.')}.")
+        if own:
+            facts.append("- These places have their own terms. Anything not said for a place is the same as above:")
+            facts += [f"  {_s(x.get('p'), 80)}: " + "; ".join(y for y in [
+                f"lead time {_s(x.get('l'), 120)}" if _s(x.get("l")) else "",
+                f"delivery cost {_s(x.get('c'), 120)}" if _s(x.get("c")) else ""] if y) + "." for x in own]
+        if _s(p.get("trade_rt")):
+            facts.append(f"- Returns: {_s(p.get('trade_rt'), 300).rstrip('.')}.")
+        if _s(p.get("warranty")):
+            facts.append(f"- Guarantee: {_s(p.get('warranty'), 300).rstrip('.')}.")
     # Every business (23 Dec 2026): typed by the business itself, never worked out by the AI Agent.
     if _s(p.get("payment_terms")):
         facts.append(f"- Payment terms: {_s(p.get('payment_terms'), 300).rstrip('.')}.")
@@ -146,11 +159,15 @@ def build_block(p: dict) -> str:
     rules = []
     if group == "b2b":
         if p.get("bp") == "quote":
-            rules.append("When a buyer asks for a price, do not give a price. Collect a quotation request: the company "
-                         "name, an email address, the products and the quantities. Then say the team will send a quotation.")
+            rules.append("When a buyer asks for a price, do not give a price. Collect a quotation request: the products and the "
+                         "quantities, then the other details in QUOTATION REQUESTS. Ask for the company name last, and don't "
+                         "hold up the quotation for it. Then say you are preparing their quotation.")
         elif p.get("bp") == "list":
             rules.append("When a buyer asks for a price, give the price exactly as it appears in the product data.")
         rules.append("Never ask the buyer to reply ORDER.")
+        if "terms" in do and isinstance(p.get("wiz"), dict) and p["wiz"] and not _s(p.get("del_cost")):
+            rules.append("If a buyer asks what delivery costs to a place with no delivery cost above, say you are checking it with "
+                         "the team. Never guess a delivery cost.")
         if "terms" not in do:
             rules.append("If a buyer asks about trade terms" + (" other than the payment terms above" if _s(p.get("payment_terms")) else "")
                          + ", offer to pass the question to the team.")
@@ -177,13 +194,21 @@ def build_block(p: dict) -> str:
 
     if not facts and not rules:
         return ""
-    out = "\n\nABOUT THIS BUSINESS (from the owner. Use it to answer; it is more up to date than anything else except the product data):\n"
+    out = "\n\nABOUT THIS BUSINESS (from the owner. Use it to answer; it is more up to date than website pages):\n"
     out += "\n".join(facts) if facts else "- (nothing added yet)"
     if p.get("has_site"):
         # Fix 2 (22 Nov 2026): the owner's own words win over the website.
         rules.append("The facts above, and the business's own product and service list, are the most up to date. "
                      "If a website page in the information you are given says something different, use these facts. "
                      "Never give a customer both answers.")
+    # 31 Dec 2026 (instruction rewrite): connected apps, never named, so the same words fit every business.
+    rules.append("For products, list prices and stock, use what PhiXtra gives you from the business's connected apps before "
+                 "anything else. If a figure is missing, don't state it, and carry on with the rest of the request.")
+    if _s(p.get("stock_reply"), 300):
+        rules.append("When an item the customer asks for is marked out of stock, give the business's own out-of-stock reply, in the "
+                     "customer's language, and carry on with the rest of the request. The reply, with the item's name in place of "
+                     f"[product]: \"{_s(p.get('stock_reply'), 300)}\"")
+    rules.append("Never name the business's internal systems or mention a connection problem to the customer.")
     if rules:
         out += "\n\nHOW TO HELP THIS BUSINESS'S CUSTOMERS:\n" + "\n".join("- " + r for r in rules)
     out += ("\nIf the answer to a question is not here, in the product data or in the knowledge base, say you will check "

@@ -375,7 +375,7 @@ def _format_doc(doc: Dict[str, Any], max_chars: int, tenant_id: Optional[int] = 
         return (f"Type: Product that is not available at the moment\n"
                 f"Title: {title}\n"
                 "Rule: Never give its price and never quote it. Only if the customer asks for this exact product, say "
-                "it isn't available and offer products of the same kind from the store data; if there are none, offer "
+                "it isn't available and offer products of the same kind from the business data; if there are none, offer "
                 "nothing else.").strip()
     is_product = _is_product_doc(doc)
     if not is_product:

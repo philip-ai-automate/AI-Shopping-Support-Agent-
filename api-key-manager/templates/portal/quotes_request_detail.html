@@ -175,16 +175,17 @@
           <td>{{ qr.money(v.total, v.currency) if v.total is not none else '–' }}</td><td><a class="x-btn" href="{{ url_for('portal.quotes_quotation_pdf', qid=v.id) }}" target="_blank" rel="noopener" data-tip="Opens the document.">Open PDF</a></td></tr>{% endfor %}
         {% if not quotations %}<tr><td><b>{{ r.quote_number or 'Quotation' }}</b></td><td>Sent another way</td><td>{{ qr.money(r.quote_value, r.quote_currency) if r.quote_value else '–' }}</td><td><a class="x-btn" href="{{ url_for('portal.quotes_request_pdf', request_id=r.id) }}" target="_blank" rel="noopener" data-tip="Opens the document.">Open PDF</a></td></tr>{% endif %}</tbody></table></div></section>{% endif %}
     {% endif %}
-    {% if stage in ('collect', 'answered', 'approve') and (talk.rows or r.photos) %}
+    {% if stage in ('collect', 'answered', 'approve') and (talk.rows or r.photos or r.files) %}
       {% call x.sec('The chat', 'The buyer’s conversation with your AI Agent.', ch) %}{{ b.photos(r) }}{{ b.chat(talk.rows) }}{{ b.files(r) }}{% if talk.inbox %}<div class="x-row"><a class="x-btn" href="{{ talk.inbox }}" data-tip="Opens it in the Inbox, where you can write yourself.">Open the chat</a></div>{% endif %}{% endcall %}
     {% endif %}
+    {% if stage in ('sent', 'won', 'lost') and r.files %}{% call x.sec('Files from the buyer', 'Logos, designs and lists the buyer sent with this request.') %}{{ b.files(r) }}{% endcall %}{% endif %}
     {% if stage != 'answer' %}{{ history() }}{% endif %}
     </div>
 
     {# ── the right column ── #}
     <div class="x-col" style="flex:1 1 {{ '340px' if stage == 'answer' else '300px' }}">
     {% if stage == 'answer' %}
-      {% call x.sec('What the buyer sees', 'The conversation, and the message your answer sends.', ch) %}{{ b.photos(r) }}{% if talk.rows %}{{ b.chat(talk.rows) }}{% endif %}<h3>After your answer</h3>
+      {% call x.sec('What the buyer sees', 'The conversation, and the message your answer sends.', ch) %}{{ b.photos(r) }}{% if talk.rows %}{{ b.chat(talk.rows) }}{% endif %}{{ b.files(r) }}<h3>After your answer</h3>
         {% if can_reach %}<div class="x-chat"><div class="x-out" id="npOut" aria-live="polite"></div></div>{% else %}<p class="x-warn">{{ asks[0].reach or 'This request was added by your team, so there is no chat to write in. Please tell the buyer yourself.' }}</p>{% endif %}{% endcall %}
     {% endif %}
     {{ b.who(r, ch, received, r.assigned_to|who(r.assigned_key) if r.assigned_to else '', country_name.get(r.buyer_country, r.buyer_country) if r.buyer_country else '', (url_for('portal.opportunity_detail', lead_id=lead.id) if lead.is_opportunity else url_for('portal.lead_detail', lead_id=lead.id)) if lead else '') }}

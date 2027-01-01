@@ -102,6 +102,8 @@ def create_app():
     flask_app.register_blueprint(reports_bp)
     from about_business_routes import about_bp     # AI Agent › About your business (2026-11-22)
     flask_app.register_blueprint(about_bp)
+    from setup_wizard import wizard_bp             # the 9-step setup for new phixtra.com sign-ups (2027-01-01)
+    flask_app.register_blueprint(wizard_bp)
     from agent_test_routes import agent_test_bp    # AI Agent > Test your AI Agent (2026-12-28)
     flask_app.register_blueprint(agent_test_bp)
     from rfq_routes import rfq_bp                  # Autonomous RFQ Agent (2026-12-17)

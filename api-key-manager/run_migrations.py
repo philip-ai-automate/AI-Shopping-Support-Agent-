@@ -42,7 +42,7 @@ def _steps():
             about_business.ensure_tables, about_business.update_default_wording, plan_set.ensure_tables,
             report_plan.ensure_tables, report_ready.ensure_tables, report_ready.ensure_phone_indexes,
             messenger_settings.ensure_tables, merchant_pipeline.migrate_flow_stages,
-            photo_enquiries.ensure_tables, photo_intake.ensure_tables, rfq_agent.ensure_tables, one_instruction.migrate, agent_test.ensure_tables, reply_count.ensure_key_types]
+            photo_enquiries.ensure_tables, photo_intake.ensure_tables, __import__("quote_requests").ensure_tables, rfq_agent.ensure_tables, one_instruction.migrate, agent_test.ensure_tables, reply_count.ensure_key_types]
 
 
 def _run_once():

@@ -170,6 +170,9 @@ def _ask(prompt: str) -> dict:
     return json.loads(resp.choices[0].message.content or "{}")
 
 
+import quote_extras            # noqa: E402
+
+
 def _prompt(biz: dict, req: dict, d: dict, cand: dict, desc: dict, lang: str, total_text: str) -> str:
     lines = []
     for i, ln in enumerate(d["lines"]):
@@ -181,6 +184,7 @@ def _prompt(biz: dict, req: dict, d: dict, cand: dict, desc: dict, lang: str, to
 BUYER'S WORDS (their request, any language):
 \"\"\"{(req.get('buyer_words') or '')[:3000]}\"\"\"
 Notes from the team: \"\"\"{(req.get('notes') or '')[:800]}\"\"\"
+What else the buyer asked for or said: {json.dumps(quote_extras.said(req), ensure_ascii=False)}
 
 QUOTATION LINES: {json.dumps(lines, ensure_ascii=False)}
 PRODUCT DETAILS PhiXtra knows: {json.dumps(list(desc.values()), ensure_ascii=False)[:4000]}
@@ -193,7 +197,7 @@ Return JSON:
  "cover": {{"subject": "email subject in the buyer's language ({lang})", "body": "short covering message in the buyer's language ({lang})"}}}}
 
 Rules:
-- questions: only real questions the buyer asked about this order (fit, size, delivery, payment, stock…). Answer ONLY from the facts above. Never invent delivery dates, lead times, stock, prices or terms: leave "answer" empty instead. Max 5.
+- questions: only real questions the buyer asked about this order (fit, size, delivery, payment, stock…), and each document, certificate, sample or payment term they asked for that the facts above don't settle, so the salesperson answers it. Never agree to an earlier price they say they had. Answer ONLY from the facts above. Never invent delivery dates, lead times, stock, prices or terms: leave "answer" empty instead. Max 5.
 - suggest: only for lines not on the list, only ids given for that line. Suggest a product ONLY if it is the same kind of item and could really replace what the buyer asked for (a paper straw for a bamboo straw: yes; a cup for a straw: NO). When nothing is the same kind of item, return "ids": []. Never invent products.
 - cover: never mention lines with "on_list": false (they may not be on the final quotation). Greet the buyer by first name if known ({(req.get('buyer_name') or '').split(' ')[0]}), say the quotation is attached, mention briefly what it covers and anything changed (e.g. a substitute product, part delivery). Do NOT state any prices, amounts or totals (they can still change before sending). Do NOT promise any delivery date or timing of your own. You may repeat what the buyer asked for, as theirs: needed by "{req.get('needed_by') or ''}", delivered to "{req.get('deliver_to') or ''}" (e.g. "for delivery to Leeds by 12 January, as you asked"); leave out whichever is empty. Do NOT mention questions you could not answer (the salesperson answers those). Do NOT add a link or sign-off name; end with a polite closing line only. Max 90 words.
 """

@@ -21,7 +21,7 @@ _GRAPH_BASE = "https://graph.facebook.com/v19.0"
 _MAX_BYTES = 6 * 1024 * 1024
 
 
-async def resolve_and_download_media(media_id: str, access_token: str) -> bytes | None:
+async def resolve_and_download_media(media_id: str, access_token: str, max_bytes: int = _MAX_BYTES) -> bytes | None:
     """Returns raw image bytes, or None on any failure (never raises)."""
     if not media_id or not access_token:
         return None
@@ -42,7 +42,7 @@ async def resolve_and_download_media(media_id: str, access_token: str) -> bytes 
                 return None
 
             file_size = meta.get("file_size")
-            if isinstance(file_size, int) and file_size > _MAX_BYTES:
+            if isinstance(file_size, int) and file_size > max_bytes:
                 print(f"⚠️ [MEDIA] media_id={media_id} too large ({file_size} bytes) — skipping")
                 return None
 
@@ -52,7 +52,7 @@ async def resolve_and_download_media(media_id: str, access_token: str) -> bytes 
                 return None
 
             content = download.content
-            if len(content) > _MAX_BYTES:
+            if len(content) > max_bytes:
                 print(f"⚠️ [MEDIA] downloaded content too large media_id={media_id} ({len(content)} bytes) — discarding")
                 return None
 

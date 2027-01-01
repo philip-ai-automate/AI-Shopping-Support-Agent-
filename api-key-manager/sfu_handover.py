@@ -36,15 +36,17 @@ def _db():
 
 
 def active_rules(cur, tenant_id: int) -> list:
-    """The business's own Handoff Rules that are on, in their order."""
+    """The always-on rules (31 Dec 2026), then the business's own Handoff Rules that are on, in their order."""
+    import handover_standard as HS
     try:
         cur.execute("""SELECT trigger_text FROM handoff_rules WHERE tenant_id=%s AND is_active = TRUE
                         ORDER BY sort_order, id""", (tenant_id,))
-        return [r["trigger_text"].strip() for r in cur.fetchall() if (r["trigger_text"] or "").strip()]
+        return HS.rules() + [r["trigger_text"].strip() for r in cur.fetchall()
+                             if (r["trigger_text"] or "").strip() and not HS.is_standard(r["trigger_text"])]
     except Exception as e:
         cur.connection.rollback()
         print("⚠️ follow-up hand-over rules:", e)
-        return []
+        return HS.rules()
 
 
 def _sessions(cur, tenant_id: int, lead_id: int) -> list:

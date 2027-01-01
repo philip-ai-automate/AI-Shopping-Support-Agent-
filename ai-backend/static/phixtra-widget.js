@@ -190,6 +190,7 @@
       ".pb{width:36px!important;background:transparent!important;color:#111E2D!important;padding:0}",
       ".pb svg{width:22px;height:22px}",
       ".tray{display:flex;gap:8px;align-items:center;padding:4px 10px 4px;border-top:1px solid #D9E1EE;background:#fff}",
+      ".tray[hidden]{display:none}",
       ".tray .strip{display:flex;gap:8px;flex:1;min-width:0;overflow-x:auto;padding:8px 8px 2px 0}",
       ".tray .ti{position:relative;flex:0 0 auto;width:52px;height:52px;border-radius:8px;background:#F4F6FA;display:flex;align-items:center;justify-content:center;font-size:11px;color:#5b6472}",
       ".tray .ti img{width:52px;height:52px;object-fit:cover;border-radius:8px;display:block}",
@@ -253,18 +254,21 @@
     // Photos (Image to Quotation phase 2, 13 Dec 2026): shown only when photo
     // enquiries are on for the business; up to cfg.photos_max in one message.
     var PMAX = (!TEAM && cfg.photos_max > 0) ? cfg.photos_max : 0, picked = [], tray = null, fi = null;
+    var FTYPES = cfg.files_accept || "";     // Excel, Word, CSV, PDF: only what the business takes (31 Dec 2026)
+    function isPic(f) { return /^image\//.test(f.type || "") || /\.hei[cf]$/i.test(f.name || ""); }
     if (PMAX) {
       var pb = el("button", "pb"); pb.type = "button";
-      pb.setAttribute("aria-label", "Send photos"); pb.title = "Send photos of what you need (up to " + PMAX + ")";
+      pb.setAttribute("aria-label", FTYPES ? "Send photos or files" : "Send photos"); pb.title = (FTYPES ? "Send photos or files of what you need (up to " : "Send photos of what you need (up to ") + PMAX + ")";
       pb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
-      fi = el("input"); fi.type = "file"; fi.accept = "image/*,.heic,.heif"; fi.multiple = true; fi.hidden = true;
+      if (FTYPES) { pb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>'; }
+      fi = el("input"); fi.type = "file"; fi.accept = "image/*,.heic,.heif" + (FTYPES ? "," + FTYPES : ""); fi.multiple = true; fi.hidden = true;
       tray = el("div", "tray"); tray.hidden = true;
       pb.addEventListener("click", function () { fi.click(); });
       fi.addEventListener("change", function () {
         var list = Array.prototype.slice.call(fi.files || []), over = false;
         list.forEach(function (f) { if (picked.length < PMAX) { picked.push(f); } else { over = true; } });
         fi.value = "";
-        if (over) { addMsg("You can send up to " + PMAX + " photos at a time. Please send the main ones.", "sys"); }
+        if (over) { addMsg("You can send up to " + PMAX + (FTYPES ? " photos or files" : " photos") + " at a time. Please send the main ones.", "sys"); }
         drawTray(); input.focus();
       });
       bar.appendChild(pb); bar.appendChild(fi);
@@ -277,8 +281,8 @@
         var ti = el("div", "ti"), im = el("img"); im.alt = "";
         try { im.src = URL.createObjectURL(f); } catch (e) { /* no preview */ }
         im.onload = function () { try { URL.revokeObjectURL(im.src); } catch (e) { /* ignore */ } };
-        im.onerror = function () { im.remove(); ti.insertBefore(document.createTextNode("Photo"), ti.firstChild); };
-        var rm = el("button", "rm"); rm.type = "button"; rm.textContent = "\u00d7"; rm.setAttribute("aria-label", "Remove this photo");
+        im.onerror = function () { im.remove(); ti.insertBefore(document.createTextNode(isPic(f) ? "Photo" : (f.name || "").split(".").pop().slice(0, 5).toUpperCase()), ti.firstChild); if (!isPic(f)) { ti.title = f.name; } };
+        var rm = el("button", "rm"); rm.type = "button"; rm.textContent = "\u00d7"; rm.setAttribute("aria-label", isPic(f) ? "Remove this photo" : "Remove " + f.name); rm.title = rm.getAttribute("aria-label");
         rm.addEventListener("click", function () { picked.splice(i, 1); drawTray(); });
         ti.appendChild(im); ti.appendChild(rm); strip.appendChild(ti);
       });
@@ -557,7 +561,7 @@
     async function sendPhotos(t) {
       var files = picked.slice(); picked = []; drawTray();
       var m = el("div", "m me ph");
-      files.forEach(function (f) { var im = el("img"); im.alt = "Photo"; try { im.src = URL.createObjectURL(f); } catch (e) { /* none */ } im.onerror = function () { im.remove(); }; m.appendChild(im); });
+      files.forEach(function (f) { if (!isPic(f)) { var fn = el("span"); fn.style.fontWeight = "600"; fn.style.overflowWrap = "anywhere"; fn.textContent = f.name; m.appendChild(fn); return; } var im = el("img"); im.alt = "Photo"; try { im.src = URL.createObjectURL(f); } catch (e) { /* none */ } im.onerror = function () { im.remove(); }; m.appendChild(im); });
       if (t) { var sp = el("span"); sp.textContent = t; m.appendChild(sp); }
       msgs.appendChild(m); msgs.scrollTop = msgs.scrollHeight;
       send.disabled = true;
@@ -575,7 +579,7 @@
         setPhotoCheck(true); photoWatch();
       } catch (e) {
         typing.remove();
-        addMsg((e && e.message && e.message !== "error") ? e.message : "Sorry, your photos didn't send. Please try again in a moment.", "sys");
+        addMsg((e && e.message && e.message !== "error") ? e.message : "Sorry, that didn't send. Please try again in a moment.", "sys");
       }
       send.disabled = false; input.focus();
     }

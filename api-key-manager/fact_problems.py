@@ -133,6 +133,7 @@ def _field_for(tenant_id: int, topic: str):
     p = (_q("SELECT data FROM ai_business_profile WHERE tenant_id=%s", (tenant_id,)) or [{}])[0].get("data")
     p = p if isinstance(p, dict) else {}
     b2b = any(r["b"] for r in _q("SELECT COALESCE(is_b2b, FALSE) AS b FROM company_profiles WHERE tenant_id=%s", (tenant_id,)))
+    b2b = b2b or isinstance(p.get("wiz"), dict)        # set up with the 9 steps: trade questions (1 Jan 2027)
     do = p.get("do") or []
     field = TOPICS[topic][3][1 if b2b else 0]
     if not field or (p.get(field) or "").strip() or (field == "moq" and p.get("moq_none")):

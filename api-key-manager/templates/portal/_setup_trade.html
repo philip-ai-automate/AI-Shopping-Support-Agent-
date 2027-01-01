@@ -1,0 +1,124 @@
+{# Trade terms of businesses set up with the 9 steps (1 Jan 2027, mock-up VzFLJo7t5wqiyZYLDtFCPw): several delivery places,
+   each with its own lead time and delivery cost when needed. Saved with the page (about_business.from_form). #}
+{% import "portal/_setup_art.html" as art %}
+{% if wiz and not wiz.terms_on %}<div class="ab-note" id="tOff">You switched off “Explain trade terms” in step 2, so your AI Agent passes these questions to your team. You can continue, or <button type="button" class="ab-link" data-wz-go="2">change it in step 2</button>.</div>{% endif %}
+<div class="tc" id="tCards"{% if wiz and not wiz.terms_on %} hidden{% endif %}>
+  <div class="pc">{{ art.pic('pal') }}<div data-f="moq"><b>Minimum order <span class="rq">*</span></b>
+    <input class="ab-in" id="f-moq" name="moq" maxlength="200" value="{{ p.moq }}" aria-label="Minimum order" placeholder="{{ 'No minimum' if p.moq_none else 'Type your own answer' }}" title="The smallest order you take, for every place">
+    <input type="checkbox" name="moq_none" value="1" hidden{% if p.moq_none %} checked{% endif %}>
+    <div class="ch"><button type="button" data-none>No minimum</button><button type="button" data-set="moq">{{ cur_sign }}100 before VAT</button><button type="button" data-set="moq">{{ cur_sign }}250 before VAT</button></div>{{ err('moq', 'Add your minimum order, or press No minimum.') }}</div></div>
+  <div class="pc">{{ art.pic('van') }}<div data-f="lead"><b>Lead time <span class="rq">*</span></b>
+    <input class="ab-in" id="f-lead" name="lead" maxlength="300" value="{{ p.lead }}" aria-label="Lead time" placeholder="Type your own answer" title="How long orders usually take">
+    <div class="ch"><button type="button" data-set="lead">Next working day</button><button type="button" data-set="lead">2 working days</button><button type="button" data-set="lead">1 week</button></div>{{ err('lead', 'Add how long orders take.') }}</div></div>
+  <div class="pc">{{ art.pic('pin') }}<div data-f="del"><b>Where you deliver <span class="rq">*</span></b>
+    <small>Choose every country or area you deliver to.</small>
+    <div class="tg" id="dTags"></div><div class="ch" id="dSug"></div>
+    <div class="cb"><input class="ab-in" id="dNew" maxlength="80" role="combobox" aria-expanded="false" aria-controls="dList" aria-autocomplete="list" autocomplete="off" aria-label="Search countries" placeholder="Search or choose countries" title="Type a country, or open the list and tick as many as you need"><button type="button" id="dOpen" aria-label="Open the country list" title="Open the country list">▾</button></div>
+    <div id="dBox" hidden><div id="dList" role="listbox" aria-multiselectable="true" aria-label="Countries"></div><div class="cf"><span id="dCount"></span><button type="button" class="ab-btn sm" id="dDone" title="Close the list">Done</button></div></div>
+    <input type="hidden" id="f-del" name="del" value="{{ p.del }}">{{ err('del', 'Choose at least one place you deliver to.') }}</div></div>
+  <div class="pc one"><div><b>Delivery cost <small class="op">optional</small></b>
+    <input class="ab-in" id="dCost" name="del_cost" maxlength="120" value="{{ p.del_cost }}" aria-label="Your usual delivery cost" placeholder="Type your own answer" title="Your usual delivery cost, for every place without its own. Left empty, your AI Agent passes the question to your team.">
+    <div class="ch"><button type="button" data-set="del_cost">Free delivery</button><button type="button" data-set="del_cost">{{ cur_sign }}6, free over {{ cur_sign }}150</button><button type="button" data-set="del_cost">Quoted for each order</button></div>
+    <div id="pWrap" hidden><button type="button" class="pq" id="pTog" aria-expanded="false" aria-controls="pBox" title="Give some places their own lead time or delivery cost"><span><b>Do some places take longer or cost more?</b><small id="pSum"></small></span><u>Set for each place</u></button>
+      <div id="pBox" hidden><div class="pr h"><span>Place</span><span>Lead time</span><span>Delivery cost</span></div><div id="pRows"></div><p>Leave a box empty to use your usual answer, shown in grey.</p></div></div>
+    <input type="hidden" name="place_terms" id="pTerms" value="{{ p.place_terms|tojson|forceescape }}"></div></div>
+  <div class="ex"><b>Buyers often ask these too (optional)<small>Until you fill one in, your AI Agent passes that question to your team.</small></b>
+    <label>Returns<input class="ab-in" name="trade_rt" id="f-trade_rt" maxlength="300" value="{{ p.trade_rt }}" placeholder="Unused items within 30 days" title="Your AI Agent gives this when a customer asks"></label>
+    <label>Guarantee<input class="ab-in" name="warranty" id="f-warranty" maxlength="300" value="{{ p.warranty }}" placeholder="12 months on every product" title="Your AI Agent gives this when a customer asks"></label>
+    {% if 'terms' in (p.do or []) %}<label>Payment terms<input class="ab-in" id="f-pay" name="payment_terms" maxlength="300" value="{{ payment_terms }}" placeholder="30 days from invoice for account customers" title="Your AI Agent gives these when asked. Your quotations print them too."><span class="ab-hint">You set these; your AI Agent never changes them. Your quotations print them too.</span></label>{% endif %}</div>
+</div>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)},F=function(n){return document.querySelector('#abForm [name="'+n+'"]')},V=function(n){return (F(n).value||'').trim()};
+  var all=function(q,r){return [].slice.call((r||document).querySelectorAll(q))},box=$('tCards'),EDIT={{ can_edit|tojson }};
+  function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+  // ISO codes of every country; names come from the browser, so they are always real names.
+  var ISO='AF AX AL DZ AS AD AO AI AG AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BA BW BR BN BG BF BI KH CM CA CV KY CF TD CL CN CO KM CG CD CK CR CI HR CU CW CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FK FO FJ FI FR GF PF GA GM GE DE GH GI GR GL GD GP GU GT GG GN GW GY HT HN HK HU IS IN ID IR IQ IE IM IL IT JM JP JE JO KZ KE KI KP KR XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MQ MR MU YT MX FM MD MC MN ME MS MA MZ MM NA NR NP NL NC NZ NI NE NG NU MK MP NO OM PK PW PS PA PG PY PE PH PL PT PR QA RE RO RU RW WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SH KN LC MF PM VC SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TC TV UG UA AE GB US UY UZ VU VE VN VG VI WF YE ZM ZW'.split(' ');
+  var dn=null;try{dn=new Intl.DisplayNames(['en-GB'],{type:'region'})}catch(e){}
+  var CT=ISO.map(function(c){return dn?dn.of(c).replace(/,/g,''):c}).sort(function(a,b){return a.localeCompare(b)});
+  var UK=['UK mainland','Scottish Highlands and Islands','Northern Ireland'],QUICK=UK.concat(['Europe','Worldwide']);
+  var AL={'United Kingdom':'uk gb great britain england scotland wales','United States':'us usa america','United Arab Emirates':'uae dubai','Netherlands':'holland','Czechia':'czech republic','Ireland':'eire'};
+  var hi=-1,pKey=null,PT={};
+  try{JSON.parse($('pTerms').value||'[]').forEach(function(x){PT[x.p]={l:x.l||'',c:x.c||''}})}catch(e){}
+  function fire(el){el.dispatchEvent(new Event('input',{bubbles:true}))}
+  function get(){return V('del').split(',').map(function(x){return x.trim()}).filter(Boolean)}
+  function put(a){F('del').value=a.join(', ');fire(F('del'))}
+  function add(t){
+    t=t.replace(/,/g,' ').replace(/\s+/g,' ').trim();if(!t)return;var a=get();
+    if(a.some(function(x){return x.toLowerCase()===t.toLowerCase()}))return;
+    if(t==='United Kingdom')a=a.filter(function(x){return UK.indexOf(x)<0});
+    if(UK.indexOf(t)>=0)a=a.filter(function(x){return x!=='United Kingdom'});
+    put(t==='Worldwide'?[t]:a.filter(function(x){return x!=='Worldwide'}).concat(t));
+  }
+  function nm(x){return x.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
+  function alias(x){return (AL[x]||'').split(' ').filter(Boolean)}
+  function find(){
+    var k=nm($('dNew').value.trim());if(!k)return CT;
+    var ex=CT.filter(function(x){return alias(x).indexOf(k)>=0}),st=CT.filter(function(x){return nm(x).indexOf(k)===0&&ex.indexOf(x)<0}),
+        al=CT.filter(function(x){return ex.indexOf(x)<0&&st.indexOf(x)<0&&alias(x).some(function(w){return w.indexOf(k)===0})}),
+        inn=CT.filter(function(x){return nm(x).indexOf(k)>0&&ex.indexOf(x)<0&&st.indexOf(x)<0&&al.indexOf(x)<0});
+    return ex.concat(st,al,inn);
+  }
+  function list(){
+    if($('dBox').hidden)return;
+    var a=get(),f=find(),t=$('dNew').value.trim(),L=$('dList'),sc=L.scrollTop;
+    var known=f.some(function(x){return nm(x)===nm(t)||alias(x).indexOf(nm(t))>=0});
+    L.innerHTML=f.map(function(x,i){var y=a.indexOf(x)>=0;return '<div role="option" id="do'+i+'" class="'+(i===hi?'hi':'')+'" aria-selected="'+y+'" data-pick="'+esc(x)+'"><i>'+(y?'✓':'')+'</i>'+esc(x)+'</div>'}).join('')
+      +(t&&!known?'<div role="option" id="do'+f.length+'" class="own'+(hi===f.length?' hi':'')+'" aria-selected="false" data-pick="'+esc(t)+'"><i>+</i>Add “'+esc(t)+'” as an area</div>':'');
+    L.scrollTop=sc;var h=L.querySelector('.hi');
+    if(h){h.scrollIntoView({block:'nearest'});$('dNew').setAttribute('aria-activedescendant',h.id)}else $('dNew').removeAttribute('aria-activedescendant');
+    $('dCount').textContent=a.length+' chosen';
+  }
+  function open(o){
+    $('dBox').hidden=!o;$('dNew').setAttribute('aria-expanded',String(o));hi=-1;list();
+    if(o)setTimeout(function(){var g=$('wzBar'),lim=g?g.getBoundingClientRect().top:innerHeight,d=$('dBox').getBoundingClientRect().bottom+12-lim;if(d>0)scrollBy(0,d)},30);
+  }
+  function pick(t){var a=get(),i=a.indexOf(t);if(i>=0){a.splice(i,1);put(a)}else add(t);$('dNew').value='';hi=-1;list()}
+  function own(p){var x=PT[p]||{};return !!((x.l||'').trim()||(x.c||'').trim())}
+  function rows(){
+    var a=get(),k=a.join('|');$('pWrap').hidden=a.length<2;
+    if(k!==pKey){pKey=k;
+      $('pRows').innerHTML=a.map(function(p,i){var x=PT[p]||{};return '<div class="pr"><b>'+esc(p)+'</b>'+[['l','Lead time'],['c','Delivery cost']].map(function(c){return '<label><em>'+c[1]+'</em><input class="ab-in" maxlength="120" data-pi="'+i+'" data-pk="'+c[0]+'" value="'+esc(x[c[0]]||'')+'" aria-label="'+c[1]+' for '+esc(p)+'" title="'+c[1]+' for '+esc(p)+'. Empty = your usual answer."'+(EDIT?'':' disabled')+'></label>'}).join('')+'</div>'}).join('');
+      if(a.length>1&&a.some(own)&&$('pBox').hidden)toggle(true)}
+    all('#pRows input').forEach(function(x){var l=x.dataset.pk==='l';x.placeholder=l?(V('lead')||'Your usual lead time'):(V('del_cost')||'Your team answers');x.classList.toggle('own',!!x.value.trim())});
+    var n=a.filter(own).length;
+    $('pSum').textContent=n?n+(n===1?' place has its own terms.':' places have their own terms.'):'Now every place has the same lead time and delivery cost.';
+    $('pTerms').value=JSON.stringify(a.filter(own).map(function(p){return{p:p,l:(PT[p].l||'').trim(),c:(PT[p].c||'').trim()}}));
+  }
+  function toggle(o){$('pBox').hidden=!o;$('pTog').setAttribute('aria-expanded',String(o));$('pTog').querySelector('u').textContent=o?'Hide':'Set for each place'}
+  function paint(){
+    var a=get();rows();
+    $('dTags').innerHTML=a.map(function(x,i){return '<span>'+esc(x)+(EDIT?'<button type="button" data-drm="'+i+'" aria-label="Remove '+esc(x)+'" title="Remove">×</button>':'')+'</span>'}).join('');
+    $('dSug').innerHTML=EDIT?QUICK.filter(function(x){return a.indexOf(x)<0}).map(function(x){return '<button type="button" data-dad="'+esc(x)+'" title="Add '+esc(x)+'">+ '+esc(x)+'</button>'}).join(''):'';
+    if(F('moq').value.trim())F('moq_none').checked=false;
+    F('moq').placeholder=F('moq_none').checked?'No minimum':'Type your own answer';
+  }
+  window.tradeTerms={places:get,own:function(p){return PT[p]},last:function(){var a=get().filter(own);return a[a.length-1]||''}};
+  box.addEventListener('input',function(e){
+    var x=e.target;if(x.dataset.pk){var p=get()[+x.dataset.pi];(PT[p]=PT[p]||{})[x.dataset.pk]=x.value}
+    if(x.id==='dNew'){hi=-1;if($('dBox').hidden)open(true);$('dList').scrollTop=0;list();return}
+    paint();
+  });
+  document.addEventListener('click',function(e){
+    if(!EDIT)return;var c=function(s){return e.target.closest(s)},b;
+    if(b=c('#tCards [data-set]')){var f=F(b.dataset.set);f.value=b.textContent;f.classList.remove('ab-drafted');fire(f)}
+    if(c('#tCards [data-none]')){F('moq').value='';F('moq_none').checked=true;F('moq_none').dispatchEvent(new Event('change',{bubbles:true}));F('moq').disabled=false;fire(F('moq'));F('moq_none').checked=true;paint()}
+    if(c('#pTog'))toggle($('pBox').hidden);
+    if(b=c('[data-dad]')){add(b.dataset.dad);return}
+    if(b=c('[data-drm]')){var a=get(),gone=a.splice(+b.dataset.drm,1)[0];delete PT[gone];put(a);list();return}
+    if(b=c('[data-pick]')){pick(b.dataset.pick);$('dNew').focus();return}
+    if(c('#dOpen')){open($('dBox').hidden);$('dNew').focus();return}
+    if(c('#dDone')){open(false);return}
+    if(c('#dNew')){if($('dBox').hidden)open(true);return}
+    if(!c('#dBox')&&!$('dBox').hidden)open(false);
+  });
+  $('dNew').addEventListener('keydown',function(e){
+    var n=$('dList').children.length;
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if($('dBox').hidden)open(true);n=$('dList').children.length;hi=Math.max(0,Math.min(n-1,hi+(e.key==='ArrowDown'?1:-1)));list()}
+    else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();var o=$('dList').children[hi<0?0:hi];if(!$('dBox').hidden&&o&&(hi>=0||$('dNew').value.trim()))pick(o.dataset.pick)}
+    else if(e.key==='Escape'&&!$('dBox').hidden){e.stopPropagation();open(false)}
+  });
+  if(!EDIT){$('dNew').closest('.cb').hidden=true;all('#tCards .ch').forEach(function(x){x.hidden=true})}
+  paint();
+})();
+</script>

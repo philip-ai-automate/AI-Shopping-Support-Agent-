@@ -22,6 +22,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import socket
 import time
 from datetime import datetime, timezone
@@ -30,6 +31,7 @@ from urllib.parse import urlparse
 import psycopg2.extras
 import requests
 
+import data_crypto
 from db import get_db_connection
 import quote_requests as qr
 
@@ -71,6 +73,17 @@ def ensure_tables():
         # its plugin has the phixtra/v1/chat-coupon route.
         cur.execute("ALTER TABLE woo_shops ADD COLUMN IF NOT EXISTS currency VARCHAR(10)")
         cur.execute("ALTER TABLE woo_shops ADD COLUMN IF NOT EXISTS coupons BOOLEAN NOT NULL DEFAULT FALSE")
+        # The shop's private key (31 Dec 2026): the plugin's API key can be read in the web page, so orders,
+        # discount codes and the shop's address are signed with this one, which never reaches a browser.
+        cur.execute("""CREATE TABLE IF NOT EXISTS shop_secrets (
+                           api_key_id INTEGER PRIMARY KEY,
+                           tenant_id  INTEGER NOT NULL,
+                           secret     TEXT NOT NULL,
+                           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+        # When a call signed with it first arrived: from then on the shop's products need it too (phixtra-data-sync).
+        cur.execute("ALTER TABLE shop_secrets ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ")
+        # TRUE once the shop's address came signed with the private key; an address from before isn't used.
+        cur.execute("ALTER TABLE woo_shops ADD COLUMN IF NOT EXISTS private BOOLEAN NOT NULL DEFAULT FALSE")
         conn.commit()
         _ready = True
     except Exception as e:
@@ -82,9 +95,27 @@ def ensure_tables():
 
 # ── signatures ──────────────────────────────────────────────────────────────
 
-def sign(key: str, body: bytes, ts: str = None) -> dict:
+def new_secret(tenant_id: int, api_key_id: int) -> str:
+    """A new private key for this shop, given to the plugin once, server to server (/connect/exchange). Kept encrypted."""
+    ensure_tables()
+    s = "phxs_" + secrets.token_urlsafe(32)
+    conn, cur = _db()
+    try:
+        cur.execute("""INSERT INTO shop_secrets (api_key_id, tenant_id, secret) VALUES (%s,%s,%s)
+                       ON CONFLICT (api_key_id) DO UPDATE SET secret=EXCLUDED.secret, tenant_id=EXCLUDED.tenant_id, created_at=NOW(), confirmed_at=NULL""",
+                    (int(api_key_id), int(tenant_id), data_crypto.enc(s)))
+        conn.commit()
+    finally:
+        cur.close(); conn.close()
+    return s
+
+
+def sign(key: str, secret: str, body: bytes, ts: str = None) -> dict:
+    """key says which shop it is, the private key signs."""
+    if not secret:
+        raise ValueError("no private key")
     ts = ts or str(int(time.time()))
-    sig = hmac.new(key.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+    sig = hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
     return {"X-Phixtra-Key": hashlib.sha256(key.encode()).hexdigest(), "X-Phixtra-Ts": ts, "X-Phixtra-Sig": sig}
 
 
@@ -97,19 +128,29 @@ def verify(headers, body: bytes):
         return None
     if abs(time.time() - int(ts)) > MAX_AGE:
         return None
+    ensure_tables()
     conn, cur = _db()
     try:
-        cur.execute("""SELECT ak.id, ak.tenant_id, ak.api_key_plain FROM api_keys ak JOIN tenants t ON t.id = ak.tenant_id
+        cur.execute("""SELECT ak.id, ak.tenant_id, s.secret, s.confirmed_at FROM api_keys ak JOIN tenants t ON t.id = ak.tenant_id
+                         JOIN shop_secrets s ON s.api_key_id = ak.id
                         WHERE ak.api_key_lookup=%s AND ak.is_active AND t.status IN ('active', 'pending') LIMIT 1""",
                     (lookup,))
         row = cur.fetchone()
     finally:
         cur.close(); conn.close()
-    if not row or not row["api_key_plain"]:
+    secret = data_crypto.dec(row["secret"]) if row else ""
+    if not secret:
         return None
-    want = hmac.new(row["api_key_plain"].encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+    want = hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(want, sig):
         return None
+    if not row["confirmed_at"]:
+        conn, cur = _db()
+        try:
+            cur.execute("UPDATE shop_secrets SET confirmed_at=NOW() WHERE api_key_id=%s AND confirmed_at IS NULL", (row["id"],))
+            conn.commit()
+        finally:
+            cur.close(); conn.close()
     return {"id": row["id"], "tenant_id": row["tenant_id"]}
 
 
@@ -149,11 +190,11 @@ def hello(key_row: dict, data: dict) -> tuple:
         return False, "That shop address can't be used."
     conn, cur = _db()
     try:
-        cur.execute("""INSERT INTO woo_shops (tenant_id, api_key_id, route, site, plugin, woocommerce, currency, coupons, last_seen)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,NOW())
+        cur.execute("""INSERT INTO woo_shops (tenant_id, api_key_id, route, site, plugin, woocommerce, currency, coupons, private, last_seen)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,TRUE,NOW())
                        ON CONFLICT (tenant_id) DO UPDATE SET api_key_id=EXCLUDED.api_key_id, route=EXCLUDED.route,
                              site=EXCLUDED.site, plugin=EXCLUDED.plugin, woocommerce=EXCLUDED.woocommerce,
-                             currency=EXCLUDED.currency, coupons=EXCLUDED.coupons, last_seen=NOW()""",
+                             currency=EXCLUDED.currency, coupons=EXCLUDED.coupons, private=TRUE, last_seen=NOW()""",
                     (key_row["tenant_id"], key_row["id"], route, str(data.get("site") or "")[:300],
                      str(data.get("plugin") or "")[:20], str(data.get("woocommerce") or "")[:20],
                      re.sub(r"[^A-Z]", "", str(data.get("currency") or "").upper())[:10] or None,
@@ -168,9 +209,13 @@ def shop_for(tenant_id: int):
     ensure_tables()
     conn, cur = _db()
     try:
-        cur.execute("""SELECT s.*, ak.api_key_plain FROM woo_shops s JOIN api_keys ak ON ak.id = s.api_key_id
+        cur.execute("""SELECT s.*, ak.api_key_plain, x.secret FROM woo_shops s JOIN api_keys ak ON ak.id = s.api_key_id
+                         LEFT JOIN shop_secrets x ON x.api_key_id = s.api_key_id
                         WHERE s.tenant_id=%s AND ak.is_active""", (int(tenant_id),))
-        return cur.fetchone()
+        row = cur.fetchone()
+        if row:                        # "" until the plugin was connected with its private key
+            row["secret"] = (data_crypto.dec(row["secret"]) or "") if row["private"] else ""
+        return row
     finally:
         cur.close(); conn.close()
 
@@ -259,7 +304,7 @@ def for_request(tenant_id: int, request_id: int) -> dict:
     if not has_shop(tenant_id):
         return {"state": "none"}
     shop = shop_for(tenant_id)
-    if not shop or _version(shop.get("plugin")) < MIN_PLUGIN:
+    if not shop or _version(shop.get("plugin")) < MIN_PLUGIN or not shop["secret"]:
         return {"state": "update", "qid": q["id"]}
     return {"state": "ready", "qid": q["id"]}
 
@@ -308,7 +353,8 @@ def create(tenant_id: int, request_id: int, actor: dict, po: str = "") -> tuple:
     if st["state"] == "made":
         return True, f"WooCommerce order #{st['order']['number']} already exists for this quotation."
     if st["state"] == "update":
-        return False, "Update the PhiXtra plugin in your WordPress (version 3.10 or newer) to create WooCommerce orders from quotations."
+        return False, ("Update the PhiXtra plugin in your WordPress (version 3.10 or newer), then press Connect to PhiXtra in it once, "
+                       "to create WooCommerce orders from quotations.")
     if st["state"] != "ready":
         return False, "This quotation can't be turned into a WooCommerce order."
     shop = shop_for(tenant_id)
@@ -326,16 +372,17 @@ def create(tenant_id: int, request_id: int, actor: dict, po: str = "") -> tuple:
     if not payload["lines"]:
         return False, "The quotation has no priced lines to put in an order."
     body = json.dumps(payload, separators=(",", ":")).encode()
-    headers = {"Content-Type": "application/json", **sign(shop["api_key_plain"], body)}
+    headers = {"Content-Type": "application/json", **sign(shop["api_key_plain"], shop["secret"], body)}
     try:
         r = requests.post(shop["route"], data=body, headers=headers, timeout=25, allow_redirects=False)
         res = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     except (requests.RequestException, ValueError):
         return False, "Your shop didn't answer. Nothing was created. Try again in a minute."
     if r.status_code == 404:
-        return False, "Update the PhiXtra plugin in your WordPress (version 3.10 or newer) to create WooCommerce orders from quotations."
+        return False, ("Update the PhiXtra plugin in your WordPress (version 3.10 or newer), then press Connect to PhiXtra in it once, "
+                       "to create WooCommerce orders from quotations.")
     if r.status_code in (401, 403):
-        return False, "Your shop refused the request. Check that the PhiXtra plugin uses this business's key."
+        return False, "Your shop refused the request. Press Connect to PhiXtra in the plugin once, then try again."
     if not res.get("ok"):
         return False, (res.get("error") or "Your shop couldn't make the order.") + " Nothing was created in PhiXtra."
     order = {"order_id": res.get("order_id"), "number": str(res.get("number") or res.get("order_id")),

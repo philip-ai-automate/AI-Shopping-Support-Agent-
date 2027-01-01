@@ -5695,6 +5695,14 @@ def _plan_form_to_dict(form) -> dict:
     return data
 
 
+def _plan_photo_problem(data: dict) -> str:
+    """Every plan with AI Agent replies has photo enquiries (31 Dec 2026). "" = fine."""
+    if data["ai_messages_limit"] == 0 or (data.get("feat_visual_match") and data["i2q_allowance"] > 0):
+        return ""
+    return ("This plan has AI Agent replies, so it must have photo enquiries too: tick Image to Quotation and enter "
+            "1 or more Image to Quotation enquiries a month.")
+
+
 def _granted_feature_keys(form) -> list:
     """New-style (non-legacy) catalog keys checked on the submitted form —
     what gets written into plan_feature_grants for this plan."""
@@ -5771,8 +5779,9 @@ def admin_plans_new():
 
     if request.method == "POST":
         data = _plan_form_to_dict(request.form)
-        if not data["slug"] or not data["name"]:
-            flash("Plan name and slug are required.", "danger")
+        _photo = _plan_photo_problem(data)
+        if not data["slug"] or not data["name"] or _photo:
+            flash(_photo if data["slug"] and data["name"] else "Plan name and slug are required.", "danger")
             cur.close(); conn.close()
             return _plan_form_render( plan=data,
                                     parent_candidates=parent_candidates,
@@ -5835,8 +5844,9 @@ def admin_plans_edit(plan_id: int):
 
     if request.method == "POST":
         data = _plan_form_to_dict(request.form)
-        if not data["slug"] or not data["name"]:
-            flash("Plan name and slug are required.", "danger")
+        _photo = _plan_photo_problem(data)
+        if not data["slug"] or not data["name"] or _photo:
+            flash(_photo if data["slug"] and data["name"] else "Plan name and slug are required.", "danger")
             cur.close(); conn.close()
             return _plan_form_render( plan=dict(data, id=plan_id),
                                     parent_candidates=parent_candidates,

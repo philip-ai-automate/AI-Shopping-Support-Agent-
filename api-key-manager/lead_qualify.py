@@ -629,6 +629,13 @@ Reply with JSON only:
                                  // keeping their EXACT figures (e.g. "£29 a case for 150 cases instead of 100")
  "deliver_to": string|null,      // the delivery place they gave (city, country or address) for this order
  "needed_by": "YYYY-MM-DD"|null, // the date they need it by, only if it can be worked out
+ "quote_extras": {{"delivery_term": string|null, "currency": string|null, "documents": string|null, "certificates": string|null,
+                  "sample": string|null, "payment_terms": string|null, "earlier_price": string|null}},
+   // ONLY what the BUYER said about the quotation they want, short, keeping their exact figures and codes; null = not said.
+   // delivery_term = e.g. "FOB Lagos", "CIF", "they collect"; currency = the currency they want the quotation in;
+   // documents = papers they need with it (e.g. "commercial invoice, packing list"); certificates = e.g. "ISO 9001, CE";
+   // sample = a sample they want first; payment_terms = terms they asked for (e.g. "30 days"); earlier_price = a price they
+   // say they had before, with the product. Never what the AGENT said, and never a guess.
  "company_answer": "yes" | "no" | null,
    // ONLY when the business asked them whether they are with a named company ("Are you with X? We already work
    // with Y there.") and they answered it in their LATEST messages: yes = they are with that company; no = they
@@ -719,6 +726,8 @@ TEXT:
         out[k] = v.strip()[:300] if isinstance(v, str) and v.strip() else None
     if out.get("needed_by") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", out["needed_by"]):
         out["needed_by"] = None
+    import quote_extras
+    out["quote_extras"] = quote_extras.clean(out.get("quote_extras"))
     qa = out.get("quote_answer")
     out["quote_answer"] = qa if qa in ("accept", "change", "decline", "question") and known and known.get("quotation_sent") else None
     # A changed quantity (25 Dec 2026): only with the buyer's own words, found in the text.
@@ -1876,6 +1885,12 @@ def _add_quote_context(tenant_id, lead_id, known: dict):
 
 def _quote_hook(tenant_id, channel, r, done, source_key, buyer_words):
     _quote_hook_inner(tenant_id, channel, r, done, source_key, buyer_words)
+    if (done.get("quote_request") or {}).get("id"):      # a logo, a design or a list they sent goes with it (31 Dec 2026)
+        import customer_files
+        customer_files.attach(tenant_id, done["quote_request"]["id"], customer_files.convs_of(tenant_id, source_key, done.get("lead_id")))
+    if done.get("lead_id") and not done.get("error") and r.get("quote_extras"):
+        import quote_extras
+        quote_extras.save(tenant_id, done["lead_id"], (done.get("quote_request") or {}).get("id"), r["quote_extras"])
     try:
         if done.get("lead_id") and not done.get("error") and r.get("company_answer"):
             import sfu_company
@@ -2060,8 +2075,9 @@ def qualify_chat(tenant_id: int, session_id: str, last_id: int, lead_id: int = N
         print("⚠️ lead_qualify chat contact:", e)
     _quote_hook(tenant_id, channel, r, done, key,
                 "\n".join(l[7:] for l in lines if l.startswith("BUYER: ")))
-    _mark(tenant_id, key, "no_contact" if done.get("no_contact") else (r.get("intent") or "enquiry"),
-          done.get("lead_id"), last_id)
+    import quote_no_contact as QNC
+    _mark(tenant_id, key, (QNC.WAITING if QNC.wanted(tenant_id, r) else "no_contact") if done.get("no_contact")
+          else (r.get("intent") or "enquiry"), done.get("lead_id"), last_id)
     print(f"   [AI-QUALIFY] chat tenant={tenant_id} session={session_id} → {done}")
     return done
 
@@ -2150,6 +2166,8 @@ def _loop():
                             except Exception as e:
                                 print(f"⚠️ lead_qualify chat {c['session_id']}:", e)
                                 _mark(c["tenant_id"], "chat:" + c["session_id"], "error", c.get("lead_id"), c["last_id"])
+                        import quote_no_contact
+                        quote_no_contact.show(tenants)
                         _same_customer_chores(tenants)
                 finally:
                     lc.execute("SELECT pg_advisory_unlock(80301030)")

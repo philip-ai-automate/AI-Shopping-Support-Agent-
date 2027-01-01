@@ -281,7 +281,7 @@ async def handle(tenant_id: int, page_id: str, psid: str, text: str, is_file: bo
     msg = text
     if photo_note:
         msg = (text or "").strip() if (text or "").strip() and not text.startswith("[") else \
-            "(The customer sent photos on Messenger, with no words.)"
+            "(The customer sent photos or a file on Messenger, with no words.)"
     elif is_file:
         kind = (text or "[file]").strip("[]") or "file"
         msg = f"(The customer sent {'an' if kind[:1] in 'aeiou' else 'a'} {kind} on Messenger, with no words.)"
@@ -299,7 +299,8 @@ async def handle(tenant_id: int, page_id: str, psid: str, text: str, is_file: bo
         payload["override_system_prompt"] = prompt
     try:
         async with httpx.AsyncClient(timeout=60) as client:
-            r = await client.post(f"{_AI_BACKEND_URL}/chat", json=payload)
+            r = await client.post(f"{_AI_BACKEND_URL}/chat", json=payload,
+                                  headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
             r.raise_for_status()
             out = r.json()
     except Exception as e:
@@ -334,4 +335,6 @@ async def handle(tenant_id: int, page_id: str, psid: str, text: str, is_file: bo
         hand_over(tenant_id, chat_key, "ai")
         await _alert(tenant_id, chat_key, text, "handoff")
         return "handoff"
+    if out.get("team_chased"):       # they ask again about what the team has: a reminder, no new hand-over (31 Dec 2026)
+        await _alert(tenant_id, chat_key, text, "handoff")
     return "ai_replied"

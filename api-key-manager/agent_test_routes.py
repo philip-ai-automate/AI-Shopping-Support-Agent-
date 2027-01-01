@@ -51,7 +51,8 @@ def page():
     import quote_design as qd
     name = qd.profile(tenant_id)["name"] or "Your business"
     return render_template("portal/agent_test.html", customer=customer, biz=name, initials=qd._initials(name), off=_off(tenant_id),
-                           photos=photo_intake.on_for(tenant_id), max_photos=photo_intake.settings()["max_photos"])
+                           photos=photo_intake.on_for(tenant_id), max_photos=photo_intake.settings()["max_photos"],
+                           file_types=__import__("customer_files").picker(tenant_id))
 
 
 @agent_test_bp.route("/ai-agent/test/send", methods=["POST"])
@@ -67,7 +68,7 @@ def send():
     for f in request.files.getlist("files")[:12]:
         data = f.read(MAX_FILE + 1)
         if len(data) > MAX_FILE:
-            return jsonify({"ok": False, "error": f"{f.filename} is too big. Photos can be up to 15 MB."})
+            return jsonify({"ok": False, "error": f"{f.filename} is too big. Photos and files can be up to 15 MB."})
         if data:
             files.append((f.filename or "photo.jpg", data))
     text = (request.form.get("message") or "").strip()

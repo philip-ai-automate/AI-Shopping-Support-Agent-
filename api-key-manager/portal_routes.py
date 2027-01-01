@@ -4473,9 +4473,9 @@ def wp_connect_exchange():
                 (_hl.sha256(code.encode()).hexdigest(), site_host, str(_WP_CODE_MINUTES)))
     row = cur.fetchone()
     conn.commit()
-    key = None
+    key = k = None
     if row:
-        cur.execute("""SELECT api_key_plain FROM api_keys WHERE tenant_id=%s AND is_active
+        cur.execute("""SELECT id, api_key_plain FROM api_keys WHERE tenant_id=%s AND is_active
                          AND COALESCE(api_key_plain, '') <> '' ORDER BY created_at LIMIT 1""", (row["tenant_id"],))
         k = cur.fetchone()
         key = k["api_key_plain"] if k else None
@@ -4492,7 +4492,13 @@ def wp_connect_exchange():
         conn.commit(); cur.close(); conn.close()
     except Exception as e:
         print("⚠️ wp_connect_exchange chatbox_seen_at:", e)
-    return jsonify({"ok": True, "api_key": key})
+    out = {"ok": True, "api_key": key}
+    try:   # the shop's private key (31 Dec 2026): only here, server to server; an older plugin ignores it
+        import woo_orders as _wo_s
+        out["shop_secret"] = _wo_s.new_secret(int(row["tenant_id"]), int(k["id"]))
+    except Exception as e:
+        print("⚠️ wp_connect_exchange private key:", e)
+    return jsonify(out)
 
 
 @portal_bp.route("/connect/whatsapp-status")
@@ -7478,6 +7484,8 @@ def _setup_checklist(tenant_id: int):
             prod = _product_sources(tenant_id, cur)
             about = _about_setup_status(cur, tenant_id)
             cur.close(); conn.close()
+            if about and about.get("steps"):        # the 9-step setup (1 Jan 2027): AI Agent first, then channels
+                return _channels_setup_checklist(tenant_id, t, wa_on, about, prod, True)
             return _wa_setup_checklist(t, wa_on, prod, about)
         if not t or t["signup_channel"] not in ("website", "both"):
             cur.close(); conn.close()
@@ -7681,6 +7689,12 @@ def _channels_setup_checklist(tenant_id, t, wa_on, about, prod, b2b):
                             "Your AI Agent answers customers on your website chat, email, WhatsApp and Messenger. "
                             "Connect one to start; add the others any time."),
                       action="Connect your channels", url=url_for("portal.whatsapp_connect" if web_on else "portal.settings_chatbox")))
+    if about is not None and about.get("steps"):
+        steps[-1]["url"] = url_for("portal.channels_page")
+        if about.get("wizard"):
+            left = about["left"]
+            steps[0].update(text="PhiXtra guides you through 9 short steps. " + ("1 step left." if left == 1 else f"{left} steps left."),
+                            action="Set up your AI Agent" if about["at"] == 1 else f"Continue at step {about['at']}")
     _howto = {"channel": "set-overview", "about": "set-overview"}
     for i, st in enumerate(steps, 1):
         st["n"] = i
@@ -13968,6 +13982,49 @@ def _website_connect_attempts(tenant_id: int, limit: int = 5) -> list:
         return []
 
 
+def _connect_website(tenant_id: int, raw: str, actor: dict) -> dict:
+    """Checks a website address and keeps it as the business's website. Only after the business said yes.
+    (Taken out of store_info_website_connect on 1 Jan 2027, so the 9-step setup uses the same code.)"""
+    # The checker handles every problem itself (bad address, no DNS,
+    # private address…) so the real reason is always shown.
+    result = _check_website_connection(raw)
+    site_url = result.get("final_url") or result.get("url") or raw
+    if result.get("ok"):
+        from website_reader import normalise_start
+        site_url = normalise_start(site_url)
+    conn = get_db_connection(); cur = conn.cursor()
+    cur.execute("""INSERT INTO website_connect_attempts
+                   (tenant_id, url, ok, reason, detail, http_status, created_by, created_label)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                (tenant_id, site_url, bool(result.get("ok")), result.get("reason") or None,
+                 result.get("detail") or None, result.get("http_status"),
+                 actor["audit_username"], actor["display_name"]))
+    if result.get("ok"):
+        cur.execute("""INSERT INTO website_sources (tenant_id, url, frequency, status, site_title, pages_found,
+                                                    created_by, created_label)
+                       VALUES (%s, %s, 'manual', 'connected', %s, %s, %s, %s)
+                       ON CONFLICT (tenant_id) DO NOTHING""",
+                    (tenant_id, site_url, result.get("title") or None, result.get("pages_found"),
+                     actor["audit_username"], actor["display_name"]))
+        # One plan set (6 Dec 2026): businesses from the new sign-up give no
+        # website at sign-up. The first website they connect becomes their
+        # website address, so the chat box works there.
+        from urllib.parse import urlparse as _up
+        _host = (_up(site_url if "://" in site_url else "https://" + site_url).hostname or "").lower().strip(".")
+        _host = _host[4:] if _host.startswith("www.") else _host
+        if _host:
+            cur.execute("""UPDATE tenants SET domain=%s
+                            WHERE id=%s AND COALESCE(domain,'')=''
+                              AND NOT EXISTS (SELECT 1 FROM tenants o WHERE lower(o.domain)=%s AND o.id<>%s)""",
+                        (_host, tenant_id, _host, tenant_id))
+    conn.commit(); cur.close(); conn.close()
+    insert_audit_log(admin_username=actor["audit_username"],
+                     action="website_connected" if result.get("ok") else "website_connect_failed",
+                     tenant_id=tenant_id, details={"url": site_url, "reason": result.get("reason"),
+                                                   "detail": result.get("detail"), "permission_given": True})
+    return result
+
+
 @portal_bp.route("/store-info/website/connect", methods=["GET", "POST"])
 @team_feature("store.info_create")
 def store_info_website_connect():
@@ -14001,43 +14058,7 @@ def store_info_website_connect():
             return render_template("portal/store_info_website_connect.html", customer=customer, **_website_reader_ids(),
                                    source=None, result=None,
                                    attempts=_website_connect_attempts(tenant_id), form_url=raw)
-        # The checker handles every problem itself (bad address, no DNS,
-        # private address…) so the real reason is always shown.
-        result = _check_website_connection(raw)
-        site_url = result.get("final_url") or result.get("url") or raw
-        if result.get("ok"):
-            from website_reader import normalise_start
-            site_url = normalise_start(site_url)
-        conn = get_db_connection(); cur = conn.cursor()
-        cur.execute("""INSERT INTO website_connect_attempts
-                       (tenant_id, url, ok, reason, detail, http_status, created_by, created_label)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-                    (tenant_id, site_url, bool(result.get("ok")), result.get("reason") or None,
-                     result.get("detail") or None, result.get("http_status"),
-                     actor["audit_username"], actor["display_name"]))
-        if result.get("ok"):
-            cur.execute("""INSERT INTO website_sources (tenant_id, url, frequency, status, site_title, pages_found,
-                                                        created_by, created_label)
-                           VALUES (%s, %s, 'manual', 'connected', %s, %s, %s, %s)
-                           ON CONFLICT (tenant_id) DO NOTHING""",
-                        (tenant_id, site_url, result.get("title") or None, result.get("pages_found"),
-                         actor["audit_username"], actor["display_name"]))
-            # One plan set (6 Dec 2026): businesses from the new sign-up give no
-            # website at sign-up. The first website they connect becomes their
-            # website address, so the chat box works there.
-            from urllib.parse import urlparse as _up
-            _host = (_up(site_url if "://" in site_url else "https://" + site_url).hostname or "").lower().strip(".")
-            _host = _host[4:] if _host.startswith("www.") else _host
-            if _host:
-                cur.execute("""UPDATE tenants SET domain=%s
-                                WHERE id=%s AND COALESCE(domain,'')=''
-                                  AND NOT EXISTS (SELECT 1 FROM tenants o WHERE lower(o.domain)=%s AND o.id<>%s)""",
-                            (_host, tenant_id, _host, tenant_id))
-        conn.commit(); cur.close(); conn.close()
-        insert_audit_log(admin_username=actor["audit_username"],
-                         action="website_connected" if result.get("ok") else "website_connect_failed",
-                         tenant_id=tenant_id, details={"url": site_url, "reason": result.get("reason"),
-                                                       "detail": result.get("detail"), "permission_given": True})
+        result = _connect_website(tenant_id, raw, actor)
         if request.form.get("back") == "website":
             flash("Your website address is saved." if result.get("ok") else
                   ("We couldn't reach that website address: " + (result.get("reason") or "check it and try again.")),
@@ -14587,6 +14608,20 @@ def _get_handoff_rules(tenant_id: int) -> list:
         return []
 
 
+def _always_on_rule(tenant_id: int, rule_id: int) -> bool:
+    """True when this stored rule is one of the four every business has: it can't be changed (31 Dec 2026)."""
+    import handover_standard as _HS
+    return any(r["id"] == rule_id and _HS.is_standard(r["trigger_text"]) for r in _get_handoff_rules(tenant_id))
+
+
+def _always_on_reply():
+    msg = "This rule is always on, so it can't be changed."
+    if (request.headers.get("Accept") or "").startswith("application/json"):
+        return jsonify({"ok": False, "error": msg}), 400
+    flash(msg, "warning")
+    return redirect(url_for("about.page") + "#sec-handover")
+
+
 def _seed_default_rules(tenant_id: int) -> None:
     """Insert the default rule set for a tenant that has no rules yet."""
     try:
@@ -14627,6 +14662,10 @@ def handoff_rules():
     if not rules:
         _seed_default_rules(tenant_id)
         rules = _get_handoff_rules(tenant_id)
+
+    # The four always-on rules are not the business's to change (31 Dec 2026).
+    import handover_standard as _HS
+    rules = [r for r in rules if not _HS.is_standard(r["trigger_text"])]
 
     # Split for display
     visitor_rules = [r for r in rules if r["trigger_type"] == "visitor_initiated"]
@@ -14900,6 +14939,10 @@ def handoff_rules_add():
 
     # Cap length for safety
     trigger_text = trigger_text[:280]
+    import handover_standard as _HS
+    if _HS.is_standard(trigger_text):
+        flash("Your AI Agent already does this: it is one of the rules that are always on.", "info")
+        return redirect(url_for("about.page") + "#sec-handover")
 
     try:
         conn = get_db_connection()
@@ -14935,19 +14978,30 @@ def handoff_rules_toggle(rule_id: int):
     customer  = _get_customer(_customer_id())
     tenant_id = int(customer["tenant_id"])
 
+    if _always_on_rule(tenant_id, rule_id):
+        return _always_on_reply()
+    # The switch on Set up your AI Agent saves without a reload and says which way it goes (31 Dec 2026).
+    as_json = (request.headers.get("Accept") or "").startswith("application/json")
+    want = (request.form.get("on") or "").strip()
     try:
         conn = get_db_connection()
         cur  = conn.cursor()
         # Security: only update rules that belong to this tenant
         cur.execute("""
             UPDATE handoff_rules
-            SET is_active = NOT COALESCE(is_active, FALSE)
-            WHERE id = %s AND tenant_id = %s
-        """, (rule_id, tenant_id))
+            SET is_active = CASE WHEN %s = '' THEN NOT COALESCE(is_active, FALSE) ELSE %s = '1' END
+            WHERE id = %s AND tenant_id = %s RETURNING is_active
+        """, (want, want, rule_id, tenant_id))
+        row = cur.fetchone()
         conn.commit()
         cur.close(); conn.close()
+        if as_json:
+            return (jsonify({"ok": True, "on": bool(row[0])}) if row
+                    else (jsonify({"ok": False, "error": "This rule was deleted. Reload the page."}), 404))
     except Exception as e:
         print("⚠️ handoff_rules_toggle error:", e)
+        if as_json:
+            return jsonify({"ok": False, "error": "Could not save. Please try again."}), 500
         flash("Could not update rule.", "danger")
 
     return redirect(url_for("about.page") + "#sec-handover")
@@ -14964,6 +15018,8 @@ def handoff_rules_delete(rule_id: int):
     customer  = _get_customer(_customer_id())
     tenant_id = int(customer["tenant_id"])
 
+    if _always_on_rule(tenant_id, rule_id):
+        return _always_on_reply()
     try:
         conn = get_db_connection()
         cur  = conn.cursor()
@@ -14996,6 +15052,8 @@ def handoff_rules_edit(rule_id: int):
     if not text:
         flash("Please write the rule first.", "danger")
         return redirect(url_for("about.page") + "#sec-handover")
+    if _always_on_rule(tenant_id, rule_id):
+        return _always_on_reply()
     try:
         conn = get_db_connection()
         cur = conn.cursor()
@@ -48905,6 +48963,11 @@ def _quotation_check_page(customer, tenant_id, q, req):
         req["files"] = _ech.request_files(tenant_id, req["id"])
     except Exception as e:
         print("⚠️ quotation page files:", e)
+    stock_old = ""
+    try:
+        stock_old = __import__("conn_status").stock_notice(tenant_id, d)
+    except Exception as e:
+        print(f"⚠️ quotation page stock {q['id']}:", e)
     return render_template("portal/quotes_check.html", q=q, req=req, qq=_qq, doc=doc, t=_rpg.table(tenant_id, doc, d, xcosts), appr=ap,
                            buyer=_rpg.buyer(req), whom=", ".join(x for x in (req.get("buyer_name"), req.get("buyer_company")) if x) or "the buyer",
                            by=_rfq.day_time(req.get("due_at"), now), ch=_rpg.channel(req) + ", " + _rpg.short(req["created_at"], now),
@@ -48914,7 +48977,7 @@ def _quotation_check_page(customer, tenant_id, q, req):
                            appr_to=[w["label"] for w in _qa.approvers(tenant_id, me.get("team_member_id"))] if not may else [],
                            version=q["version"] > 1, changed=changed, before_label=before, pics=_rpg.images(tenant_id, d.get("lines")),
                            hs_choice=hs, made_in=made,
-                           sheet_old=__import__("sheet_notices").for_quotation(tenant_id, d),
+                           sheet_old=__import__("sheet_notices").for_quotation(tenant_id, d), stock_old=stock_old,
                            plan=_qrm.plan(tenant_id), talk=_rpg.talk(tenant_id, req), made=any(ln.get("mto") for ln in d.get("lines") or []))
 
 
@@ -49137,6 +49200,13 @@ _setup_help_routes.register(portal_bp, _phone_entry_check, _customer_id)
 import photo_intake as _pi
 
 
+@portal_bp.app_template_global()
+def quote_extra_rows(req):
+    """Delivery term, documents, sample ... the buyer asked for (quote_extras.py), for the request and quotation pages."""
+    import quote_extras
+    return quote_extras.rows(req)
+
+
 def _internal_ok():
     expected = os.getenv("PHIXTRA_INTERNAL_TOKEN", "")
     supplied = (request.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
@@ -49154,7 +49224,8 @@ def internal_photo_intake_on():
     except Exception:
         return {"error": "bad request"}, 400
     st = _pi.settings()
-    return {"on": _pi.on_for(tid), "max_photos": st["max_photos"]}
+    import customer_files
+    return {"on": _pi.on_for(tid), "max_photos": st["max_photos"], "files": customer_files.picker(tid)}
 
 
 @portal_bp.route("/internal/photo-intake/add", methods=["POST"])
@@ -49173,12 +49244,16 @@ def internal_photo_intake_add():
         return {"ok": False, "problem": "off" if f else "no file"}, 200
     data = f.read(26 * 1024 * 1024 + 1)
     if len(data) > 26 * 1024 * 1024:
-        return {"ok": False, "problem": "This photo is too big to send."}, 200
+        return {"ok": False, "problem": "This file is too big to send."}, 200
     out = _pi.add_photo(tid, (request.form.get("channel") or "").strip(), request.form.get("conv_key") or "",
                         f.filename or "photo", data, customer_ref=request.form.get("customer_ref"),
                         source_ref=request.form.get("source_ref"), caption=request.form.get("caption"),
                         fresh=request.form.get("fresh") == "1")
     ch = (request.form.get("channel") or "").strip()
+    if out.get("refuse") and ch in ("whatsapp", "messenger"):       # a file that can't be read: a polite answer (31 Dec 2026)
+        import customer_files
+        return {"ok": True, "kept": False, "enquiry_id": 0, "count": 0, "action": "go_ahead", "ask": True, "cards": [],
+                "text_only": False, "unmatched": [], "note": customer_files.refuse_note(f.filename)}, 200
     if out.get("ok") and ch in ("whatsapp", "messenger") and request.form.get("decide", "1") == "1":
         # the AI Agent decides: ask "have you sent all the photos?", stay quiet, or go ahead
         d = _pi.decide_photo(out["enquiry_id"], _PI_WORDS.get(ch))

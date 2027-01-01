@@ -16,7 +16,29 @@ as it replaced block 4. Block 15 (rfq_note.AFTER_RULES) stays after the reply ru
 """
 
 MTO_HEADING = "MADE-TO-ORDER PRODUCTS (RFQ Agent)"
-SHARED_ASK = "Ask only for what is missing, one short question per reply, in the customer's language."
+SHARED_ASK = ("Ask only for what is missing, all together as a list on email, one short question per reply on other channels, in "
+              "the customer's language. Never ask for something they have already given.")
+SHARED_NEED = ("You can't go ahead without the product, the quantity and the delivery place. If the customer doesn't know another "
+               "detail, such as the date, record it as not given and go ahead. On chat, ask in this order: product, quantity, "
+               "delivery place, where to send it, date. On email, if they answer only part of your message, ask once more for "
+               "the rest.")
+SHARED_MORE = [
+    "Include everything they mention for the quotation, such as a delivery term, currency, document, certificate, sample or "
+    "payment term. Answer it if it is in the business's information.",
+    "If the customer sends a sketch, a technical drawing or a file you can't read, say politely that you can't work from it "
+    "and ask them to type the products and quantities they need.",
+]
+WHERE_TO_SEND = [
+    "If you don't have the customer's email, ask for it as one of the missing details, and say it is for sending the quotation.",
+    "If they don't want to give an email: on WhatsApp, carry on, because it can come here. On any other chat, ask once for a "
+    "phone or WhatsApp number instead. If they give neither, set needs_handoff to true so the team can agree another way with "
+    "them, and don't say the quotation is being prepared.",
+]
+# Email (1 Jan 2027): we already have the address they write from.
+WHERE_TO_SEND_EMAIL = [
+    "This is an email conversation: the quotation goes to the address they write from, unless they give another one. Never ask "
+    "for their email address, and never ask where to send the quotation.",
+]
 
 
 def _rfq_lines():
@@ -36,9 +58,8 @@ def listed_lines() -> list:
     out (a design reference) and the shared line moved to FOR EVERY QUOTATION REQUEST."""
     return [
         "When the customer asks for prices or a quotation for specific products, make sure you know, for each "
-        "product, how many they need; then where it must be delivered and by when; and, on website chat, the "
-        "email address to send the quotation to (on WhatsApp it can come here).",
-        "Always ask when they need it if they haven't said, and never promise a date for the order or its delivery.",
+        "product, which one and any option, and how many they need; then where it must be delivered and by when.",
+        "Never promise a date for the order or its delivery.",
         "You may give list prices exactly as listed, but never offer a discount, a final price, a delivery cost or "
         "a delivery date of your own: those come in the quotation from the sales team.",
     ]
@@ -48,11 +69,11 @@ def mto_lines() -> list:
     g = _rfq_lines()
     return [
         g("When a customer asks for a made-to-order product"),
-        "Ask for the details in the order given.",
+        g("Ask for the details in the order given"),
         g("Ask for each detail only as the product note says"),
         g("Use what the customer already told you"),
         g("Never ask the same question again"),
-        g("If the customer sends a photo or sketch"),
+        g("If the customer sends a photo"),
         g("You collect the details yourself"),
         g("Never work out a price for a made-to-order product"),
         g("In the same reply in which you get the last must-have detail"),
@@ -64,13 +85,13 @@ def mto_lines() -> list:
 def ready_line(when: str) -> str:
     """What the buyer is told (26 Dec 2026): the true time from the business's approval time
     and working hours (quote_time.py). Staff approve every quotation."""
-    return ("Once you have everything you need for the quotation, tell them, in their language, that you are preparing "
+    return ("Once you have what you need, tell them, in their language, that you are preparing "
             "their quotation" + (f" and they'll have it {when}. Say this time exactly as it is written here; never "
                                  "give another time, never say it has been sent" if when else ""
                                  ) + ". This is not a hand-over: keep needs_handoff false.")
 
 
-def build(listed: dict, mto_names: list, when: str = "") -> dict:
+def build(listed: dict, mto_names: list, when: str = "", email: bool = False) -> dict:
     """listed = None (no listed-products part) or {"after": ""|text}; when = "within an hour";
     mto_names = the made-to-order product names (empty = no made-to-order part).
     Returns {"text", "listed_text", "mto_text"}: the whole part, and the bits that
@@ -92,7 +113,9 @@ def build(listed: dict, mto_names: list, when: str = "") -> dict:
                     "MADE-TO-ORDER PRODUCTS below.",
                     "- When one request has both, follow each part for its own products, in the same chat."]
         out += ["- " + g("If you are not sure which product")]
-    out += ["", "FOR EVERY QUOTATION REQUEST", "- " + SHARED_ASK, "- " + ready_line(when)]
+    out += ["", "FOR EVERY QUOTATION REQUEST", "- " + SHARED_ASK, "- " + SHARED_NEED, "- " + ready_line(when)]
+    out += ["- " + l for l in SHARED_MORE]
+    out += ["", "WHERE TO SEND IT"] + ["- " + l for l in (WHERE_TO_SEND_EMAIL if email else WHERE_TO_SEND)]
     listed_text = ""
     if show_listed:
         sec = ["", "LISTED PRODUCTS (Image to Quotation)"] + ["- " + l for l in listed_lines()]
@@ -119,11 +142,11 @@ NO_PRICE = """
 
 QUOTATION REQUESTS WITH SOMETHING THAT HAS NO PRICE (set by PhiXtra; for these it overrides every rule above):
 - This is when the customer wants a quotation, or wants to order, and one of the things they want has "Price: on request" or no price, or isn't on the list but could fit what this business does (an extra such as a logo counts too).
-- Never give or guess a price for it, never refuse it, and don't hand over: keep needs_handoff false.
-- First ask for what is still missing for the quotation as usual (how many, where to), one question per reply.
+- Never give or guess a price for it, never refuse it, and don't hand over because of it: keep needs_handoff false.
+- First ask for what is still missing for the quotation as usual, in the same way as above.
 - When nothing else is missing, tell the customer, in their own language: that you have the other things they asked for (only if there are any), that you need to verify <that thing> with the team first, and ask them to give you a little time. Say you will come back to them.
 - In that case never say the quotation is being prepared and give no time for it.
-- Say this once. If the customer writes again before the answer is there, answer what they ask and say you are still verifying it."""
+- Say this once. If the customer writes again before the answer is there, answer what they ask and say you are still verifying it. If they say it is urgent, or ask about it a second time, set needs_handoff to true so the team is reminded."""
 
 
 def for_chat(tenant_id: int, session_id: str) -> dict:
@@ -141,7 +164,9 @@ def for_chat(tenant_id: int, session_id: str) -> dict:
         except Exception as e:
             print("⚠️ quote_process rfq products:", e)
         import quote_time
-        return build(listed, names, quote_time.when(int(tenant_id)))
+        import ask_email
+        email = ask_email._skip(str(session_id)) and not str(session_id).startswith("cw-")
+        return build(listed, names, quote_time.when(int(tenant_id)), email=email)
     except Exception as e:
         print("⚠️ quote_process:", e)
         return empty

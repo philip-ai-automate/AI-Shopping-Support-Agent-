@@ -1,0 +1,52 @@
+{# A channel pressed before the AI Agent is on (1 Jan 2027, approved mock-up 4hQx7jTBsU8GqpyuefKA26): the process is
+   explained here, on the page they are on. Nothing opens until they choose. Server: setup_wizard.channel_check.
+   Only on the pages of businesses still in the 9-step setup (base.html). #}
+<style>
+#cpBg{position:fixed;inset:0;z-index:10070;background:rgba(6,14,32,.58);display:grid;grid-template-columns:minmax(0,1fr);align-items:center;justify-items:center;padding:16px;overflow-y:auto;color:#0B1D40;line-height:1.5}#cpBg[hidden]{display:none}
+#cpBox{width:560px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 24px 60px rgba(6,14,32,.4);padding:28px;position:relative}#cpBox h2{margin:0 48px 8px 0;font-size:23px;line-height:1.25;font-weight:700;color:#0B1D40;text-wrap:balance}#cpBox p{margin:0;font-size:15.5px;color:#334155}
+#cpX{position:absolute;right:16px;top:16px;width:40px;height:40px;border:0;border-radius:10px;background:#F1F5F9;font-size:20px;line-height:1;color:#0B1D40;cursor:pointer}
+#cpBox ol{list-style:none;margin:20px 0;padding:0}#cpBox li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;padding-bottom:16px;position:relative}#cpBox li:last-child{padding-bottom:0}#cpBox li:not(:last-child)::before{content:"";position:absolute;left:21px;top:44px;bottom:0;width:2px;background:#D5DCE6}
+#cpBox u{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#E8EDF5;text-decoration:none}#cpBox svg{width:22px;height:22px;fill:none;stroke:#475569;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#cpBox li.now u{background:#2563EB}#cpBox li.now svg{stroke:#fff}#cpBox li b{display:block;font-size:16px}#cpBox li small{display:block;font-size:14px;color:#475569}
+#cpBtns{display:flex;gap:10px;flex-wrap:wrap}#cpBtns button{font:inherit;font-weight:700;font-size:15.5px;min-height:48px;padding:0 22px;border-radius:12px;cursor:pointer;border:1px solid #0B1D40;background:#0B1D40;color:#fff}#cpBtns #cpNo{background:#fff;color:#0B1D40;border-color:#C3CDDD}#cpBox button:focus-visible{outline:3px solid #2563EB;outline-offset:2px}
+@media(max-width:640px){ #cpBox{padding:22px 18px}#cpBox h2{font-size:20px}#cpBtns button{width:100%}}
+</style>
+<div id="cpBg" hidden><div id="cpBox" role="dialog" aria-modal="true" aria-labelledby="cpT" aria-describedby="cpW">
+  <button type="button" id="cpX" aria-label="Close" title="Close">×</button>
+  <h2 id="cpT"></h2><p id="cpW">Your AI Agent needs your products, prices and trade terms before customers write to you, so its answers are right from the first message.</p>
+  <ol><li class="now"><u><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg></u><span><b id="cpA"></b><small id="cpAs"></small></span></li>
+    <li><u><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M6.300 6.300a8 8 0 1 0 11.400 0"/></svg></u><span><b>Test it and turn it on</b><small>You try it yourself before any customer does.</small></span></li>
+    <li><u><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg></u><span><b id="cpC"></b><small>You can connect it as soon as your AI Agent is on.</small></span></li></ol>
+  <div id="cpBtns"><button type="button" id="cpGo" title="Open the setup"></button><button type="button" id="cpNo" title="Stay on this page">Not now</button></div></div></div>
+<script>
+(function(){
+  var D={{ channel_popup|tojson }},$=function(i){return document.getElementById(i)},bg=$('cpBg'),go='',was=null,busy=false;
+  function check(q){return fetch(D.check+'?'+q,{credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){return r.json()})}
+  function show(d){
+    go=d.go;$('cpT').textContent='Set up your AI Agent first, then connect '+d.name;$('cpC').textContent='Connect '+d.name;
+    $('cpA').textContent=d.at>1?'Finish setting up your AI Agent':'Set up your AI Agent';
+    $('cpAs').textContent=d.at>1?'You are at step '+d.at+' of '+d.n+'. Your answers are saved.':d.n+' short steps. It takes a few minutes, and every step is saved.';
+    $('cpGo').textContent=d.at>1?'Continue at step '+d.at:'Set up my AI Agent';
+    was=document.activeElement;bg.hidden=false;$('cpGo').focus({preventScroll:true});
+  }
+  function close(){
+    bg.hidden=true;if(was&&was.focus)was.focus({preventScroll:true});
+    if(D.auto){D.auto='';try{var u=new URL(location.href);u.searchParams.set('seen','1');history.replaceState(null,'',u.pathname+u.search+u.hash)}catch(e){}}   // not again on a refresh
+  }
+  document.addEventListener('click',function(e){
+    if(e.target===bg||e.target.closest('#cpX,#cpNo')){close();return}
+    if(e.target.closest('#cpGo')){if(D.here)close();else location.href=go;return}
+    var a=e.target.closest('a[href]');if(!a||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||(a.target&&a.target!=='_self'))return;
+    if(a.origin!==location.origin||D.paths.indexOf(a.pathname)<0||new URLSearchParams(a.search).get('status'))return;
+    e.preventDefault();if(busy)return;busy=true;document.body.style.cursor='progress';
+    var open=function(){location.href=a.href},end=function(){busy=false;document.body.style.cursor=''};
+    check('to='+encodeURIComponent(a.pathname)).then(function(d){end();if(d&&d.pop)show(d);else open()}).catch(function(){end();open()});
+  });
+  document.addEventListener('keydown',function(e){
+    if(bg.hidden)return;
+    if(e.key==='Escape'){e.stopPropagation();close()}
+    else if(e.key==='Tab'){var f=[$('cpX'),$('cpGo'),$('cpNo')],i=f.indexOf(document.activeElement);e.preventDefault();f[(i+(e.shiftKey?-1:1)+3)%3].focus()}
+  },true);
+  // Opened from a saved link: the setup is open already, the same words come on top of it.
+  if(D.auto)check('ch='+encodeURIComponent(D.auto)).then(function(d){if(d&&d.pop)show(d)}).catch(function(){});
+})();
+</script>

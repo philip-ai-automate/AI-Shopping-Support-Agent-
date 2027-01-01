@@ -98,6 +98,7 @@ def _call_chat(api_key: str, message: str, session_id: str) -> dict:
     resp = requests.post(
         _CHAT_URL,
         json={"api_key": api_key, "message": message, "session_id": session_id},
+        headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")},
         timeout=30,
     )
     resp.raise_for_status()

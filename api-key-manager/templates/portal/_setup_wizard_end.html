@@ -1,0 +1,188 @@
+{# The 9-step setup: the last step, the buttons, the phone and the code (1 Jan 2027). See _setup_wizard.html. #}
+<div class="ab-sec" id="sec-test"><div class="ab-sb" id="b-test" hidden>
+  <div class="wz-t"><h2>Be your own first customer</h2><p>Press a question and watch your AI Agent answer in the test chat. Only you see it.</p></div>
+  <div class="kn" id="wzChips"></div><div id="wzAsk" style="display:grid;gap:10px"></div></div></div>
+<template id="wzTpl"><div id="wzBar"><p class="ab-err" id="wzMsg" role="alert" hidden></p><button type="button" class="ab-btn" id="wzNext" title="Save this step and go to the next one">Save and continue</button><button type="button" class="ab-btn line" id="wzBack" title="Go back one step">Back</button><button type="button" class="ab-link" id="wzNoSite" title="Continue without a website. You type your answers yourself.">I don’t have a website</button></div>
+<div class="hs-pv" id="wzPv"><h2>What your customer sees</h2><div class="hs-ph"><div class="hs-sc"><div class="hs-hd"><i>{{ (p.business_name or info.name or 'AI')[:2]|upper }}</i><span>{{ p.business_name or info.name }}</span></div><div class="hs-ms" id="wzMs" aria-live="polite"></div></div></div></div>
+<div id="wzKnow"></div></template>
+<script>
+(function(){
+  var ST={{ wiz.steps|map(attribute=0)|list|tojson }},N=ST.length,max={{ wiz.max }},cur=max,site={{ wiz.site|tojson }},prod={{ wiz.products|tojson }},noSite={{ wiz.no_site|tojson }};
+  var $=function(i){return document.getElementById(i)},all=function(q,r){return [].slice.call((r||document).querySelectorAll(q))};
+  var form=$('abForm'),root=form.closest('.ab'),F=function(n){return form.querySelector('[name="'+n+'"]')},V=function(n){var e=F(n);return e?(e.value||'').trim():''};
+  var side=$('testChat'),tpl=$('wzTpl').content,bar=tpl.querySelector('#wzBar'),pv=tpl.querySelector('#wzPv'),know=tpl.querySelector('#wzKnow');
+  form.insertBefore($('sec-test'),form.querySelector('.ab-key'));side.insertBefore(pv,side.firstChild);side.appendChild(know);
+  var busy=false,drafting=!!(site.read&&!noSite),timer=0,win=null,ownHours=false,picked=$('hrOn').value==='1',lastMsg='',sells0=(form.querySelector('[name="sells"]:checked')||{}).value||'',narrow=matchMedia('(max-width:1000px)');
+  function post(u,fd){return fetch(u,{method:'POST',body:fd||new FormData(),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){return r.json()}).then(function(d){if(d.reload){clean();location.href=d.reload}return d})}
+  function clean(){if(window.abClean)abClean()}
+  function say(t){$('wzMsg').textContent=t||'';$('wzMsg').hidden=!t}
+  function el(tag,cls,t){var d=document.createElement(tag);if(cls)d.className=cls;if(t!=null)d.textContent=t;return d}
+  function key(){return ST[cur-1]}
+  // ── which step is on screen ──
+  function show(n,keep){
+    cur=Math.max(1,Math.min(N,n));var k=key();
+    ST.forEach(function(x){var s=$('sec-'+x),b=$('b-'+x);if(!s)return;s.classList.toggle('now',x===k);b.hidden=x!==k});
+    $('b-'+k).appendChild(bar);root.dataset.now=k;root.dataset.hs=k==='files'||k==='stock'||k==='handover'?'1':'';
+    $('wzT').textContent='Step '+cur+' of '+N+(cur<max?' · already done':'');var left=N-max+1;$('wzLeft').textContent=left+(left===1?' step left':' steps left');
+    all('.rd button').forEach(function(b,i){var s=i+1;b.className=s===cur?'n':s<max||(s===max&&s<cur)?'d':s<=max?'':'rd-off';b.title=s===cur?'You are here':s<=max?'Open this step again':'Opens after the step before it';if(s===cur)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')});
+    $('wzNext').textContent=k==='test'?'Turn on AI Agent':'Save and continue';$('wzNext').className='ab-btn'+(k==='test'?' go':'');$('wzNext').title=k==='test'?'Your AI Agent is ready to answer customers':'Save this step and go to the next one';
+    $('wzBack').hidden=cur===1;$('wzBack').style.display=cur===1?'none':'';$('wzNoSite').style.display=k==='website'&&!site.on?'':'none';
+    heading();
+    all('.sidebar a[href$="/about-your-business"] span').forEach(function(x){if(/^\d+$/.test(x.textContent.trim()))x.textContent=left});
+    say('');if(k==='files'||k==='stock'||k==='handover'){var d=$('b-'+k).querySelector('[data-hs]');if(k==='stock')F('stock_reply').dispatchEvent(new Event('input',{bubbles:true}));else if(d)d.click()}
+    if(window.hsPlace)hsPlace();if(k==='test')test();if(k==='products')look();paint();
+    if(!keep)scrollTo(0,0);
+  }
+  // "Check what we wrote" only while the box holds words from the website.
+  function heading(){var y=F('what').classList.contains('ab-drafted');all('[data-site]').forEach(function(x){x.hidden=(x.dataset.site==='1')!==y})}
+  function go(n){if(n>max){say('This step opens after the one before it.');return}var f=$('wzFrom0');if(f&&n!==1)f.remove();show(n)}
+  // ── save one step ──
+  function bad(id,y){var e=$('e-'+id);if(e)e.hidden=!y;var f=F(id);if(f&&f.type!=='radio'&&f.type!=='hidden'&&f.type!=='checkbox')f.classList.toggle('bad',!!y);return y?1:0}
+  function check(k){
+    var n=0;
+    if(k==='website'&&!site.on&&!noSite){say('Read your website, or press “I don’t have a website”.');return false}
+    if(k==='about')n=bad('business_name',!V('business_name'))+bad('what',!V('what'))+bad('do',!form.querySelector('[name="do"]:checked'))+bad('bp',!form.querySelector('[name="bp"]:checked'));
+    if(k==='products')n=bad('products',!prod.count);
+    if(k==='trade'&&!$('tCards').hidden)n=bad('moq',!V('moq')&&!F('moq_none').checked)+bad('lead',!V('lead'))+bad('del',!V('del'));
+    if(k==='stock'){var sk=F('stock_skip');n=bad('stock_reply',!V('stock_reply')&&!(sk&&sk.checked))}
+    if(k==='hours'&&!picked){say('Choose when your team works.');return false}
+    if(n){say(n===1?'One answer is still needed.':n+' answers are still needed.');var f=all('.ab-err:not([hidden])',$('b-'+k))[0];if(f&&f.id!=='wzMsg')f.scrollIntoView({block:'center',behavior:'smooth'})}
+    return !n;
+  }
+  function save(extra){
+    var k=key(),fd=new FormData(form);fd.append('step',k);if(k==='hours')fd.set('hours_on','1');Object.keys(extra||{}).forEach(function(x){fd.set(x,extra[x])});
+    return post('/ai-agent/about-your-business/step',fd);
+  }
+  function wait(y){busy=y;$('wzNext').disabled=y;$('wzBack').disabled=y}
+  function next(extra){
+    if(busy)return;var k=key();if(k==='test'){turnOn();return}
+    if(k==='products'&&!prod.count&&!extra){wait(true);ask().then(function(){wait(false);if(check(k))next({})});return}
+    if(!extra&&!check(k))return;wait(true);say('');
+    save(extra).then(function(d){wait(false);if(d.reload)return;if(!d.ok){say(d.error||'Could not save. Please try again.');return}
+      clean();max=d.max;if(extra&&extra.no_site)noSite=true;
+      if(k==='about'&&(d.terms_on===$('tCards').hidden||sells0!==((form.querySelector('[name="sells"]:checked')||{}).value||''))){location.hash='sec-'+ST[cur];location.reload();return}
+      var f=$('wzFrom0');if(f)f.remove();show(cur+1)})
+      .catch(function(){wait(false);say('Could not save. Check your internet and press Save and continue again.')});
+  }
+  function turnOn(){
+    wait(true);post('/ai-agent/about-your-business/turn-on').then(function(d){wait(false);if(d.reload)return;
+      if(d.ok){clean();location.href=d.go;return}if(d.step&&d.step!==cur)show(d.step);say(d.error||'Could not turn it on. Please try again.')})
+      .catch(function(){wait(false);say('Could not turn it on. Please try again.')});
+  }
+  // ── website and products: asked again every few seconds while something is read ──
+  function poll(){clearTimeout(timer);timer=setTimeout(ask,site.busy?3000:4000)}
+  function coming(){return key()==='products'&&!prod.count&&(!!prod.app||Object.keys(appState).some(function(a){return appState[a]==='on'}))}
+  function ask(){
+    return fetch('/ai-agent/about-your-business/state',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){
+      if(!d.ok)return;var was=site.busy,had=prod.count,hadApp=prod.app;site=d.site;prod=d.products;apps(d.apps);
+      if(was&&!site.busy&&site.read)draft();
+      if(!had&&prod.count){bad('products',false);say('')}
+      if(prod.count&&(!had||prod.app!==hadApp))$('wzProdSay').hidden=true;   // they have arrived
+      paint();if(win&&win.closed)win=null;if(site.busy||win||coming())poll()
+    }).catch(function(){poll()});
+  }
+  function look(){if(!site.busy&&!(win&&!win.closed))ask()}
+  function draft(){drafting=true;paint();if(window.abDraft)abDraft(true);else drafting=false}
+  document.addEventListener('ab:drafted',function(){drafting=false;heading();paint()});
+  function read(){
+    var u=$('wzUrl').value.trim();$('wzSiteErr').hidden=true;
+    if(!u){$('wzSiteErr').textContent='Type your website address first.';$('wzSiteErr').hidden=false;$('wzUrl').focus();return}
+    var fd=new FormData();fd.append('url',u);$('wzRead').disabled=true;site.busy=true;site.checking=true;say('');paint();
+    post('/ai-agent/about-your-business/website',fd).then(function(d){$('wzRead').disabled=false;site.checking=false;
+      if(!d.ok){site.busy=false;$('wzSiteErr').textContent=d.error||'Could not read it. Please try again.';$('wzSiteErr').hidden=false;paint();return}
+      site=d.site;noSite=false;show(cur,true);poll()})
+      .catch(function(){$('wzRead').disabled=false;site.busy=site.checking=false;$('wzSiteErr').textContent='Could not read it. Please try again.';$('wzSiteErr').hidden=false;paint()});
+  }
+  var appState={};
+  function apps(s){appState=s||appState;all('.ap').forEach(function(b){var id=b.dataset.app,sm=b.querySelector('small'),st=appState[id];
+    sm.textContent=id==='site'&&site.products&&site.busy?'Reading your product pages…':st==='on'?'Connected':st==='warn'?'Finish connecting':sm.dataset.sub})}
+  function app(b){
+    var id=b.dataset.app;$('wzProdSay').hidden=true;
+    if(id!=='site'){
+      // The app's own sign-in can't run inside this page, so it opens beside it; this page sees the products by itself.
+      win=window.open(b.dataset.url,'phixtraApp','width=1100,height=820');
+      if(!win){location.href=b.dataset.url;return}
+      tell('Connect '+b.querySelector('b').textContent+' in the window that opened. Your products show here by themselves.');poll();return}
+    post('/ai-agent/about-your-business/site-products').then(function(d){
+      if(d.need_site){tell(d.error,1);return}if(!d.ok){tell(d.error||'Please try again.');return}site=d.site;site.busy=true;paint();poll()});
+  }
+  function tell(t,link){var b=$('wzProdSay');b.textContent=t+' ';b.hidden=false;if(link){var a=el('button','ab-link','Go to step 1');a.type='button';a.dataset.wzGo='1';b.appendChild(a)}}
+  // ── what is on screen ──
+  function dot(t){return t.replace(/[.\s]+$/,'')}
+  function and(a){return a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1]}
+  function low(t){return /^[A-Z][a-z]/.test(t)?t.charAt(0).toLowerCase()+t.slice(1):t}
+  function one(){return (prod.rows||[]).filter(function(r){return r.p})[0]}
+  function phone(){
+    var k=key(),w='Your AI Agent answers here as soon as you fill this in.',bp=form.querySelector('[name="bp"]:checked'),r=one(),q=r?'How much is '+r.t+'?':'How much are 200 of your boxes?';
+    if(k==='website'||(k==='about'&&!bp))return ['What do you do?',V('what')||w];
+    if(k==='about'||k==='products'){
+      if(k==='products'&&!prod.count)return [q,w];
+      if(bp&&bp.value==='quote')return [q,'I can prepare a quotation for you. How many do you need, and where should we deliver them?'];
+      return [q,r?'It is '+r.p+'. How many do you need?':k==='about'?'Your AI Agent gives the price from your list here, as soon as you add your products in the next step.':'Your AI Agent gives the price from your list.']}
+    if(k==='trade'){
+      if($('tCards').hidden)return ['What is your minimum order?','I’m checking that with the team, who’ll reply here as soon as they’re available.'];
+      var T=window.tradeTerms,l=T&&document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.pk?T.places()[+document.activeElement.dataset.pi]:'',u=l&&T.own(l);
+      if(l&&u&&((u.l||'').trim()||(u.c||'').trim())){var le=(u.l||'').trim()||V('lead'),c=(u.c||'').trim()||V('del_cost');return ['How soon can you deliver to '+l+', and what does it cost?','We deliver to '+l+'. '+(le?'Lead time: '+dot(le)+'. ':'')+(c?'Delivery cost: '+dot(c)+'.':'I’m checking the delivery cost with the team, who’ll reply here as soon as they’re available.')]}
+      var a=T?T.places():[],t=(F('moq_none').checked?'There is no minimum order. ':V('moq')?'Our minimum order is '+dot(V('moq'))+'. ':'')+(V('lead')?'Lead time: '+dot(V('lead'))+'. ':'')+(a.length?(a[0]==='Worldwide'?'We deliver worldwide. ':'We deliver to '+and(a)+'. '):'')+(V('del_cost')?'Delivery cost: '+dot(V('del_cost'))+'.':'');
+      return ['What is your minimum order, and how soon can you deliver?',t||w]}
+    if(k==='hours'){
+      if(!picked)return ['Can I speak to someone, please?',w,'Friday, 20:15'];
+      var D=['on Monday','on Tuesday','on Wednesday','on Thursday','on Friday','tomorrow','on Sunday'],o=[5,6,0,1,2,3,4].filter(function(i){return F('hr_on'+i).checked})[0];
+      return ['Can I speak to someone, please?',o==null?w:'I’ve passed this to our team. They’re back at '+F('hr_from'+o).value.replace(/^0/,'')+' '+D[o]+' and will reply then.','Friday, 20:15']}
+    return null;
+  }
+  function paint(){
+    var k=key(),s=site,busyNow=s.busy||drafting;
+    $('wzScan').hidden=!s.busy;if(s.busy){var w=Math.max(3,s.checking?3:s.pct||3);$('wzScan').querySelector('i').style.width=w+'%';$('wzScan').setAttribute('aria-valuenow',w)}
+    $('wzSiteSay').textContent=s.checking?'Opening your website…':s.busy?'Reading your pages'+(s.pages?': '+s.pages+(s.expected?' of '+s.expected:''):'')+(s.eta?', '+s.eta:'')+'. You can continue; your answers fill in by themselves.':drafting?'Writing your answers…':s.error?s.error:s.read?'Read '+(s.pages||0)+(s.pages===1?' page':' pages')+'. Please check the answers in the next steps.':'By pressing Read my website you say this is your business’s website and PhiXtra may read its public pages.';
+    $('wzRead').textContent=s.on?'Read it again':'Read my website';$('wzRead').style.display=s.busy&&!s.checking?'none':'';$('wzUrl').readOnly=!!s.on;if(s.url)$('wzUrl').value=s.url;$('wzOther').hidden=!s.on||s.busy;
+    all('[data-found]').forEach(function(c){var v=V(c.dataset.found),t=c.querySelector('.tk'),done=s.read&&!busyNow;c.querySelector('small').textContent=v||(done?'Not on your website. You add it in the next steps.':'PhiXtra looks for this');t.hidden=!v&&!done;t.className='tk'+(v?' y':'');t.textContent=v?'Found':'Not found'});
+    all('[data-bp]').forEach(function(b){var y=form.querySelector('[name="bp"][value="'+b.dataset.bp+'"]').checked;b.classList.toggle('sel',y);b.setAttribute('aria-pressed',String(y))});
+    var have=prod.count>0;$('wzHave').hidden=!have;$('wzHand').hidden=!!prod.app||(have&&prod.from==='site');
+    if(have){$('wzCount').textContent=prod.count.toLocaleString('en-GB');$('wzCountL').textContent=prod.count===1?'product ready':'products ready';
+      $('wzFrom').textContent=prod.app?'From '+({'Excel':'your Excel sheet','Google Sheets':'your Google Sheet'}[prod.app]||prod.app)+'. New products and price changes reach your AI Agent by themselves.':prod.from==='site'?'From your website.':prod.from==='list'?'From the list you uploaded. To change a price, upload your list again.':'Added by you. You can add more at any time.';
+      var R=$('wzRows');R.textContent='';(prod.rows||[]).forEach(function(r){R.appendChild(el('span','',r.t));R.appendChild(el('b','',r.p||'–'))})}
+    all('.ap').forEach(function(b){var n=b.querySelector('b').textContent;b.classList.toggle('sel',have&&(prod.app===n||(prod.app==='Microsoft Dynamics 365 Business Central'&&n==='Business Central')||(b.dataset.app==='site'&&prod.from==='site')))});apps();
+    if(k==='products'&&site.products&&!site.busy&&site.read&&!have&&!prod.app&&$('wzProdSay').hidden&&!win)tell('We found no products on your website’s pages. Connect an app, or add your products below.');
+    var n5=hoursAre();all('[data-days]').forEach(function(b){var y=picked&&!ownHours&&+b.dataset.days===n5;b.classList.toggle('sel',y);b.setAttribute('aria-pressed',String(y))});
+    var hd=$('hrDays');hd.classList.toggle('wz-hide',!ownHours);$('wzOwnHours').textContent=ownHours?'Use one of the three above':'Choose my own days and hours';$('wzOwnHours').setAttribute('aria-expanded',String(ownHours));
+    know.textContent='';know.appendChild(el('b','','What your AI Agent knows so far'));var ul=el('ul');[['What you supply',2],['Your products and prices',3],['Minimum order, lead time, delivery',4],['When your team is back',5],['Which files to accept',6],['What to say when out of stock',7],['When to bring in your team',8]].forEach(function(x){var y=max>x[1];ul.appendChild(el('li',y?'y':'',(y?'✓ ':'○ ')+x[0]))});know.appendChild(ul);
+    var m=phone();if(m&&m.join('|')!==lastMsg){lastMsg=m.join('|');var M=$('wzMs');M.textContent='';if(m[2])M.appendChild(el('span','hs-when',m[2]));M.appendChild(el('div','hs-bb me',m[0]));M.appendChild(el('div','hs-bb',m[1]))}
+    var home=narrow.matches&&$('b-'+k)?$('b-'+k):side;if(pv.parentNode!==home){if(home===side)side.insertBefore(pv,side.firstChild);else home.appendChild(pv)}
+  }
+  function hoursAre(){var n=0;for(var i=0;i<7;i++){var y=F('hr_on'+i).checked;if(y&&(F('hr_from'+i).value!=='09:00'||F('hr_to'+i).value!=='17:30'))return 0;if(y&&n!==i)return 0;if(y)n++}return n}
+  // Chosen here: the website's hours never replace them (_about_drafts.html looks at hrOn).
+  function chose(y){picked=y;$('hrOn').value=y?'1':'0'}
+  function days(n){for(var i=0;i<7;i++){F('hr_on'+i).checked=i<n;F('hr_from'+i).value='09:00';F('hr_to'+i).value='17:30'}ownHours=false;chose(true);$('hrDays').classList.remove('ab-drafted');say('');paint()}
+  // ── the last step ──
+  function test(){
+    var r=one(),q=[r?'How much is '+r.t+'?':'What do you offer?','What is your minimum order?','How long does delivery take?'],c=$('wzChips'),a=$('wzAsk');c.textContent='';
+    [(prod.count===1?'1 product':prod.count.toLocaleString('en-GB')+' products')+(r?' and prices':''),$('tCards').hidden?'':'Trade terms','Team hours','Files','Out-of-stock reply','Hand-over rules'].filter(Boolean).forEach(function(t){c.appendChild(el('span','','✓ '+t))});
+    if(!a.children.length)q.forEach(function(t){var b=el('button','qq');b.type='button';b.title='Send this question in the test chat';b.appendChild(el('span','',t));b.appendChild(el('u','','Ask'));a.appendChild(b)});
+  }
+  // ── presses ──
+  form.addEventListener('submit',function(e){if(e.target===form){e.preventDefault();e.stopImmediatePropagation();next()}},true);
+  $('wzUrl').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();e.stopPropagation();if(!site.on)read()}});
+  document.addEventListener('click',function(e){
+    var c=function(s){return e.target.closest(s)},b;
+    if(c('#wzNext')){next();return}if(c('#wzBack')){go(cur-1);return}if(c('#wzNoSite')){next({no_site:'1'});return}
+    if(b=c('[data-wz-go]')){go(+b.dataset.wzGo);return}if(c('#wzRead')){read();return}if(b=c('.ap')){app(b);return}
+    if(b=c('[data-bp]')){var i=form.querySelector('[name="bp"][value="'+b.dataset.bp+'"]');i.checked=true;i.dispatchEvent(new Event('change',{bubbles:true}));bad('bp',false)}
+    if(b=c('[data-days]'))days(+b.dataset.days);
+    if(c('#wzOwnHours')){ownHours=!ownHours;if(ownHours)chose(true);else if(!hoursAre())chose(false)}
+    if(b=c('.qq')){if($('abGo').disabled)return;b.classList.add('ask');b.querySelector('u').textContent='Asked ✓';$('abQ').value=b.querySelector('span').textContent;$('abGo').click();if(narrow.matches)$('abTry').scrollIntoView({block:'center',behavior:'smooth'})}
+    setTimeout(paint,0);
+  });
+  form.addEventListener('input',function(e){var n=e.target.name;if(n&&e.target.value)bad(n,false);setTimeout(paint,0)});
+  form.addEventListener('change',function(e){if(/^hr_/.test(e.target.name||''))chose(true);if(e.target.name==='do')bad('do',false);setTimeout(paint,0)});
+  form.addEventListener('focusin',function(e){if(e.target.dataset.pk)paint()});
+  if(narrow.addEventListener)narrow.addEventListener('change',paint);
+  window.WZ={next:next,switchOffer:function(){paint()},popClosed:function(){if(key()==='website'){clean();location.hash='sec-website';location.reload()}else ask()},panelClosed:function(){ask()},
+    open:function(k){var i=ST.indexOf(k);if(i>=0&&i+1<=max){show(i+1);return $('sec-'+k)}say('You can change this after you turn on your AI Agent.');return null}};
+  // Times found on the website are shown, so the business can check them.
+  document.addEventListener('ab:drafted',function(e){if(e.detail&&e.detail.hours&&!hoursAre()){ownHours=true}if($('hrOn').value==='1')picked=true;paint()});
+  if(picked&&!hoursAre())ownHours=true;
+  var h=location.hash.replace('#sec-',''),at=ST.indexOf(h)+1;{% if wiz['from'] %}at=0;if(max>1)at=max;{% endif %}
+  show(at&&at<=max?at:max);if(location.hash)history.replaceState(null,'',location.pathname);if(site.busy)poll();
+})();
+</script>

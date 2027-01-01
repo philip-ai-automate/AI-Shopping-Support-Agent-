@@ -200,7 +200,7 @@ async def _download(url: str):
 async def _photo_intake(tenant_id: int, page_id: str, psid: str, message: dict, attachments: list) -> bool:
     """True when the message's photos went to the photo intake (the first
     photo of a set gets "have you sent all the photos?"); False otherwise."""
-    images = [a for a in attachments if a.get("type") == "image" and (a.get("payload") or {}).get("url")
+    images = [a for a in attachments if a.get("type") in ("image", "file") and (a.get("payload") or {}).get("url")
               and not (a.get("payload") or {}).get("sticker_id")]
     if not images:
         return False
@@ -227,7 +227,11 @@ async def _photo_intake_bg(tenant_id, page_id, psid, message, images, st):
         data = await _download(a["payload"]["url"])
         if not data:
             continue
-        added = await pic.add(tenant_id, "messenger", f"fb:{page_id}:{psid}", f"photo{i + 1}.jpg", data,
+        name = f"photo{i + 1}.jpg"
+        if a.get("type") == "file":           # Excel, Word, CSV, PDF (31 Dec 2026): the name is in Meta's link
+            from urllib.parse import unquote, urlparse
+            name = unquote(urlparse(a["payload"]["url"]).path.rsplit("/", 1)[-1]) or "file"
+        added = await pic.add(tenant_id, "messenger", f"fb:{page_id}:{psid}", name, data,
                               customer_ref=psid, caption=caption)
         if added.get("ok"):
             last = added

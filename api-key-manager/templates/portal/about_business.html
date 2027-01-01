@@ -146,7 +146,8 @@
 @media (max-width:640px){.ab-two,.ab-chk{grid-template-columns:1fr}.ab-sb{padding-left:16px}}
 </style>
 
-<div class="ab">
+{% if info.steps %}{% include "portal/_setup_steps_css.html" %}{% endif %}
+<div class="ab{% if wiz %} wz{% endif %}"{% if wiz %} data-now="{{ wiz.steps[wiz.max - 1][0] }}"{% endif %}>
 <form class="ab-main" method="POST" action="{{ url_for('about.page') }}" id="abForm" novalidate>
   <div class="ab-h">
     <span class="ab-pill">AI Agent</span>
@@ -156,12 +157,17 @@
     {% if ai_off %}<div class="ab-warn">Your plan doesn't include the AI Agent yet. You can fill this in now; your AI Agent uses it once you start your free trial or choose a plan.</div>{% endif %}
   </div>
 
+  {% if wiz %}{% include "portal/_setup_wizard.html" %}{% elif ch_from %}<div id="wzFrom0" role="status" style="background:#EAF1FF;color:#0B1D40;border-radius:14px;padding:14px 16px;font-size:14.5px;line-height:1.5"><b>To connect {{ ch_from }}, set up your AI Agent first.</b> It takes a few minutes. Then you connect {{ ch_from }}, and your AI Agent can answer customers there straight away.</div>{% endif %}
   <div class="ab-ready" id="abReady">
     <div class="ab-row"><b id="abReadyTxt"></b><span id="abReadyPill"></span></div>
     <div class="ab-bar"><span id="abReadyBar"></span></div>
     <small id="abReadySmall"></small>
   </div>
-  {% if complete and not channels_on %}
+  {% if ready and not channels_on and p.wiz and p.wiz.done %}
+  {# Turned on in the 9-step setup: where can customers reach it first? Gone once a channel is connected. #}
+  <div class="party" id="abParty"><h2>Your AI Agent is {{ 'ready' if ai_off else 'on' }}</h2><p>{% if ai_off %}It starts answering customers when your plan includes the AI Agent. {% endif %}{% if prod.usable %}It knows your {{ '{:,}'.format(prod.usable) }} product{{ '' if prod.usable == 1 else 's' }}{{ ' and your trade terms' if 'terms' in (p.do or []) else '' }}. {% endif %}Choose where customers can reach it first.</p><div class="g4">
+    {% for ep, name, svg in [('portal.settings_chatbox', 'Website chat', '<rect width="24" height="24" rx="7" fill="#6D28D9"/><path d="M6.5 8.5h11v6.5h-6l-3 2.5V15h-2z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>'), ('email_channel.page', 'Email', '<rect width="24" height="24" rx="7" fill="#475467"/><rect x="5.5" y="7" width="13" height="10" rx="1.5" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M6 8l6 4.5L18 8" fill="none" stroke="#fff" stroke-width="1.6"/>'), ('portal.whatsapp_connect', 'WhatsApp', '<rect width="24" height="24" rx="7" fill="#12805C"/><path d="M12 6a6 6 0 0 0-5.2 9l-.8 3 3.1-.8A6 6 0 1 0 12 6z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>'), ('facebook.messenger_connect', 'Messenger', '<rect width="24" height="24" rx="7" fill="#0866FF"/><path d="M6.5 14.5l3.6-3.8 2 2 3.8-3.9-3.6 3.9-2-2z" stroke="#fff" stroke-width="1.6" fill="none" stroke-linejoin="round"/>')] %}{% if staff_can_open is not defined or staff_can_open(ep) %}<a href="{{ url_for(ep) }}" title="Connect {{ name }}"><svg viewBox="0 0 24 24" aria-hidden="true">{{ svg|safe }}</svg>{{ name }}</a>{% endif %}{% endfor %}</div></div>
+  {% elif complete and not channels_on and not wiz %}
   <div class="ab-ok" id="abNextCh" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
     <span><b>Your AI Agent is ready.</b> Next: connect your channels, so customers can reach it on your website chat, email, WhatsApp or Messenger.</span>
     <a class="ab-btn sm" href="{{ url_for('portal.channels_page') }}" title="Connect website chat, email, WhatsApp or Messenger">Connect your channels</a>
@@ -169,7 +175,7 @@
   {% endif %}
 
 
-  {% if asked %}{% include "portal/_buyers_asked.html" %}{% endif %}
+  {% if asked and not wiz %}{% include "portal/_buyers_asked.html" %}{% endif %}
   {# 11 Dec 2026: fixed order in 5 groups (Set up your AI Agent). #}
   {% set _groups = [('business', '1 · Your business'), ('offer', '2 · What you offer'), ('answers', '3 · How it answers'), ('handover', '4 · When a person takes over'), ('else', '5 · Anything else')] %}
   {% for gkey, glabel in _groups %}
@@ -192,6 +198,8 @@
 </form>
 
 <aside class="ab-chat" id="testChat" aria-label="Test chat">
+{% include "portal/_setup_preview.html" %}
+<div id="abTry">
   <div class="ab-chat-h"><b>Try a test chat</b><small>Ask what your customers ask. Only you see this chat. Your AI Agent answers with what is saved, so press Save first after a change. Under each answer you can see where it came from.</small></div>
   <div class="ab-ph {{ 'wa' if k == 'wa' else 'web' }}">
     <div class="ab-phh"><span class="ab-av">{{ (p.business_name or info.name or 'AI')[:2]|upper }}</span><span><b>{{ p.business_name or info.name }}</b><small>{{ 'WhatsApp · test chat' if k == 'wa' else 'Chat box · test chat' }}</small></span></div>
@@ -199,6 +207,7 @@
     <form class="ab-send" id="abSend"><input id="abQ" maxlength="1000" placeholder="Type a customer question" aria-label="Test message" autocomplete="off"><button type="submit" id="abGo">Send</button></form>
   </div>
   <div class="ab-chat-f">If your AI Agent passes a question to your team, add the answer to this page (for example in Common questions) and ask again.</div>
+</div>
 </aside>
 </div>
 
@@ -224,12 +233,14 @@
   if(!CAN_EDIT){ form.querySelectorAll('input,textarea,select').forEach(function(x){x.disabled=true}); }
   var IFNOT={{ if_not|tojson }};
   function ticked(key){var c=form.querySelector('[name="do"][value="'+key+'"]');return !!(c&&c.checked)}
+  function stockSkip(){var c=form.querySelector('[name="stock_skip"]');return SELLS==='services'&&!!(c&&c.checked)}
   function reqFor(k){
     if(k==='about'){var r=[['business_name','text','Add your business name.']];if(!SITE_READ)r.push(['what','text','Add one or two lines about what you do.']);r.push(['do','ticks','Tick at least one thing for your AI Agent to do.']);if(B2B)r.push(['bp','radio','Choose what your AI Agent does when a customer asks for a price.']);return r}
     if(k==='products')return (KIND==='wa'&&!SITE_READ)?[['products','fixed','']]:[];
     if(k==='hours')return [['hours','cbhours','']];
     if(k==='details')return (SELLS==='services'&&!SITE_READ)?[['addr','text','']]:[];
     if(k==='handover')return [['handover','fixed2','']];
+    if(k==='stock')return stockSkip()?[]:[['stock_reply','text','']];
     if(k==='trade')return (ticked('terms')&&!SITE_READ)?[['moq','moq',''],['lead','text',''],['del','text','']]:[];
     if(k==='delivery')return (KIND==='wa'&&!SITE_READ&&ticked('delivery'))?[['dl','text',''],['rt','text','']]:[];
     if(k==='bookings'){if(SITE_READ)return [];var b=[];if(ticked('bookings'))b.push(['book','text','']);if(SELLS==='services'&&ticked('cancellations'))b.push(['canc','text','']);return b}
@@ -278,7 +289,7 @@
     var req=0,doneN=0,needs=[],missing=0;
     applyRules();
     KEYS.forEach(function(k,i){
-      var s=status(k);var el=document.getElementById('pill-'+k);if(el&&PILL[s])el.innerHTML=PILL[s];
+      var s=status(k);var el=document.getElementById('pill-'+k);if(el&&PILL[s]&&k!=='files')el.innerHTML=k==='stock'?PILL[s].replace('Needed','Required').replace('Optional','Ignored'):PILL[s];
       if(s!=='opt'&&s!=='hidden'){req++;if(s!=='need')doneN++;else needs.push(TITLES[i]);}
       if(s==='hidden')return;
       (reqFor(k)).forEach(function(r){
@@ -315,7 +326,7 @@
     if(/^hr_(on|from|to)/.test(n)){touched.hours=true;var ho=document.getElementById('hrOn');if(ho)ho.value='1'}
     if(n==='sells'&&CAN_EDIT){
       // The sections below depend on this answer: save quietly and show the page for the new choice.
-      var sw=document.getElementById('abSwitch'); if(sw){sw.value='1'; var m=form.querySelector('[name="moq"]'); if(m)m.disabled=false; form.submit(); return;}
+      var sw=document.getElementById('abSwitch'); if(sw){sw.value='1'; var m=form.querySelector('[name="moq"]'); if(m)m.disabled=false; if(window.WZ){sw.value='';WZ.switchOffer()}else{form.submit(); return;}}
     }
     refresh();
   });
@@ -333,22 +344,24 @@
     var fe=e.target.closest('[data-fixedit]');if(fe){var f=document.getElementById(fe.dataset.fixedit);f.hidden=!f.hidden;return}
   });
   form.addEventListener('submit',function(e){
+    if(e.submitter&&e.submitter.id==='hsStockSave'&&!val('stock_reply')&&!stockSkip()){e.preventDefault();touched.stock_reply=true;refresh();document.getElementById('f-stock_reply').focus();return}
     if(e.submitter&&e.submitter.id==='abTurnOn'&&e.submitter.getAttribute('aria-disabled')==='true'){e.preventDefault();showMissing();return}
     var m=form.querySelector('[name="moq"]');if(m)m.disabled=false;
   });
   // ── 11 Dec 2026: pop-ups and panels, so nothing leaves this page ──
   window.SETUP_POPUP = true;
   // Hand-over rule changes save at once and reload the page: never lose other unsaved changes silently.
-  function leaveUnsaved(){return !dirty||confirm('You have changes on this page that are not saved yet. Press Cancel, then Save at the bottom first. Or press OK to change the rule and lose those changes.')}
+  function leaveUnsaved(){return !dirty||confirm('You have changes on this page that are not saved yet. Press Cancel, then '+(window.WZ?'Save and continue':'Save at the bottom')+' first. Or press OK to change the rule and lose those changes.')}
   // Only this page's own fields count (the rule boxes belong to their own forms).
-  var dirty=false; function markDirty(e){if(e.target&&e.target.form===form)dirty=true}
+  var dirty=false; function markDirty(e){if(window.WZ&&!e.isTrusted)return;if(e.target&&e.target.form===form)dirty=true}
   form.addEventListener('input',markDirty); form.addEventListener('change',markDirty);
   form.addEventListener('submit',function(){dirty=false});
+  window.abClean=function(){dirty=false};
   window.addEventListener('beforeunload',function(e){if(dirty){e.preventDefault();e.returnValue=''}});
   var pop=document.getElementById('abPop'),popF=document.getElementById('abPopF');
   function openPop(url,title){document.getElementById('abPopT').textContent=title||'';popF.src=url;pop.hidden=false;document.body.style.overflow='hidden'}
   function closePop(){pop.hidden=true;popF.src='about:blank';document.body.style.overflow='';
-    if(!dirty){location.reload()}}
+    if(window.WZ){WZ.popClosed()}else if(!dirty){location.reload()}}
   document.getElementById('abPopX').addEventListener('click',closePop);
   pop.addEventListener('click',function(e){if(e.target===pop)closePop()});
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!pop.hidden)closePop()});
@@ -358,13 +371,18 @@
   document.addEventListener('click',function(e){
     var pb=e.target.closest('[data-pop]');if(pb){openPop(pb.dataset.pop,pb.dataset.popTitle);return}
     var pn=e.target.closest('[data-panel]');if(pn){var p=document.getElementById(pn.dataset.panel);var f=p.querySelector('iframe');if(!f.src||f.src==='about:blank')f.src=pn.dataset.src;p.hidden=false;p.scrollIntoView({behavior:'smooth',block:'nearest'});return}
-    var pc=e.target.closest('[data-panel-close]');if(pc){document.getElementById(pc.dataset.panelClose).hidden=true;return}
+    var pc=e.target.closest('[data-panel-close]');if(pc){document.getElementById(pc.dataset.panelClose).hidden=true;if(window.WZ)WZ.panelClosed();return}
     var re=e.target.closest('[data-rule-edit]');if(re){var x=document.getElementById(re.dataset.ruleEdit);x.hidden=!x.hidden;return}
     var rd=e.target.closest('[data-rule-del]');if(rd){if(!confirm('Delete this hand-over rule?'))return;if(!leaveUnsaved())return;var f2=document.getElementById('ruleDel');f2.action='/handoff-rules/'+rd.dataset.ruleDel+'/delete';dirty=false;f2.submit();return}
     if(e.target.id==='holdStd'){var b=e.target;document.getElementById('f-ho').value=b.dataset.o;document.getElementById('f-hc').value=b.dataset.c;dirty=true;return}
   });
   document.addEventListener('change',function(e){
-    var t=e.target.closest('[data-rule-toggle]');if(t){if(!leaveUnsaved()){t.checked=!t.checked;return}var f3=document.getElementById('ruleTog');f3.action='/handoff-rules/'+t.dataset.ruleToggle+'/toggle';dirty=false;f3.submit()}
+    // Saves by itself, without a reload (31 Dec 2026).
+    var t=e.target.closest('[data-rule-toggle]');if(t){var on=t.checked,fd=new FormData();fd.append('on',on?'1':'0');t.disabled=true;
+      var tok=(document.querySelector('meta[name="csrf-token"]')||{}).content||'';
+      fetch('/handoff-rules/'+t.dataset.ruleToggle+'/toggle',{method:'POST',body:fd,credentials:'same-origin',headers:{'Accept':'application/json','X-CSRF-Token':tok}})
+        .then(function(r){return r.json()}).then(function(d){t.disabled=false;if(!d.ok)throw new Error(d.error||'');t.checked=d.on;if(window.hsPaint)hsPaint(t,'Saved')})
+        .catch(function(x){t.disabled=false;t.checked=!on;if(window.hsPaint)hsPaint(t,(x&&x.message&&x.message.indexOf('JSON')<0&&x.message)||'Could not save. Please try again.')})}
   });
   ['ruleAdd'].concat(Array.prototype.map.call(document.querySelectorAll('form[id^="ruleEdit"]'),function(f){return f.id})).forEach(function(id){var f=document.getElementById(id);if(f)f.addEventListener('submit',function(ev){if(!leaveUnsaved()){ev.preventDefault();return}dirty=false})});
   // #sec-terms = the step that has the Payment terms box (Trade terms or How customers can pay).
@@ -374,6 +392,16 @@
 
   refresh();
 
+  // Text limits (1 Jan 2027): what your AI Agent can use, with a counter, so nothing is cut without the business knowing.
+  (function(){
+    var t=document.getElementById('f-else'),c=document.getElementById('elseN'),first=t?t.value:'',MAX=4000;
+    function n(x){return x.toLocaleString('en-GB')}
+    function paint(){var l=t.value.length;c.firstElementChild.textContent=l>MAX?'Too long by '+n(l-MAX)+' characters. Your AI Agent uses the first 4,000, so please shorten it.':'Your AI Agent uses everything you write here.';c.lastElementChild.textContent=n(l)+' of '+n(MAX);c.style.color=l>MAX?'#B91C1C':''}
+    if(t&&c){t.addEventListener('input',paint);paint();
+      form.addEventListener('submit',function(e){if(t.value.length>MAX&&t.value!==first){e.preventDefault();e.stopImmediatePropagation();var b=document.getElementById('b-else');if(b&&b.hidden)b.hidden=false;t.scrollIntoView({block:'center'});t.focus()}},true)}
+    var L=document.getElementById('faqList'),a=document.getElementById('faqAdd'),f=document.getElementById('faqN');
+    if(L&&a&&f){var up=function(){var k=L.children.length;f.textContent=k+' of 40 added';a.disabled=k>=40||!CAN_EDIT;f.style.color=k>40?'#B91C1C':''};new MutationObserver(up).observe(L,{childList:true});up()}
+  })();
   // Starter questions: letter counts + "Use the suggested questions again" (22 Nov 2026)
   function sqCount(inp){var c=inp.parentElement.querySelector('.sq-cnt');if(c)c.textContent=inp.value.length+' / '+inp.dataset.count}
   form.querySelectorAll('[data-count]').forEach(function(i){sqCount(i);i.addEventListener('input',function(){sqCount(i)})});
@@ -397,6 +425,7 @@
   }
   // "From: …" lines under a test answer (22 Nov 2026). Only the business sees them.
   function openSec(key){
+    if(window.WZ)return WZ.open(key);
     var sec=document.getElementById('sec-'+key);
     if(!sec||sec.hidden){key='else';sec=document.getElementById('sec-else')}
     if(!sec)return null;
@@ -481,5 +510,6 @@
   });
 })();
 </script>
+{% if wiz %}{% include "portal/_setup_wizard_end.html" %}{% endif %}
 {% include "portal/_about_drafts.html" %}
 {% endblock %}

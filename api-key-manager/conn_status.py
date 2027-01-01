@@ -12,6 +12,7 @@ Reading a status never calls another company. The checks that do run once a day 
 Check now: Messenger, Buffer, WooCommerce and the website chat box had none. What they found is in conn_checks.
 """
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -304,6 +305,38 @@ def _sheet(tenant_id, kind):
         return _make(kind, "ok", "Up to date", "Your products are up to date",
                      f"PhiXtra reads every change you make in {s.get('file_name') or 'your sheet'} by itself.", sync, at, PRICES, n, word, errs, tz)
     return _late(kind, state, name, sync, at, n, word, errs, tz)
+
+
+def stock_notice(tenant_id, data):
+    """Quotation page (31 Dec 2026): products whose stock comes from an app that hasn't been read for a while →
+    the sentence for the team, or "". Only products with a stock count there; the quotation itself is not stopped."""
+    ids = [str(x["product_id"]) for x in (data or {}).get("lines") or [] if x.get("product_id") and not x.get("mto")]
+    if not ids:
+        return ""
+    apps = set()
+    for r in _rows("SELECT source_ref, stock_quantity, is_service, attributes FROM products WHERE tenant_id=%s AND id::text = ANY(%s)",
+                   (int(tenant_id), ids)):
+        ref, attrs = r["source_ref"] or "", r["attributes"] or ""
+        if r["is_service"]:
+            continue
+        if ref.startswith(("xl:", "gs:")) and r["stock_quantity"] != 999:      # 999 = the sheet has no stock count
+            apps.add("excel" if ref.startswith("xl:") else "gsheets")
+        elif ref.startswith("bc:") and '"bc_counted": true' in attrs:
+            apps.add("bc")
+        elif ref.startswith("xero:") and '"tracked": true' in attrs:
+            apps.add("xero")
+    if any(re.match(r"^product-", i) for i in ids):
+        apps.add("woo")
+    for kind in ("excel", "gsheets", "bc", "xero", "woo"):
+        if kind not in apps:
+            continue
+        v = _sheet(tenant_id, kind) if kind in ("excel", "gsheets") else {"bc": _bc, "xero": _xero, "woo": _woo}[kind](tenant_id)
+        if v and v["state"] in ("old", "off"):
+            name = {"excel": "Your Excel sheet", "gsheets": "Your Google Sheet", "woo": "Your WooCommerce store"}.get(kind, v["name"])
+            if v["ago"] == "Not yet":
+                return f"{name} hasn’t been read yet, so the stock may have changed."
+            return f"{name} was last read {v['ago'].lower()}, so the stock may have changed."
+    return ""
 
 
 def _late(kind, state, name, button, at, n, word, errs, tz):

@@ -146,7 +146,7 @@ def sentences_ok(reply: str, facts, customer_text: str = "", history: list = Non
         if other:
             out.append(_p(s, f"{shown} is the price of {other.get('title')}, not of {d.get('title')}.", "price_other"))
     no = [v for r in R.of("no") for v in R.variants(r["words"])]
-    gone = {G._norm(x.get("name")) for x in statuses or [] if x.get("status") in ("inactive", "photo_unmatched")}
+    gone = {G._norm(x.get("name")) for x in statuses or [] if x.get("status") in ("inactive", "out_of_stock", "photo_unmatched")}
     proof = None
     for s in sentences(reply):
         n = R.norm(s)
@@ -394,7 +394,7 @@ def proof_facts(reply: str, message: str, facts, statuses: list):
     ins = facts.instruction or ""
     small = G.Facts(_best(facts.about, about, 2500), ins if any(k in ins for k in KEEP_WHOLE) else _best(ins, about, 2500),
                     prods + site, facts.currency, getattr(facts, "tenant_id", 0))
-    for k in ("on_hold", "verify_ok", "passed"):
+    for k in ("on_hold", "verify_ok", "passed", "stock_out"):
         if getattr(facts, k, False):
             setattr(small, k, True)
     return small

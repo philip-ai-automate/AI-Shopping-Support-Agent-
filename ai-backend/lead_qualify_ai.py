@@ -59,6 +59,7 @@ def _settings(tenant_id: int):
                     s["enabled"] = bool(raw["enabled"])
                 if isinstance(raw.get("ask"), list):
                     s["ask"] = [f for f in ALL_FIELDS if f in raw["ask"]]
+                s["points"] = raw.get("points") if isinstance(raw.get("points"), dict) else {}
                 # The business's own qualifying questions (2026-10-30).
                 s["questions"] = [q for q in (raw.get("questions") or [])
                                   if isinstance(q, dict) and q.get("id") and q.get("ask") and q.get("on", True)][:8]
@@ -160,12 +161,19 @@ def _quote_mode(tenant_id: int, lead_id) -> str:
         return ("\n\nTHIS CUSTOMER'S QUOTATION: their quote request (R-%s) has been handed to %s, who is preparing the "
                 "quotation. If they ask about it, say it is being prepared and will be sent to them%s. You may add products "
                 "they ask for to their request, but never give a final price, a discount, a delivery cost or a delivery "
-                "date: those come in the quotation." % (ref_no, who, by))
+                "date: those come in the quotation. If they change something, repeat the change back to them. If they say the "
+                "time has passed or that it is urgent, apologise once and set needs_handoff to true." % (ref_no, who, by))
     return ("\n\nTHIS CUSTOMER'S QUOTATION: a quotation (%s) has been sent to them by %s. Do NOT discuss, explain, "
             "change or negotiate its prices, discounts, payment terms or delivery, and never say whether a lower price "
-            "is possible. If they ask about any of that, or accept or decline it, thank them and say you have passed "
-            "their message to %s, who will reply to them. You may still answer general questions about products and "
-            "stock." % (number or "R-%s" % ref_no, who, who))
+            "is possible.\n"
+            "- If they accept it or send a purchase order, thank them, ask for the purchase order number if they haven't given "
+            "one, and set needs_handoff to true. Don't say the order is confirmed.\n"
+            "- If they want a better price or a change, ask in the same reply what they would like, such as a target price or a "
+            "new quantity, and set needs_handoff to true.\n"
+            "- If they ask about its prices or terms, set needs_handoff to true.\n"
+            "- If they decline it, thank them and ask once for the reason. Keep needs_handoff false.\n"
+            "- If they want something new, collect the product, quantity, delivery place and date as a new request.\n"
+            "You may still answer general questions about products and stock." % (number or "R-%s" % ref_no, who))
 
 
 _qcache = {}   # tenant_id -> (expires, bool): Quotations and a product list
@@ -233,6 +241,14 @@ def quote_state(tenant_id: int, session_id: str):
 QUOTE_ASKS = ("requirement", "quantity", "delivery_country", "timeline")
 
 
+def _by_importance(s: dict) -> list:
+    """The details to ask, the ones the business gives most points first (31 Dec 2026)."""
+    pts = {"requirement": 20, "commercial": 20, "timeline": 20, "authority": 15, "location": 10, **(s.get("points") or {})}
+    crit = {"requirement": "requirement", "quantity": "commercial", "delivery_country": "location", "timeline": "timeline",
+            "authority": "authority"}
+    return sorted(s["ask"], key=lambda f: (f == "company", -float(pts.get(crit.get(f, ""), 0) or 0)))
+
+
 def addon(tenant_id: int, session_id: str, quote_part: bool = True, quote_process_on: bool = False) -> str:
     """Extra instruction for this chat, or ''. Never raises.
     quote_part=False (18 Dec 2026): without the QUOTE REQUESTS text, which
@@ -252,7 +268,7 @@ def addon(tenant_id: int, session_id: str, quote_part: bool = True, quote_proces
         if not (s["ask"] or s.get("questions")):
             return quote
         missing = []
-        for f in s["ask"]:
+        for f in _by_importance(s):
             if quote_process_on and f in QUOTE_ASKS:
                 continue
             v = known.get(LEAD_COLS[f])
@@ -268,13 +284,13 @@ def addon(tenant_id: int, session_id: str, quote_part: bool = True, quote_proces
             return quote
         return quote + (
             "\n\nQUALIFYING THE BUYER: when the customer shows interest in buying (asks about products, prices, "
-            "stock, quantities or delivery), also find out — naturally, while you help them — the buying details "
+            "stock, quantities or delivery), also find out, naturally, while you help them, the buying details "
             "below that they have not told you yet in this conversation. Rules: first answer what they asked; then "
-            "ask at most ONE short, friendly question per reply; never ask for something they already said; never "
-            "ask these questions when they are only asking a general question, are not a buyer, or are upset; "
-            "never make them feel interrogated, and don't ask at all once they have given everything; ask in the "
-            "customer's language. A buyer who sends a full request (product, quantity, where and when) is not asked "
-            "anything more except what is truly missing.\n"
+            "ask at most ONE short, friendly question per reply; never ask for something they already said or that you can "
+            "tell from their message, email signature or customer record; never "
+            "ask these questions when they are only asking a general question, are not a buyer, or are upset. Never hold back "
+            "an answer or a quotation for these details, and if you are asking for quotation details in this reply, leave "
+            "these questions out. If they ignore a question, don't repeat it. Ask in the customer's language.\n"
             "Still to find out: " + "; ".join(missing) + "."
         )
     except Exception as e:

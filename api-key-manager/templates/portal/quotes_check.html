@@ -24,6 +24,7 @@
   {% if locked %}<p class="x-note"><b>Waiting for approval</b> from {{ (appr.approvers or [])|map(attribute='label')|join(', ') or 'the account owner' }}. Once approved, your AI Agent sends it.</p>{% endif %}
   {% if st == 'sent_back' %}<p class="x-warn"><b>Sent back by {{ appr.by_label }}.</b>{% if appr.note %} “{{ appr.note }}”{% endif %}</p>{% endif %}
   {% if sheet_old %}<p class="x-warn"><b>Prices last read from your sheet{% if sheet_old.at %} on {{ sheet_old.at }}{% endif %}.</b> {{ sheet_old.button }} to get the latest, or check these prices before you approve.{% if staff_can_open(sheet_old.page) %} <a class="x-u" href="{{ url_for(sheet_old.page) }}" data-tip="{{ sheet_old.tip }}">{{ sheet_old.button }}</a>{% endif %}</p>{% endif %}
+  {% if stock_old %}<p class="x-warn"><b>Check the stock before you approve.</b> {{ stock_old }}</p>{% endif %}
   {% for m in gone_msgs %}<p class="x-warn"><b>No longer available.</b> {{ m }}</p>{% endfor %}
   {% set sheet_new = pc|selectattr('src', 'defined')|selectattr('src', 'ne', 'HubSpot')|selectattr('kind', 'equalto', 'new')|list %}
   {% if sheet_new %}<p class="x-note"><b>Updated from {{ sheet_new[0].src }}.</b> {% for e in sheet_new %}{{ e.name }} is now {{ e.now }}. It was {{ e.was or 'without a price' }}. {% endfor %}</p>{% endif %}
@@ -54,7 +55,7 @@
       {% if plan.on and plan.days %}<p class="x-sub">No reply? Reminders go out on day{{ 's' if plan.days|length > 1 }} {{ plan.days[:-1]|join(', ') ~ ' and ' ~ plan.days[-1] if plan.days|length > 1 else plan.days[0] }}. Your approval covers them.</p>{% endif %}
     </div>
     <div class="x-col" style="flex:1 1 320px">
-      {% if talk.rows or req.photos or req.notes %}{% call x.sec('What the buyer said' if version else 'What the buyer asked', 'The buyer’s own message and answers.', ch) %}{{ b.photos(req) }}{{ b.chat(talk.rows) }}{% if req.notes and not talk.rows %}<p style="white-space:pre-line">{{ req.notes }}</p>{% endif %}{{ b.files(req) }}{% if talk.inbox %}<div class="x-row"><a class="x-btn" href="{{ talk.inbox }}" data-tip="Opens the conversation in the Inbox.">Open the chat</a></div>{% endif %}{% endcall %}{% endif %}
+      {% if talk.rows or req.photos or req.files or req.notes %}{% call x.sec('What the buyer said' if version else 'What the buyer asked', 'The buyer’s own message and answers.', ch) %}{{ b.photos(req) }}{{ b.chat(talk.rows) }}{% if req.notes and not talk.rows %}<p style="white-space:pre-line">{{ req.notes }}</p>{% endif %}{{ b.files(req) }}{% if talk.inbox %}<div class="x-row"><a class="x-btn" href="{{ talk.inbox }}" data-tip="Opens the conversation in the Inbox.">Open the chat</a></div>{% endif %}{% endcall %}{% endif %}
       {% if made %}{% call b.doc(url_for('portal.quotes_quotation_document', qid=q.id), 'The document') %}The real document the buyer gets.{% endcall %}{% endif %}
     </div>
   </div>

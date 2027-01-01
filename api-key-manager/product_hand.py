@@ -24,7 +24,7 @@ import rfq_price as RP
 
 MAX_SIZES = 20
 QTY_MAX = 10 ** 9
-DELIVERY, DRAWING = "Delivery address", "Drawing or photo"
+DELIVERY, DRAWING = "Delivery address", "Photo or finished design"
 
 
 def _one(v, n=200) -> str:

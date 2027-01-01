@@ -1,0 +1,36 @@
+{# The top of one step in the 9-step setup (1 Jan 2027). Needs: s (the section), wiz. #}
+{% import "portal/_setup_art.html" as art %}
+{% if s.key == 'website' %}
+<div class="wz-t"><h2>Let PhiXtra fill in the first answers for you</h2><p>Give your website address. PhiXtra reads your pages and drafts your answers, so you only check them.</p></div>
+<div class="hs-add"><label for="wzUrl"><b>Your website address</b></label>
+  <div class="wz-ur"><input class="ab-in" id="wzUrl" inputmode="url" autocomplete="url" maxlength="300" placeholder="www.yourbusiness.com" title="The address of your business’s website" value="{{ wiz.site.url or '' }}"{% if wiz.site.on %} readonly{% endif %}><button type="button" class="ab-btn" id="wzRead" title="PhiXtra reads your website’s public pages and drafts your answers">Read my website</button></div>
+  <div class="wz-scan" id="wzScan" role="progressbar" aria-label="Reading your website" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+  <div class="ab-err" id="wzSiteErr" role="alert" hidden></div>
+  <span class="ab-hint" id="wzSiteSay" aria-live="polite" style="font-size:13px"></span>
+  <button type="button" class="ab-link" id="wzOther" data-pop="{{ url_for('portal.store_info_website_delete') }}" data-pop-title="Use another website" title="Remove this website first, then type the other address" style="justify-self:start"{% if not wiz.site.on %} hidden{% endif %}>Use another website</button></div>
+<div class="g3" id="wzFound">{% for a, t, f in [('box', 'What you supply', 'what'), ('pin', 'Where you deliver', 'del'), ('van', 'Delivery time', 'lead')] %}<div class="pc r" data-found="{{ f }}">{{ art.pic(a) }}<div><b>{{ t }}</b><small></small></div><span class="tk" hidden></span></div>{% endfor %}</div>
+{% elif s.key == 'about' %}
+<div class="wz-t" data-site="1"><h2>Check what we wrote, then make one choice</h2><p>The yellow box comes from your website. Change any word you like.</p></div>
+<div class="wz-t" data-site="0" hidden><h2>Tell us what you do, then make one choice</h2><p>One or two lines are enough. Your AI Agent uses them to answer your customers.</p></div>
+{% elif s.key == 'products' %}
+<div class="wz-t"><h2>Where do you keep your products and prices?</h2><p>Connect it once. New products and price changes then reach your AI Agent by themselves.</p></div>
+<div class="g3" id="wzApps">{% for a in wiz.apps %}<button type="button" class="ap" data-app="{{ a.id }}" data-url="{{ a.url }}" title="Connect {{ a.name }}"><i style="background:{{ a.color }}">{{ a.logo }}</i><span><b>{{ a.name }}</b><small data-sub="{{ a.sub }}">{{ a.sub }}</small></span></button>{% endfor %}<button type="button" class="ap" data-app="site" title="Read your products and prices from your website’s product pages"><i style="background:#475467">W</i><span><b>My website</b><small data-sub="Product pages">Product pages</small></span></button></div>
+<div class="ab-note" id="wzProdSay" role="status" hidden></div>
+<div id="wzHave" hidden style="display:grid;gap:12px"><div class="wz-won"><div><strong id="wzCount"></strong><span id="wzCountL">products ready</span></div><p id="wzFrom"></p></div><div class="wz-rows" id="wzRows"></div></div>
+<div id="wzHand" style="display:grid;gap:10px"><p class="ab-hint" style="margin:0;font-size:14px">Not in an app? Use one of these instead:</p>
+  <div class="ab-acts"><button class="ab-btn line" type="button" data-panel="prodPanel" data-src="{{ url_for('portal.products') }}?tab=own" title="Add, change or delete your products here on this page">Add products by hand</button><button class="ab-btn line" type="button" data-pop="{{ url_for('portal.data_sources') }}" data-pop-title="Upload a list" title="Upload an Excel or CSV list, in a pop-up on this page">Upload an Excel or CSV list</button></div></div>
+<div class="ab-err" id="e-products" role="alert" hidden>Connect an app or add at least one product. Your AI Agent needs it to answer and to quote.</div>
+<div class="ab-panel" id="prodPanel" hidden><div class="ab-panel-h"><b>Your products</b><button type="button" class="ab-link" data-panel-close="prodPanel" title="Close this list">Close</button></div><iframe title="Your products" loading="lazy"></iframe></div>
+{% elif s.key == 'trade' %}
+<div class="wz-t"><h2>The three things trade buyers ask first</h2><p>Your answers go straight into your customer’s chat. See it on the phone.</p></div>
+{% elif s.key == 'hours' %}
+<div class="wz-t"><h2>When can your team reply?</h2><p>Your AI Agent answers day and night. These hours only tell customers when a person is back.</p></div>
+<div class="g3" id="wzDays">{% for n, t in [(5, 'Monday to Friday'), (6, 'Monday to Saturday'), (7, 'Every day')] %}<button type="button" class="pc r" data-days="{{ n }}" aria-pressed="false" title="Your team works {{ t }}, 9:00 to 17:30">{{ art.pic('w' ~ n) }}<div><b>{{ t }}</b><small>9:00 to 17:30</small></div></button>{% endfor %}</div>
+<div><button type="button" class="ab-btn line" id="wzOwnHours" aria-expanded="false" title="Set each day and its hours yourself">Choose my own days and hours</button></div>
+{% elif s.key == 'files' %}
+<div class="wz-t"><h2>What can customers send you?</h2><p>Customers often send a list or a logo instead of typing. Press a picture to see what happens.</p><span class="wz-ok">✓ Already set for you. Change anything, or continue.</span></div>
+{% elif s.key == 'stock' %}
+<div class="wz-t"><h2>What should customers hear when something is out of stock?</h2><p>Your AI Agent uses your words, in the customer’s language.</p></div>
+{% elif s.key == 'handover' %}
+<div class="wz-t"><h2>When should your team step in?</h2><p>Your AI Agent answers the rest. Press a box to see it happen.</p><span class="wz-ok">✓ Already set for you. Change anything, or continue.</span></div>
+{% endif %}

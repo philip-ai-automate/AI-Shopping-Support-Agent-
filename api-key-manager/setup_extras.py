@@ -282,5 +282,30 @@ def handoff_rules(tenant_id: int) -> list:
     if not rules:
         _seed_default_rules(int(tenant_id))
         rules = _get_handoff_rules(int(tenant_id))
-    return [{"id": r["id"], "text": r["trigger_text"], "type": r["trigger_type"], "on": bool(r["is_active"])}
-            for r in rules]
+    # 31 Dec 2026: the four always-on rules are shown on their own (handover_standard.py).
+    import handover_standard as HS
+    out = []
+    for r in rules:
+        if HS.is_standard(r["trigger_text"]):
+            continue
+        text = r["trigger_text"] or ""
+        label = text[8:9].upper() + text[9:] if text.startswith("Visitor ") else text
+        label = label[9:10].upper() + label[10:] if label.startswith("Customer ") else label
+        out.append({"id": r["id"], "text": text, "label": label, "type": r["trigger_type"], "on": bool(r["is_active"]),
+                    "edit": "Customer " + text[8:] if text.startswith("Visitor ") else text,
+                    "demo": next((d for k, d in RULE_DEMOS if k in text.lower()), None)})
+    return out
+
+
+# Example chats for the preview beside the rules: (words in the rule, (customer, AI Agent while the rule is off)).
+RULE_DEMOS = [
+    ("bulk orders or trade", ("Can we order in bulk?", "Yes. Which products do you need, and how many of each?")),
+    ("returns, refunds", ("How do returns work?", "You can return unused items within 30 days, in their original packaging.")),
+]
+
+
+def files_state(p: dict) -> list:
+    """Files customers can send: the four kinds with on/off and the preview chat (31 Dec 2026)."""
+    from about_business import FILE_KINDS
+    on = set(p.get("files_ok") or [])
+    return [dict(f, on=f["key"] in on) for f in FILE_KINDS]

@@ -21,6 +21,7 @@ import datetime as _dt
 import fcntl
 import hashlib
 import json
+import os
 import sys
 import time
 
@@ -269,7 +270,8 @@ def _post(tenant: dict, shop_row: dict, mode: str, items: list) -> None:
             "items": [{k: v for k, v in it.items() if not k.startswith("_")} for it in items]}
     r = requests.post(DATA_SYNC_URL, json=body, timeout=180,
                       headers={"Authorization": f"Bearer {tenant['api_key']}",
-                               "X-Phixtra-Tenant": tenant["domain"]})
+                               "X-Phixtra-Tenant": tenant["domain"],
+                               "X-Phixtra-Internal": os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
     if r.status_code == 409 and "product_list_in_use" in r.text:
         raise ListInUse()
     if r.status_code != 200:

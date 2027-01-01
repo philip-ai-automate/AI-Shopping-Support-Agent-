@@ -141,12 +141,12 @@
     <button type="button" class="btn" id="again" data-tip="Clears this test so you can try another question.">Start again</button>
   </div>
   <div class="tw"><div class="l" id="stage"></div><div class="r" id="side" aria-live="polite"></div></div>
-  <input type="file" id="pick" accept="image/*,.heic,.heif" multiple hidden>
+  <input type="file" id="pick" accept="image/*,.heic,.heif{{ ',' ~ file_types if file_types }}" multiple hidden>
   {% endif %}
 </div>
 <div id="taTip" role="tooltip" hidden></div>
 <script>{
-const CFG={{ {'biz':biz,'ini':initials,'photos':photos,'max':max_photos,'send':url_for('agent_test.send'),'quote':url_for('agent_test.quote'),'approve':url_for('agent_test.approve'),'about':url_for('about.page'),'products':url_for('portal.products'),'doc':'/ai-agent/test/quotation/'}|tojson }};
+const CFG={{ {'biz':biz,'ini':initials,'photos':photos,'max':max_photos,'ft':file_types,'send':url_for('agent_test.send'),'quote':url_for('agent_test.quote'),'approve':url_for('agent_test.approve'),'about':url_for('about.page'),'products':url_for('portal.products'),'doc':'/ai-agent/test/quotation/'}|tojson }};
 {% raw %}const $=i=>document.getElementById(i),E=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const tipEl=$('taTip');
 function tip(b){tipEl.textContent=b.dataset.tip;tipEl.hidden=false;const r=b.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;tipEl.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';tipEl.style.top=(r.top-h-9<8?r.bottom+9:r.top-h-9)+'px'}
@@ -167,23 +167,24 @@ const ST={wa:fresh(),wb:fresh(),ms:fresh(),em:fresh()};let cur=CH[location.hash.
 const now=()=>new Date().toTimeString().slice(0,5);
 // links and bold, as the customer sees them (WhatsApp writes *bold*, the website chat **bold**)
 function fmt(t,k){let s=E(t).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?'])/g,'$1<a href="$2" target="_blank" rel="noopener">$2</a>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>');return k==='wa'?s.replace(/(^|[\s(])\*([^*\n]+)\*/g,'$1<b>$2</b>'):s}
-const pics=f=>f.map(x=>`<img class="pic" src="${x.u}" alt="${E(x.f.name)}">`).join('');
+const isPic=x=>/^image\//.test(x.f.type)||/\.hei[cf]$/i.test(x.f.name),fname=x=>`<b style="display:inline-block;overflow-wrap:anywhere;padding:6px 10px;border:1px solid currentColor;border-radius:8px;font-size:13px">${E(x.f.name)}</b>`;
+const pics=f=>f.map(x=>isPic(x)?`<img class="pic" src="${x.u}" alt="${E(x.f.name)}">`:fname(x)).join('');
 const thumb=id=>`<span class="thumb" style="padding:0;border:0"><iframe src="${CFG.doc}${id}/view" tabindex="-1" aria-hidden="true" title="Test quotation" loading="lazy"></iframe></span>`;
 const file=(a,c)=>`<a class="${c}" href="${CFG.doc}${a.id}" target="_blank" rel="noopener" data-tip="Opens the quotation the customer gets.">${thumb(a.id)}<span>${c==='doc'?`<i>PDF</i><span style="display:block;padding:0"><b>${E(a.pdf)}</b><small>PDF</small></span>`:E(a.pdf)}</span></a>`;
 const cards=p=>(p||[]).map(x=>`<div class="pcd">${/^https:/.test(x.image)?`<img src="${E(x.image)}" alt="">`:''}<div><b>${E(x.name)}</b>${x.price?'<br>'+E(x.price):''}</div></div>`).join('');
 function bub(m,k){if(m.w==='er')return `<div class="er" role="alert">${E(m.t)}</div>`;
  if(m.w==='wait')return '<div class="bb ai dots" role="status">Typing…</div>';
  const pc=m.f?.length&&!m.t?' pc':'';return `<div class="bb ${m.w}${pc}">${m.f?pics(m.f):''}${m.doc?file(m.doc,'doc'):''}${fmt(m.t,k)}${cards(m.p)}<time>${m.at}${m.w==='me'?'<i>✓✓</i>':''}</time></div>`}
-const pre=s=>s.files.length?`<div class="pre">${s.files.map(x=>`<img src="${x.u}" alt="${E(x.f.name)}">`).join('')}<span>${s.files.length===1?'Photo added':s.files.length+' photos added'}</span><button type="button" class="btn" id="nofile" style="min-height:36px;padding:4px 12px" data-tip="Takes the photos out of this message.">Remove</button></div>`:'';
-const addB=(k,lab)=>CFG.photos?`<button type="button" id="add" ${lab?'class="btn"':''} data-tip="Add a photo, as a customer would." ${lab?'':'aria-label="Add a photo"'}>${lab||(k==='ms'?CAM:CLIP)}</button>`:'';
+const pre=s=>s.files.length?`<div class="pre">${s.files.map(x=>isPic(x)?`<img src="${x.u}" alt="${E(x.f.name)}">`:fname(x)).join('')}<span>${s.files.length===1?(isPic(s.files[0])?'Photo added':'File added'):s.files.length+(s.files.every(isPic)?' photos added':' files added')}</span><button type="button" class="btn" id="nofile" style="min-height:36px;padding:4px 12px" data-tip="Takes them out of this message.">Remove</button></div>`:'';
+const addB=(k,lab)=>CFG.photos?`<button type="button" id="add" ${lab?'class="btn"':''} data-tip="${CFG.ft?'Add a photo or a file':'Add a photo'}, as a customer would." ${lab?'':'aria-label="Add a photo or file"'}>${lab||(k==='ms'?CAM:CLIP)}</button>`:'';
 function chat(k,s){const b=`<div class="ms" id="ms" tabindex="0" role="log" aria-label="Test chat"><div class="day">Today</div>${s.ms.map(m=>bub(m,k)).join('')}</div>${pre(s)}<form class="cmp" id="f">${addB(k)}<input class="in" id="msg" autocomplete="off" maxlength="4000" value="${E(s.draft)}" placeholder="${k==='ms'?'Aa':'Message'}" aria-label="Your message as the customer" data-tip="Type what a customer would write."><button class="go" ${s.busy?'disabled':''} data-tip="Send this to your AI Agent." aria-label="Send">${SEND}</button></form>`;
  const hd=(sub,bk)=>`<div class="hdx">${bk}<span class="av">${E(CFG.ini)}</span><div><b>${E(CFG.biz)}</b><small>${sub}</small></div></div>`;
  if(k==='wb')return `<div class="stage k-wb"><div class="site"><div class="url"><i></i><i></i><i></i><span>your website</span></div><div class="sitein"><div class="bg"><b>${E(CFG.biz)}</b></div><div class="wbx">${hd('● Online','')}${b}</div></div></div></div>`;
  return `<div class="stage k-${k}"><div class="ph0"><div class="scn"><div class="stb"><span>${now()}</span><span>5G ▮▮▮</span></div>${hd(k==='wa'?'Business account':'Messenger',BACK)}${b}</div></div></div>`}
 function mailMsg(m){if(m.w==='er')return `<div class="msg"><p class="bad" role="alert">${E(m.t)}</p></div>`;if(m.w==='wait')return '<div class="msg"><p class="sub" role="status">Your AI Agent is writing…</p></div>';
  const me=m.w==='me',n=me?'Test customer':E(m.from||CFG.biz);
- return `<div class="msg"><div class="mh"><span class="av" ${me?'style="background:#6B7280"':''}>${me?'TC':E(CFG.ini)}</span><div><b>${n}</b><small>to ${me?E(CFG.biz):E(m.to||'Test customer')}</small></div><span class="d">${m.at}</span></div>${m.s?`<div class="mt"><b>${E(m.s)}</b></div>`:''}<div class="mt">${fmt(m.t,'em')}</div>${(m.f||[]).map(x=>`<div class="att"><img src="${x.u}" alt="${E(x.f.name)}"><span>${E(x.f.name)}</span></div>`).join('')}${m.doc?file(m.doc,'att'):''}</div>`}
-function email(s){const btns=t=>`<div class="rw" style="justify-content:flex-start"><button class="btn pri" ${s.busy?'disabled':''} data-tip="Send this to your AI Agent.">Send</button>${addB('em','Add a photo')}</div>`;
+ return `<div class="msg"><div class="mh"><span class="av" ${me?'style="background:#6B7280"':''}>${me?'TC':E(CFG.ini)}</span><div><b>${n}</b><small>to ${me?E(CFG.biz):E(m.to||'Test customer')}</small></div><span class="d">${m.at}</span></div>${m.s?`<div class="mt"><b>${E(m.s)}</b></div>`:''}<div class="mt">${fmt(m.t,'em')}</div>${(m.f||[]).map(x=>`<div class="att">${isPic(x)?`<img src="${x.u}" alt="${E(x.f.name)}">`:''}<span>${E(x.f.name)}</span></div>`).join('')}${m.doc?file(m.doc,'att'):''}</div>`}
+function email(s){const btns=t=>`<div class="rw" style="justify-content:flex-start"><button class="btn pri" ${s.busy?'disabled':''} data-tip="Send this to your AI Agent.">Send</button>${addB('em',CFG.ft?'Add a photo or file':'Add a photo')}</div>`;
  if(!s.ms.length)return `<div class="stage"><div class="ml"><h2>New message</h2><form class="cp" id="f"><label for="to">To<input id="to" value="${E(CFG.biz)}" readonly data-tip="Your business. The test never leaves PhiXtra."></label><label for="subj">Subject<input id="subj" maxlength="150" value="${E(s.subj)}" data-tip="The subject a customer would write."></label><textarea id="msg" maxlength="4000" aria-label="Your email as the customer" placeholder="Write your email as the customer" data-tip="Write what a customer would write.">${E(s.draft)}</textarea>${pre(s)}<div style="height:12px"></div>${btns()}</form></div></div>`;
  return `<div class="stage"><div class="ml" id="ms"><h2>${E(s.subj||'(no subject)')}</h2>${s.ms.map(mailMsg).join('')}<form class="rep" id="f"><textarea id="msg" maxlength="4000" aria-label="Reply as the customer" placeholder="Reply as the customer" data-tip="Write what a customer would write.">${E(s.draft)}</textarea>${pre(s)}<div style="height:10px"></div>${btns()}</form></div></div>`}
 // beside the chat

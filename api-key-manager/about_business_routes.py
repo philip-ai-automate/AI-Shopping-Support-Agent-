@@ -10,7 +10,7 @@ import uuid
 
 import psycopg2.extras
 import requests
-from flask import Blueprint, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import g, Blueprint, flash, jsonify, redirect, render_template, request, session, url_for
 
 import about_business as AB
 from about_business_prompt import DAYS, IF_NOT, TASKS, pay_options, task_group
@@ -125,6 +125,8 @@ def page():
             owner_only_ok = not session.get("team_member_id")
             for e in SX.hold_from_form(request.form, newp, p):
                 flash(e, "warning")
+            if "stock_reply" in request.form and not request.form.get("stock_reply", "").strip() and newp.get("stock_reply"):
+                flash("Your out-of-stock reply can’t be empty, so the one you had is kept.", "warning")
             if "business_country" in request.form and owner_only_ok:
                 for w in SX.save_details(tenant_id, request.form, actor["audit_username"]):
                     flash(w, "warning")
@@ -145,6 +147,11 @@ def page():
                                       (request.form.get("team_lang") or "en").strip().lower(),
                                       (request.form.get("reply_mode") or "translate").strip().lower(), by_label="owner")
             newp["payment_terms"] = _payment_terms(tenant_id)
+            _one = lambda t: (t or "").replace("\r\n", "\n")      # a line break is one character, as on the page
+            if len(_one(newp["else_text"])) > 4000 and _one(newp["else_text"]) != _one(p.get("else_text")):   # never cut silently
+                flash("“Anything else” is longer than 4,000 characters. Your AI Agent uses the first 4,000, so please shorten it.", "warning")
+            if len(newp["faqs"]) > 40 and len(newp["faqs"]) > len(p.get("faqs") or []):
+                flash("Your AI Agent uses the first 40 common questions. Please remove the ones you need least.", "warning")
             AB.save(conn, tenant_id, newp, actor["audit_username"], first, keep_old=bool(first and p.get("_old_too_long")))
             if request.form.get("sq_shown") == "1" and not sq_errs:
                 new_qs = newp.get("starter_qs") or []
@@ -206,9 +213,11 @@ def page():
             return redirect(url_for("about.page"))
 
         secs = AB.sections(info, p, prod, web, can_web)
+        import setup_wizard as SW
+        wiz = SW.context(cur, tenant_id, customer, p) if (info["wizard"] and _can(EDIT_KEYS)) else None
         group = task_group(info["model"], p.get("sells") or "products")
         return render_template(
-            "portal/about_business.html", customer=customer, info=info, p=p, first=first, secs=secs,
+            "portal/about_business.html", customer=customer, wiz=wiz, ch_from=SW.channel_name() if (info["wizard"] and not wiz) else "", info=info, p=p, first=first, secs=secs,
             sec={x["key"]: x for x in secs}, prod=prod, web=web, can_web=can_web, owns=owns,
             one=({"body": OI.filled_body(info.get("name")), "own": _own_rules, "always": OI.always_lines(),
                   "text": OI.edited_text(tenant_id) or OI.default_text(info.get("name"), _own_rules),
@@ -233,12 +242,15 @@ def _setup_context(tenant_id: int, info: dict, p: dict) -> dict:
     """What the steps moved here from other pages need (11 Dec 2026)."""
     import setup_extras as SX
     out = {"det": SX.details(tenant_id), "hrs": SX.hours(tenant_id), "hold": SX.hold_messages(p),
-           "rules": SX.handoff_rules(tenant_id), "owner": not session.get("team_member_id"),
+           "rules": SX.handoff_rules(tenant_id), "always_rules": __import__("handover_standard").ALWAYS,
+           "file_kinds": SX.files_state(p), "stock_ideas": AB.STOCK_IDEAS, "owner": not session.get("team_member_id"),
            # Hand-over rules keep their own permission (as on the old Handoff Rules page).
            "can_rules": _can(("ai.handoff_rules_edit",)), "can_rules_add": _can(("ai.handoff_rules_create",)),
            "can_rules_del": _can(("ai.handoff_rules_delete",)),
            "hours_days": SX.DAYS, "hold_token": SX.HOLD_TOKEN, "chat_tr": None, "tr_allowed": False}
     out["hrs_line"] = SX.hours_line(out["hrs"])
+    import selling_currency as _sc0
+    out["cur_sign"] = next((c["prefix"].strip() for c in _sc0.currencies() if c["code"] == out["det"].get("currency")), "")
     try:
         import chat_translate as _ct
         out["tr_allowed"] = bool(_ct.allowed(tenant_id))
@@ -338,7 +350,8 @@ def test_chat():
     if info["kind"] == "wa":
         payload["channel"] = "whatsapp"
     try:
-        r = requests.post(f"{_AI_URL}/chat", json=payload, timeout=90)
+        r = requests.post(f"{_AI_URL}/chat", json=payload, timeout=90,
+                          headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
         out = r.json() if r.ok else {}
     except Exception as e:
         print("⚠️ about test chat:", e)
@@ -529,14 +542,16 @@ def _setup_count_ctx():
             tid = int(c["tenant_id"])
             hit = _COUNT_CACHE.get(tid)
             if hit and _time.time() - hit[1] < 120:
+                g.setup_wizard_on = hit[2]
                 return hit[0]
             conn, cur = _db()
             try:
                 st = AB.setup_status(cur, tid)
             finally:
                 cur.close(); conn.close()
-            n = len(st.get("needs") or [])
-            _COUNT_CACHE[tid] = (n, _time.time())
+            n = st["left"] if st.get("wizard") else len(st.get("needs") or [])
+            g.setup_wizard_on = bool(st.get("wizard"))          # base.html: a channel pressed is explained first
+            _COUNT_CACHE[tid] = (n, _time.time(), g.setup_wizard_on)
             return n
         except Exception as e:
             print("⚠️ setup_needed_count:", e)

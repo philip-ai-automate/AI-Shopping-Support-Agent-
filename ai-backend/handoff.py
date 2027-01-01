@@ -180,20 +180,27 @@ def _get_chat_summary(tenant_id: int, session_id: str) -> str:
 
 # ── Main public function called from main.py ──────────────────────────────────
 
+# With the reply check on, guardrail.strip_clashing puts "follow RULES FOR EVERY REPLY below" here.
+HOW_PLAIN = ("When you set needs_handoff to true, ALSO warmly tell the customer in your reply text, in the customer's own "
+             "language, that a team member will be in touch soon.")
+
+
 def build_handoff_instruction(tenant_id: int) -> str:
     """
     Reads the active handoff rules for this tenant from the DB and returns
     a ready-to-append system prompt instruction block.
 
-    Returns an empty string if there are no active rules — in that case
-    main.py should not append anything to the system prompt.
+    The four always-on rules (handover_standard.py, 31 Dec 2026) come first, so
+    there is always a block, also when a business has no rules of its own on.
 
     This function never raises.
     """
+    import handover_standard as _HS
+    rows = []
     try:
         conn = get_db_connection()
         if not conn:
-            return ""
+            raise RuntimeError("no database connection")
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         cur.execute("""
             SELECT trigger_text, trigger_type
@@ -206,50 +213,53 @@ def build_handoff_instruction(tenant_id: int) -> str:
         conn.close()
     except Exception as e:
         print(f"⚠️ [HANDOFF] build_handoff_instruction DB error: {e}")
-        return ""
 
-    if not rows:
-        return ""
-
-    visitor_rules = [r["trigger_text"] for r in rows if r["trigger_type"] == "visitor_initiated"]
-    ai_rules      = [r["trigger_text"] for r in rows if r["trigger_type"] == "ai_initiated"]
+    rows = [r for r in rows if not _HS.is_standard(r["trigger_text"])]
+    visitor_rules = _HS.rules("visitor_initiated") + [r["trigger_text"] for r in rows if r["trigger_type"] == "visitor_initiated"]
+    ai_rules      = _HS.rules("ai_initiated") + [r["trigger_text"] for r in rows if r["trigger_type"] == "ai_initiated"]
 
     lines = [
         "",
         "",
         "[HANDOFF RULES — READ CAREFULLY]",
-        "Your response includes a separate needs_handoff field (true/false). Set it to true",
-        "when this visitor needs a human team member — evaluate this on EVERY reply, not just",
-        "when asked directly. When you set needs_handoff to true, ALSO warmly tell the visitor",
-        "in your reply text, in the visitor's own language, that a team member will be in touch soon.",
+        "Your response includes a separate needs_handoff field (true/false). Set it to true when this customer",
+        "needs a human team member. Evaluate this on EVERY reply, not just when asked directly.",
+        HOW_PLAIN,
         "",
-        "Set needs_handoff to true when ANY of the following occur:",
+        "ALWAYS set needs_handoff to true when the customer:",
+        "- asks for a person or a call",
+        "- makes a complaint",
+        "- accepts a quotation, sends a purchase order, or asks for a better price or a change to a quotation already sent",
+        "- asks about an invoice or a refund, or asks about a payment or bank details and the answer is not in the business's information",
+        "- asks about an existing order",
+        "- asks for a discount, a price match, a special price or their account price",
+        "",
+        "Also set needs_handoff to true when ANY of the following occur:",
     ]
 
     if visitor_rules:
         lines.append("")
-        lines.append("VISITOR SAYS OR ASKS (visitor-initiated):")
+        lines.append("CUSTOMER SAYS OR ASKS:")
         for rule in visitor_rules:
             lines.append(f"- {rule}")
 
     if ai_rules:
         lines.append("")
-        lines.append("YOU DECIDE (AI-initiated — trigger even if visitor has not asked for a human):")
+        lines.append("YOU DECIDE (even if the customer has not asked for a human):")
         for rule in ai_rules:
             lines.append(f"- {rule}")
 
     lines += [
         "",
         "IMPORTANT RULES:",
-        "- For VISITOR-INITIATED triggers: fire when the visitor clearly says something matching the rule.",
-        "- For AI-DECIDED triggers: these are the store's explicit instructions — fire them even if",
-        "  you feel you could handle the situation yourself. The store has decided these cases must",
-        "  go to a human. Do NOT skip them just because you can write a polite reply.",
-        "- Do NOT trigger a handoff for routine product questions or general browsing.",
-        "- A 'could not answer' trigger means you have NO real answer to give at all. If you were able",
-        "  to substantively answer the question and are only missing one small detail (e.g. a single",
-        "  spec that isn't in the product data), that is NOT a failure to answer — just say so plainly",
-        "  in your reply and continue the conversation normally. Do not hand off over one missing detail.",
+        "- For CUSTOMER SAYS OR ASKS rules: fire when the customer clearly says something matching the rule.",
+        "- For YOU DECIDE rules: these are the business's explicit instructions. Fire them even if you feel you could",
+        "  handle the situation yourself. Do NOT skip them just because you can write a polite reply.",
+        "- Do NOT trigger a handoff for routine product questions, for collecting the details of a quotation, or for an",
+        "  item that has no price in a quotation request.",
+        "- A 'could not answer' trigger means you have NO real answer to give at all. If you were able to substantively",
+        "  answer the question and are only missing one small detail, that is NOT a failure to answer: say so plainly in",
+        "  your reply and continue the conversation normally.",
     ]
 
     return "\n".join(lines)

@@ -31,6 +31,8 @@ WORDS = {
              "Your AI Agent didn't send a reply to {who}: it couldn't check every fact. A suggested reply is ready."),
     "handover": ("An email needs your reply",
                  "Your AI Agent handed {who}'s email to you. A suggested reply is ready."),
+    "chased": ("A customer is waiting for your reply",
+               "{who} asked again about something your AI Agent already passed to you."),
     "no_ai": ("An email needs your reply",
               "Your AI Agent has no AI replies available, so the email from {who} is waiting for you."),
 }

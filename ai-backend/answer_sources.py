@@ -63,7 +63,9 @@ def _about_items(profile: dict) -> list:
     add("pay", "About your business › How customers can pay", (ways + " " + _s(p.get("pay_other"), 300)).strip())
     add("bookings", "About your business › Bookings", _s(p.get("book")) + " " + _s(p.get("canc"), 300))
     trade = " ".join(x for x in [("No minimum order" if p.get("moq_none") else _s(p.get("moq"), 200)),
-                                 _s(p.get("lead"), 300), _s(p.get("del"), 300)] if x)
+                                 _s(p.get("lead"), 300), _s(p.get("del"), 3000), _s(p.get("del_cost"), 120),
+                                 *[" ".join(_s(x.get(k), 120) for k in ("p", "l", "c")) for x in (p.get("place_terms") or []) if isinstance(x, dict)],
+                                 _s(p.get("trade_rt"), 300), _s(p.get("warranty"), 300)] if x)
     add("trade", "About your business › Trade terms", trade)
     for f in (p.get("faqs") or []):
         if isinstance(f, dict) and _s(f.get("q")):

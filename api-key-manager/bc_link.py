@@ -529,7 +529,8 @@ def sync_items(tenant_id: int, progress: bool = False) -> dict:
             if not old or old_attrs.get("bc_modified") != modified:
                 want["image_url"] = _picture(link, tenant_id, it["id"]) or None
             want["attributes"] = json.dumps({"bc_number": it.get("number") or "", "bc_modified": modified,
-                                             "bc_unit": it.get("baseUnitOfMeasureCode") or ""}, sort_keys=True)
+                                             "bc_unit": it.get("baseUnitOfMeasureCode") or "",
+                                             "bc_counted": it.get("type") == "Inventory"}, sort_keys=True)
             cols = list(want.keys())
             if not old:
                 cur.execute(f"""INSERT INTO products (tenant_id, {', '.join(cols)}, source_ref)

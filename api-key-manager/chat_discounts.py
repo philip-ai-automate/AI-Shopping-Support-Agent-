@@ -215,8 +215,8 @@ def _shop(tenant_id: int):
         if w:
             from urllib.parse import urlparse
             return {"platform": "woo", "shop": (urlparse(w.get("site") or "").hostname or w.get("site") or "")[:200],
-                    "currency": w.get("currency") or "", "coupons": bool(w.get("coupons")),
-                    "route": w["route"], "key": w["api_key_plain"], "plugin": w.get("plugin") or ""}
+                    "currency": w.get("currency") or "", "coupons": bool(w.get("coupons")) and bool(w["secret"]),
+                    "route": w["route"], "key": w["api_key_plain"], "secret": w["secret"], "plugin": w.get("plugin") or ""}
         if woo_orders.has_shop(tenant_id):
             # A WooCommerce shop whose plugin hasn't said hello yet (older plugin).
             return {"platform": "woo", "shop": "", "currency": "", "coupons": False, "route": "", "key": ""}
@@ -249,7 +249,7 @@ def _woo_call(row, payload: dict, timeout: int = 15) -> dict:
     if not route:
         raise RuntimeError("no_route")
     body = json.dumps(payload, separators=(",", ":")).encode()
-    headers = {"Content-Type": "application/json", **woo_orders.sign(row["key"], body)}
+    headers = {"Content-Type": "application/json", **woo_orders.sign(row["key"], row["secret"], body)}
     r = requests.post(route, data=body, headers=headers, timeout=timeout, allow_redirects=False)
     if r.status_code == 404:
         raise RuntimeError("update_plugin")

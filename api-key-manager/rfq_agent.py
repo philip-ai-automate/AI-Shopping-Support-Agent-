@@ -8,7 +8,7 @@ Side menu "RFQ Agent" (page heading "Autonomous RFQ Agent"), all paid plans
 A product in My Products & Services (added here or from a connected app) can be
 switched to MADE TO ORDER. It then keeps, in PhiXtra only (product_mto), the
 details the AI Agent must collect from the customer. The AI Agent replies
-automatically, collects those details (reading photos / sketches too), and when
+automatically, collects those details (reading photos too), and when
 every must-have detail is there the request goes to the team, the AI Agent
 drafts the quotation, a team member types the price (Part 1) and a manager
 approves it before it is sent (decided 17 Dec 2026: always a manager, plus the
@@ -199,7 +199,7 @@ def summary(d: dict) -> str:
     if k == "size":
         rng = f" · {g(d.get('min'))}–{g(d.get('max'))} {d.get('unit')}" if d.get("min") is not None and d.get("max") is not None else ""
         return MEASURE_WORDS.get(d.get("measure"), "Size") + f" in {d.get('unit')}" + rng + (
-            " · read from a photo or sketch" if d.get("from_photo") else "")
+            " · read from a photo" if d.get("from_photo") else "")
     if k == "split":
         return "Quantity split by " + (d.get("by") or "choice") + (
             f" · at least {g(d.get('min_total'))} in all" if d.get("min_total") else "")
@@ -227,10 +227,14 @@ def get(tenant_id: int, product_id: str):
 
 def all_for(tenant_id: int, ids=None) -> dict:
     """{product_id: mto row} for this business: active products added by hand. A product from an app
-    or a store follows what the business set up there (26 Dec 2026)."""
+    or a store follows what the business set up there (26 Dec 2026). None while a connected app's products
+    are the products: the quotation can't use the hand-added ones either (1 Jan 2027)."""
     ensure_tables()
     conn, cur = _db()
     try:
+        import product_source
+        if product_source.app_prefix(cur, int(tenant_id)):
+            return {}
         cur.execute("""SELECT m.*, p.name FROM product_mto m JOIN products p ON p.id::text = m.product_id
                                                               AND p.tenant_id = m.tenant_id
                         WHERE m.tenant_id=%s AND COALESCE(p.is_active, TRUE) AND COALESCE(p.source_ref, '') = ''

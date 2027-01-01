@@ -120,7 +120,7 @@ def listing(tenant_id: int, tab: str, q: str, scope_key, now, limit: int = 300) 
                          WHERE {' AND '.join(where)} ORDER BY r.created_at DESC LIMIT %s""", args + [limit])
         rows = [dict(x) for x in cur.fetchall()]
         cur.execute("""SELECT DISTINCT ON (e.quote_request_id) e.quote_request_id AS request_id, p.file_token AS token
-                         FROM photo_enquiries e JOIN enquiry_photos p ON p.enquiry_id=e.id
+                         FROM photo_enquiries e JOIN enquiry_photos p ON p.enquiry_id=e.id AND p.file_text IS NULL
                         WHERE e.tenant_id=%s AND e.quote_request_id = ANY(%s) ORDER BY e.quote_request_id, p.id""",
                     (tenant_id, [r["id"] for r in rows]))
         photos = {x["request_id"]: x["token"] for x in cur.fetchall()}

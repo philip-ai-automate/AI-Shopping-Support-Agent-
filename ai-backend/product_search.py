@@ -28,7 +28,8 @@ FAR = float(os.getenv("PRODUCT_FAR", "0.62"))                   # by meaning: ne
 
 ASK = ("\n\n[WHEN SOMETHING ISN'T CLEAR] If a number or a detail in the customer's message could mean more than one "
        "thing (a price, a size, a quantity, a date) and the conversation doesn't make it clear, ask which one it is. "
-       "Ask one short question and never assume. Every number they wrote is either clear or asked about, never passed over; never tell them something isn't offered because of your own guess "
+       "On email, ask about everything unclear in one message; on other channels, ask one short question, and never assume. "
+       "Carry on with the items that are clear. Every number they wrote is either clear or asked about, never passed over; never tell them something isn't offered because of your own guess "
        "at what they meant. If it is clear from their words, don't ask: a date "
        "without a year is the next one.")
 
@@ -468,19 +469,19 @@ def note(found: dict) -> str:
     for m in found.get("many") or []:
         n = "Hundreds" if m.get("about") else m["count"]         # found by meaning: not an exact number
         out.append(f"PRODUCTS THAT FIT — {n} of the business's products fit what the customer asked for "
-                   f"(\"{m['asked'][:160].strip()}\"). That is too many to show at once: the store data below has only examples of them. What "
+                   f"(\"{m['asked'][:160].strip()}\"). That is too many to show at once: the business data below has only examples of them. What "
                    f"sets them apart: {m['differ'] or 'see the examples'}. Tell the customer the business has these "
                    + ("" if m.get("about") else f"({n} of them) ") +
                    "and ask ONE short question that narrows it down best (the size, type or material), naming a few real "
                    "choices from this line. Once they answer, all of them are searched again. The business does offer this: never say it "
                    "isn't on the list, never present the examples as everything there is, and don't hand over.")
     if found.get("left") and not out:
-        out.append(f"MORE PRODUCTS — {found['left']} more products share some of the customer's words and are not in the store data below. "
+        out.append(f"MORE PRODUCTS — {found['left']} more products share some of the customer's words and are not in the business data below. "
                    "If what they asked for isn't clearly there, ask for the size, type or product code; never say the "
                    "business doesn't have it.")
     if found.get("told"):
         out.append(f"SAID EARLIER — {found['told']} That number, and the types and sizes you named from them, were right: never "
-                   "correct or take back what you said about them. The store data below is only what fits the customer's answer.")
+                   "correct or take back what you said about them. The business data below is only what fits the customer's answer.")
     return ("\n\n[PRODUCT SEARCH]\n" + "\n".join(out)) if out else ""
 
 
@@ -524,8 +525,8 @@ def named_before(docs: list, history: list) -> set:
 
 
 EARLIER = ("\n\n[YOUR EARLIER MESSAGES] The products and prices in your earlier messages were checked against the business's list when "
-           "you sent them. The store data for this message is only what fits this message: something from earlier not being in it "
-           "doesn't make it wrong. Never correct, doubt or take back an earlier message unless the store data now says something different.")
+           "you sent them. The business data for this message is only what fits this message: something from earlier not being in it "
+           "doesn't make it wrong. Never correct, doubt or take back an earlier message unless the business data now says something different.")
 
 
 def said_before(history: list) -> list:

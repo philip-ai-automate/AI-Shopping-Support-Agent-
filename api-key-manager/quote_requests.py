@@ -120,7 +120,7 @@ def ensure_tables():
                               AND (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
                                     AND table_name='quote_requests'
                                     AND column_name IN ('first_quote_at','source_key','edited','ai_answer',
-                                                        'rfq','rfq_summary','rfq_missing')) = 7 AS ok""")
+                                                        'rfq','rfq_summary','rfq_missing','extras')) = 8 AS ok""")
         if cur.fetchone()["ok"]:
             _tables_ok = True
             return
@@ -176,6 +176,8 @@ def ensure_tables():
         cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS rfq BOOLEAN NOT NULL DEFAULT FALSE")
         cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS rfq_summary VARCHAR(300)")
         cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS rfq_missing JSONB")
+        # Delivery term, currency, documents, certificates, sample, payment terms, earlier price (31 Dec 2026, quote_extras.py)
+        cur.execute("ALTER TABLE quote_requests ADD COLUMN IF NOT EXISTS extras JSONB")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_quote_requests_tenant ON quote_requests (tenant_id, status, created_at DESC)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_quote_requests_lead ON quote_requests (lead_id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_quote_requests_due ON quote_requests (due_at) WHERE status='to_quote'")
@@ -609,7 +611,7 @@ _LIST_COLS = """id, tenant_id, ref_no, lead_id, status, channel, buyer_company, 
                 buyer_country, deliver_to, needed_by, notes, buyer_words, lines, estimate, currency, assigned_key,
                 assigned_to, due_at, quote_value, quote_currency, quote_valid_until, quote_number, quote_sent_via,
                 quote_sent_at, first_quote_at, quote_sent_by, quote_pdf_name, (quote_pdf IS NOT NULL) AS has_pdf, close_reason,
-                closed_at, closed_by, created_by, created_at, updated_at, ai_answer, rfq, rfq_summary, rfq_missing"""
+                closed_at, closed_by, created_by, created_at, updated_at, ai_answer, rfq, rfq_summary, rfq_missing, extras"""
 
 
 # Autonomous RFQ Agent (17 Dec 2026): while must-have details are missing the
@@ -969,8 +971,8 @@ def create(tenant_id: int, d: dict, actor: dict, s: dict, tz) -> dict:
                          (tenant_id, ref_no, lead_id, status, channel, buyer_company, buyer_name, buyer_email,
                           buyer_phone, buyer_country, deliver_to, needed_by, notes, buyer_words, lines, estimate,
                           currency, assigned_key, assigned_to, due_at, created_by, source_key,
-                          rfq, rfq_summary, rfq_missing)
-                       VALUES (%s,%s,%s,'to_quote',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                          rfq, rfq_summary, rfq_missing, extras)
+                       VALUES (%s,%s,%s,'to_quote',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        RETURNING id""",
                     (tenant_id, ref_no, lead_id, d.get("channel") or "manual", d.get("buyer_company"),
                      d.get("buyer_name"), d.get("buyer_email"), d.get("buyer_phone"), d.get("buyer_country"),
@@ -979,7 +981,8 @@ def create(tenant_id: int, d: dict, actor: dict, s: dict, tz) -> dict:
                      d.get("assigned_key"), d.get("assigned_to"),
                      None if d.get("rfq_missing") else due_at(now, s, tz), actor["label"],
                      d.get("source_key"), bool(d.get("rfq")), d.get("rfq_summary"),
-                     psycopg2.extras.Json(d["rfq_missing"]) if d.get("rfq") else None))
+                     psycopg2.extras.Json(d["rfq_missing"]) if d.get("rfq") else None,
+                     psycopg2.extras.Json(d["extras"]) if d.get("extras") else None))
         rid = cur.fetchone()["id"]
         _event(cur, rid, f"Request created ({CHANNEL_WORDS.get(d.get('channel') or 'manual')})"
                          + (f", for {d['assigned_to']}" if d.get("assigned_to") else ""), actor["label"])
@@ -2363,7 +2366,7 @@ def from_ai(tenant_id: int, lead_id: int, channel: str, r: dict, source_key: str
          "deliver_to": deliver_to, "needed_by": needed_by, "notes": None, "buyer_words": words, "lines": lines,
          "channel": AI_CHANNEL.get(channel, "email"), "assigned_key": L["assigned_key"], "assigned_to": L["assigned_to"],
          "currency": cur_code, "source_key": source_key, "parallel": bool(r.get("new_requirement")),
-         "rfq": is_rfq, "rfq_summary": rfq_summary, "rfq_missing": _rfq_missing(lines) if is_rfq else []}
+         "rfq": is_rfq, "rfq_summary": rfq_summary, "rfq_missing": _rfq_missing(lines) if is_rfq else [], "extras": r.get("quote_extras") or None}
     req = create(tenant_id, d, AI_ACTOR, settings(tenant_id), tz_for(tenant_id))
     if req.get("_existing"):
         return {"id": req["id"], "ref": f"R-{req['ref_no']}", "action": "same"}

@@ -971,7 +971,7 @@ async def receive_webhook(
     # Photo enquiries (Image to Quotation phase 2, 13 Dec 2026): when the new
     # intake is on, photos close together get ONE reply after a short wait.
     _skip_vm = False
-    if msg.get("message_type") == "image" and msg.get("media_url"):
+    if msg.get("message_type") in ("image", "document") and msg.get("media_url"):     # files too (31 Dec 2026)
         try:
             _pi_state = await _photo_intake_wa(msg, tenant, tenant_id, api_key, phone_number_id,
                                                access_token, customer_phone, session_id)
@@ -982,7 +982,10 @@ async def receive_webhook(
             return {"status": "ok", "reason": "photo_enquiry"}
         if _pi_state == "failed":
             _skip_vm = True
-            visual_match_ctx = ("[System note: The customer sent a photo that could not be opened. "
+            visual_match_ctx = ("[System note: The customer sent a file that could not be opened. Say so politely and ask them to "
+                                "type the products and quantities they need, or to send it again.]"
+                                if msg.get("message_type") == "document" else
+                                "[System note: The customer sent a photo that could not be opened. "
                                 "Ask them to send it again, or to tell you what the item is.]")
     if msg.get("message_type") == "image":
         print(f"   [META] inbound image message_type={msg.get('message_type')!r} media_url={msg.get('media_url')!r} caption_len={len(media_caption or '')}")
@@ -1139,6 +1142,7 @@ async def receive_webhook(
             resp = await client.post(
                 f"{_AI_BACKEND_URL}/chat",
                 json=_chat_payload,
+                headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")},
             )
             resp.raise_for_status()
             result = resp.json()
@@ -1189,6 +1193,8 @@ async def receive_webhook(
     if handoff_triggered:
         print(f"🙋 [META] AI handoff triggered — escalating session={session_id}")
         create_handoff(session_id, tenant_id, customer_phone)
+        await notify_merchant_handoff(tenant_id, phone_number_id, access_token, customer_phone, text)
+    elif result.get("team_chased"):      # they ask again about what the team has: a reminder, no new hand-over (31 Dec 2026)
         await notify_merchant_handoff(tenant_id, phone_number_id, access_token, customer_phone, text)
 
     return {"status": "ok", "handoff_triggered": handoff_triggered}
@@ -1250,24 +1256,40 @@ def _am_quiet(tenant_id, customer_phone) -> bool:
 # Runs only when the new intake is on for the business; otherwise the old
 # Visual Product Match below is untouched.
 
+# Not a product that has such a word in its name ("receipt rolls", "heat transfer paper"), nor "payment terms".
+_PAYMENT = re.compile(r"\b(?:paid|payment(?!\s+(?:terms?|terminals?))|proof of|deposit(?:ed)?|remittance|bank slip|transferred|"
+                      r"(?:bank|wire|money) transfer|(?:receipt|transfer|proof)(?=\s*(?:$|[.,!:;#]|for\b|of\b|from\b|to\b|attached\b|"
+                      r"below\b|here\b|done\b|made\b|sent\b|slip\b|receipt\b)))\b", re.I)
+_MIME_EXT = {"application/pdf": ".pdf", "text/csv": ".csv", "application/vnd.ms-excel": ".xls", "application/msword": ".doc",
+             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+             "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+             "image/jpeg": ".jpg", "image/png": ".png"}
+
+
 async def _photo_intake_wa(msg: dict, tenant: dict, tenant_id: int, api_key: str, phone_number_id: str,
                            access_token: str, customer_phone: str, session_id: str):
     """'handled' (kept; the first photo of a set gets the AI Agent's "have you
     sent all the photos?", later ones are added quietly), 'failed' (intake on
     but the photo couldn't be kept) or None (intake off / not a product ask)."""
-    from visual_match import _looks_like_product_ask
     caption = msg.get("media_caption", "") or ""
-    if not _looks_like_product_ask(caption):
+    if _PAYMENT.search(caption):         # a payment slip or receipt isn't a request (31 Dec 2026: any other words are read)
         return None
     import photo_intake_client as pic
     st = await pic.intake_on(tenant_id)
     if not st.get("on"):
         return None
     from media_resolver import resolve_and_download_media
-    data = await resolve_and_download_media(msg["media_url"], access_token)
+    is_file, name = msg.get("message_type") == "document", "photo.jpg"
+    if is_file:
+        name = msg.get("media_filename") or "file"
+        if "." not in name:
+            name += _MIME_EXT.get((msg.get("media_mime") or "").split(";")[0].strip().lower(), "")
+        data = await resolve_and_download_media(msg["media_url"], access_token, 25 * 1024 * 1024)
+    else:
+        data = await resolve_and_download_media(msg["media_url"], access_token)
     if not data:
         return "failed"
-    added = await pic.add(tenant_id, "whatsapp", f"wa:{phone_number_id}:{customer_phone}", "photo.jpg", data,
+    added = await pic.add(tenant_id, "whatsapp", f"wa:{phone_number_id}:{customer_phone}", name, data,
                           customer_ref=customer_phone, caption=caption)
     if not added.get("ok"):
         print(f"⚠️ [PHOTO INTAKE] WhatsApp photo not kept tenant={tenant_id}: {added.get('problem')}")
@@ -1292,20 +1314,21 @@ async def _photo_reply_wa(info: dict, tenant_id: int, api_key: str, phone_number
     payload = {"api_key": api_key, "session_id": session_id, "system_addon": info.get("note") or "",
                "photo_cards": info.get("cards") or None, "photo_text_only": bool(info.get("text_only")),
                "photo_unmatched": info.get("unmatched") or None, "photo_confirmed": info.get("confirmed") or None,
-               "message": (caption or "").strip() or "(The customer sent photos, with no words.)"}
+               "message": (caption or "").strip() or "(The customer sent photos or a file, with no words.)"}
     if _fast_reply_on(tenant_id):
         payload["channel"] = "whatsapp"
     try:
         async with httpx.AsyncClient(timeout=_reply_wait()) as client:
-            resp = await client.post(f"{_AI_BACKEND_URL}/chat", json=payload)
+            resp = await client.post(f"{_AI_BACKEND_URL}/chat", json=payload,
+                                     headers={"Authorization": "Bearer " + os.getenv("PHIXTRA_INTERNAL_TOKEN", "")})
             resp.raise_for_status()
             result = resp.json()
     except Exception as e:
         print(f"⚠️ [PHOTO INTAKE] /chat failed session={session_id}: {e}")
-        await _no_answer(tenant_id, phone_number_id, access_token, customer_phone, caption or "Sent photos.")
+        await _no_answer(tenant_id, phone_number_id, access_token, customer_phone, caption or "Sent photos or a file.")
         return
     if result.get("quota_exceeded"):
-        await _no_ai_message(tenant_id, phone_number_id, access_token, customer_phone, caption or "Sent photos.")
+        await _no_ai_message(tenant_id, phone_number_id, access_token, customer_phone, caption or "Sent photos or a file.")
         return
     reply = to_whatsapp_text((result.get("reply") or "").strip())
     products = result.get("product_recommendations") or []
@@ -1317,4 +1340,7 @@ async def _photo_reply_wa(info: dict, tenant_id: int, api_key: str, phone_number
     if result.get("handoff_triggered"):
         create_handoff(session_id, tenant_id, customer_phone)
         await notify_merchant_handoff(tenant_id, phone_number_id, access_token, customer_phone,
-                                      caption or "Sent photos.")
+                                      caption or "Sent photos or a file.")
+    elif result.get("team_chased"):
+        await notify_merchant_handoff(tenant_id, phone_number_id, access_token, customer_phone,
+                                      caption or "Sent photos or a file.")

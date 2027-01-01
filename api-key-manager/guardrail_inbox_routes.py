@@ -293,7 +293,7 @@ def faq_suggestion_decide(sid: int):
 # "Drafted from your website, please check"; used only after the owner saves.
 DRAFT_FIELDS = {"what": "What the business does: what it makes, supplies or provides, and for whom",
                 "dl": "Delivery: where it delivers, how long it takes and what it costs",
-                "del": "Where the business delivers (places or areas)",
+                "del": "Where the business delivers: only the names of the places or areas, separated by commas",
                 "pay_other": "Ways customers can pay (never payment terms such as days to pay or deposits)",
                 # 11 Dec 2026 (Set up your AI Agent): more drafted from the website.
                 "addr": "The business's address (street, town, postcode)",

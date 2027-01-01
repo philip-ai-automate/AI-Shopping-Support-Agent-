@@ -103,10 +103,12 @@ def addon(tenant_id: int, session_id: str, message: str, visitor: dict = None) -
         print("⚠️ ask_email.addon:", e)
         return ""
     if known:
-        return ("\n\nCUSTOMER'S EMAIL: we already have this customer's email address. Never ask for it again.")
+        return ("\n\nCUSTOMER'S EMAIL: we already have this customer's email address. Never ask for it again. Send "
+                "quotations there unless the customer gives another address.")
     if asks >= MAX_ASKS:
         return ("\n\nCUSTOMER'S EMAIL: you have already asked for this customer's email twice. Never ask for it "
-                "again in this conversation, whatever other instructions say.")
+                "again as a contact detail in this conversation. One exception: if they want a quotation, you may ask once where "
+                "to send it. If they say no, follow WHERE TO SEND IT.")
     if asks == 0:
         return (
             "\n\nASK FOR THE CUSTOMER'S EMAIL: in this reply, after you have helped with what they asked, ask "
@@ -114,16 +116,18 @@ def addon(tenant_id: int, session_id: str, message: str, visitor: dict = None) -
             "words slightly so it reads naturally, and write it in the language of your reply. Never give any "
             "other reason (no offers, news or marketing). Never ask if the customer already gave an email in this "
             "conversation. When you ask for the email, ask no other question in the same reply. If this reply "
-            "already has to ask something else (for example their name), ask for the email in your next reply "
-            f"instead. In the reply that asks for the email, put {ASK_TAG} at the very end (it is removed before "
+            "already has to ask something else, ask for the email in your next reply instead. If the customer wants a "
+            "quotation, don't use this line: follow WHERE TO SEND IT instead, without the mark below. "
+            f"In the reply that asks for the email, put {ASK_TAG} at the very end (it is removed before "
             "the customer sees it)."
         )
     return (
         "\n\nCUSTOMER'S EMAIL (asked once, not given): ask ONE more time, and only in a reply where you give "
-        "or have something real to send them (prices, a quotation, product or booking details), for example: "
+        "or have something real to send them (prices, product or booking details), for example: "
         "\"I've got the prices for you. What email shall I send them to?\" Still give that information here in "
         "the chat too. Never ask in your reply to them saying no, never give any other reason, and ask no other "
-        "question in that reply. If this reply has nothing real to send, do not ask. In the reply that asks, "
+        "question in that reply. If this reply has nothing real to send, do not ask. If the customer wants a "
+        "quotation, follow WHERE TO SEND IT instead, without the mark below. In the reply that asks, "
         f"put {ASK_TAG} at the very end (it is removed before the customer sees it)."
     )
 
@@ -168,7 +172,20 @@ LINES = {
 _TAGS = re.compile(r"<<<.*?>>>", re.S)
 
 
-def ensure_asked(tenant_id: int, session_id: str, message: str, answer: str, visitor: dict = None) -> str:
+# A quotation is being talked about, or the email was already asked for: the "lose connection" line is not added.
+_QUOTE_WORDS = re.compile(r"\bquot(?:e|es|ed|ation|ations)\b|\bdevis\b|cotiza|presupuesto|cota[çc]|or[çc]amento|\bangebot|\bofferte|"
+                          r"preventiv|عرض (?:ال)?سعر|عرض أسعار|التسعير", re.I)
+_EMAIL_WORDS = re.compile(r"e-?mail|courriel|correo|\bposta elettronica|بريد", re.I)
+
+
+def _not_now(message: str, answer: str, history: list) -> bool:
+    said = [(str(m.get("role")), str(m.get("content") or "")) for m in (history or []) if isinstance(m, dict)]
+    if any(_QUOTE_WORDS.search(t) for t in [message or "", answer or ""] + [c for _, c in said]):
+        return True
+    return any(r == "assistant" and _EMAIL_WORDS.search(c) for r, c in said)
+
+
+def ensure_asked(tenant_id: int, session_id: str, message: str, answer: str, visitor: dict = None, history: list = None) -> str:
     """The reply, with the email line added when the AI skipped its first ask. Never raises."""
     session_id = str(session_id or "")
     if not answer or not session_id or _skip(session_id):
@@ -176,6 +193,8 @@ def ensure_asked(tenant_id: int, session_id: str, message: str, answer: str, vis
     visible = _TAGS.sub("", answer).strip()
     if not visible or any(q in visible for q in ("?", "\u061f", "\uff1f")):
         return answer       # nothing to add to, or it asks something else: the AI asks next time
+    if _not_now(message, _TAGS.sub("", answer), history):
+        return answer       # WHERE TO SEND IT (quote_process.py) asks for it, or it was already asked
     try:
         conn = get_db_connection()
         if not conn:

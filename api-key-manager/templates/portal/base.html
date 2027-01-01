@@ -2502,5 +2502,7 @@ document.addEventListener('DOMContentLoaded', function() {
 {% if staff_can_open('calls.calls_live') and ('calls.answer' in granted_features or 'calls.make' in granted_features) %}
 <script src="{{ url_for('static', filename='portal/wa-calls.js') }}?v=2" defer></script>
 {% endif %}
+{% set channel_popup = channel_popup_data() if channel_popup_data is defined else none %}
+{% if channel_popup %}{% include "portal/_channel_popup.html" %}{% endif %}
 </body>
 </html>
