@@ -167,6 +167,7 @@ async def _handle_opt_out(tenant_id: int, customer_phone: str, phone_number_id: 
     # One contact phone format (digits, country code first, no '+'), so the
     # STOP lands on the existing contact instead of creating a '+' duplicate.
     phone = _contact_phone(customer_phone)
+    saved = False
     try:
         conn = _get_db()
         if conn:
@@ -181,11 +182,22 @@ async def _handle_opt_out(tenant_id: int, customer_phone: str, phone_number_id: 
                 (tenant_id, phone),
             )
             conn.commit()
+            saved = True
             cur.close(); conn.close()
     except Exception as e:
         print(f"⚠️ [META] opt-out DB write error tenant={tenant_id} phone={customer_phone}: {e}")
 
     record_cross_channel_optout(tenant_id, phone, reason='Replied "STOP" to a WhatsApp campaign')
+
+    if not saved:      # never confirm what wasn't recorded
+        return
+    msg = ("You've been unsubscribed from marketing messages on WhatsApp, email and SMS, and won't "
+           "receive further campaign texts. This won't affect your ability to message us directly.")
+    try:
+        if await send_text(phone_number_id, access_token, customer_phone, msg) is not False:
+            log_message(tenant_id, phone_number_id, customer_phone, "outbound", msg)
+    except Exception as e:
+        print(f"⚠️ [META] opt-out confirmation send error: {e}")
 
 
 async def _handle_campaign_reply_flag(tenant: dict, tenant_id: int, customer_phone: str, text: str) -> None:
@@ -234,15 +246,6 @@ async def _handle_campaign_reply_flag(tenant: dict, tenant_id: int, customer_pho
         queue_campaign_reply_for_review(
             tenant_id, recipient["campaign_id"], recipient["id"], customer_phone, text, confidence,
         )
-
-    try:
-        await send_text(
-            phone_number_id, access_token, customer_phone,
-            "You've been unsubscribed from marketing messages on WhatsApp, email and SMS, and won't "
-            "receive further campaign texts. This won't affect your ability to message us directly.",
-        )
-    except Exception as e:
-        print(f"⚠️ [META] opt-out confirmation send error: {e}")
 
 
 def _send_handoff_email(
